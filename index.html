@@ -276,6 +276,10 @@
           <button class="btn btn-outline btn-sm btn-block" onclick="resetAutoStats()" style="margin-top:10px">Reset</button>
         </div>
         <div class="card">
+          <div class="card-head"><h4>Read-only monitor</h4><span id="monitorBadge" class="badge">STOPPED</span></div>
+          <p class="muted small">Over/Under only. Uses the selected symbol, stake, minimum profit and score above to request real quotes; never buys. Compares the fifth browser-observed tick after a quote with its barrier—not an actual contract settlement or profit. Up to 100 observations per session; export before refresh. Skipped quotes are not recorded.</p>
+          <div class="btn-row"><button class="btn btn-outline btn-sm" onclick="startQuoteMonitor()">Start monitoring</button><button class="btn btn-outline btn-sm" onclick="stopQuoteMonitor('Stopped by user.')">Stop monitor</button><button class="btn btn-outline btn-sm" onclick="exportQuoteMonitor()">Export observations</button><button class="btn btn-outline btn-sm" onclick="clearQuoteMonitor()">Clear</button></div>
+          <p id="monitorStatus" role="status">Not monitoring.</p><div id="monitorSummary" class="muted small">No observations.</div><div id="monitorRows" class="log-box"></div>
           <div class="card-head"><h4>Session log</h4><button class="btn btn-ghost btn-sm" onclick="clearAutoLog()">Clear</button></div>
           <div id="autoLog" class="log-box"></div>
         </div>
