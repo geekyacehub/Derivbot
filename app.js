@@ -64,6 +64,7 @@ const S = {
   simDaily:readLocalJSON('dbx_sim_daily',null),
   alerts:[], tickCount:0, startTime:Date.now(), equity:[10000],
   lastProposal:null, manualOrder:null, orderSeq:10000, accountId:'',
+  monitor:{running:false,sessionId:0,pending:null,observation:null,records:[],lastTick:-1,status:'Not monitoring.'},
   uncertainOrder:savedAccountState.order, accountContracts:savedAccountState.contracts, portfolioRequest:null, accountPortfolio:null, portfolioStatus:'not requested', statementRequest:null, accountStatement:null, statementStatus:'not requested', copyResults:{},
 };
 const $ = id => document.getElementById(id);
@@ -201,6 +202,7 @@ function handleMarketDiscovery(d,ws){
   const symbol=S.tickRequests[d.req_id];
   if(symbol && d.error){
     delete S.tickRequests[d.req_id]; S.activeMarkets=S.activeMarkets.filter(s=>s!==symbol);
+    if(S.monitor.running && S.monitor.symbol===symbol) stopQuoteMonitor('Market subscription failed; observation incomplete.');
     if(S.manualOrder && S.manualOrder.phase==='proposal' && S.manualOrder.symbol===symbol) failManualOrder('Market subscription failed; no purchase sent.');
     if(S.auto.running && S.auto.mode==='account' && S.auto.symbol===symbol){ autoLog(`Market ${symbol} is unavailable; stopping the bot.`, 'warn'); stopAutoTrader(); }
     S.ticks[symbol]=[]; S.candles[symbol]=[]; delete S.precisionKnown[symbol]; delete S.tickTimes[symbol]; delete S.tickEpochs[symbol];
@@ -236,6 +238,7 @@ function receiveDerivTick(tick,ws){
     const previous=S.precisionKnown[sym];
     if(previous!==undefined && previous!==tick.pip_size){
       expirePendingPredictions('Deriv precision changed');
+      if(S.monitor.running && S.monitor.symbol===sym) stopQuoteMonitor('Market precision changed; observation incomplete.');
       if(S.auto.running && S.auto.mode==='account' && S.auto.symbol===sym){ autoLog('Deriv precision changed; stopping bot. Check any submitted or open contract in Deriv.','warn'); stopAutoTrader(); }
       S.ticks[sym]=[]; S.candles[sym]=[]; S.tickCounts[sym]=0;
     }
@@ -243,11 +246,12 @@ function receiveDerivTick(tick,ws){
     if(previous===undefined && S.ticks[sym].length){ S.ticks[sym]=[]; S.candles[sym]=[]; S.tickCounts[sym]=0; }
     meta.pip=tick.pip_size; S.precisionKnown[sym]=tick.pip_size;
   }
+  if(S.monitor.running && S.monitor.symbol===sym && S.tickTimes[sym] && Date.now()-S.tickTimes[sym]>10000) stopQuoteMonitor('Tick feed interrupted; observation incomplete.');
   S.ticks[sym].push(quote); if(S.ticks[sym].length>1500) S.ticks[sym].shift();
   S.tickCount++; S.tickCounts[sym]=(S.tickCounts[sym]||0)+1; S.tickTimes[sym]=Date.now();
   if(sym===S.selected) refreshFeedStatus();
   resolveAI(sym,quote);
-  buildCandles(sym,S.tf); maybeStartArmedDemo(sym); onTick(sym);
+  buildCandles(sym,S.tf); monitorObservedTick(sym,quote); maybeStartArmedDemo(sym); onTick(sym);
 }
 
 /* ================= DERIV WEBSOCKET ================= */
@@ -381,14 +385,15 @@ function openNewDerivWS(wsUrl, acc){
     const marketHandled=handleMarketDiscovery(d,ws);
     const portfolioHandled=handlePortfolioMessage(d,ws);
     const statementHandled=handleStatementMessage(d,ws);
+    const monitorHandled=handleQuoteMonitorMessage(d,ws);
     if(d.tick) receiveDerivTick(d.tick,ws);
     if(d.balance){ const newBal=Number(d.balance.balance); if(Number.isFinite(newBal)){ S.balance=newBal; updateConnUI(); } }
     handleManualOrderMessage(d, ws);
     handleAccountContractMessage(d,ws);
     // Account settlement is not yet reconciled into simulator statistics.
-    if(d.error && !marketHandled && !portfolioHandled && !statementHandled){ logConn('⚠️ Deriv error: '+d.error.message); toast('Deriv: '+d.error.message); }
+    if(d.error && !marketHandled && !portfolioHandled && !statementHandled && !monitorHandled){ logConn('⚠️ Deriv error: '+d.error.message); toast('Deriv: '+d.error.message); }
   };
-  ws.onclose=(ev)=>{ if(S.ws!==ws) return; if(S.auto.running && S.auto.mode==='account') stopAutoTrader(); failManualOrder('Connection closed; check your Deriv account before placing another order.'); logConn(`WebSocket closed (code ${ev.code}).`); S.connected=false; setConnecting(false); S.accountId=''; S.ws=null; invalidatePortfolio(); restoreSimulationFeed(); updateConnUI(); renderAccountTracking(); };
+  ws.onclose=(ev)=>{ if(S.ws!==ws) return; if(S.auto.running && S.auto.mode==='account') stopAutoTrader(); stopQuoteMonitor('Connection closed; observation incomplete.'); failManualOrder('Connection closed; check your Deriv account before placing another order.'); logConn(`WebSocket closed (code ${ev.code}).`); S.connected=false; setConnecting(false); S.accountId=''; S.ws=null; invalidatePortfolio(); restoreSimulationFeed(); updateConnUI(); renderAccountTracking(); };
   ws.onerror=()=>{ logConn('WebSocket error.'); };
 }
 function tryConnect(token){
@@ -414,10 +419,11 @@ function tryConnect(token){
     const marketHandled=handleMarketDiscovery(d,ws);
     const portfolioHandled=handlePortfolioMessage(d,ws);
     const statementHandled=handleStatementMessage(d,ws);
+    const monitorHandled=handleQuoteMonitorMessage(d,ws);
     if(d.tick) receiveDerivTick(d.tick,ws);
     if(d.active_symbols){ logConn(`Received ${d.active_symbols.length} active symbols from Deriv.`); }
     if(d.authorize && d.req_id===3 && !authorized){ authorized=true; activateLiveFeed(ws); setConnecting(false); S.connected=true; S.balance=+d.authorize.balance; S.currency=d.authorize.currency; S.isDemo=isVerifiedDemoAccount(d.authorize); S.accountId=String(d.authorize.loginid||''); S.accountName=S.accountId||'Deriv'; updateConnUI(); resumeAccountTracking(ws); saveTabConnection(); try{ws.send(JSON.stringify({balance:1,subscribe:1}));}catch(e){} logConn(`✅ Authorized! Balance: ${S.currency} ${fmt(S.balance)} (${S.isDemo?'Demo':'Real'} account)`); toast('Connected to Deriv — balance '+fmt(S.balance)); fetchPortfolio(); }
-    if(d.error && !marketHandled && !portfolioHandled && !statementHandled){ logConn('⚠️ Deriv error: '+d.error.message); toast('Deriv: '+d.error.message); if(d.req_id===3 && !authorized){ _epIdx=DERIV_ENDPOINTS.length-1; ws.close(); return; } }
+    if(d.error && !marketHandled && !portfolioHandled && !statementHandled && !monitorHandled){ logConn('⚠️ Deriv error: '+d.error.message); toast('Deriv: '+d.error.message); if(d.req_id===3 && !authorized){ _epIdx=DERIV_ENDPOINTS.length-1; ws.close(); return; } }
     if(d.balance){ const newBal=Number(d.balance.balance); if(Number.isFinite(newBal)){ S.balance=newBal; updateConnUI(); } }
     handleManualOrderMessage(d, ws);
     handleAccountContractMessage(d,ws);
@@ -427,6 +433,7 @@ function tryConnect(token){
   ws.onclose=(ev)=>{
     if(S.ws!==ws) return;
     if(S.auto.running && S.auto.mode==='account') stopAutoTrader();
+    stopQuoteMonitor('Connection closed; observation incomplete.');
     failManualOrder('Connection closed; check your Deriv account before placing another order.');
     clearTimeout(_connTimer);
     logConn(`WebSocket closed (code ${ev.code}${ev.reason?': '+ev.reason:''}).`);
@@ -436,7 +443,7 @@ function tryConnect(token){
   };
   ws.onerror=()=>{ logConn('WebSocket error — check app_id / network.'); };
 }
-function disconnectDeriv(options={}){ const autoCleared=disarmDemoAutoStart(false); let storageCleared=true; ++_connectionGeneration; setConnecting(false); if(_restAbort){_restAbort.abort(); _restAbort=null;} clearTimeout(_connTimer); if(S.auto.running) stopAutoTrader(); const ws=S.ws; S.ws=null; try{ws&&ws.close();}catch(e){} failManualOrder('Disconnected; verify any pending order in Deriv.'); S.connected=false; S.accountId=''; invalidatePortfolio(); if(!options.preserveToken){ storageCleared=clearTabConnection(); if($('rememberTab')) $('rememberTab').checked=false; S.token=''; if($('tokenInput')) $('tokenInput').value=''; if($('gateTokenInput')) $('gateTokenInput').value=''; try{localStorage.removeItem('dbx_token');}catch(e){} } restoreSimulationFeed(); updateConnUI(); renderAccountTracking(); logConn('Disconnected.'); toast(storageCleared && autoCleared?'Disconnected from Deriv':'Disconnected; could not clear tab storage. Close the tab or clear site data.'); }
+function disconnectDeriv(options={}){ stopQuoteMonitor('Disconnected; observation incomplete.'); const autoCleared=disarmDemoAutoStart(false); let storageCleared=true; ++_connectionGeneration; setConnecting(false); if(_restAbort){_restAbort.abort(); _restAbort=null;} clearTimeout(_connTimer); if(S.auto.running) stopAutoTrader(); const ws=S.ws; S.ws=null; try{ws&&ws.close();}catch(e){} failManualOrder('Disconnected; verify any pending order in Deriv.'); S.connected=false; S.accountId=''; invalidatePortfolio(); if(!options.preserveToken){ storageCleared=clearTabConnection(); if($('rememberTab')) $('rememberTab').checked=false; S.token=''; if($('tokenInput')) $('tokenInput').value=''; if($('gateTokenInput')) $('gateTokenInput').value=''; try{localStorage.removeItem('dbx_token');}catch(e){} } restoreSimulationFeed(); updateConnUI(); renderAccountTracking(); logConn('Disconnected.'); toast(storageCleared && autoCleared?'Disconnected from Deriv':'Disconnected; could not clear tab storage. Close the tab or clear site data.'); }
 function switchAccountMode(mode){
   if(S.connected || S.ws || _connecting) disconnectDeriv({preserveToken:true});
   if(S.isDemo!==(mode==='demo')) clearTabConnection();
@@ -752,6 +759,7 @@ function updateProposal(){
 }
 function renderProposal(p,order){ $('proposalBox').textContent=`Deriv quote for ${order.type} on ${order.symbol} · Barrier: ${order.barrier} · Duration: ${order.dur} ticks · Ask: ${order.currency} ${fmt(p.ask_price)} · Payout: ${order.currency} ${fmt(p.payout)} · Quote ID: ${p.id}. A quote may expire; request another to trade.`; }
 function buyContract(){
+  if(S.monitor.running) return toast('Stop the read-only monitor before placing an order.');
   const p=updateProposal();
   if(REAL_DATA_ONLY && !S.connected) return toast('Connect to Deriv to request an account quote.');
   if(!Number.isFinite(p.stake) || p.stake<=0 || !Number.isInteger(p.dur) || p.dur<1 || !Number.isInteger(p.barrier) || p.barrier<0 || p.barrier>9) return toast('Enter a positive stake, whole-number duration and barrier from 0 to 9.');
@@ -1158,6 +1166,7 @@ function reportDemoAutoStartError(message){
   toast(message);
 }
 function armDemoAutoStart(){
+  if(S.monitor.running) return toast('Stop the read-only monitor before arming demo automation.');
   if(!S.connected || !S.isDemo || S.feed!=='deriv' || !S.ws || S.ws.readyState!==1 || !S.accountId) return toast('Connect a demo account before arming auto-start.');
   if(S.auto.running || S.manualOrder || S.uncertainOrder || (S.accountContracts||[]).some(c=>c.accountId===S.accountId && c.status==='OPEN')) return toast('Stop the bot and resolve pending or locally tracked open orders first.');
   const c={version:2,accountId:S.accountId,currency:S.currency,expiresAt:Date.now()+8*3600000,strategy:$('autoStrategy').value,symbol:$('autoSymbol').value,stake:Number($('autoStake').value),maxTrades:Number($('autoMaxTrades').value),tp:Number($('autoTP').value),sl:Number($('autoSL').value),conf:Number($('autoConf').value),minProfit:Number($('autoMinProfit').value),recovery:$('autoRecovery').value,quoteSearch:!!$('autoQuoteSearch').checked,guard:!!$('autoGuard').checked};
@@ -1196,6 +1205,7 @@ function autoLog(msg,cls='info'){ const style=['info','win','loss','warn'].inclu
 function clearAutoLog(){ S.auto.log=[]; $('autoLog').innerHTML=''; }
 function toggleAutoTrader(){ S.auto.running? stopAutoTrader() : startAutoTrader(); }
 function startAutoTrader(permit){
+  if(S.monitor.running) return toast('Stop the read-only monitor before starting the bot.');
   if(permit!==DEMO_AUTO_PERMIT && !disarmDemoAutoStart(false) && typeof sessionStorage!=='undefined') return toast('Could not clear auto-start consent; close this tab or clear site data.');
   if(REAL_DATA_ONLY && !S.connected) return toast('Connect a Deriv demo account to use the bot.');
   if(S.openContracts.some(c=>c.auto)) return toast('Wait for the previous simulated bot contract to settle.');
@@ -1368,6 +1378,103 @@ function overUnderQuoteCandidates(sym,ticks,minScore){
   for(let barrier=0;barrier<=8;barrier++) candidates.push({type:'DIGITOVER',barrier,win:st.over[barrier]});
   for(let barrier=1;barrier<=9;barrier++) candidates.push({type:'DIGITUNDER',barrier,win:st.under[barrier]});
   return candidates.filter(c=>c.win>=minScore).sort((a,b)=>b.win-a.win || a.barrier-b.barrier || a.type.localeCompare(b.type)).slice(0,18);
+}
+// Read-only research: quotes are real, but observed ticks are not contract settlements.
+// This path sends proposals only; it never sends buy requests or records hypothetical P/L.
+function renderQuoteMonitor(){
+  const m=S.monitor, badge=$('monitorBadge'), status=$('monitorStatus'), summary=$('monitorSummary'), list=$('monitorRows');
+  if(badge) badge.textContent=m.running?'MONITORING':'STOPPED';
+  if(status) status.textContent=m.status;
+  if(summary){const n=m.records.length, hits=m.records.filter(r=>r.matched).length; summary.textContent=n?`${n} browser-observed outcomes; ${hits} matched the barrier condition. Not contract results, P/L, or a forecast.`:'No observations.';}
+  if(!list) return;
+  list.textContent='';
+  for(const r of [...m.records].reverse()){
+    const row=document.createElement('div');
+    row.textContent=`${new Date(r.quoteTime).toLocaleTimeString()} · ${r.symbol} ${r.type} ${r.barrier} · historical score ${r.score.toFixed(1)}% · quote ${r.currency} ${fmt(r.ask)} / payout ${fmt(r.payout)} · fifth observed digit ${r.digit} · ${r.matched?'condition met':'condition not met'} (not a trade)`;
+    list.appendChild(row);
+  }
+}
+function stopQuoteMonitor(reason='Stopped.'){
+  const m=S.monitor; if(!m || !m.running) return;
+  m.running=false; m.sessionId++; m.pending=null; m.observation=null; m.status=reason; renderQuoteMonitor();
+}
+function startQuoteMonitor(){
+  const m=S.monitor;
+  if(m.running) return toast('Monitor is already running.');
+  if(!S.connected || S.feed!=='deriv' || !S.ws || S.ws.readyState!==1 || !S.accountId) return toast('Connect to Deriv before monitoring.');
+  if(S.auto.running || S.manualOrder || S.uncertainOrder || readDemoAutoStart() || (S.accountContracts||[]).some(c=>c.accountId===S.accountId && c.status==='OPEN')) return toast('Stop the bot, cancel auto-start and resolve local orders before monitoring.');
+  if($('autoStrategy').value!=='over_under') return toast('Read-only monitoring currently supports Over/Under Sniper only.');
+  const sym=$('autoSymbol').value, stake=Number($('autoStake').value), minProfit=Number($('autoMinProfit').value), conf=Number($('autoConf').value), search=!!$('autoQuoteSearch').checked;
+  if(!Array.isArray(S.activeMarkets) || !S.activeMarkets.includes(sym) || !Number.isFinite(stake) || stake<=0 || !Number.isFinite(minProfit) || minProfit<0 || !Number.isFinite(conf) || conf<0 || conf>100 || (search && minProfit<=0)) return toast('Check market, stake, minimum profit and score. Quote search requires a positive minimum profit.');
+  if(m.records.length) return toast('Export or clear the previous observations before starting a new monitoring session.');
+  if(!subscribeLiveSymbol(sym)) return toast('Could not subscribe to the selected market.');
+  Object.assign(m,{running:true,sessionId:m.sessionId+1,ws:S.ws,accountId:S.accountId,currency:S.currency,symbol:sym,stake,minProfit,conf,search,pending:null,observation:null,lastTick:-1,status:'Monitoring: waiting for at least 50 verified ticks. No orders will be placed.'});
+  renderQuoteMonitor();
+}
+function clearQuoteMonitor(){
+  if(S.monitor.running) return toast('Stop monitoring before clearing observations.');
+  S.monitor.records=[]; S.monitor.status='Observations cleared.'; renderQuoteMonitor();
+}
+function requestQuoteMonitorCandidate(candidate,remaining,scanStarted){
+  const m=S.monitor, ws=m.ws;
+  if(!m.running || S.ws!==ws || ws.readyState!==1 || !S.connected || S.accountId!==m.accountId || S.currency!==m.currency || S.feed!=='deriv') return stopQuoteMonitor('Connection or account changed; monitoring stopped.');
+  if(Date.now()-scanStarted>10000 || !S.tickTimes[m.symbol] || Date.now()-S.tickTimes[m.symbol]>10000 || S.precisionKnown[m.symbol]===undefined || !S.activeMarkets?.includes(m.symbol)) return stopQuoteMonitor('Market data or quote search became stale; monitoring stopped.');
+  const req=++S.orderSeq;
+  m.pending={req,sessionId:m.sessionId,candidate,remaining,scanStarted,requestedAt:Date.now()};
+  try{ws.send(JSON.stringify({proposal:1,amount:m.stake,basis:'stake',contract_type:candidate.type,currency:m.currency,duration:5,duration_unit:'t',underlying_symbol:m.symbol,barrier:String(candidate.barrier),req_id:req}));}
+  catch(e){return stopQuoteMonitor('Could not request a quote; monitoring stopped.');}
+  m.status=`Requesting read-only quote: ${candidate.type} ${candidate.barrier}.`; renderQuoteMonitor();
+  const sid=m.sessionId;
+  setTimeout(()=>{if(m.running && m.sessionId===sid && m.pending?.req===req) stopQuoteMonitor('Quote request timed out; monitoring stopped.');},15000);
+}
+function handleQuoteMonitorMessage(d,ws){
+  const m=S.monitor, pending=m.pending;
+  if(!m.running || !pending || ws!==m.ws || ws!==S.ws || pending.sessionId!==m.sessionId || d.req_id!==pending.req) return false;
+  if(!d.error && !d.proposal) return false;
+  if(!S.connected || S.accountId!==m.accountId || S.currency!==m.currency || S.feed!=='deriv') {stopQuoteMonitor('Connection or account changed; monitoring stopped.'); return true;}
+  if(d.error){stopQuoteMonitor('Deriv quote error: '+String(d.error.message||'unknown error').slice(0,200)); return true;}
+  const p=d.proposal, ask=Number(p.ask_price), payout=Number(p.payout);
+  if(!p.id || !Number.isFinite(ask) || ask<=0 || ask>m.stake || !Number.isFinite(payout) || payout<=0) {stopQuoteMonitor('Invalid quote; monitoring stopped.'); return true;}
+  if(Date.now()-pending.requestedAt>10000 || Date.now()-pending.scanStarted>10000 || !S.tickTimes[m.symbol] || Date.now()-S.tickTimes[m.symbol]>10000 || S.precisionKnown[m.symbol]===undefined || !S.activeMarkets?.includes(m.symbol)){stopQuoteMonitor('Market data or quote expired; monitoring stopped.'); return true;}
+  if(payout-ask+1e-9<m.minProfit){
+    if(pending.remaining.length){const [next,...rest]=pending.remaining; m.pending=null; requestQuoteMonitorCandidate(next,rest,pending.scanStarted); return true;}
+    stopQuoteMonitor('No checked quote met the minimum profit; no order was placed.'); return true;
+  }
+  m.pending=null;
+  m.observation={symbol:m.symbol,type:pending.candidate.type,barrier:pending.candidate.barrier,score:pending.candidate.win,ask,payout,currency:m.currency,quoteTime:Date.now(),precision:S.precisionKnown[m.symbol],ticks:0};
+  m.status='Quote received; observing the next five ticks. No contract was bought.'; renderQuoteMonitor();
+  const sid=m.sessionId, observation=m.observation;
+  setTimeout(()=>{if(m.running && m.sessionId===sid && m.observation===observation) stopQuoteMonitor('Tick observation timed out; no result recorded.');},30000);
+  return true;
+}
+function monitorObservedTick(sym,price){
+  const m=S.monitor; if(!m.running || sym!==m.symbol) return;
+  if(S.ws!==m.ws || !S.connected || S.accountId!==m.accountId || S.currency!==m.currency) return stopQuoteMonitor('Connection or account changed; monitoring stopped.');
+  if(m.observation){
+    const o=m.observation;
+    if(S.precisionKnown[sym]!==o.precision) return stopQuoteMonitor('Market precision changed; no result recorded.');
+    o.ticks++;
+    if(o.ticks===5){
+      const digit=lastDigit(price,sym), matched=o.type==='DIGITOVER'?digit>o.barrier:digit<o.barrier;
+      m.records.push({quoteTime:o.quoteTime,observedTime:Date.now(),symbol:o.symbol,type:o.type,barrier:o.barrier,score:o.score,ask:o.ask,payout:o.payout,currency:o.currency,exitPrice:price,digit,matched});
+      m.observation=null; m.lastTick=S.tickCounts[sym]; m.status='Observation recorded; waiting for the next tick.'; renderQuoteMonitor();
+      if(m.records.length>=100) stopQuoteMonitor('Reached 100 observations. Export or clear before continuing.');
+    }
+    return;
+  }
+  if(m.pending || S.auto.running || S.manualOrder || S.uncertainOrder || readDemoAutoStart() || S.precisionKnown[sym]===undefined || (S.ticks[sym]||[]).length<50 || S.tickCounts[sym]===m.lastTick) return;
+  m.lastTick=S.tickCounts[sym];
+  let candidates=overUnderQuoteCandidates(sym,S.ticks[sym],m.conf);
+  if(!m.search){const d=autoDecision(sym,'over_under',S.ticks[sym]); candidates=d && d.win>=m.conf?[d]:[];}
+  if(!candidates.length){m.status='Waiting for a signal meeting the score filter; no orders will be placed.'; renderQuoteMonitor(); return;}
+  const [first,...rest]=candidates;
+  requestQuoteMonitorCandidate(first,rest,Date.now());
+}
+function exportQuoteMonitor(){
+  if(!S.monitor.records.length) return toast('No observations to export.');
+  const rows=[['Quote time UTC','Observed time UTC','Symbol','Contract type','Barrier','Historical score percent','Currency','Quoted ask','Quoted payout','Fifth observed price','Fifth observed digit','Barrier condition met (not settlement)'],...S.monitor.records.map(r=>[new Date(r.quoteTime).toISOString(),new Date(r.observedTime).toISOString(),r.symbol,r.type,r.barrier,r.score,r.currency,r.ask,r.payout,r.exitPrice,r.digit,r.matched?'yes':'no'])];
+  const csv=rows.map(row=>row.map(csvCell).join(',')).join('\r\n'), a=document.createElement('a');
+  const url=URL.createObjectURL(new Blob([csv],{type:'text/csv'})); a.href=url; a.download='derivbot-observations.csv'; a.click(); setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
 function autoTick(){
   if(!S.auto.running) return;

@@ -250,3 +250,96 @@ for(const change of ['stopAutoTrader()', 'S.balance=0.5', 'Date.now=()=>110001',
  assert.equal(ws.sent.filter(x=>x.buy).length,0,`${change} cannot buy`);
 }
 console.log('Bounded opt-in demo quote search checks passed');
+// Research monitor uses genuine proposal messages and browser-observed ticks, never buys.
+function monitorHarness(kind='new'){
+ const h=harness();
+ if(kind==='new')h.run("openNewDerivWS('wss://api.derivws.com/ws?otp=demo',{account_id:'VRTC1',account_type:'demo',currency:'USD',balance:1000})");
+ else h.run("tryConnect('token')");
+ const ws=h.sockets[0];ws.open();if(kind==='legacy')ws.message({req_id:3,authorize:{loginid:'VRTC1',is_virtual:1,currency:'USD',balance:1000}});
+ const discovery=ws.sent.filter(x=>x.active_symbols && x.req_id!==2).at(-1);
+ ws.message({req_id:discovery.req_id,active_symbols:[{underlying_symbol:'R_75'},{underlying_symbol:'R_50'}]});
+ for(const [id,value] of Object.entries({autoStake:'1',autoConf:'0',autoMinProfit:'0.50',autoRecovery:'none',autoStrategy:'over_under',autoSymbol:'R_75'}))h.el(id).value=value;
+ h.run("Date.now=()=>100000; S.ticks.R_75=Array.from({length:50},(_,i)=>100+(i%10)/100); S.candles.R_75=[]; S.tickCounts.R_75=50; S.tickTimes.R_75=Date.now(); S.precisionKnown.R_75=2; startQuoteMonitor(); receiveDerivTick({symbol:'R_75',quote:100.02,pip_size:2,epoch:1},S.ws)");
+ return {h,ws};
+}
+for(const kind of ['new','legacy']){
+ const {h,ws}=monitorHarness(kind);const q=ws.sent.filter(x=>x.proposal).at(-1);assert.ok(q,kind);
+ assert.equal(q.underlying_symbol,'R_75');assert.equal(q.duration,5);
+ ws.message({req_id:q.req_id+999,proposal:{id:'other',ask_price:1,payout:2}});
+ assert.equal(h.run('S.monitor.observation'),null,'unrelated quote ignored');
+ ws.message({req_id:q.req_id,proposal:{id:'quote',ask_price:1,payout:1.63}});
+ assert.equal(h.run('S.monitor.observation.ticks'),0);
+ for(let i=0;i<4;i++)h.run(`receiveDerivTick({symbol:'R_75',quote:100.05,pip_size:2,epoch:${i+2}},S.ws)`);
+ assert.equal(h.run('S.monitor.records.length'),0,'requires five subsequent ticks');
+ h.run("receiveDerivTick({symbol:'R_50',quote:200,pip_size:2,epoch:10},S.ws)");
+ assert.equal(h.run('S.monitor.observation.ticks'),4,'other markets do not resolve observation');
+ h.run("receiveDerivTick({symbol:'R_75',quote:100.09,pip_size:2,epoch:6},S.ws)");
+ assert.equal(h.run('S.monitor.records.length'),1);
+ assert.equal(h.run('S.monitor.records[0].digit'),9);
+ assert.equal(ws.sent.some(x=>x.buy),false,'monitor must never buy');
+ assert.equal(h.run('S.uncertainOrder'),null);
+ assert.equal(h.run('S.accountContracts.length'),0,'monitor must not create tracked contracts');
+ assert.match(h.el('monitorSummary').textContent,/Not contract results/);
+ h.run('stopQuoteMonitor("test stop")');
+ const proposals=ws.sent.filter(x=>x.proposal).length;
+ h.run("receiveDerivTick({symbol:'R_75',quote:100.01,pip_size:2,epoch:7},S.ws)");
+ assert.equal(ws.sent.filter(x=>x.proposal).length,proposals,'stop prevents requests');
+}
+// Account trading and auto-start cannot run alongside a read-only monitor.
+{
+ const {h,ws}=monitorHarness();const count=ws.sent.length;
+ h.run('buyContract(); startAutoTrader(); armDemoAutoStart()');
+ assert.equal(ws.sent.length,count);assert.equal(h.run('S.auto.running'),false);
+}
+// Incomplete observations cannot become apparently valid results.
+for(const interruption of ['precision','gap','disconnect']){
+ const {h,ws}=monitorHarness();const q=ws.sent.filter(x=>x.proposal).at(-1);
+ ws.message({req_id:q.req_id,proposal:{id:'quote',ask_price:1,payout:1.63}});
+ if(interruption==='precision')h.run("receiveDerivTick({symbol:'R_75',quote:100.2,pip_size:1,epoch:2},S.ws)");
+ if(interruption==='gap')h.run("Date.now=()=>111001; receiveDerivTick({symbol:'R_75',quote:100.02,pip_size:2,epoch:2},S.ws)");
+ if(interruption==='disconnect')ws.close();
+ assert.equal(h.run('S.monitor.running'),false,interruption);
+ assert.equal(h.run('S.monitor.records.length'),0);
+ assert.equal(ws.sent.some(x=>x.buy),false);
+}
+{
+ const {h,ws}=monitorHarness();const q=ws.sent.filter(x=>x.proposal).at(-1);
+ h.run('stopQuoteMonitor("test")');ws.message({req_id:q.req_id,proposal:{id:'late',ask_price:1,payout:2}});
+ assert.equal(h.run('S.monitor.observation'),null);assert.equal(ws.sent.some(x=>x.buy),false);
+}
+console.log('Read-only quote monitoring checks passed');
+// Monitor quote-search skips below-threshold prices and observes only a qualifying quote.
+{
+ const {h,ws}=monitorHarness();
+ h.run('stopQuoteMonitor("restart");'); h.el('autoQuoteSearch').checked=true; h.run('startQuoteMonitor(); S.tickCounts.R_75++; monitorObservedTick("R_75",100.02)');
+ const first=ws.sent.filter(x=>x.proposal).at(-1);
+ ws.message({req_id:first.req_id,proposal:{id:'low',ask_price:1,payout:1.09}});
+ const next=ws.sent.filter(x=>x.proposal).at(-1);
+ assert.notEqual(next.req_id,first.req_id);assert.equal(ws.sent.some(x=>x.buy),false);
+ ws.message({req_id:next.req_id,proposal:{id:'qualifies',ask_price:1,payout:1.63}});
+ assert.ok(h.run('S.monitor.observation'));
+ for(let i=0;i<5;i++)h.run(`receiveDerivTick({symbol:'R_75',quote:100.04,pip_size:2,epoch:${i+2}},S.ws)`);
+ assert.equal(h.run('S.monitor.records.length'),1);assert.equal(ws.sent.some(x=>x.buy),false);
+ h.run('stopQuoteMonitor("done"); startQuoteMonitor()');
+ assert.equal(h.run('S.monitor.running'),false,'existing session must be exported or cleared');
+}
+// Quote errors and stale quotes stop rather than creating observations or orders.
+for(const problem of ['error','late']){
+ const {h,ws}=monitorHarness();const q=ws.sent.filter(x=>x.proposal).at(-1);
+ if(problem==='error')ws.message({req_id:q.req_id,error:{message:'quote failed'}});
+ else {h.run('Date.now=()=>110001');ws.message({req_id:q.req_id,proposal:{id:'late',ask_price:1,payout:2}});}
+ assert.equal(h.run('S.monitor.running'),false);assert.equal(h.run('S.monitor.records.length'),0);assert.equal(ws.sent.some(x=>x.buy),false);
+}
+// Export labels observations explicitly and contains no hypothetical P/L.
+{
+ const {h,ws}=monitorHarness();const q=ws.sent.filter(x=>x.proposal).at(-1);
+ ws.message({req_id:q.req_id,proposal:{id:'quote',ask_price:1,payout:1.63}});
+ for(let i=0;i<5;i++)h.run(`receiveDerivTick({symbol:'R_75',quote:100.09,pip_size:2,epoch:${i+2}},S.ws)`);
+ let exported=''; h.ctx.Blob=class {constructor(chunks){exported=chunks.join('')}};
+ h.ctx.URL={createObjectURL:()=> 'blob:test',revokeObjectURL(){}};
+ h.ctx.document.createElement=()=>({click(){}});
+ h.run('exportQuoteMonitor()');
+ assert.match(exported,/Barrier condition met \(not settlement\)/);
+ assert.match(exported,/R_75/);assert.doesNotMatch(exported,/profit\/loss|simulated profit/i);
+ assert.equal(ws.sent.some(x=>x.buy),false);
+}
