@@ -339,7 +339,47 @@ for(const problem of ['error','late']){
  h.ctx.URL={createObjectURL:()=> 'blob:test',revokeObjectURL(){}};
  h.ctx.document.createElement=()=>({click(){}});
  h.run('exportQuoteMonitor()');
- assert.match(exported,/Barrier condition met \(not settlement\)/);
+ assert.match(exported,/Condition met \(not settlement\)/);
  assert.match(exported,/R_75/);assert.doesNotMatch(exported,/profit\/loss|simulated profit/i);
  assert.equal(ws.sent.some(x=>x.buy),false);
 }
+// Even/Odd monitoring requests parity quotes without a barrier and evaluates only
+// the fifth subsequent browser-observed tick, never a purchased contract.
+for(const kind of ['new','legacy']) for(const parity of ['even','odd']){
+ const {h,ws}=monitorHarness(kind);h.run('stopQuoteMonitor("switch")');
+ h.el('autoStrategy').value='even_odd';h.el('autoQuoteSearch').checked=false;
+ h.run(`S.ticks.R_75=Array(50).fill(${parity==='even'?'100.02':'100.01'}); S.tickCounts.R_75=100; startQuoteMonitor(); monitorObservedTick('R_75',100.02)`);
+ const q=ws.sent.filter(x=>x.proposal).at(-1);
+ const expected=parity==='even'?'DIGITEVEN':'DIGITODD';
+ assert.equal(q.contract_type,expected,`${kind} ${parity}`);
+ assert.equal(Object.hasOwn(q,'barrier'),false,'parity proposals must omit barrier');
+ assert.equal(q.underlying_symbol,'R_75');assert.equal(q.duration,5);
+ ws.message({req_id:q.req_id,proposal:{id:'parity-quote',ask_price:1,payout:1.9}});
+ assert.equal(h.run('S.monitor.observation.barrier'),null);
+ // Changing the UI while running must not change the captured strategy or outcome.
+ h.el('autoStrategy').value='over_under';
+ for(let i=0;i<5;i++)h.run(`receiveDerivTick({symbol:'R_75',quote:${parity==='even'?'100.04':'100.03'},pip_size:2,epoch:${i+2}},S.ws)`);
+ assert.equal(h.run('S.monitor.records.length'),1);assert.equal(h.run('S.monitor.records[0].matched'),true);
+ assert.equal(h.run('S.monitor.records[0].type'),expected);assert.equal(h.run('S.monitor.records[0].barrier'),null);
+ assert.equal(ws.sent.some(x=>x.buy),false);
+}
+// Opposite parity must not be counted as a match, and a score filter must be respected.
+{
+ const {h,ws}=monitorHarness();h.run('stopQuoteMonitor("switch")'); h.el('autoStrategy').value='even_odd';
+ h.run("S.ticks.R_75=Array(50).fill(100.02); S.tickCounts.R_75=100; startQuoteMonitor(); monitorObservedTick('R_75',100.02)");
+ const q=ws.sent.filter(x=>x.proposal).at(-1);ws.message({req_id:q.req_id,proposal:{id:'even',ask_price:1,payout:1.9}});
+ for(let i=0;i<5;i++)h.run(`receiveDerivTick({symbol:'R_75',quote:100.03,pip_size:2,epoch:${i+2}},S.ws)`);
+ assert.equal(h.run('S.monitor.records[0].matched'),false);assert.equal(ws.sent.some(x=>x.buy),false);
+}
+{
+ const {h,ws}=monitorHarness();h.run('stopQuoteMonitor("switch")');h.el('autoStrategy').value='even_odd';h.el('autoConf').value='70';
+ h.run("S.ticks.R_75=Array.from({length:50},(_,i)=>100+(i%2)/100); S.tickCounts.R_75=100; startQuoteMonitor(); monitorObservedTick('R_75',100.02)");
+ assert.equal(ws.sent.filter(x=>x.proposal).length,1,'parity below score filter must not request a new quote');
+ assert.equal(h.run('S.monitor.running'),true);
+}
+{
+ const {h,ws}=monitorHarness();h.run('stopQuoteMonitor("switch")');h.el('autoStrategy').value='even_odd';h.el('autoQuoteSearch').checked=true;
+ const before=ws.sent.length;h.run('startQuoteMonitor()');
+ assert.equal(h.run('S.monitor.running'),false);assert.match(h.el('toast').textContent,/Turn off Over\/Under quote search/);assert.equal(ws.sent.length,before);
+}
+console.log('Even/Odd read-only monitoring checks passed');
