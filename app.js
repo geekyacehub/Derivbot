@@ -1385,12 +1385,12 @@ function renderQuoteMonitor(){
   const m=S.monitor, badge=$('monitorBadge'), status=$('monitorStatus'), summary=$('monitorSummary'), list=$('monitorRows');
   if(badge) badge.textContent=m.running?'MONITORING':'STOPPED';
   if(status) status.textContent=m.status;
-  if(summary){const n=m.records.length, hits=m.records.filter(r=>r.matched).length; summary.textContent=n?`${n} browser-observed outcomes; ${hits} matched the barrier condition. Not contract results, P/L, or a forecast.`:'No observations.';}
+  if(summary){const n=m.records.length, hits=m.records.filter(r=>r.matched).length; summary.textContent=n?`${n} browser-observed outcomes; ${hits} matched the contract condition. Not contract results, P/L, or a forecast.`:'No observations.';}
   if(!list) return;
   list.textContent='';
   for(const r of [...m.records].reverse()){
     const row=document.createElement('div');
-    row.textContent=`${new Date(r.quoteTime).toLocaleTimeString()} · ${r.symbol} ${r.type} ${r.barrier} · historical score ${r.score.toFixed(1)}% · quote ${r.currency} ${fmt(r.ask)} / payout ${fmt(r.payout)} · fifth observed digit ${r.digit} · ${r.matched?'condition met':'condition not met'} (not a trade)`;
+    row.textContent=`${new Date(r.quoteTime).toLocaleTimeString()} · ${r.symbol} ${r.type}${r.barrier===null?'':' '+r.barrier} · historical score ${r.score.toFixed(1)}% · quote ${r.currency} ${fmt(r.ask)} / payout ${fmt(r.payout)} · fifth observed digit ${r.digit} · ${r.matched?'condition met':'condition not met'} (not a trade)`;
     list.appendChild(row);
   }
 }
@@ -1403,12 +1403,14 @@ function startQuoteMonitor(){
   if(m.running) return toast('Monitor is already running.');
   if(!S.connected || S.feed!=='deriv' || !S.ws || S.ws.readyState!==1 || !S.accountId) return toast('Connect to Deriv before monitoring.');
   if(S.auto.running || S.manualOrder || S.uncertainOrder || readDemoAutoStart() || (S.accountContracts||[]).some(c=>c.accountId===S.accountId && c.status==='OPEN')) return toast('Stop the bot, cancel auto-start and resolve local orders before monitoring.');
-  if($('autoStrategy').value!=='over_under') return toast('Read-only monitoring currently supports Over/Under Sniper only.');
+  const strategy=$('autoStrategy').value;
+  if(!['over_under','even_odd'].includes(strategy)) return toast('Read-only monitoring supports Over/Under Sniper and Even/Odd Hunter.');
+  if(strategy==='even_odd' && $('autoQuoteSearch').checked) return toast('Turn off Over/Under quote search to monitor Even/Odd Hunter.');
   const sym=$('autoSymbol').value, stake=Number($('autoStake').value), minProfit=Number($('autoMinProfit').value), conf=Number($('autoConf').value), search=!!$('autoQuoteSearch').checked;
   if(!Array.isArray(S.activeMarkets) || !S.activeMarkets.includes(sym) || !Number.isFinite(stake) || stake<=0 || !Number.isFinite(minProfit) || minProfit<0 || !Number.isFinite(conf) || conf<0 || conf>100 || (search && minProfit<=0)) return toast('Check market, stake, minimum profit and score. Quote search requires a positive minimum profit.');
   if(m.records.length) return toast('Export or clear the previous observations before starting a new monitoring session.');
   if(!subscribeLiveSymbol(sym)) return toast('Could not subscribe to the selected market.');
-  Object.assign(m,{running:true,sessionId:m.sessionId+1,ws:S.ws,accountId:S.accountId,currency:S.currency,symbol:sym,stake,minProfit,conf,search,pending:null,observation:null,lastTick:-1,status:'Monitoring: waiting for at least 50 verified ticks. No orders will be placed.'});
+  Object.assign(m,{running:true,sessionId:m.sessionId+1,ws:S.ws,accountId:S.accountId,currency:S.currency,symbol:sym,strategy,stake,minProfit,conf,search,pending:null,observation:null,lastTick:-1,status:'Monitoring: waiting for at least 50 verified ticks. No orders will be placed.'});
   renderQuoteMonitor();
 }
 function clearQuoteMonitor(){
@@ -1421,9 +1423,9 @@ function requestQuoteMonitorCandidate(candidate,remaining,scanStarted){
   if(Date.now()-scanStarted>10000 || !S.tickTimes[m.symbol] || Date.now()-S.tickTimes[m.symbol]>10000 || S.precisionKnown[m.symbol]===undefined || !S.activeMarkets?.includes(m.symbol)) return stopQuoteMonitor('Market data or quote search became stale; monitoring stopped.');
   const req=++S.orderSeq;
   m.pending={req,sessionId:m.sessionId,candidate,remaining,scanStarted,requestedAt:Date.now()};
-  try{ws.send(JSON.stringify({proposal:1,amount:m.stake,basis:'stake',contract_type:candidate.type,currency:m.currency,duration:5,duration_unit:'t',underlying_symbol:m.symbol,barrier:String(candidate.barrier),req_id:req}));}
+  try{ws.send(JSON.stringify({proposal:1,amount:m.stake,basis:'stake',contract_type:candidate.type,currency:m.currency,duration:5,duration_unit:'t',underlying_symbol:m.symbol,...(['DIGITOVER','DIGITUNDER'].includes(candidate.type)?{barrier:String(candidate.barrier)}:{}),req_id:req}));}
   catch(e){return stopQuoteMonitor('Could not request a quote; monitoring stopped.');}
-  m.status=`Requesting read-only quote: ${candidate.type} ${candidate.barrier}.`; renderQuoteMonitor();
+  m.status=`Requesting read-only quote: ${candidate.type}${['DIGITOVER','DIGITUNDER'].includes(candidate.type)?' '+candidate.barrier:''}.`; renderQuoteMonitor();
   const sid=m.sessionId;
   setTimeout(()=>{if(m.running && m.sessionId===sid && m.pending?.req===req) stopQuoteMonitor('Quote request timed out; monitoring stopped.');},15000);
 }
@@ -1441,7 +1443,7 @@ function handleQuoteMonitorMessage(d,ws){
     stopQuoteMonitor('No checked quote met the minimum profit; no order was placed.'); return true;
   }
   m.pending=null;
-  m.observation={symbol:m.symbol,type:pending.candidate.type,barrier:pending.candidate.barrier,score:pending.candidate.win,ask,payout,currency:m.currency,quoteTime:Date.now(),precision:S.precisionKnown[m.symbol],ticks:0};
+  m.observation={symbol:m.symbol,type:pending.candidate.type,barrier:['DIGITOVER','DIGITUNDER'].includes(pending.candidate.type)?pending.candidate.barrier:null,score:pending.candidate.win,ask,payout,currency:m.currency,quoteTime:Date.now(),precision:S.precisionKnown[m.symbol],ticks:0};
   m.status='Quote received; observing the next five ticks. No contract was bought.'; renderQuoteMonitor();
   const sid=m.sessionId, observation=m.observation;
   setTimeout(()=>{if(m.running && m.sessionId===sid && m.observation===observation) stopQuoteMonitor('Tick observation timed out; no result recorded.');},30000);
@@ -1455,7 +1457,7 @@ function monitorObservedTick(sym,price){
     if(S.precisionKnown[sym]!==o.precision) return stopQuoteMonitor('Market precision changed; no result recorded.');
     o.ticks++;
     if(o.ticks===5){
-      const digit=lastDigit(price,sym), matched=o.type==='DIGITOVER'?digit>o.barrier:digit<o.barrier;
+      const digit=lastDigit(price,sym), matched=o.type==='DIGITOVER'?digit>o.barrier:o.type==='DIGITUNDER'?digit<o.barrier:o.type==='DIGITEVEN'?digit%2===0:digit%2===1;
       m.records.push({quoteTime:o.quoteTime,observedTime:Date.now(),symbol:o.symbol,type:o.type,barrier:o.barrier,score:o.score,ask:o.ask,payout:o.payout,currency:o.currency,exitPrice:price,digit,matched});
       m.observation=null; m.lastTick=S.tickCounts[sym]; m.status='Observation recorded; waiting for the next tick.'; renderQuoteMonitor();
       if(m.records.length>=100) stopQuoteMonitor('Reached 100 observations. Export or clear before continuing.');
@@ -1464,15 +1466,15 @@ function monitorObservedTick(sym,price){
   }
   if(m.pending || S.auto.running || S.manualOrder || S.uncertainOrder || readDemoAutoStart() || S.precisionKnown[sym]===undefined || (S.ticks[sym]||[]).length<50 || S.tickCounts[sym]===m.lastTick) return;
   m.lastTick=S.tickCounts[sym];
-  let candidates=overUnderQuoteCandidates(sym,S.ticks[sym],m.conf);
-  if(!m.search){const d=autoDecision(sym,'over_under',S.ticks[sym]); candidates=d && d.win>=m.conf?[d]:[];}
+  let candidates=m.strategy==='over_under' && m.search?overUnderQuoteCandidates(sym,S.ticks[sym],m.conf):[];
+  if(!m.search){const d=autoDecision(sym,m.strategy,S.ticks[sym]); candidates=d && d.win>=m.conf?[d]:[];}
   if(!candidates.length){m.status='Waiting for a signal meeting the score filter; no orders will be placed.'; renderQuoteMonitor(); return;}
   const [first,...rest]=candidates;
   requestQuoteMonitorCandidate(first,rest,Date.now());
 }
 function exportQuoteMonitor(){
   if(!S.monitor.records.length) return toast('No observations to export.');
-  const rows=[['Quote time UTC','Observed time UTC','Symbol','Contract type','Barrier','Historical score percent','Currency','Quoted ask','Quoted payout','Fifth observed price','Fifth observed digit','Barrier condition met (not settlement)'],...S.monitor.records.map(r=>[new Date(r.quoteTime).toISOString(),new Date(r.observedTime).toISOString(),r.symbol,r.type,r.barrier,r.score,r.currency,r.ask,r.payout,r.exitPrice,r.digit,r.matched?'yes':'no'])];
+  const rows=[['Quote time UTC','Observed time UTC','Symbol','Contract type','Barrier','Historical score percent','Currency','Quoted ask','Quoted payout','Fifth observed price','Fifth observed digit','Condition met (not settlement)'],...S.monitor.records.map(r=>[new Date(r.quoteTime).toISOString(),new Date(r.observedTime).toISOString(),r.symbol,r.type,r.barrier,r.score,r.currency,r.ask,r.payout,r.exitPrice,r.digit,r.matched?'yes':'no'])];
   const csv=rows.map(row=>row.map(csvCell).join(',')).join('\r\n'), a=document.createElement('a');
   const url=URL.createObjectURL(new Blob([csv],{type:'text/csv'})); a.href=url; a.download='derivbot-observations.csv'; a.click(); setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
