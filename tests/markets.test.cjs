@@ -221,7 +221,7 @@ function searchHarness(){
  }
  assert.equal(ws.sent.filter(x=>x.proposal).length,18,'bounded search');
  assert.equal(ws.sent.filter(x=>x.buy).length,0); assert.equal(h.run('S.auto.running'),false);
- assert.match(h.el('autoLog').innerHTML,/Quote skipped: potential profit/,'final rejection must be visible');
+ assert.match(h.el('autoLog').innerHTML,/Quote skipped: approximate potential profit/,'final rejection must be visible');
 }
 // A candidate beyond the previous six-quote limit can qualify.
 {
@@ -499,4 +499,33 @@ for(const kind of ['portfolio','statement']){
  assert.match(h.el(kind==='portfolio'?'openContracts':'accountStatement').textContent,/unclassified broker error/);
  assert.doesNotMatch(h.el(kind==='portfolio'?'openContracts':'accountStatement').textContent,/secret-token/);
  assert.equal(h.run(kind==='portfolio'?'S.accountPortfolio':'S.accountStatement'),null);
+}
+// Small account-currency amounts must not be displayed as zero or pass fixed-cent tolerances.
+{
+ const h=harness();
+ assert.equal(h.run('fmtAccountAmount(0.00000001)'),'0.00000001');
+ assert.equal(h.run('fmtAccountAmount(-0.00000001)'),'-0.00000001');
+ assert.equal(h.run('fmtAccountAmount(1.9)'),'1.90');
+ assert.equal(h.run('fmtAccountAmount(null)'),'—');
+ h.run("openNewDerivWS('wss://api.derivws.com/ws?otp=demo',{account_id:'VRTC1',account_type:'demo',currency:'BTC',balance:1})");
+ const ws=h.sockets[0];ws.open(); const discovery=ws.sent.find(x=>x.active_symbols);
+ ws.message({req_id:discovery.req_id,active_symbols:[{underlying_symbol:'R_75'}]});
+ h.el('stake').value='0.00000001'; let confirmation='';h.ctx.window.confirm=text=>{confirmation=text;return false};
+ h.run('buyContract()');const q=ws.sent.filter(x=>x.proposal).at(-1);
+ ws.message({req_id:q.req_id,proposal:{id:'small',ask_price:0.00000001,payout:0.000000019}});
+ assert.match(confirmation,/Cost: BTC 0\.00000001; payout: BTC 0\.000000019/);
+ assert.match(h.el('proposalBox').textContent,/Ask: BTC 0\.00000001/);
+ assert.equal(ws.sent.some(x=>x.buy),false);
+ h.run("var tinySnapshot={accountId:'VRTC1',currency:'BTC',transactions:[{contractId:'1',action:'buy',amount:-1e-8,time:10,transactionId:'10'},{contractId:'1',action:'sell',amount:0,time:11,transactionId:'11'}]}; var tinyLocal=[{id:'1',accountId:'VRTC1',status:'SETTLED',currency:'BTC',stake:1e-8,profit:0}]");
+ assert.match(h.run('compareStatementPage(tinySnapshot,tinyLocal)[0].status'),/DIFFERENCE/,'small loss must not match zero profit');
+}
+{
+ const h=harness();h.run("openNewDerivWS('wss://api.derivws.com/ws?otp=demo',{account_id:'VRTC1',account_type:'demo',currency:'BTC',balance:1})");
+ const ws=h.sockets[0];ws.open();const discovery=ws.sent.find(x=>x.active_symbols);ws.message({req_id:discovery.req_id,active_symbols:[{underlying_symbol:'R_75'}]});
+ for(const [id,value] of Object.entries({autoStake:'0.00000001',autoMaxTrades:'1',autoTP:'0.001',autoSL:'0.001',autoConf:'0',autoMinProfit:'0.000000005',autoRecovery:'none',autoStrategy:'even_odd',autoSymbol:'R_75'}))h.el(id).value=value;
+ h.run("S.ticks.R_75=Array.from({length:100},(_,i)=>100+i%10/100); S.tickCounts.R_75=100; S.tickTimes.R_75=Date.now(); S.precisionKnown.R_75=2; startAutoTrader(); autoTick()");
+ const q=ws.sent.find(x=>x.proposal); assert.ok(q);
+ ws.message({req_id:q.req_id,proposal:{id:'tiny-profit',ask_price:1e-8,payout:1.1e-8}});
+ assert.equal(ws.sent.some(x=>x.buy),false,'small below-minimum profit cannot pass a fixed 1e-9 allowance');
+ assert.equal(h.run('S.auto.running'),false);
 }
