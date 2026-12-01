@@ -509,10 +509,12 @@ function compareStatementPage(snapshot,records){
   }
   const results=[];
   for(const [id,rows] of grouped){
-    const local=records.find(r=>r.accountId===snapshot.accountId && String(r.id)===id);
-    if(!local){results.push({id,status:'not tracked locally'}); continue;}
+    const locals=records.filter(r=>r.accountId===snapshot.accountId && String(r.id)===id);
+    if(!locals.length){results.push({id,status:'not tracked locally'}); continue;}
+    if(locals.length!==1){results.push({id,status:'duplicate local records need review'}); continue;}
+    const local=locals[0];
     const buys=rows.filter(r=>r.action==='buy'), sells=rows.filter(r=>r.action==='sell');
-    if(buys.length!==1 || sells.length!==1 || !buys[0].transactionId || !sells[0].transactionId || buys[0].transactionId===sells[0].transactionId || transactionCounts.get(buys[0].transactionId)!==1 || transactionCounts.get(sells[0].transactionId)!==1 || buys[0].amount===null || buys[0].amount>=0 || sells[0].amount===null || sells[0].amount<0 || buys[0].time===null || sells[0].time===null || sells[0].time<buys[0].time){results.push({id,status:'incomplete or ambiguous page'});continue;}
+    if(buys.length!==1 || sells.length!==1 || !buys[0].transactionId || !sells[0].transactionId || buys[0].transactionId===sells[0].transactionId || transactionCounts.get(buys[0].transactionId)!==1 || transactionCounts.get(sells[0].transactionId)!==1 || buys[0].amount===null || buys[0].amount>=0 || sells[0].amount===null || sells[0].amount<0 || buys[0].time===null || sells[0].time===null || sells[0].time<buys[0].time || sells[0].referenceInvalid || (sells[0].referenceId && sells[0].referenceId!==buys[0].transactionId)){results.push({id,status:'incomplete or ambiguous page'});continue;}
     if(local.status!=='SETTLED' || !Number.isFinite(local.stake) || !Number.isFinite(local.profit) || local.currency!==snapshot.currency){results.push({id,status:'local status or currency needs review'});continue;}
     const statementProfit=buys[0].amount+sells[0].amount;
     const same=Math.abs(-buys[0].amount-local.stake)<1e-7 && Math.abs(statementProfit-local.profit)<1e-7;
@@ -567,7 +569,7 @@ function handleStatementMessage(d,ws){
   S.statementRequest=null;
   const rows=d.statement && d.statement.transactions;
   if(d.error || !Array.isArray(rows) || rows.length>100 || rows.some(t=>!t || typeof t!=='object' || Array.isArray(t))){S.accountStatement=null; S.statementStatus='unavailable'; renderStatement(); logConn('Could not read account statement; check Deriv.'); return true;}
-  const transactions=rows.map(t=>({action:typeof t.action_type==='string'?t.action_type.slice(0,40):'unknown',amount:typeof t.amount==='number' && Number.isFinite(t.amount)?t.amount:null,time:Number.isSafeInteger(t.transaction_time) && t.transaction_time>=0 && t.transaction_time<=9999999999?t.transaction_time:null,contractId:safeContractId(t.contract_id)?String(t.contract_id):'',transactionId:safeContractId(t.transaction_id)?String(t.transaction_id):''}));
+  const transactions=rows.map(t=>({action:typeof t.action_type==='string'?t.action_type.slice(0,40):'unknown',amount:typeof t.amount==='number' && Number.isFinite(t.amount)?t.amount:null,time:Number.isSafeInteger(t.transaction_time) && t.transaction_time>=0 && t.transaction_time<=9999999999?t.transaction_time:null,contractId:safeContractId(t.contract_id)?String(t.contract_id):'',transactionId:safeContractId(t.transaction_id)?String(t.transaction_id):'',referenceId:safeContractId(t.reference_id)?String(t.reference_id):'',referenceInvalid:t.reference_id!=null && !safeContractId(t.reference_id)}));
   S.accountStatement={accountId:pending.accountId,currency:pending.currency,receivedAt:Date.now(),offset:pending.offset,dateTo:pending.dateTo,transactions}; S.statementStatus='loaded'; renderStatement(); return true;
 }
 function updateConnUI(){
