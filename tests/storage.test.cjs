@@ -38,6 +38,7 @@ console.log('Corrupt and unavailable storage recovery checks passed');
 // Production policy: no synthetic orders, bot runs, or hypothetical replays;
 // account quote requests remain available.
 t=setup({});
+t.get('contractType').value='DIGITEVEN';
 t.run("S.connected=false; buyContract(); startAutoTrader(); runBacktest()");
 assert.equal(t.run('S.openContracts.length'),0);
 assert.equal(t.run('S.auto.running'),false);
