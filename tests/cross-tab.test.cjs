@@ -2,7 +2,15 @@
 // Web Locks and broker transports are mocked. This does not test other devices.
 const assert=require('node:assert/strict'),vm=require('node:vm'),fs=require('node:fs');
 const source=fs.readFileSync('app.js','utf8');
-function locks(){let busy=false;return {request(name,options,callback){assert.equal(name,'dbx-account-buy-v1');assert.equal(options.ifAvailable,true);if(busy)return Promise.resolve(callback(null));busy=true;let result;try{result=callback({name})}catch(e){busy=false;return Promise.reject(e)}return Promise.resolve(result).finally(()=>{busy=false})}}}
+function locks(){
+ let busy=false; const queue=[];
+ function start(callback,resolve,reject){
+  busy=true;let result;try{result=callback({name:'dbx-account-buy-v1'})}catch(e){busy=false;reject(e);drain();return}
+  Promise.resolve(result).then(resolve,reject).finally(()=>{busy=false;drain()});
+ }
+ function drain(){if(!busy && queue.length){const {callback,resolve,reject}=queue.shift();start(callback,resolve,reject)}}
+ return {request(name,options,callback){assert.equal(name,'dbx-account-buy-v1');if(busy && options.ifAvailable)return Promise.resolve(callback(null));return new Promise((resolve,reject)=>{if(busy)queue.push({callback,resolve,reject});else start(callback,resolve,reject)})}};
+}
 function harness(shared,lockManager){
  const elements=new Map(),sent=[];const el=id=>{if(!elements.has(id))elements.set(id,{value:'',textContent:'',innerHTML:'',checked:false,style:{},children:[],classList:{add(){},remove(){},toggle(){}},appendChild(n){this.children.push(n)}});return elements.get(id)};
  const store={getItem:k=>shared.get(k)??null,setItem:(k,v)=>shared.set(k,String(v)),removeItem:k=>shared.delete(k)};
@@ -52,6 +60,56 @@ function harness(shared,lockManager){
   const shared=new Map(),a=harness(shared,undefined);a.quote('fallback');
   assert.equal(a.sent.filter(x=>x.buy).length,1,'account trading remains available when Web Locks is unsupported');
   a.run('renderAccountTracking()');assert.match(a.el('orderCoordination').textContent,/unavailable/);
+ }
+ {
+  // Settlement in one tab waits for another tab's in-flight buy and merges its new record.
+  const shared=new Map(),manager=locks(),a=harness(shared,manager),b=harness(shared,manager);
+  a.quote('first');a.run("handleManualOrderMessage({req_id:S.manualOrder.req,buy:{contract_id:123}},socket)");await new Promise(setImmediate);
+  b.ctx.records=JSON.parse(shared.get('dbx_account_contracts'));b.run('S.accountContracts=records');
+  a.quote('second');assert.ok(JSON.parse(shared.get('dbx_uncertain_order')));
+  b.run("handleAccountContractMessage({proposal_open_contract:{contract_id:123,is_sold:1,profit:0.9}},socket,true)");
+  assert.match(b.run('S.recoveryStatus'),/Waiting/);assert.equal(b.run('S.accountContracts[0].status'),'OPEN');
+  a.run("handleManualOrderMessage({req_id:S.manualOrder.req,buy:{contract_id:456}},socket)");await new Promise(setImmediate);
+  const all=JSON.parse(shared.get('dbx_account_contracts'));
+  assert.equal(all.length,2,'settlement must not discard a newly purchased contract');
+  assert.equal(all.find(c=>c.id==='123').status,'SETTLED');assert.equal(all.find(c=>c.id==='456').status,'OPEN');
+  assert.match(b.run('S.recoveryStatus'),/updated/);
+ }
+ {
+  const shared=new Map(),manager=locks(),a=harness(shared,manager),b=harness(shared,manager);
+  a.quote('first');a.run("handleManualOrderMessage({req_id:S.manualOrder.req,buy:{contract_id:123}},socket)");await new Promise(setImmediate);
+  b.ctx.records=JSON.parse(shared.get('dbx_account_contracts'));b.run('S.accountContracts=records');
+  a.quote('second');b.run("handleAccountContractMessage({proposal_open_contract:{contract_id:123,is_sold:1,profit:0.9}},socket,true); S.accountId='VRTC2'");
+  a.run("handleManualOrderMessage({req_id:S.manualOrder.req,buy:{contract_id:456}},socket)");await new Promise(setImmediate);
+  assert.equal(JSON.parse(shared.get('dbx_account_contracts')).find(c=>c.id==='123').status,'OPEN','account switch cancels a queued settlement write');
+ }
+ {
+  const shared=new Map(),manager=locks(),a=harness(shared,manager),b=harness(shared,manager);
+  a.quote('first');a.run("handleManualOrderMessage({req_id:S.manualOrder.req,buy:{contract_id:123}},socket)");await new Promise(setImmediate);
+  b.ctx.records=JSON.parse(shared.get('dbx_account_contracts'));b.run('S.accountContracts=records');
+  a.run("handleAccountContractMessage({proposal_open_contract:{contract_id:123,is_sold:1,profit:0.9}},socket)");await new Promise(setImmediate);
+  b.run("handleAccountContractMessage({proposal_open_contract:{contract_id:123,is_sold:1,profit:-1}},socket,true)");await new Promise(setImmediate);
+  assert.equal(JSON.parse(shared.get('dbx_account_contracts'))[0].profit,0.9,'conflicting settlement must not overwrite');
+  assert.equal(b.run('S.accountContracts[0].status'),'OPEN');assert.match(b.run('S.recoveryStatus'),/Conflicting/);
+ }
+ {
+  const shared=new Map(),manager=locks(),a=harness(shared,manager),b=harness(shared,manager);
+  a.quote('first');a.run("handleManualOrderMessage({req_id:S.manualOrder.req,buy:{contract_id:123}},socket)");await new Promise(setImmediate);
+  const records=JSON.parse(shared.get('dbx_account_contracts'));records[0].botSessionId='session';shared.set('dbx_account_contracts',JSON.stringify(records));a.ctx.records=records;b.ctx.records=JSON.parse(JSON.stringify(records));
+  a.run('S.accountContracts=records');b.run("S.accountContracts=records; S.auto.sessionId='session'; S.auto.accountId='VRTC1'; S.auto.recovery='none'; S.auto.recoveryState={}; S.auto.stake=1; S.auto.pnl=0; S.auto.wins=0; S.auto.losses=0; S.auto.log=[]");
+  a.run("handleAccountContractMessage({proposal_open_contract:{contract_id:123,is_sold:1,profit:0.9}},socket)");await new Promise(setImmediate);
+  b.run("handleAccountContractMessage({proposal_open_contract:{contract_id:123,is_sold:1,profit:0.9}},socket); handleAccountContractMessage({proposal_open_contract:{contract_id:123,is_sold:1,profit:0.9}},socket)");await new Promise(setImmediate);
+  assert.equal(b.run('S.auto.wins'),1,'a settlement recorded in another tab counts only once in its owning session');
+ }
+ {
+  const shared=new Map(),manager=locks(),a=harness(shared,manager),b=harness(shared,manager);
+  a.quote('first');a.run("handleManualOrderMessage({req_id:S.manualOrder.req,buy:{contract_id:123}},socket)");await new Promise(setImmediate);
+  b.ctx.records=JSON.parse(shared.get('dbx_account_contracts'));b.run('S.accountContracts=records');a.quote('second');
+  let timeout;b.ctx.setTimeout=(fn,ms)=>{if(ms===15000)timeout=fn};
+  b.run("handleAccountContractMessage({proposal_open_contract:{contract_id:123,is_sold:1,profit:0.9}},socket,true)");timeout();
+  assert.match(b.run('S.recoveryStatus'),/timed out/);
+  a.run("handleManualOrderMessage({req_id:S.manualOrder.req,buy:{contract_id:456}},socket)");await new Promise(setImmediate);
+  assert.equal(JSON.parse(shared.get('dbx_account_contracts')).find(c=>c.id==='123').status,'OPEN','timed-out queued response cannot apply later');
  }
  console.log('Same-origin cross-tab order coordination checks passed');
 })().catch(err=>{console.error(err);process.exitCode=1});

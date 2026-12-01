@@ -884,7 +884,7 @@ function renderAccountTracking(){
     status.textContent=uncertain?(S.uncertainOrder.trackingDamaged?'ACCOUNT TRACKING UNAVAILABLE OR DAMAGED — verify account history and open contracts in Deriv before acknowledging.':'BUY STATUS UNKNOWN — verify account history in Deriv before acknowledging.'):(S.manualOrder?'Account order in progress.':'No uncertain account order.');
   }
   if($('recoveryStatus')) $('recoveryStatus').textContent=S.recoveryStatus;
-  if($('orderCoordination')) $('orderCoordination').textContent=hasBuyLock()?'Same-origin tabs can coordinate purchase submission. Other devices and older app versions are not covered.':'Cross-tab purchase coordination unavailable in this browser. Avoid other tabs; other devices are not covered.';
+  if($('orderCoordination')) $('orderCoordination').textContent=hasBuyLock()?'Same-origin tabs can coordinate purchase submissions and settlement writes. Other devices and older app versions are not covered.':'Cross-tab order and settlement coordination unavailable in this browser. Avoid other tabs; other devices are not covered.';
   if($('ackOrderBtn')) $('ackOrderBtn').style.display=S.uncertainOrder?'':'none';
   const list=$('accountContracts'); if(!list) return;
   const records=Array.isArray(S.accountContracts)?S.accountContracts:[];
@@ -982,10 +982,7 @@ function handleRecoveryMessage(d,ws){
   if(!record || record.status!=='OPEN'){renderAccountTracking(); return true;}
   if(poc.is_sold===1 || poc.is_sold===true){
     if(poc.profit==null || (typeof poc.profit!=='number' && (typeof poc.profit!=='string' || !poc.profit.trim())) || !Number.isFinite(Number(poc.profit))){S.recoveryStatus='Settlement profit missing or invalid; verify in Deriv.'; renderAccountTracking(); return true;}
-    handleAccountContractMessage(d,ws);
-    const current=(S.accountContracts||[]).find(c=>c.accountId===pending.accountId && String(c.id)===pending.id);
-    if(current && current.status==='SETTLED') S.recoveryStatus='Tracked settlement updated from Deriv; verify complete history in Deriv.';
-    else S.recoveryStatus='Could not save settlement; verify in Deriv and retry.';
+    handleAccountContractMessage(d,ws,true);
   }else if(poc.is_sold===0 || poc.is_sold===false){S.recoveryStatus='Tracked contract reported open; verify complete account history in Deriv.';}
   else S.recoveryStatus='Contract status missing or invalid; verify in Deriv.';
   renderAccountTracking(); return true;
@@ -997,25 +994,54 @@ function resumeAccountTracking(ws){
   renderAccountTracking();
   refreshTrackedContracts(false);
 }
-function handleAccountContractMessage(d,ws){
+// Apply a sold response only to the matching account and known locally open record.
+// With Web Locks, settlement writes share the buy lock and merge from persisted state.
+function handleAccountContractMessage(d,ws,fromRecovery=false){
   if(ws!==S.ws || !d.proposal_open_contract || !Array.isArray(S.accountContracts)) return;
-  const poc=d.proposal_open_contract, id=String(poc.contract_id||'');
-  const record=S.accountContracts.find(c=>c.accountId===S.accountId && String(c.id)===id);
-  if(!record || record.status!=='OPEN') return;
-  if(poc.is_sold!==1 && poc.is_sold!==true) return;
-  const profit=Number(poc.profit);
+  const poc=d.proposal_open_contract, id=String(poc.contract_id||''), accountId=S.accountId;
+  const record=S.accountContracts.find(c=>c.accountId===accountId && String(c.id)===id);
+  if(!record || record.status!=='OPEN' || (poc.is_sold!==1 && poc.is_sold!==true)) return;
+  const profit=Number(poc.profit), sub=d.subscription && d.subscription.id;
   if(poc.profit==null || (typeof poc.profit!=='number' && (typeof poc.profit!=='string' || !poc.profit.trim())) || !Number.isFinite(profit)){ logConn('Settlement for '+id+' has no valid profit; check Deriv.'); return; }
-  const updated={...record,status:'SETTLED',profit};
-  const records=S.accountContracts.map(c=>c===record?updated:c);
-  if(!saveAccountData('dbx_account_contracts',records)){ logConn('Could not save settlement; check Deriv for contract '+id+'.'); return; }
-  S.accountContracts=records; invalidatePortfolio(); renderAccountTracking();
-  if(record.botSessionId && record.botSessionId===S.auto.sessionId && record.accountId===S.auto.accountId){
-    if(profit===0){ S.auto.totalPayout=(S.auto.totalPayout||0)+record.stake; S.auto.breakEven=(S.auto.breakEven||0)+1; S.auto.lossStreak=0; S.auto.curStake=S.auto.stake; autoLog('Account contract settled at break-even; verify in Deriv.'); renderAutoStats(); }
-    else onAutoSettle({type:record.type,stake:record.stake,profit,win:profit>0});
-  }
-  toast('Account contract '+id+' settled; check Deriv for details.');
-  const sub=d.subscription && d.subscription.id;
-  if(sub){ try{ws.send(JSON.stringify({forget:sub}));}catch(e){} }
+  const report=(text)=>{ if(fromRecovery && ws===S.ws && S.accountId===accountId){S.recoveryStatus=text; renderAccountTracking();} };
+  const apply=()=>{
+    if(ws!==S.ws || !S.connected || S.accountId!==accountId) return;
+    const local=(S.accountContracts||[]).find(c=>c.accountId===accountId && String(c.id)===id);
+    if(!local || local.status!=='OPEN') return;
+    let records=S.accountContracts, authoritative=local;
+    if(hasBuyLock()){
+      const shared=readAccountState();
+      if(shared.order?.trackingDamaged){logConn('Local tracking unavailable; check Deriv for contract '+id+'.'); report('Local tracking unavailable; verify in Deriv.'); return;}
+      records=shared.contracts; authoritative=records.find(c=>c.accountId===accountId && String(c.id)===id);
+      if(!authoritative || authoritative.symbol!==local.symbol || authoritative.type!==local.type || authoritative.currency!==local.currency || authoritative.stake!==local.stake || authoritative.botSessionId!==local.botSessionId){logConn('Local contract records differ; check Deriv for contract '+id+'.'); report('Local contract records differ; verify in Deriv.'); return;}
+      if(authoritative.status==='SETTLED' && Math.abs(authoritative.profit-profit)>amountTolerance(authoritative.profit,profit)){logConn('Conflicting settlement profit; check Deriv for contract '+id+'.'); report('Conflicting settlement profit; verify in Deriv.'); return;}
+    }
+    if(authoritative.status==='OPEN'){
+      const updated={...authoritative,status:'SETTLED',profit};
+      records=records.map(c=>c===authoritative?updated:c);
+      if(!saveAccountData('dbx_account_contracts',records)){ logConn('Could not save settlement; check Deriv for contract '+id+'.'); report('Could not save settlement; verify in Deriv and retry.'); return; }
+    }
+    S.accountContracts=records; invalidatePortfolio(); renderAccountTracking();
+    // Only a locally open-to-settled transition updates this tab's bot session once.
+    if(local.botSessionId && local.botSessionId===S.auto.sessionId && local.accountId===S.auto.accountId){
+      if(profit===0){ S.auto.totalPayout=(S.auto.totalPayout||0)+local.stake; S.auto.breakEven=(S.auto.breakEven||0)+1; S.auto.lossStreak=0; S.auto.curStake=S.auto.stake; autoLog('Account contract settled at break-even; verify in Deriv.'); renderAutoStats(); }
+      else onAutoSettle({type:local.type,stake:local.stake,profit,win:profit>0});
+    }
+    report('Tracked settlement updated from Deriv; verify complete history in Deriv.');
+    toast('Account contract '+id+' settled; check Deriv for details.');
+    if(sub){ try{ws.send(JSON.stringify({forget:sub}));}catch(e){} }
+  };
+  if(!hasBuyLock()){ apply(); return; }
+  let pending=true;
+  const timer=setTimeout(()=>{if(pending){pending=false; logConn('Settlement coordination timed out; verify in Deriv and retry.'); report('Settlement coordination timed out; verify in Deriv and retry.');}},15000);
+  report('Waiting to update tracked settlement; verify in Deriv.');
+  try{
+    const request=navigator.locks.request('dbx-account-buy-v1',{mode:'exclusive'},()=>{
+      if(!pending) return; pending=false; clearTimeout(timer);
+      try{apply();}catch(e){logConn('Could not complete settlement update; verify in Deriv.'); report('Could not complete settlement update; verify in Deriv.');}
+    });
+    Promise.resolve(request).catch(()=>{if(pending){pending=false; clearTimeout(timer); logConn('Settlement coordination failed; verify in Deriv.'); report('Settlement coordination failed; verify in Deriv and retry.');}});
+  }catch(e){ if(pending){pending=false; clearTimeout(timer); logConn('Settlement coordination failed; verify in Deriv.'); report('Settlement coordination failed; verify in Deriv and retry.');} }
 }
 // Web Locks coordinate participating same-origin tabs through buy acknowledgement.
 // Other devices, older app versions and browsers without Web Locks remain uncoordinated.
