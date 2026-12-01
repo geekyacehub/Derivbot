@@ -442,7 +442,7 @@ for(const kind of ['new','legacy']){
  const req=ws.sent.filter(x=>x.statement===1).at(-1);
  ws.message({req_id:req.req_id,statement:{transactions:[
   {action_type:'buy',transaction_id:1,contract_id:123,amount:-1,transaction_time:100},
-  {action_type:'sell',transaction_id:2,contract_id:123,amount:1.63,transaction_time:110},
+  {action_type:'sell',transaction_id:2,reference_id:1,contract_id:123,amount:1.63,transaction_time:110},
   {action_type:'buy',transaction_id:3,contract_id:999,amount:-1,transaction_time:100}
  ]}});
  assert.match(h.el('accountStatement').children.map(x=>x.textContent).join(' '),/matches local stake and P\/L/);
@@ -460,6 +460,11 @@ for(const kind of ['new','legacy']){
   assert.equal(h.run('compareStatementPage(snapshot,local)[0].status'),'incomplete or ambiguous page',change);
   h.run('snapshot=JSON.parse(backup)');
  }
+ h.run("snapshot.transactions[1].referenceId='10'");assert.equal(h.run('compareStatementPage(snapshot,local)[0].status'),'matches local stake and P/L');
+ h.run("snapshot.transactions[1].referenceId='99'");assert.equal(h.run('compareStatementPage(snapshot,local)[0].status'),'incomplete or ambiguous page');
+ h.run("snapshot.transactions[1].referenceId=''; snapshot.transactions[1].referenceInvalid=true");assert.equal(h.run('compareStatementPage(snapshot,local)[0].status'),'incomplete or ambiguous page');
+ h.run("snapshot.transactions[1].referenceInvalid=false; local.push({...local[0]})");assert.match(h.run('compareStatementPage(snapshot,local)[0].status'),/duplicate local records/);
+ h.run('local.pop()');
  h.run("local[0].status='OPEN'");assert.match(h.run('compareStatementPage(snapshot,local)[0].status'),/needs review/);
 }
 console.log('Read-only statement page comparison checks passed');
@@ -468,4 +473,13 @@ console.log('Read-only statement page comparison checks passed');
  const h=harness();h.run("openNewDerivWS('wss://api.derivws.com/ws?otp=demo',{account_id:'VRTC1',account_type:'demo',currency:'USD',balance:1000})");const ws=h.sockets[0];ws.open();h.run('fetchStatement()');const req=ws.sent.filter(x=>x.statement===1).at(-1);
  h.run("S.currency='EUR'");ws.message({req_id:req.req_id,statement:{transactions:[]}});
  assert.equal(h.run('S.accountStatement'),null);
+}
+
+// Preserve and validate broker sell references when mapping response rows.
+{
+ const h=harness();h.run("openNewDerivWS('wss://api.derivws.com/ws?otp=demo',{account_id:'VRTC1',account_type:'demo',currency:'USD',balance:1000})");
+ const ws=h.sockets[0];ws.open();h.run("S.accountContracts=[{id:'123',accountId:'VRTC1',status:'SETTLED',currency:'USD',stake:1,profit:.63}]; fetchStatement()");
+ const req=ws.sent.filter(x=>x.statement===1).at(-1);
+ ws.message({req_id:req.req_id,statement:{transactions:[{action_type:'buy',transaction_id:1,contract_id:123,amount:-1,transaction_time:100},{action_type:'sell',transaction_id:2,reference_id:999,contract_id:123,amount:1.63,transaction_time:110}]}});
+ assert.match(h.el('accountStatement').children.map(x=>x.textContent).join(' '),/incomplete or ambiguous page/);
 }

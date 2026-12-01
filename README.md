@@ -164,3 +164,5 @@ The Auto-Trader page also offers a read-only monitor for Over/Under Sniper and E
 On reconnect, the app checks up to 25 locally tracked open contracts with correlated Deriv status requests; the trade screen can retry. A valid sold response can update that local record, but this is not complete history reconciliation and does not clear uncertain orders. Errors, timeouts, or missing data require verification in Deriv. Live reconnect recovery remains unverified.
 
 Recent transaction pages include a read-only comparison of complete, unique buy/sell pairs with locally tracked stake and P/L. Differences and missing pairs require checking Deriv; the comparison cannot reconcile transactions across pages or account-wide activity, and never clears uncertain orders.
+
+Statement cross-checks flag duplicate local contract records and reject conflicting or invalid sell references when supplied; an absent reference alone does not establish that a pair is linked. This remains a limited, read-only comparison.

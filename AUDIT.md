@@ -60,3 +60,5 @@ On authorization, the app now requests a request-correlated, read-only status sn
 
 ### Statement page cross-check
 Recent transaction pages now compare a single unique buy/sell pair on the same page with locally tracked stake and settlement profit for that account and currency. The UI distinguishes matches, differences, locally untracked IDs and incomplete or ambiguous pairs. It neither changes local records nor clears uncertainty; transaction pages can shift or split pairs, amounts may contain adjustments the simple comparison cannot represent, and full history/cross-device reconciliation remains unfinished. Account/currency changes invalidate display of old snapshots. Automated tests cover mismatches, duplicate IDs, missing pairs, unknown contracts and both connection paths. This comparison has not been verified live.
+
+Statement cross-checks flag duplicate local contract records and reject conflicting or invalid sell references when supplied; an absent reference alone does not establish that a pair is linked. This remains a limited, read-only comparison.
