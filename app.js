@@ -63,7 +63,7 @@ const S = {
   risk: readRisk(),
   simDaily:readLocalJSON('dbx_sim_daily',null),
   alerts:[], tickCount:0, startTime:Date.now(), equity:[10000],
-  lastProposal:null, manualOrder:null, orderSeq:10000, accountId:'',
+  lastProposal:null, manualOrder:null, orderSeq:10000, accountId:'', balanceReceivedAt:null, balanceRevision:0, balanceRequest:null, balanceSeen:new Set(), balanceStatus:'not requested', balanceDiagnostic:'',
   monitor:{running:false,sessionId:0,pending:null,observation:null,records:[],lastTick:-1,status:'Not monitoring.'},
   uncertainOrder:savedAccountState.order, accountContracts:savedAccountState.contracts, portfolioRequest:null, accountPortfolio:null, portfolioStatus:'not requested', portfolioDiagnostic:'', statementRequest:null, accountStatement:null, statementStatus:'not requested', statementDiagnostic:'', recoveryRequests:{}, recoverySeen:new Set(), recoveryStatus:'Not checked.', copyResults:{},
 };
@@ -415,7 +415,7 @@ function openNewDerivWS(wsUrl, acc){
     clearTimeout(_connTimer);
     if(!reconnectAccountMatches(acc.account_id||acc.loginid||acc.id,acc.currency,isVerifiedDemoAccount(acc))){ logConn('Reconnect account changed; reconnect manually.'); cancelReconnect(); ws.close(); return; }
     reconnectSucceeded(); activateLiveFeed(ws);
-    setConnecting(false); S.connected=true; S.balance=acc.balance==null?NaN:Number(acc.balance); S.currency=acc.currency||'USD';
+    setConnecting(false); S.connected=true; S.balance=parseAccountBalance(acc.balance); S.balanceReceivedAt=Number.isFinite(S.balance)?Date.now():null; S.currency=validAccountCurrency(acc.currency)?acc.currency:''; clearBalanceRequest();
     S.isDemo=isVerifiedDemoAccount(acc); S.accountId=String(acc.account_id||acc.loginid||acc.id||''); S.accountName=S.accountId||'Deriv';
     updateConnUI(); resumeAccountTracking(ws); saveTabConnection();
     logConn(`✅ Connected & Authorized! Balance: ${S.currency} ${fmtAccountAmount(S.balance)} (${S.isDemo?'Demo':'Real'})`);
@@ -431,14 +431,14 @@ function openNewDerivWS(wsUrl, acc){
     const statementHandled=handleStatementMessage(d,ws);
     const monitorHandled=handleQuoteMonitorMessage(d,ws);
     const recoveryHandled=handleRecoveryMessage(d,ws);
+    const balanceHandled=handleBalanceMessage(d,ws);
     if(d.tick) receiveDerivTick(d.tick,ws);
-    if(d.balance){ const newBal=Number(d.balance.balance); if(Number.isFinite(newBal)){ S.balance=newBal; updateConnUI(); } }
     handleManualOrderMessage(d, ws);
     if(!recoveryHandled) handleAccountContractMessage(d,ws);
     // Account settlement is not yet reconciled into simulator statistics.
-    if(d.error && !marketHandled && !portfolioHandled && !statementHandled && !monitorHandled && !recoveryHandled){ logConn('⚠️ Deriv error: '+d.error.message); toast('Deriv: '+d.error.message); }
+    if(d.error && !marketHandled && !portfolioHandled && !statementHandled && !monitorHandled && !recoveryHandled && !balanceHandled){ logConn('⚠️ Deriv error: '+d.error.message); toast('Deriv: '+d.error.message); }
   };
-  ws.onclose=(ev)=>{ if(S.ws!==ws) return; clearTimeout(_connTimer); rememberDisconnect(); if(S.auto.running && S.auto.mode==='account') stopAutoTrader(); stopQuoteMonitor('Connection closed; observation incomplete.'); failManualOrder('Connection closed; check your Deriv account before placing another order.'); logConn(`WebSocket closed (code ${ev.code}).`); S.connected=false; setConnecting(false); S.accountId=''; S.ws=null; clearRecoveryRequests(); invalidatePortfolio(); restoreSimulationFeed(); updateConnUI(); renderAccountTracking(); scheduleReconnect(); };
+  ws.onclose=(ev)=>{ if(S.ws!==ws) return; clearTimeout(_connTimer); rememberDisconnect(); if(S.auto.running && S.auto.mode==='account') stopAutoTrader(); stopQuoteMonitor('Connection closed; observation incomplete.'); failManualOrder('Connection closed; check your Deriv account before placing another order.'); logConn(`WebSocket closed (code ${ev.code}).`); S.connected=false; setConnecting(false); S.accountId=''; S.ws=null; clearBalanceRequest(); S.balanceReceivedAt=null; clearRecoveryRequests(); invalidatePortfolio(); restoreSimulationFeed(); updateConnUI(); renderAccountTracking(); scheduleReconnect(); };
   ws.onerror=()=>{ logConn('WebSocket error.'); };
 }
 function tryConnect(token){
@@ -466,11 +466,11 @@ function tryConnect(token){
     const statementHandled=handleStatementMessage(d,ws);
     const monitorHandled=handleQuoteMonitorMessage(d,ws);
     const recoveryHandled=handleRecoveryMessage(d,ws);
+    const balanceHandled=handleBalanceMessage(d,ws);
     if(d.tick) receiveDerivTick(d.tick,ws);
     if(d.active_symbols){ logConn(`Received ${d.active_symbols.length} active symbols from Deriv.`); }
-    if(d.authorize && d.req_id===3 && !authorized){ if(!reconnectAccountMatches(d.authorize.loginid,d.authorize.currency,isVerifiedDemoAccount(d.authorize))){logConn('Reconnect account changed; reconnect manually.'); cancelReconnect(); _epIdx=DERIV_ENDPOINTS.length-1; ws.close(); return;} clearTimeout(_connTimer); reconnectSucceeded(); authorized=true; activateLiveFeed(ws); setConnecting(false); S.connected=true; S.balance=+d.authorize.balance; S.currency=d.authorize.currency; S.isDemo=isVerifiedDemoAccount(d.authorize); S.accountId=String(d.authorize.loginid||''); S.accountName=S.accountId||'Deriv'; updateConnUI(); resumeAccountTracking(ws); saveTabConnection(); try{ws.send(JSON.stringify({balance:1,subscribe:1}));}catch(e){} logConn(`✅ Authorized! Balance: ${S.currency} ${fmtAccountAmount(S.balance)} (${S.isDemo?'Demo':'Real'} account)`); toast('Connected to Deriv — balance '+fmtAccountAmount(S.balance)); fetchPortfolio(); }
-    if(d.error && !marketHandled && !portfolioHandled && !statementHandled && !monitorHandled && !recoveryHandled){ logConn('⚠️ Deriv error: '+d.error.message); toast('Deriv: '+d.error.message); if(d.req_id===3 && !authorized){ cancelReconnect(); _epIdx=DERIV_ENDPOINTS.length-1; ws.close(); return; } }
-    if(d.balance){ const newBal=Number(d.balance.balance); if(Number.isFinite(newBal)){ S.balance=newBal; updateConnUI(); } }
+    if(d.authorize && d.req_id===3 && !authorized){ if(!reconnectAccountMatches(d.authorize.loginid,d.authorize.currency,isVerifiedDemoAccount(d.authorize))){logConn('Reconnect account changed; reconnect manually.'); cancelReconnect(); _epIdx=DERIV_ENDPOINTS.length-1; ws.close(); return;} clearTimeout(_connTimer); reconnectSucceeded(); authorized=true; activateLiveFeed(ws); setConnecting(false); S.connected=true; S.balance=parseAccountBalance(d.authorize.balance); S.balanceReceivedAt=Number.isFinite(S.balance)?Date.now():null; S.currency=validAccountCurrency(d.authorize.currency)?d.authorize.currency:''; clearBalanceRequest(); S.isDemo=isVerifiedDemoAccount(d.authorize); S.accountId=String(d.authorize.loginid||''); S.accountName=S.accountId||'Deriv'; updateConnUI(); resumeAccountTracking(ws); saveTabConnection(); try{ws.send(JSON.stringify({balance:1,subscribe:1}));}catch(e){} logConn(`✅ Authorized! Balance: ${S.currency} ${fmtAccountAmount(S.balance)} (${S.isDemo?'Demo':'Real'} account)`); toast('Connected to Deriv — balance '+fmtAccountAmount(S.balance)); fetchPortfolio(); }
+    if(d.error && !marketHandled && !portfolioHandled && !statementHandled && !monitorHandled && !recoveryHandled && !balanceHandled){ logConn('⚠️ Deriv error: '+d.error.message); toast('Deriv: '+d.error.message); if(d.req_id===3 && !authorized){ cancelReconnect(); _epIdx=DERIV_ENDPOINTS.length-1; ws.close(); return; } }
     handleManualOrderMessage(d, ws);
     if(!recoveryHandled) handleAccountContractMessage(d,ws);
     if(d.history){ /* journal sync */ }
@@ -487,12 +487,12 @@ function tryConnect(token){
     const fallbackPending=!S.connected && _epIdx < DERIV_ENDPOINTS.length-1;
     if(fallbackPending){ _epIdx++; logConn('🔄 Trying fallback endpoint…'); const generation=_connectionGeneration; setTimeout(()=>{ if(generation===_connectionGeneration) tryConnect(token); },800); }
     else if(!S.connected){ setConnecting(false); logConn('Could not connect to Deriv. Check network access, browser restrictions and App ID, then retry.'); }
-    S.connected=false; S.accountId=''; S.ws=null; clearRecoveryRequests(); invalidatePortfolio(); restoreSimulationFeed(); updateConnUI(); renderAccountTracking();
+    S.connected=false; S.accountId=''; S.ws=null; clearBalanceRequest(); S.balanceReceivedAt=null; clearRecoveryRequests(); invalidatePortfolio(); restoreSimulationFeed(); updateConnUI(); renderAccountTracking();
     if(wasConnected || !fallbackPending) scheduleReconnect();
   };
   ws.onerror=()=>{ logConn('WebSocket error — check app_id / network.'); };
 }
-function disconnectDeriv(options={}){ cancelReconnect(); stopQuoteMonitor('Disconnected; observation incomplete.'); const autoCleared=disarmDemoAutoStart(false); let storageCleared=true; ++_connectionGeneration; setConnecting(false); if(_restAbort){_restAbort.abort(); _restAbort=null;} clearTimeout(_connTimer); if(S.auto.running) stopAutoTrader(); const ws=S.ws; S.ws=null; try{ws&&ws.close();}catch(e){} failManualOrder('Disconnected; verify any pending order in Deriv.'); S.connected=false; S.accountId=''; clearRecoveryRequests(); invalidatePortfolio(); if(!options.preserveToken){ storageCleared=clearTabConnection(); if($('rememberTab')) $('rememberTab').checked=false; S.token=''; if($('tokenInput')) $('tokenInput').value=''; if($('gateTokenInput')) $('gateTokenInput').value=''; try{localStorage.removeItem('dbx_token');}catch(e){} } restoreSimulationFeed(); updateConnUI(); renderAccountTracking(); logConn('Disconnected.'); toast(storageCleared && autoCleared?'Disconnected from Deriv':'Disconnected; could not clear tab storage. Close the tab or clear site data.'); }
+function disconnectDeriv(options={}){ cancelReconnect(); stopQuoteMonitor('Disconnected; observation incomplete.'); const autoCleared=disarmDemoAutoStart(false); let storageCleared=true; ++_connectionGeneration; setConnecting(false); if(_restAbort){_restAbort.abort(); _restAbort=null;} clearTimeout(_connTimer); if(S.auto.running) stopAutoTrader(); const ws=S.ws; S.ws=null; try{ws&&ws.close();}catch(e){} failManualOrder('Disconnected; verify any pending order in Deriv.'); S.connected=false; S.accountId=''; clearBalanceRequest(); S.balanceReceivedAt=null; clearRecoveryRequests(); invalidatePortfolio(); if(!options.preserveToken){ storageCleared=clearTabConnection(); if($('rememberTab')) $('rememberTab').checked=false; S.token=''; if($('tokenInput')) $('tokenInput').value=''; if($('gateTokenInput')) $('gateTokenInput').value=''; try{localStorage.removeItem('dbx_token');}catch(e){} } restoreSimulationFeed(); updateConnUI(); renderAccountTracking(); logConn('Disconnected.'); toast(storageCleared && autoCleared?'Disconnected from Deriv':'Disconnected; could not clear tab storage. Close the tab or clear site data.'); }
 function switchAccountMode(mode){
   cancelReconnect();
   if(S.connected || S.ws || _connecting) disconnectDeriv({preserveToken:true});
@@ -509,6 +509,49 @@ function switchAccountMode(mode){
   }else{
     updateConnUI();
   }
+}
+// Balance data is account-bound. Missing/invalid amounts are never coerced to zero.
+function parseAccountBalance(value){
+  if(typeof value!=='number' && (typeof value!=='string' || !/^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(value.trim()))) return NaN;
+  const n=Number(value); return Number.isFinite(n)?n:NaN;
+}
+function validAccountCurrency(value){ return typeof value==='string' && value.trim()===value && value.length>0 && value.length<=20; }
+function clearBalanceRequest(){ S.balanceRequest=null; S.balanceSeen=new Set(); S.balanceStatus='not requested'; S.balanceDiagnostic=''; }
+function refreshAccountBalance(){
+  const ws=S.ws;
+  if(!S.connected || !S.accountId || !ws || ws.readyState!==1) return toast('Connect to Deriv before refreshing the balance.');
+  if(S.balanceRequest) return toast('Balance request already in progress.');
+  if(S.balanceSeen.size>=1000) return toast('Reconnect before requesting another balance.');
+  const req=++S.orderSeq, pending={req,ws,accountId:S.accountId,currency:S.currency,revision:S.balanceRevision};
+  S.balanceRequest=pending; S.balanceSeen.add(req); S.balanceStatus='loading'; S.balanceDiagnostic=''; renderPortfolio();
+  try{ws.send(JSON.stringify({balance:1,req_id:req}));}
+  catch(e){S.balanceRequest=null; S.balanceStatus='unavailable'; S.balanceDiagnostic=`Request ${req}: could not send.`; renderPortfolio(); return;}
+  setTimeout(()=>{if(S.balanceRequest===pending){S.balanceRequest=null; S.balanceStatus='unavailable'; S.balanceDiagnostic=`Request ${req}: timed out.`; renderPortfolio();}},15000);
+}
+function handleBalanceMessage(d,ws){
+  if(ws!==S.ws) return false;
+  const pending=S.balanceRequest, tracked=S.balanceSeen.has(d.req_id);
+  if(tracked && (!pending || pending.req!==d.req_id || pending.ws!==ws)) return true; // late refresh response
+  if(!d.balance && !(tracked && d.error)) return false;
+  if(!S.connected || !S.accountId) return tracked;
+  if(tracked){
+    S.balanceRequest=null;
+    if(S.accountId!==pending.accountId || S.currency!==pending.currency){S.balanceStatus='unavailable'; S.balanceDiagnostic='Account or currency changed.'; renderPortfolio(); return true;}
+  }
+  const value=d.balance, amount=value && parseAccountBalance(value.balance);
+  const identityValid=value && ['loginid','account_id'].every(k=>value[k]==null || (typeof value[k]==='string' && value[k]===S.accountId));
+  const currencyValid=value && (value.currency==null || (validAccountCurrency(value.currency) && (!S.currency || value.currency===S.currency)));
+  if(d.error || !value || !Number.isFinite(amount) || !identityValid || !currencyValid){
+    if(tracked){S.balanceStatus='unavailable'; S.balanceDiagnostic=d.error?snapshotError(d.error,pending.req):`Request ${pending.req}: invalid or mismatched response.`; renderPortfolio();}
+    else logConn('Ignored invalid or mismatched account balance update; check Deriv.');
+    return true;
+  }
+  if(tracked && S.balanceRevision!==pending.revision){S.balanceStatus='loaded'; S.balanceDiagnostic='A newer balance update was already received.'; renderPortfolio(); return true;}
+  if(!S.currency && value.currency) S.currency=value.currency;
+  S.balance=amount; S.balanceReceivedAt=Date.now(); S.balanceRevision++;
+  if(tracked){S.balanceStatus='loaded'; S.balanceDiagnostic='';}
+  updateConnUI(); if($('sessionStats')) renderSession();
+  return true;
 }
 // Snapshot is read-only and is never used to clear uncertain orders or infer settlement.
 function invalidatePortfolio(){ S.portfolioRequest=null; S.accountPortfolio=null; S.portfolioStatus='not requested'; S.portfolioDiagnostic=''; S.statementRequest=null; S.accountStatement=null; S.statementStatus='not requested'; S.statementDiagnostic=''; if($('openContracts')) renderOpenContracts(); renderStatement(); }
@@ -631,13 +674,14 @@ function updateConnUI(){
   $('connDot').className='dot'+(S.connected?' live':'');
   $('connLabel').textContent = S.connected ? `Connected · ${S.accountName}` : (REAL_DATA_ONLY?'Disconnected':'Demo Mode');
   $('connBadge').textContent = S.connected ? (S.isDemo?'DEMO':'REAL') : (REAL_DATA_ONLY?'OFFLINE':'DEMO');
-  $('connBalance').textContent = REAL_DATA_ONLY && !S.connected?'Account balance unavailable':`${S.currency} ${Number.isFinite(S.balance)?fmtAccountAmount(S.balance):'—'} · ${S.connected ? (S.isDemo?'Demo':'Real') : 'Simulated'} account`;
+  $('connBalance').textContent = REAL_DATA_ONLY && !S.connected?'Account balance unavailable':`${S.currency||'Currency unavailable'} ${Number.isFinite(S.balance)?fmtAccountAmount(S.balance):'—'} · ${S.connected ? (S.isDemo?'Demo':'Real') : 'Simulated'} account`;
   if($('sideLoginBtn')) $('sideLoginBtn').style.display = S.connected ? 'none' : 'block';
   $('connSub').textContent = S.connected ? 'Trading through your Deriv account via official API.' : 'Connect a Deriv account to receive market data and trade.';
   $('topConnectBtn').textContent = S.connected ? '✓ Connected' : 'Connect Deriv';
   $('tradeModeBadge').textContent = S.connected ? (S.isDemo?'DEMO ACCOUNT':'REAL ACCOUNT') : (REAL_DATA_ONLY?'DISCONNECTED':'DEMO / MOCK');
   if($('buyBtn')) $('buyBtn').textContent=S.connected?'REQUEST DERIV QUOTE':(REAL_DATA_ONLY?'CONNECT TO REQUEST QUOTE':'BUY SIMULATED CONTRACT');
   if($('proposalBox') && $('contractType') && $('stake') && $('duration') && $('barrier')) updateProposal();
+  if($('portfolioBox')) renderPortfolio();
 }
 function settleRealContract(id){ /* Deriv will send contract updates; journal via history */ }
 
@@ -851,7 +895,7 @@ function buyContract(){
     if(S.auto.running && S.auto.mode==='account') return toast('Stop the account bot before placing a manual order.');
     if(!S.ws || S.ws.readyState!==1) return toast('Connection unavailable; no order was sent.');
     if(S.manualOrder || S.uncertainOrder) return toast('Review the pending or uncertain order before trading again.');
-    if(!S.accountId) return toast('Account identity unavailable; no order was sent.');
+    if(!S.accountId || !S.currency) return toast('Account identity or currency unavailable; no order was sent.');
     if(!Number.isFinite(S.balance) || p.stake>S.balance) return toast('Stake exceeds the available account balance.');
     const cap=Number(S.risk.maxStakePct);
     if(!Number.isFinite(cap) || cap<=0 || cap>100 || p.stake>S.balance*cap/100) return toast('Stake exceeds your configured maximum stake percentage.');
@@ -1236,7 +1280,7 @@ function renderOpenContracts(){
 }
 function renderPortfolio(){
   if(REAL_DATA_ONLY && !S.connected){ $('portfolioBox').textContent='Connect to Deriv to view account balance. Check Deriv for your portfolio.'; return; }
-  if(S.connected){ const snapshot=S.accountPortfolio; const detail=snapshot && snapshot.accountId===S.accountId?` Open positions snapshot: ${new Date(snapshot.receivedAt).toLocaleTimeString()}.`:' Open positions snapshot unavailable.'; $('portfolioBox').textContent=`Account balance: ${S.currency} ${Number.isFinite(S.balance)?fmtAccountAmount(S.balance):'unavailable'}.${detail} Check Deriv for account history and P/L.`; return; }
+  if(S.connected){ const snapshot=S.accountPortfolio; const detail=snapshot && snapshot.accountId===S.accountId?` Open positions snapshot: ${new Date(snapshot.receivedAt).toLocaleTimeString()}.`:' Open positions snapshot unavailable.'; const time=S.balanceReceivedAt!==null?`Last balance received at ${new Date(S.balanceReceivedAt).toLocaleTimeString()}; it may be stale.`:'Balance has not been received.'; const status=S.balanceStatus==='loading'?' Refreshing balance…':S.balanceDiagnostic?' '+S.balanceDiagnostic:''; $('portfolioBox').textContent=`Account balance: ${S.currency||'currency unavailable'} ${Number.isFinite(S.balance)?fmtAccountAmount(S.balance):'unavailable'}. ${time}${status}${detail} Check Deriv for account history and P/L.`; return; }
   const openStake=S.openContracts.reduce((a,c)=>a+c.stake,0);
   $('portfolioBox').innerHTML=`<div class="big-stat"><span>Balance</span><b>$${fmtAccountAmount(S.balance)}</b></div><div class="big-stat"><span>Open stake</span><b>$${fmt(openStake)}</b></div><div class="big-stat"><span>Session P/L</span><b style="color:${S.balance-10000>=0?'var(--green)':'var(--red)'}">${S.balance-10000>=0?'+':''}$${fmt(S.balance-10000)}</b></div>`;
 }
@@ -1432,7 +1476,7 @@ function startAutoTrader(permit){
     if(!S.isDemo) return toast('Real-account bot execution is not available. Switch to a Deriv demo account.');
     if(REAL_DATA_ONLY && (!Array.isArray(S.activeMarkets) || !S.activeMarkets.includes(c.symbol))) return toast('Wait for an available Deriv market before starting the bot.');
     if(REAL_DATA_ONLY && !subscribeLiveSymbol(c.symbol)) return toast('Could not subscribe to the selected market.');
-    if(S.feed!=='deriv' || !S.ws || S.ws.readyState!==1 || !S.accountId || !Number.isFinite(S.balance) || S.balance<=0) return toast('Connect and authorize a demo account with a valid balance.');
+    if(S.feed!=='deriv' || !S.ws || S.ws.readyState!==1 || !S.accountId || !S.currency || !Number.isFinite(S.balance) || S.balance<=0) return toast('Connect and authorize a demo account with a valid balance.');
     if(S.manualOrder || S.uncertainOrder || (Array.isArray(S.accountContracts) && S.accountContracts.some(x=>x.accountId===S.accountId && x.status==='OPEN'))) return toast('Resolve pending or locally tracked open account contracts before starting.');
     if(c.strategy==='multi_market' || c.recovery==='kelly') return toast('Multi-market and Kelly modes are simulator-only.');
     if(c.stake>S.balance*S.risk.maxStakePct/100 || c.stake>S.balance || c.stake>c.sl || c.stake>S.risk.dailyLoss) return toast('Base stake exceeds an account balance, stake or session loss limit.');

@@ -529,3 +529,36 @@ for(const kind of ['portfolio','statement']){
  assert.equal(ws.sent.some(x=>x.buy),false,'small below-minimum profit cannot pass a fixed 1e-9 allowance');
  assert.equal(h.run('S.auto.running'),false);
 }
+// Account balance validation, read-only refresh, and stale response isolation.
+for(const kind of ['new','legacy']){
+ const h=harness();
+ if(kind==='new') h.run("openNewDerivWS('wss://api.derivws.com/ws?otp=demo',{account_id:'VRTC1',account_type:'demo',currency:'USD',balance:null})");
+ else h.run("tryConnect('token')");
+ const ws=h.sockets[0];ws.open();if(kind==='legacy')ws.message({req_id:3,authorize:{loginid:'VRTC1',is_virtual:1,currency:'USD',balance:null}});
+ assert.equal(h.run('Number.isNaN(S.balance)'),true,kind+' missing balance must not be zero');
+ assert.match(h.el('portfolioBox').textContent,/balance.*unavailable/i);
+ for(const v of [null,true,'','0x10','not-a-number']){ws.message({balance:{balance:v,currency:'USD',loginid:'VRTC1'}});assert.equal(h.run('Number.isNaN(S.balance)'),true,String(v));}
+ ws.message({balance:{balance:'12.345',currency:'USD',loginid:'VRTC1'}});
+ assert.equal(h.run('S.balance'),12.345);assert.match(h.el('portfolioBox').textContent,/12\.345/);assert.match(h.el('portfolioBox').textContent,/may be stale/);
+ ws.message({balance:{balance:0,currency:'EUR',loginid:'VRTC1'}});assert.equal(h.run('S.balance'),12.345,'mismatched currency ignored');
+ ws.message({balance:{balance:0,currency:'USD',loginid:'VRTC2'}});assert.equal(h.run('S.balance'),12.345,'mismatched account ignored');
+ h.run('refreshAccountBalance()');let req=ws.sent.filter(x=>x.balance===1 && x.req_id).at(-1);assert.ok(req);assert.equal(req.subscribe,undefined);
+ ws.message({req_id:req.req_id,balance:{balance:42,currency:'USD',loginid:'VRTC1'}});assert.equal(h.run('S.balance'),42);
+ h.run('refreshAccountBalance()');req=ws.sent.filter(x=>x.balance===1 && x.req_id).at(-1);
+ ws.message({balance:{balance:50,currency:'USD',loginid:'VRTC1'}});ws.message({req_id:req.req_id,balance:{balance:49,currency:'USD',loginid:'VRTC1'}});
+ assert.equal(h.run('S.balance'),50,'a refresh response must not overwrite a newer subscription update');
+ h.run('refreshAccountBalance()');req=ws.sent.filter(x=>x.balance===1 && x.req_id).at(-1);
+ ws.message({req_id:req.req_id,error:{code:'PermissionDenied',message:'secret-do-not-display'}});
+ assert.match(h.el('portfolioBox').textContent,/PermissionDenied/);assert.doesNotMatch(h.el('portfolioBox').textContent,/secret-do-not-display/);assert.equal(h.run('S.balance'),50);
+ const timers=[];h.ctx.setTimeout=fn=>{timers.push(fn)};h.run('refreshAccountBalance()');req=ws.sent.filter(x=>x.balance===1 && x.req_id).at(-1);timers.at(-1)();
+ assert.match(h.el('portfolioBox').textContent,/timed out/);ws.message({req_id:req.req_id,balance:{balance:999,currency:'USD',loginid:'VRTC1'}});
+ assert.equal(h.run('S.balance'),50,'late refresh cannot replace last valid balance');
+ const count=ws.sent.filter(x=>x.buy).length;h.run('refreshAccountBalance()');assert.equal(ws.sent.filter(x=>x.buy).length,count,'balance refresh never buys');
+}
+{
+ const h=harness();h.run("openNewDerivWS('wss://api.derivws.com/ws?otp=demo',{account_id:'VRTC1',account_type:'demo',balance:1000})");
+ const ws=h.sockets[0];ws.open();const discovery=ws.sent.filter(x=>x.active_symbols).at(-1);ws.message({req_id:discovery.req_id,active_symbols:[{underlying_symbol:'R_75'}]});
+ assert.equal(h.run('S.currency'),'','missing currency must not be invented');
+ h.run('buyContract()');assert.equal(ws.sent.some(x=>x.proposal),false,'unknown currency cannot request a trade');
+ ws.message({balance:{balance:1000,currency:'USD',loginid:'VRTC1'}});assert.equal(h.run('S.currency'),'USD');
+}
