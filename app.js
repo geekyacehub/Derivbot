@@ -1231,8 +1231,8 @@ function disarmDemoAutoStart(notify=true){
   catch(e){ if(notify) toast('Could not cancel auto-start. Close this tab or clear its site data.'); return false; }
   renderDemoAutoStart(); if(notify) toast('Automatic demo start cancelled.'); return true;
 }
-function demoAutoStartSettingsError(c){
-  if(!c.strategy || !Object.hasOwn(STRATEGIES,c.strategy) || ['custom','multi_market'].includes(c.strategy)) return 'Choose a supported demo strategy (not Custom Builder or Multi-Market).';
+function demoAutoStartSettingsError(c,direct=false){
+  if(!c.strategy || !Object.hasOwn(STRATEGIES,c.strategy) || (!direct && ['custom','multi_market'].includes(c.strategy))) return 'Choose a supported demo strategy (not Custom Builder or Multi-Market for auto-start).';
   if(!c.symbol || !/^[A-Za-z0-9_.-]{1,64}$/.test(c.symbol)) return 'Choose a valid market.';
   if(!Number.isFinite(c.stake) || c.stake<=0) return 'Enter a base stake greater than zero.';
   if(!Number.isInteger(c.maxTrades) || c.maxTrades<1 || c.maxTrades>100) return 'Set Max Trades to a whole number from 1 to 100.';
@@ -1240,7 +1240,7 @@ function demoAutoStartSettingsError(c){
   if(!Number.isFinite(c.sl) || c.sl<=0) return 'Enter a Stop Loss greater than zero.';
   if(!Number.isFinite(c.conf) || c.conf<0 || c.conf>100) return 'Set Minimum strategy score between 0 and 100.';
   if(!Number.isFinite(c.minProfit) || c.minProfit<0) return 'Set Minimum quoted profit to zero or greater.';
-  if(!['none','dalembert','ai','martingale','fibonacci','oscar','paroli'].includes(c.recovery)) return 'Choose a supported recovery mode.';
+  if(!['none','dalembert','ai','martingale','fibonacci','oscar','paroli',...(direct?['kelly']:[])].includes(c.recovery)) return 'Choose a supported recovery mode.';
   if(c.quoteSearch && c.strategy!=='over_under') return 'Quote search is only supported for Over/Under Sniper.';
   if(c.quoteSearch && c.minProfit<=0) return 'Quote search requires a minimum quoted profit greater than zero.';
   return null;
@@ -1293,32 +1293,30 @@ function startAutoTrader(permit){
   if(permit!==DEMO_AUTO_PERMIT && !disarmDemoAutoStart(false) && typeof sessionStorage!=='undefined') return toast('Could not clear auto-start consent; close this tab or clear site data.');
   if(REAL_DATA_ONLY && !S.connected) return toast('Connect a Deriv demo account to use the bot.');
   if(S.openContracts.some(c=>c.auto)) return toast('Wait for the previous simulated bot contract to settle.');
-  if(!Number.isFinite(+$('autoStake').value) || +$('autoStake').value<=0 || !Number.isInteger(+$('autoMaxTrades').value) || +$('autoMaxTrades').value<1 || !Number.isFinite(+$('autoTP').value) || +$('autoTP').value<=0 || !Number.isFinite(+$('autoSL').value) || +$('autoSL').value<=0 || !Number.isFinite(+$('autoConf').value) || +$('autoConf').value<0 || +$('autoConf').value>100) return toast('Check the stake, trade limit, take profit, stop loss and confidence (0–100).');
-  const minProfit=Number($('autoMinProfit').value);
-  if(!Number.isFinite(minProfit) || minProfit<0) return toast('Enter a valid minimum quoted profit.');
-  const quoteSearch=!!$('autoQuoteSearch').checked;
-  if(quoteSearch && ($('autoStrategy').value!=='over_under' || minProfit<=0)) return toast('Quote search requires Over/Under Sniper and a positive minimum quoted profit.');
-  if($('autoStrategy').value==='custom' && S.builderBlocks.filter(k=>BLOCKS[k] && BLOCKS[k].type==='act').length!==1) return toast('Builder needs exactly one buy action.');
-  const chosenRecovery=($('autoStrategy').value==='custom' && S.builderBlocks.includes('martingale'))?'martingale':$('autoRecovery').value;
+  // Freeze every trading control before consent; later UI edits apply only to a new session.
+  const c={strategy:$('autoStrategy').value,symbol:$('autoSymbol').value,stake:Number($('autoStake').value),maxTrades:Number($('autoMaxTrades').value),tp:Number($('autoTP').value),sl:Number($('autoSL').value),conf:Number($('autoConf').value),minProfit:Number($('autoMinProfit').value),recovery:$('autoRecovery').value,quoteSearch:!!$('autoQuoteSearch').checked,guard:!!$('autoGuard').checked,blocks:[...S.builderBlocks]};
+  if(c.strategy==='custom' && c.blocks.includes('martingale')) c.recovery='martingale';
+  const settingsError=demoAutoStartSettingsError(c,true);
+  if(settingsError) return toast(settingsError);
+  if(c.strategy==='custom' && c.blocks.filter(k=>BLOCKS[k] && BLOCKS[k].type==='act').length!==1) return toast('Builder needs exactly one buy action.');
   if(!validRiskSettings(S.risk)) return toast('Save valid risk settings before starting.');
-  if(!['none','dalembert','ai','martingale','fibonacci','oscar','paroli','kelly'].includes(chosenRecovery)) return toast('Select a valid recovery mode.');
   const accountMode=S.connected;
   if(accountMode){
     if(!S.isDemo) return toast('Real-account bot execution is not available. Switch to a Deriv demo account.');
-    if(REAL_DATA_ONLY && (!Array.isArray(S.activeMarkets) || !S.activeMarkets.includes($('autoSymbol').value))) return toast('Wait for an available Deriv market before starting the bot.');
-    if(REAL_DATA_ONLY && !subscribeLiveSymbol($('autoSymbol').value)) return toast('Could not subscribe to the selected market.');
+    if(REAL_DATA_ONLY && (!Array.isArray(S.activeMarkets) || !S.activeMarkets.includes(c.symbol))) return toast('Wait for an available Deriv market before starting the bot.');
+    if(REAL_DATA_ONLY && !subscribeLiveSymbol(c.symbol)) return toast('Could not subscribe to the selected market.');
     if(S.feed!=='deriv' || !S.ws || S.ws.readyState!==1 || !S.accountId || !Number.isFinite(S.balance) || S.balance<=0) return toast('Connect and authorize a demo account with a valid balance.');
-    if(S.manualOrder || S.uncertainOrder || (Array.isArray(S.accountContracts) && S.accountContracts.some(c=>c.accountId===S.accountId && c.status==='OPEN'))) return toast('Resolve pending or locally tracked open account contracts before starting.');
-    if($('autoStrategy').value==='multi_market' || chosenRecovery==='kelly') return toast('Multi-market and Kelly modes are simulator-only.');
-    if(+$('autoStake').value>S.balance*S.risk.maxStakePct/100 || +$('autoStake').value>S.balance || +$('autoStake').value>+$('autoSL').value || +$('autoStake').value>S.risk.dailyLoss) return toast('Base stake exceeds an account balance, stake or session loss limit.');
-    const accountAtConfirm=S.accountId, wsAtConfirm=S.ws;
-    const confirmed=permit===DEMO_AUTO_PERMIT || window.confirm(`START AUTOMATED DERIV DEMO TRADING?\nAccount: ${S.accountId} (${S.currency})\nStrategy: ${STRATEGIES[$('autoStrategy').value]} on ${$('autoSymbol').value}\nInitial stake: ${$('autoStake').value}; minimum quoted win profit: ${minProfit}; quote search: ${quoteSearch?'up to 18 Over/Under quotes':'off'}; max trades: ${$('autoMaxTrades').value}; session stop loss: ${$('autoSL').value}.\n\nOrders will be placed automatically. Limits only track this browser session and cannot guarantee protection; other account activity is not included. This experimental flow has not been tested against Deriv. Continue?`);
+    if(S.manualOrder || S.uncertainOrder || (Array.isArray(S.accountContracts) && S.accountContracts.some(x=>x.accountId===S.accountId && x.status==='OPEN'))) return toast('Resolve pending or locally tracked open account contracts before starting.');
+    if(c.strategy==='multi_market' || c.recovery==='kelly') return toast('Multi-market and Kelly modes are simulator-only.');
+    if(c.stake>S.balance*S.risk.maxStakePct/100 || c.stake>S.balance || c.stake>c.sl || c.stake>S.risk.dailyLoss) return toast('Base stake exceeds an account balance, stake or session loss limit.');
+    const accountAtConfirm=S.accountId, currencyAtConfirm=S.currency, wsAtConfirm=S.ws, riskAtConfirm=JSON.stringify(S.risk);
+    const confirmed=permit===DEMO_AUTO_PERMIT || window.confirm(`START AUTOMATED DERIV DEMO TRADING?\nAccount: ${accountAtConfirm} (${currencyAtConfirm})\nStrategy: ${STRATEGIES[c.strategy]} on ${c.symbol}\nInitial stake: ${c.stake}; max trades: ${c.maxTrades}; take profit: ${c.tp}; stop loss: ${c.sl}; minimum strategy score: ${c.conf}%; recovery: ${c.recovery}; minimum quoted win profit: ${c.minProfit}; quote search: ${c.quoteSearch?'up to 18 Over/Under quotes':'off'}; drawdown guard: ${c.guard?'on':'off'}.${c.strategy==='custom'?'\nBuilder blocks: '+c.blocks.map(k=>BLOCKS[k]?.label||'unknown').join(' → '):''}\nRisk settings: session loss ${S.risk.dailyLoss}, max stake ${S.risk.maxStakePct}% of balance, max loss streak ${S.risk.maxLossStreak}, timer ${S.risk.timer} minutes.\n\nOrders will be placed automatically. Limits only track this browser session and cannot guarantee protection; other account activity is not included. This experimental flow needs further live verification. Continue?`);
     if(!confirmed) return;
-    if(!S.connected || !S.isDemo || S.accountId!==accountAtConfirm || S.ws!==wsAtConfirm || wsAtConfirm.readyState!==1 || S.manualOrder || S.uncertainOrder) return toast('Account or connection changed; bot was not started.');
-  }else if(chosenRecovery!=='kelly'){
-    const riskError=checkSimulationRisk(+$('autoStake').value); if(riskError) return toast(riskError);
+    if(!S.connected || !S.isDemo || S.accountId!==accountAtConfirm || S.currency!==currencyAtConfirm || S.ws!==wsAtConfirm || wsAtConfirm.readyState!==1 || S.manualOrder || S.uncertainOrder || (S.accountContracts||[]).some(x=>x.accountId===accountAtConfirm && x.status==='OPEN') || JSON.stringify(S.risk)!==riskAtConfirm || !Number.isFinite(S.balance) || c.stake>S.balance || c.stake>S.balance*S.risk.maxStakePct/100 || (REAL_DATA_ONLY && !S.activeMarkets?.includes(c.symbol))) return toast('Account, market, balance or risk settings changed; bot was not started.');
+  }else if(c.recovery!=='kelly'){
+    const riskError=checkSimulationRisk(c.stake); if(riskError) return toast(riskError);
   }
-  S.auto={...S.auto,running:true,mode:accountMode?'account':'simulation',accountId:accountMode?S.accountId:'',sessionId:`${Date.now()}-${Math.random().toString(36).slice(2)}`,lastDecisionTick:-1,startedAt:Date.now(),startBalance:S.balance,strategy:$('autoStrategy').value,symbol:$('autoSymbol').value,stake:+$('autoStake').value,minProfit,quoteSearch,blocks:[...S.builderBlocks],maxTrades:+$('autoMaxTrades').value,tp:+$('autoTP').value,sl:+$('autoSL').value,conf:+$('autoConf').value,recovery:chosenRecovery,trades:0,wins:0,losses:0,breakEven:0,grossWins:0,grossLosses:0,pnl:0,totalStake:0,totalPayout:0,recoveryState:{},curStake:+$('autoStake').value,lossStreak:0};
+  S.auto={...S.auto,running:true,mode:accountMode?'account':'simulation',accountId:accountMode?S.accountId:'',sessionId:`${Date.now()}-${Math.random().toString(36).slice(2)}`,lastDecisionTick:-1,startedAt:Date.now(),startBalance:S.balance,strategy:c.strategy,symbol:c.symbol,stake:c.stake,minProfit:c.minProfit,quoteSearch:c.quoteSearch,guard:c.guard,blocks:c.blocks,maxTrades:c.maxTrades,tp:c.tp,sl:c.sl,conf:c.conf,recovery:c.recovery,trades:0,wins:0,losses:0,breakEven:0,grossWins:0,grossLosses:0,pnl:0,totalStake:0,totalPayout:0,recoveryState:{},curStake:c.stake,lossStreak:0};
   $('autoBadge').textContent=accountMode?'DEMO ACCOUNT RUNNING':'SIMULATOR RUNNING'; $('autoBadge').style.background='rgba(0,208,156,.2)';
   $('autoPill').textContent='ON'; $('autoStartBtn').textContent='■ RUNNING…';
   autoLog(`▶ ${accountMode?'DERIV DEMO':'SIMULATOR'} Auto-Trader started — ${STRATEGIES[S.auto.strategy]} on ${S.auto.symbol}, stake ${S.auto.stake}, recovery ${S.auto.recovery}`,'warn');
@@ -1440,7 +1438,7 @@ function evalBuilder(st, blocks=S.builderBlocks, ticks=S.ticks[S.selected]||[]){
 }
 function checkAccountBotRisk(stake){
   if(!S.connected || !S.isDemo || S.feed!=='deriv' || !S.ws || S.ws.readyState!==1 || S.accountId!==S.auto.accountId) return 'Demo account connection changed.';
-  if(S.auto.trades>=S.auto.maxTrades || S.auto.pnl>=S.auto.tp || S.auto.pnl<=-S.auto.sl || S.auto.lossStreak>=S.risk.maxLossStreak || ($('autoGuard').checked && S.auto.pnl<=-S.auto.startBalance*0.1)) return 'Bot session limit reached.';
+  if(S.auto.trades>=S.auto.maxTrades || S.auto.pnl>=S.auto.tp || S.auto.pnl<=-S.auto.sl || S.auto.lossStreak>=S.risk.maxLossStreak || (S.auto.guard && S.auto.pnl<=-S.auto.startBalance*0.1)) return 'Bot session limit reached.';
   if(!validRiskSettings(S.risk) || !Number.isFinite(stake) || stake<=0 || !Number.isFinite(S.balance) || stake>S.balance || stake>S.balance*S.risk.maxStakePct/100+1e-9) return 'Account stake exceeds the configured balance or percentage limit.';
   if(stake>S.auto.sl+S.auto.pnl+1e-9 || stake>S.risk.dailyLoss+Math.min(0,S.auto.pnl)+1e-9) return 'Next stake exceeds this bot session’s loss budget.';
   return null;
@@ -1578,7 +1576,7 @@ function autoTick(){
   if(S.auto.pnl>=S.auto.tp){ playBeep(1046,0.15); autoLog('Take profit hit — stopping','win'); return stopAutoTrader(); }
   if(S.auto.lossStreak>=S.risk.maxLossStreak){ autoLog('Maximum consecutive losses reached — stopping','warn'); return stopAutoTrader(); }
   if(S.auto.pnl<=-S.auto.sl){ playBeep(330,0.25); autoLog('Stop loss hit — stopping','loss'); return stopAutoTrader(); }
-  if($('autoGuard').checked && S.auto.pnl <= -S.auto.startBalance*0.1){ autoLog('Drawdown guard triggered — pausing','warn'); return stopAutoTrader(); }
+  if(S.auto.guard && S.auto.pnl <= -S.auto.startBalance*0.1){ autoLog('Drawdown guard triggered — pausing','warn'); return stopAutoTrader(); }
   if(accountMode){
     const count=S.tickCounts[configuredSym]||0;
     if(REAL_DATA_ONLY && S.precisionKnown[configuredSym]===undefined) return;
