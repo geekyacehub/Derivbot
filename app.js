@@ -65,7 +65,7 @@ const S = {
   alerts:[], tickCount:0, startTime:Date.now(), equity:[10000],
   lastProposal:null, manualOrder:null, orderSeq:10000, accountId:'',
   monitor:{running:false,sessionId:0,pending:null,observation:null,records:[],lastTick:-1,status:'Not monitoring.'},
-  uncertainOrder:savedAccountState.order, accountContracts:savedAccountState.contracts, portfolioRequest:null, accountPortfolio:null, portfolioStatus:'not requested', statementRequest:null, accountStatement:null, statementStatus:'not requested', recoveryRequests:{}, recoverySeen:new Set(), recoveryStatus:'Not checked.', copyResults:{},
+  uncertainOrder:savedAccountState.order, accountContracts:savedAccountState.contracts, portfolioRequest:null, accountPortfolio:null, portfolioStatus:'not requested', portfolioDiagnostic:'', statementRequest:null, accountStatement:null, statementStatus:'not requested', statementDiagnostic:'', recoveryRequests:{}, recoverySeen:new Set(), recoveryStatus:'Not checked.', copyResults:{},
 };
 const $ = id => document.getElementById(id);
 const fmt = (n,d=2)=> Number(n||0).toLocaleString('en-US',{minimumFractionDigits:d,maximumFractionDigits:d});
@@ -463,18 +463,24 @@ function switchAccountMode(mode){
   }
 }
 // Snapshot is read-only and is never used to clear uncertain orders or infer settlement.
-function invalidatePortfolio(){ S.portfolioRequest=null; S.accountPortfolio=null; S.portfolioStatus='not requested'; S.statementRequest=null; S.accountStatement=null; S.statementStatus='not requested'; if($('openContracts')) renderOpenContracts(); renderStatement(); }
+function invalidatePortfolio(){ S.portfolioRequest=null; S.accountPortfolio=null; S.portfolioStatus='not requested'; S.portfolioDiagnostic=''; S.statementRequest=null; S.accountStatement=null; S.statementStatus='not requested'; S.statementDiagnostic=''; if($('openContracts')) renderOpenContracts(); renderStatement(); }
+// Never display arbitrary broker error text or credentials in snapshot diagnostics.
+function snapshotError(error,req){
+  const known=['AuthorizationRequired','PermissionDenied','InvalidToken','InputValidationFailed','RateLimit','InternalServerError'];
+  const code=error && known.includes(error.code)?error.code:'unclassified broker error';
+  return `Request ${req}: ${code}. Check permissions and Deriv; do not share credentials.`;
+}
 function fetchPortfolio(manual=true){
   const ws=S.ws;
   if(!S.connected || !S.accountId || !ws || ws.readyState!==1){ if(manual) toast('Connect to Deriv before refreshing open positions.'); return; }
   if(S.portfolioRequest){ if(manual) toast('Portfolio request already in progress.'); return; }
   const req=++S.orderSeq, accountId=S.accountId;
-  S.portfolioRequest={req,accountId,ws}; S.accountPortfolio=null; S.portfolioStatus='loading'; renderOpenContracts();
+  S.portfolioRequest={req,accountId,ws}; S.accountPortfolio=null; S.portfolioStatus='loading'; S.portfolioDiagnostic=''; renderOpenContracts();
   try{ws.send(JSON.stringify({portfolio:1,req_id:req}));}
-  catch(e){ S.portfolioRequest=null; S.accountPortfolio=null; S.portfolioStatus='unavailable'; renderOpenContracts(); logConn('Could not request open positions.'); return; }
+  catch(e){ S.portfolioRequest=null; S.accountPortfolio=null; S.portfolioStatus='unavailable'; S.portfolioDiagnostic=`Request ${req}: could not send.`; renderOpenContracts(); logConn('Could not request open positions.'); return; }
   setTimeout(()=>{
     if(S.portfolioRequest && S.portfolioRequest.req===req && S.portfolioRequest.ws===ws){
-      S.portfolioRequest=null; S.accountPortfolio=null; S.portfolioStatus='unavailable'; renderOpenContracts(); logConn('Open positions request timed out; check Deriv.');
+      S.portfolioRequest=null; S.accountPortfolio=null; S.portfolioStatus='unavailable'; S.portfolioDiagnostic=`Request ${req}: timed out.`; renderOpenContracts(); logConn('Open positions request timed out; check Deriv.');
     }
   },15000);
 }
@@ -484,7 +490,7 @@ function handlePortfolioMessage(d,ws){
   if(!d.error && !d.portfolio) return false;
   S.portfolioRequest=null;
   if(d.error || !d.portfolio || !Array.isArray(d.portfolio.contracts) || d.portfolio.contracts.length>1000 || d.portfolio.contracts.some(c=>!c || typeof c!=='object' || Array.isArray(c))){
-    S.accountPortfolio=null; S.portfolioStatus='unavailable'; renderOpenContracts(); logConn('Could not read open positions from Deriv; check Deriv.'); return true;
+    S.accountPortfolio=null; S.portfolioStatus='unavailable'; S.portfolioDiagnostic=d.error?snapshotError(d.error,pending.req):`Request ${pending.req}: invalid response.`; renderOpenContracts(); logConn('Could not read open positions from Deriv; check Deriv.'); return true;
   }
   // Copy only display fields; external text is always rendered as textContent.
   const contracts=d.portfolio.contracts.map(c=>({
@@ -526,6 +532,7 @@ function renderStatement(){
   const target=$('accountStatement'); if(!target) return;
   const snapshot=S.accountStatement;
   if(S.statementStatus==='loading'){target.textContent='Loading recent transactions…'; return;}
+  if(S.statementStatus==='unavailable' && S.connected){target.textContent='Statement unavailable. '+S.statementDiagnostic+' Check Deriv for complete history.'; return;}
   if(!snapshot || !S.connected || snapshot.accountId!==S.accountId || snapshot.currency!==S.currency){target.textContent='No recent statement loaded. Check Deriv for complete account history.'; return;}
   target.textContent='';
   const summary=document.createElement('div');
@@ -549,10 +556,10 @@ function fetchStatement(offset=0, dateTo=Math.floor(Date.now()/1000)){
   if(!S.connected || !S.accountId || !ws || ws.readyState!==1) return toast('Connect to Deriv before requesting account history.');
   if(S.statementRequest) return toast('Statement request already in progress.');
   const req=++S.orderSeq, accountId=S.accountId;
-  S.statementRequest={req,accountId,currency:S.currency,ws,offset,dateTo}; S.accountStatement=null; S.statementStatus='loading'; renderStatement();
+  S.statementRequest={req,accountId,currency:S.currency,ws,offset,dateTo}; S.accountStatement=null; S.statementStatus='loading'; S.statementDiagnostic=''; renderStatement();
   try{ ws.send(JSON.stringify({statement:1,limit:100,offset,date_to:dateTo,req_id:req})); }
-  catch(e){S.statementRequest=null; S.statementStatus='unavailable'; renderStatement(); return toast('Could not request account statement.');}
-  setTimeout(()=>{if(S.statementRequest && S.statementRequest.req===req && S.statementRequest.ws===ws){S.statementRequest=null; S.statementStatus='unavailable'; renderStatement(); logConn('Statement request timed out; check Deriv.');}},15000);
+  catch(e){S.statementRequest=null; S.statementStatus='unavailable'; S.statementDiagnostic=`Request ${req}: could not send.`; renderStatement(); return toast('Could not request account statement.');}
+  setTimeout(()=>{if(S.statementRequest && S.statementRequest.req===req && S.statementRequest.ws===ws){S.statementRequest=null; S.statementStatus='unavailable'; S.statementDiagnostic=`Request ${req}: timed out.`; renderStatement(); logConn('Statement request timed out; check Deriv.');}},15000);
 }
 function pageStatement(direction){
   const snapshot=S.accountStatement;
@@ -568,7 +575,7 @@ function handleStatementMessage(d,ws){
   if(!d.error && !d.statement) return false;
   S.statementRequest=null;
   const rows=d.statement && d.statement.transactions;
-  if(d.error || !Array.isArray(rows) || rows.length>100 || rows.some(t=>!t || typeof t!=='object' || Array.isArray(t))){S.accountStatement=null; S.statementStatus='unavailable'; renderStatement(); logConn('Could not read account statement; check Deriv.'); return true;}
+  if(d.error || !Array.isArray(rows) || rows.length>100 || rows.some(t=>!t || typeof t!=='object' || Array.isArray(t))){S.accountStatement=null; S.statementStatus='unavailable'; S.statementDiagnostic=d.error?snapshotError(d.error,pending.req):`Request ${pending.req}: invalid response.`; renderStatement(); logConn('Could not read account statement; check Deriv.'); return true;}
   const transactions=rows.map(t=>({action:typeof t.action_type==='string'?t.action_type.slice(0,40):'unknown',amount:typeof t.amount==='number' && Number.isFinite(t.amount)?t.amount:null,time:Number.isSafeInteger(t.transaction_time) && t.transaction_time>=0 && t.transaction_time<=9999999999?t.transaction_time:null,contractId:safeContractId(t.contract_id)?String(t.contract_id):'',transactionId:safeContractId(t.transaction_id)?String(t.transaction_id):'',referenceId:safeContractId(t.reference_id)?String(t.reference_id):'',referenceInvalid:t.reference_id!=null && !safeContractId(t.reference_id)}));
   S.accountStatement={accountId:pending.accountId,currency:pending.currency,receivedAt:Date.now(),offset:pending.offset,dateTo:pending.dateTo,transactions}; S.statementStatus='loaded'; renderStatement(); return true;
 }
@@ -950,7 +957,8 @@ function handleAccountContractMessage(d,ws){
 function handleManualOrderMessage(d, ws){
   const order=S.manualOrder;
   if(!order || ws!==S.ws) return;
-  if(d.error && d.req_id===order.req){ failManualOrder('Deriv order error: '+d.error.message,true); return; }
+  // A buy error is not proof of non-execution; retain the persisted marker.
+  if(d.error && d.req_id===order.req){ failManualOrder('Deriv order error: '+d.error.message,order.phase!=='buy'); return; }
   if(order.phase==='proposal' && d.req_id===order.req && d.proposal){
     const quote=d.proposal, ask=Number(quote.ask_price), payout=Number(quote.payout), quoteReceivedAt=Date.now();
     if(!quote.id || !Number.isFinite(ask) || ask<=0 || ask>order.stake || !Number.isFinite(payout) || payout<=0) return failManualOrder('Invalid or higher-than-requested quote; no purchase sent.');
@@ -1083,7 +1091,7 @@ function renderOpenContracts(){
     $('openCount').textContent=snapshot && snapshot.accountId===S.accountId?`${snapshot.contracts.length} open`:'';
     if(!S.connected) list.textContent='Connect to Deriv to view open positions.';
     else if(S.portfolioStatus==='loading') list.textContent='Loading open positions from Deriv…';
-    else if(!snapshot || snapshot.accountId!==S.accountId) list.textContent='Open positions unavailable or out of date. Refresh or check Deriv.';
+    else if(!snapshot || snapshot.accountId!==S.accountId) list.textContent='Open positions unavailable or out of date. '+(S.portfolioDiagnostic?S.portfolioDiagnostic+' ':'')+'Refresh or check Deriv.';
     else if(!snapshot.contracts.length) list.textContent='No open positions in the last Deriv snapshot.';
     else{
       list.textContent='';

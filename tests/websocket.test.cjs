@@ -91,6 +91,24 @@ function feed(ws){for(let i=0;i<100;i++) ws.message({tick:{symbol:'R_75',quote:1
   assert.equal(h.run('S.auto.running'),false,'proposal errors must stop the bot');
   assert.equal(h.run('S.uncertainOrder'),null);
 }
+// A correlated buy error is not proof that the broker did not execute the purchase.
+for(const mode of ['manual','auto']){
+  const h=harness(), ws=authenticateLegacy(h); feed(ws);
+  if(mode==='auto') h.run('startAutoTrader(); autoTick()');
+  else { for(const [id,value] of Object.entries({contractType:'DIGITEVEN',barrier:'5',stake:'1',duration:'5'})) h.el(id).value=value; h.run('buyContract()'); }
+  const proposal=ws.sent.at(-1); assert.equal(proposal.proposal,1);
+  ws.message({req_id:proposal.req_id,proposal:{id:'quote-error',ask_price:1,payout:1.95}});
+  const buy=ws.sent.at(-1); assert.equal(buy.buy,'quote-error');
+  ws.message({req_id:buy.req_id,error:{code:'InternalServerError',message:'unknown'}});
+  assert.ok(h.run('S.uncertainOrder'),mode+' error must preserve uncertain marker');
+  assert.ok(JSON.parse(h.store.get('dbx_uncertain_order')));
+  assert.equal(h.run('S.manualOrder'),null);
+  if(mode==='auto') assert.equal(h.run('S.auto.running'),false);
+  ws.message({req_id:buy.req_id,buy:{contract_id:99}});
+  assert.ok(h.run('S.uncertainOrder'),'late buy response cannot silently resolve uncertainty');
+  const reloaded=harness(h.store); assert.ok(reloaded.run('S.uncertainOrder'),'marker survives reload');
+  const before=ws.sent.length; h.run('buyContract()'); assert.equal(ws.sent.length,before,'uncertain buy blocks another order');
+}
 {
   const h=harness(), ws=authenticateLegacy(h,0);feed(ws);
   h.run('startAutoTrader()');
