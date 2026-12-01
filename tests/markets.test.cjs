@@ -433,3 +433,39 @@ console.log('Correlated account recovery checks passed');
  ws.message({req_id:saving.req_id,proposal_open_contract:{contract_id:123,is_sold:1,profit:'1'}});
  assert.equal(h.run('S.accountContracts[0].status'),'OPEN');assert.match(h.el('recoveryStatus').textContent,/Could not save/);
 }
+// Statement page reconciliation is read-only and requires a unique, complete pair.
+for(const kind of ['new','legacy']){
+ const h=harness();
+ if(kind==='new')h.run("openNewDerivWS('wss://api.derivws.com/ws?otp=demo',{account_id:'VRTC1',account_type:'demo',currency:'USD',balance:1000})");else h.run("tryConnect('token')");
+ const ws=h.sockets[0];ws.open();if(kind==='legacy')ws.message({req_id:3,authorize:{loginid:'VRTC1',is_virtual:1,currency:'USD',balance:1000}});
+ h.run("S.accountContracts=[{id:'123',accountId:'VRTC1',status:'SETTLED',symbol:'R_75',type:'DIGITOVER',currency:'USD',stake:1,profit:0.63,createdAt:1000}]; S.uncertainOrder={accountId:'VRTC1'}; fetchStatement()");
+ const req=ws.sent.filter(x=>x.statement===1).at(-1);
+ ws.message({req_id:req.req_id,statement:{transactions:[
+  {action_type:'buy',transaction_id:1,contract_id:123,amount:-1,transaction_time:100},
+  {action_type:'sell',transaction_id:2,contract_id:123,amount:1.63,transaction_time:110},
+  {action_type:'buy',transaction_id:3,contract_id:999,amount:-1,transaction_time:100}
+ ]}});
+ assert.match(h.el('accountStatement').children.map(x=>x.textContent).join(' '),/matches local stake and P\/L/);
+ assert.match(h.el('accountStatement').children.map(x=>x.textContent).join(' '),/not tracked locally/);
+ assert.ok(h.run('S.uncertainOrder'));assert.equal(h.run('S.accountContracts[0].profit'),.63);
+ h.run('S.accountContracts[0].profit=0.6; renderStatement()');
+ assert.match(h.el('accountStatement').children.map(x=>x.textContent).join(' '),/DIFFERENCE/);
+}
+{
+ const h=harness();
+ h.run("var snapshot={accountId:'VRTC1',currency:'USD',transactions:[{contractId:'1',action:'buy',amount:-1,time:10,transactionId:'10'},{contractId:'1',action:'sell',amount:1.63,time:11,transactionId:'11'}]}; var local=[{id:'1',accountId:'VRTC1',status:'SETTLED',currency:'USD',stake:1,profit:.63}]");
+ assert.equal(h.run('compareStatementPage(snapshot,local)[0].status'),'matches local stake and P/L');
+ for(const change of ["snapshot.transactions.pop()", "snapshot.transactions[1].transactionId='10'", "snapshot.transactions[1].amount=null", "snapshot.transactions[1].time=9", "snapshot.transactions.push({...snapshot.transactions[1]})"]){
+  h.run(`var backup=JSON.stringify(snapshot); ${change}`);
+  assert.equal(h.run('compareStatementPage(snapshot,local)[0].status'),'incomplete or ambiguous page',change);
+  h.run('snapshot=JSON.parse(backup)');
+ }
+ h.run("local[0].status='OPEN'");assert.match(h.run('compareStatementPage(snapshot,local)[0].status'),/needs review/);
+}
+console.log('Read-only statement page comparison checks passed');
+// A response from the previous account currency cannot be shown as current data.
+{
+ const h=harness();h.run("openNewDerivWS('wss://api.derivws.com/ws?otp=demo',{account_id:'VRTC1',account_type:'demo',currency:'USD',balance:1000})");const ws=h.sockets[0];ws.open();h.run('fetchStatement()');const req=ws.sent.filter(x=>x.statement===1).at(-1);
+ h.run("S.currency='EUR'");ws.message({req_id:req.req_id,statement:{transactions:[]}});
+ assert.equal(h.run('S.accountStatement'),null);
+}
