@@ -649,3 +649,18 @@ for(const failure of ['low','error','invalid','timeout','account','expired']){
  assert.equal(h.run('S.auto.running'),false); assert.equal(h.run('S.monitor.running'),false);
  assert.equal(h.run('S.aiLog[0].expired'),'Tick feed stale'); assert.equal(h.run('S.aiLog[1].expired'),undefined,'other fresh symbols remain independent');
 }
+// Multipliers need their own lifecycle; the tick-form must not submit them or arbitrary types.
+{
+ const h=harness(); h.run("openNewDerivWS('wss://api.derivws.com/ws?otp=demo',{account_id:'VRTC1',account_type:'demo',currency:'USD',balance:1000})");
+ const ws=h.sockets[0]; ws.open(); const discovery=ws.sent.find(x=>x.active_symbols);
+ ws.message({req_id:discovery.req_id,active_symbols:[{underlying_symbol:'R_75'}]});
+ for(const type of ['MULTUP','MULTDOWN','UNKNOWN','']){
+  h.el('contractType').value=type; const before=ws.sent.length; h.run('buyContract()');
+  assert.equal(ws.sent.length,before,`${type} must not send a proposal or buy`);
+  assert.equal(h.run('S.manualOrder'),null); assert.match(h.el('proposalBox').textContent,/not supported/);
+ }
+ h.el('contractType').value='DIGITEVEN'; h.run('buyContract()');
+ assert.equal(ws.sent.at(-1).contract_type,'DIGITEVEN','supported account quotes remain available');
+ const html=fs.readFileSync('index.html','utf8');
+ assert.match(html,/<option value="MULTUP" disabled>/); assert.match(html,/<option value="MULTDOWN" disabled>/);
+}

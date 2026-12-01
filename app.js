@@ -910,8 +910,10 @@ function renderSignals(){
 function scanSignals(manual){ renderSignals(); if(manual) toast('Updated observed frequencies for markets with enough ticks.'); }
 
 /* ================= TRADING ================= */
+const MANUAL_TICK_TYPES=new Set(['DIGITOVER','DIGITUNDER','DIGITEVEN','DIGITODD','DIGITMATCH','DIGITDIFF','CALL','PUT']);
 function updateProposal(){
   const type=$('contractType').value, barrier=+$('barrier').value, stake=+$('stake').value, dur=+$('duration').value;
+  if(!MANUAL_TICK_TYPES.has(type)){ $('proposalBox').textContent='This contract type is not supported by the tick-contract form. Multipliers require a different contract configuration.'; return {type,barrier,stake,dur}; }
   if(REAL_DATA_ONLY && !S.connected){ $('proposalBox').textContent='Connect to Deriv to request an actual quote.'; return {type,barrier,stake,dur}; }
   if(S.connected){
     $('proposalBox').textContent=`${type} on ${S.selected} · Barrier: ${barrier} · Stake: ${S.currency} ${fmtAccountAmount(stake)} · Duration: ${dur} ticks. Request a quote to see Deriv's actual price and payout; no order is placed without confirmation.`;
@@ -926,6 +928,7 @@ function renderProposal(p,order){ $('proposalBox').textContent=`Deriv quote for 
 function buyContract(){
   if(S.monitor.running) return toast('Stop the read-only monitor before placing an order.');
   const p=updateProposal();
+  if(!MANUAL_TICK_TYPES.has(p.type)) return toast('This contract type is not supported by the tick-contract form.');
   if(REAL_DATA_ONLY && !S.connected) return toast('Connect to Deriv to request an account quote.');
   if(!Number.isFinite(p.stake) || p.stake<=0 || !Number.isInteger(p.dur) || p.dur<1 || !Number.isInteger(p.barrier) || p.barrier<0 || p.barrier>9) return toast('Enter a positive stake, whole-number duration and barrier from 0 to 9.');
   if(S.connected){

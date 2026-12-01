@@ -97,3 +97,6 @@ A subsequent guard requires a balance received within 30 seconds before an accou
 
 ### Market freshness remediation
 The scanner and predictions now require a recent browser-received tick, stale market views are labelled, pending predictions expire across feed gaps, and per-symbol analysis buffers restart on interruption. A periodic check stops the demo bot and read-only monitor when their market goes stale. Mocked tests cover these changes; live Deriv behavior remains unverified. Browser receipt time is not proof of broker-side freshness, timers can be throttled, and stopping does not close a contract.
+
+### Multiplier form safeguard
+The manual tick-contract form now marks multiplier choices unsupported and rejects multiplier or unknown types before sending a proposal, including when the selector is manipulated. Digit and Rise/Fall account quotes remain available. Mocked tests verify request gating; a multiplier-specific configuration, lifecycle and live broker validation remain unimplemented.
