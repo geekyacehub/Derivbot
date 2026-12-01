@@ -309,11 +309,38 @@ function restoreTabConnection(){
 function updateTabReconnect(){
   if(!$('rememberTab').checked){
     if(!clearTabConnection()){ $('rememberTab').checked=true; return toast('Could not clear tab storage. Close this tab or clear site data.'); }
-    return;
+    const stopAttempt=!!_reconnectExpected && !S.connected && (!!S.ws || _connecting);
+    cancelReconnect(); if(stopAttempt) disconnectDeriv({preserveToken:true}); return;
   }
   if(S.connected) saveTabConnection();
 }
 let _epIdx=0, _connTimer=null, _connectionGeneration=0, _connecting=false, _restAbort=null;
+let _reconnectTimer=null, _reconnectAttempts=0, _reconnectExpected=null, _autoStartBlocked=false;
+function cancelReconnect(){
+  clearTimeout(_reconnectTimer); _reconnectTimer=null; _reconnectAttempts=0; _reconnectExpected=null;
+}
+function scheduleReconnect(){
+  if(!_reconnectExpected || !$('rememberTab')?.checked || !S.token || S.connected || _reconnectTimer) return;
+  if(_reconnectAttempts>=3){ logConn('Automatic reconnect stopped after three attempts. Reconnect manually.'); cancelReconnect(); return; }
+  const delay=1000*2**_reconnectAttempts, generation=_connectionGeneration;
+  _reconnectAttempts++;
+  logConn(`Automatic reconnect attempt ${_reconnectAttempts} of 3 scheduled. Bot and monitor remain stopped.`);
+  _reconnectTimer=setTimeout(()=>{
+    _reconnectTimer=null;
+    if(generation!==_connectionGeneration || !$('rememberTab')?.checked || !S.token || !_reconnectExpected || S.connected) return;
+    connectDeriv(true).catch(()=>{setConnecting(false); scheduleReconnect();});
+  },delay);
+}
+function rememberDisconnect(){
+  if(S.connected && S.accountId && S.currency && $('rememberTab')?.checked && S.token)
+    _reconnectExpected={accountId:S.accountId,currency:S.currency,isDemo:S.isDemo};
+  if(!disarmDemoAutoStart(false)){ _autoStartBlocked=true; logConn('Could not cancel automatic demo start. Close this tab or clear site data.'); }
+}
+function reconnectAccountMatches(id,currency,isDemo){
+  return !_reconnectExpected || (String(id||'')===_reconnectExpected.accountId && currency===_reconnectExpected.currency && isDemo===_reconnectExpected.isDemo);
+}
+function reconnectSucceeded(){ cancelReconnect(); }
+
 function setConnecting(value){
   _connecting=value;
   const button=$('connectBtn');
@@ -328,14 +355,15 @@ async function fetchDerivWithTimeout(url,options){
   catch(e){ if(timedOut){const err=new Error('request timed out');err.name='TimeoutError';throw err;} throw e; }
   finally{clearTimeout(timeout); if(_restAbort===controller) _restAbort=null;}
 }
-async function connectDeriv(){
+async function connectDeriv(isReconnect=false){
+  if(!isReconnect) cancelReconnect();
   if(_connecting) return toast('Connection attempt already in progress.');
   if(S.openContracts.length) return toast('Wait for simulated contracts to settle before connecting.');
   if(S.ws) disconnectDeriv({preserveToken:true});
   if(S.auto.running) stopAutoTrader();
   const generation=++_connectionGeneration;
-  const appId = $('appIdInput').value.trim()||'1089';
-  const token = $('tokenInput').value.trim()||S.token;
+  const appId = isReconnect?S.appId:($('appIdInput').value.trim()||'1089');
+  const token = isReconnect?S.token:($('tokenInput').value.trim()||S.token);
   if(!token){ setConnecting(false); return toast('Enter an API token to connect.'); }
   setConnecting(true);
   if(S.token && token!==S.token) clearTabConnection();
@@ -356,10 +384,10 @@ async function connectDeriv(){
         const list=accData.data||accData.accounts||accData||[];
         if(Array.isArray(list) && list.length>0){
           logConn(`Accounts from Deriv: ${list.map(a=>`${a.account_id||a.id||a.loginid}(${a.account_type||(a.is_virtual?'demo':'real')})`).join(', ')}`);
-          const target=list.find(a=>S.isDemo?isVerifiedDemoAccount(a):((a.account_type==='real'||a.is_virtual===0||a.is_virtual===false) && a.account_type!=='demo' && a.is_virtual!==1 && a.is_virtual!==true));
-          if(!target){ logConn('No account matching the selected Demo/Real mode was returned.'); toast('No account matches the selected mode.'); setConnecting(false); return; }
+          const target=list.find(a=>{ const matchesMode=S.isDemo?isVerifiedDemoAccount(a):((a.account_type==='real'||a.is_virtual===0||a.is_virtual===false) && a.account_type!=='demo' && a.is_virtual!==1 && a.is_virtual!==true); return matchesMode && (!_reconnectExpected || (String(a.account_id||a.id||a.loginid||'')===_reconnectExpected.accountId && a.currency===_reconnectExpected.currency)); });
+          if(!target){ logConn('No account matching the selected Demo/Real mode was returned.'); toast('No account matches the selected mode.'); setConnecting(false); cancelReconnect(); return; }
           const accId=target.account_id||target.id||target.loginid;
-          if(!accId){ logConn('Selected account has no usable ID.'); setConnecting(false); return; }
+          if(!accId){ logConn('Selected account has no usable ID.'); setConnecting(false); cancelReconnect(); return; }
           logConn(`✅ Found account ${accId}. Requesting WebSocket OTP…`);
           const otpRes=await fetchDerivWithTimeout(`https://api.derivws.com/trading/v1/options/accounts/${encodeURIComponent(accId)}/otp`,{method:'POST',headers});
           if(generation!==_connectionGeneration) return;
@@ -381,9 +409,12 @@ function openNewDerivWS(wsUrl, acc){
   if(!isTrustedDerivSocketURL(wsUrl)) throw new Error('Untrusted Deriv WebSocket URL');
   try{ if(S.ws) S.ws.close(); }catch(e){}
   const ws=new WebSocket(wsUrl); S.ws=ws;
+  clearTimeout(_connTimer); _connTimer=setTimeout(()=>{if(S.ws===ws && ws.readyState===0){logConn('WebSocket connection timed out.'); ws.close();}},10000);
   ws.onopen=()=>{
     if(S.ws!==ws) return;
-    activateLiveFeed(ws);
+    clearTimeout(_connTimer);
+    if(!reconnectAccountMatches(acc.account_id||acc.loginid||acc.id,acc.currency,isVerifiedDemoAccount(acc))){ logConn('Reconnect account changed; reconnect manually.'); cancelReconnect(); ws.close(); return; }
+    reconnectSucceeded(); activateLiveFeed(ws);
     setConnecting(false); S.connected=true; S.balance=acc.balance==null?NaN:Number(acc.balance); S.currency=acc.currency||'USD';
     S.isDemo=isVerifiedDemoAccount(acc); S.accountId=String(acc.account_id||acc.loginid||acc.id||''); S.accountName=S.accountId||'Deriv';
     updateConnUI(); resumeAccountTracking(ws); saveTabConnection();
@@ -407,7 +438,7 @@ function openNewDerivWS(wsUrl, acc){
     // Account settlement is not yet reconciled into simulator statistics.
     if(d.error && !marketHandled && !portfolioHandled && !statementHandled && !monitorHandled && !recoveryHandled){ logConn('⚠️ Deriv error: '+d.error.message); toast('Deriv: '+d.error.message); }
   };
-  ws.onclose=(ev)=>{ if(S.ws!==ws) return; if(S.auto.running && S.auto.mode==='account') stopAutoTrader(); stopQuoteMonitor('Connection closed; observation incomplete.'); failManualOrder('Connection closed; check your Deriv account before placing another order.'); logConn(`WebSocket closed (code ${ev.code}).`); S.connected=false; setConnecting(false); S.accountId=''; S.ws=null; clearRecoveryRequests(); invalidatePortfolio(); restoreSimulationFeed(); updateConnUI(); renderAccountTracking(); };
+  ws.onclose=(ev)=>{ if(S.ws!==ws) return; clearTimeout(_connTimer); rememberDisconnect(); if(S.auto.running && S.auto.mode==='account') stopAutoTrader(); stopQuoteMonitor('Connection closed; observation incomplete.'); failManualOrder('Connection closed; check your Deriv account before placing another order.'); logConn(`WebSocket closed (code ${ev.code}).`); S.connected=false; setConnecting(false); S.accountId=''; S.ws=null; clearRecoveryRequests(); invalidatePortfolio(); restoreSimulationFeed(); updateConnUI(); renderAccountTracking(); scheduleReconnect(); };
   ws.onerror=()=>{ logConn('WebSocket error.'); };
 }
 function tryConnect(token){
@@ -416,7 +447,7 @@ function tryConnect(token){
   const ep=DERIV_ENDPOINTS[_epIdx];
   logConn('Connecting to Deriv WebSocket API…');
   let authorized=false;
-  let ws; try{ ws=new WebSocket(derivURL(ep)); }catch(e){ setConnecting(false); logConn('⚠️ WebSocket could not be created in this browser.'); return; }
+  let ws; try{ ws=new WebSocket(derivURL(ep)); }catch(e){ setConnecting(false); logConn('⚠️ WebSocket could not be created in this browser.'); scheduleReconnect(); return; }
   S.ws=ws;
   _connTimer=setTimeout(()=>{ if(ws.readyState===0){ logConn('⏱️ Connection timed out — trying next endpoint…'); try{ws.close();}catch(e){} } }, 10000);
   ws.onopen=()=>{
@@ -424,7 +455,7 @@ function tryConnect(token){
     if(S.ws!==ws) return;
     logConn('✅ WebSocket open.');
     ws.send(JSON.stringify({active_symbols:'brief', req_id:2}));
-    if(token){ ws.send(JSON.stringify({authorize:token, req_id:3})); logConn('Authorizing token…'); }
+    if(token){ ws.send(JSON.stringify({authorize:token, req_id:3})); logConn('Authorizing token…'); _connTimer=setTimeout(()=>{if(S.ws===ws && !authorized){logConn('Authorization timed out.'); ws.close();}},10000); }
     else logConn('No token — simulated feed remains active. Paste a token to connect.');
   };
   ws.onmessage=(ev)=>{
@@ -437,8 +468,8 @@ function tryConnect(token){
     const recoveryHandled=handleRecoveryMessage(d,ws);
     if(d.tick) receiveDerivTick(d.tick,ws);
     if(d.active_symbols){ logConn(`Received ${d.active_symbols.length} active symbols from Deriv.`); }
-    if(d.authorize && d.req_id===3 && !authorized){ authorized=true; activateLiveFeed(ws); setConnecting(false); S.connected=true; S.balance=+d.authorize.balance; S.currency=d.authorize.currency; S.isDemo=isVerifiedDemoAccount(d.authorize); S.accountId=String(d.authorize.loginid||''); S.accountName=S.accountId||'Deriv'; updateConnUI(); resumeAccountTracking(ws); saveTabConnection(); try{ws.send(JSON.stringify({balance:1,subscribe:1}));}catch(e){} logConn(`✅ Authorized! Balance: ${S.currency} ${fmtAccountAmount(S.balance)} (${S.isDemo?'Demo':'Real'} account)`); toast('Connected to Deriv — balance '+fmtAccountAmount(S.balance)); fetchPortfolio(); }
-    if(d.error && !marketHandled && !portfolioHandled && !statementHandled && !monitorHandled && !recoveryHandled){ logConn('⚠️ Deriv error: '+d.error.message); toast('Deriv: '+d.error.message); if(d.req_id===3 && !authorized){ _epIdx=DERIV_ENDPOINTS.length-1; ws.close(); return; } }
+    if(d.authorize && d.req_id===3 && !authorized){ if(!reconnectAccountMatches(d.authorize.loginid,d.authorize.currency,isVerifiedDemoAccount(d.authorize))){logConn('Reconnect account changed; reconnect manually.'); cancelReconnect(); _epIdx=DERIV_ENDPOINTS.length-1; ws.close(); return;} clearTimeout(_connTimer); reconnectSucceeded(); authorized=true; activateLiveFeed(ws); setConnecting(false); S.connected=true; S.balance=+d.authorize.balance; S.currency=d.authorize.currency; S.isDemo=isVerifiedDemoAccount(d.authorize); S.accountId=String(d.authorize.loginid||''); S.accountName=S.accountId||'Deriv'; updateConnUI(); resumeAccountTracking(ws); saveTabConnection(); try{ws.send(JSON.stringify({balance:1,subscribe:1}));}catch(e){} logConn(`✅ Authorized! Balance: ${S.currency} ${fmtAccountAmount(S.balance)} (${S.isDemo?'Demo':'Real'} account)`); toast('Connected to Deriv — balance '+fmtAccountAmount(S.balance)); fetchPortfolio(); }
+    if(d.error && !marketHandled && !portfolioHandled && !statementHandled && !monitorHandled && !recoveryHandled){ logConn('⚠️ Deriv error: '+d.error.message); toast('Deriv: '+d.error.message); if(d.req_id===3 && !authorized){ cancelReconnect(); _epIdx=DERIV_ENDPOINTS.length-1; ws.close(); return; } }
     if(d.balance){ const newBal=Number(d.balance.balance); if(Number.isFinite(newBal)){ S.balance=newBal; updateConnUI(); } }
     handleManualOrderMessage(d, ws);
     if(!recoveryHandled) handleAccountContractMessage(d,ws);
@@ -447,19 +478,23 @@ function tryConnect(token){
   };
   ws.onclose=(ev)=>{
     if(S.ws!==ws) return;
+    const wasConnected=S.connected; rememberDisconnect();
     if(S.auto.running && S.auto.mode==='account') stopAutoTrader();
     stopQuoteMonitor('Connection closed; observation incomplete.');
     failManualOrder('Connection closed; check your Deriv account before placing another order.');
     clearTimeout(_connTimer);
     logConn(`WebSocket closed (code ${ev.code}${ev.reason?': '+ev.reason:''}).`);
-    if(!S.connected && _epIdx < DERIV_ENDPOINTS.length-1){ _epIdx++; logConn('🔄 Trying fallback endpoint…'); const generation=_connectionGeneration; setTimeout(()=>{ if(generation===_connectionGeneration) tryConnect(token); },800); }
+    const fallbackPending=!S.connected && _epIdx < DERIV_ENDPOINTS.length-1;
+    if(fallbackPending){ _epIdx++; logConn('🔄 Trying fallback endpoint…'); const generation=_connectionGeneration; setTimeout(()=>{ if(generation===_connectionGeneration) tryConnect(token); },800); }
     else if(!S.connected){ setConnecting(false); logConn('Could not connect to Deriv. Check network access, browser restrictions and App ID, then retry.'); }
     S.connected=false; S.accountId=''; S.ws=null; clearRecoveryRequests(); invalidatePortfolio(); restoreSimulationFeed(); updateConnUI(); renderAccountTracking();
+    if(wasConnected || !fallbackPending) scheduleReconnect();
   };
   ws.onerror=()=>{ logConn('WebSocket error — check app_id / network.'); };
 }
-function disconnectDeriv(options={}){ stopQuoteMonitor('Disconnected; observation incomplete.'); const autoCleared=disarmDemoAutoStart(false); let storageCleared=true; ++_connectionGeneration; setConnecting(false); if(_restAbort){_restAbort.abort(); _restAbort=null;} clearTimeout(_connTimer); if(S.auto.running) stopAutoTrader(); const ws=S.ws; S.ws=null; try{ws&&ws.close();}catch(e){} failManualOrder('Disconnected; verify any pending order in Deriv.'); S.connected=false; S.accountId=''; clearRecoveryRequests(); invalidatePortfolio(); if(!options.preserveToken){ storageCleared=clearTabConnection(); if($('rememberTab')) $('rememberTab').checked=false; S.token=''; if($('tokenInput')) $('tokenInput').value=''; if($('gateTokenInput')) $('gateTokenInput').value=''; try{localStorage.removeItem('dbx_token');}catch(e){} } restoreSimulationFeed(); updateConnUI(); renderAccountTracking(); logConn('Disconnected.'); toast(storageCleared && autoCleared?'Disconnected from Deriv':'Disconnected; could not clear tab storage. Close the tab or clear site data.'); }
+function disconnectDeriv(options={}){ cancelReconnect(); stopQuoteMonitor('Disconnected; observation incomplete.'); const autoCleared=disarmDemoAutoStart(false); let storageCleared=true; ++_connectionGeneration; setConnecting(false); if(_restAbort){_restAbort.abort(); _restAbort=null;} clearTimeout(_connTimer); if(S.auto.running) stopAutoTrader(); const ws=S.ws; S.ws=null; try{ws&&ws.close();}catch(e){} failManualOrder('Disconnected; verify any pending order in Deriv.'); S.connected=false; S.accountId=''; clearRecoveryRequests(); invalidatePortfolio(); if(!options.preserveToken){ storageCleared=clearTabConnection(); if($('rememberTab')) $('rememberTab').checked=false; S.token=''; if($('tokenInput')) $('tokenInput').value=''; if($('gateTokenInput')) $('gateTokenInput').value=''; try{localStorage.removeItem('dbx_token');}catch(e){} } restoreSimulationFeed(); updateConnUI(); renderAccountTracking(); logConn('Disconnected.'); toast(storageCleared && autoCleared?'Disconnected from Deriv':'Disconnected; could not clear tab storage. Close the tab or clear site data.'); }
 function switchAccountMode(mode){
+  cancelReconnect();
   if(S.connected || S.ws || _connecting) disconnectDeriv({preserveToken:true});
   if(S.isDemo!==(mode==='demo')) clearTabConnection();
   S.isDemo=(mode==='demo');
@@ -1237,11 +1272,11 @@ function readDemoAutoStart(){
 function renderDemoAutoStart(){
   const el=$('autoStartStatus'); if(!el) return;
   const c=readDemoAutoStart();
-  el.textContent=c?`Armed for one demo session: ${c.strategy} on ${c.symbol}, up to ${c.maxTrades} trades. Expires ${new Date(c.expiresAt).toLocaleTimeString()}.`:'Not armed.';
+  el.textContent=_autoStartBlocked?'Automatic demo start blocked; close this tab or clear site data.':c?`Armed for one demo session: ${c.strategy} on ${c.symbol}, up to ${c.maxTrades} trades. Expires ${new Date(c.expiresAt).toLocaleTimeString()}.`:'Not armed.';
 }
 function disarmDemoAutoStart(notify=true){
   try{sessionStorage.removeItem(DEMO_AUTO_KEY); if(sessionStorage.getItem(DEMO_AUTO_KEY)!==null) throw Error('not removed');}
-  catch(e){ if(notify) toast('Could not cancel auto-start. Close this tab or clear its site data.'); return false; }
+  catch(e){ _autoStartBlocked=true; if(notify) toast('Could not cancel auto-start. Close this tab or clear its site data.'); return false; }
   renderDemoAutoStart(); if(notify) toast('Automatic demo start cancelled.'); return true;
 }
 function demoAutoStartSettingsError(c,direct=false){
@@ -1263,6 +1298,7 @@ function reportDemoAutoStartError(message){
   toast(message);
 }
 function armDemoAutoStart(){
+  if(_autoStartBlocked) return toast('Automatic demo start is blocked; close this tab or clear site data.');
   if(S.monitor.running) return toast('Stop the read-only monitor before arming demo automation.');
   if(!S.connected || !S.isDemo || S.feed!=='deriv' || !S.ws || S.ws.readyState!==1 || !S.accountId) return toast('Connect a demo account before arming auto-start.');
   if(S.auto.running || S.manualOrder || S.uncertainOrder || (S.accountContracts||[]).some(c=>c.accountId===S.accountId && c.status==='OPEN')) return toast('Stop the bot and resolve pending or locally tracked open orders first.');
@@ -1289,7 +1325,7 @@ function prepareDemoAutoStartMarket(){
 }
 function maybeStartArmedDemo(sym){
   const c=readDemoAutoStart();
-  if(!c || sym!==c.symbol || !S.connected || !S.isDemo || S.feed!=='deriv' || S.accountId!==c.accountId || S.currency!==c.currency || !S.ws || S.ws.readyState!==1 || S.auto.running || S.manualOrder || S.uncertainOrder || (S.accountContracts||[]).some(x=>x.accountId===c.accountId && x.status==='OPEN') || !S.activeMarkets?.includes(sym) || S.precisionKnown[sym]===undefined || (S.ticks[sym]||[]).length<50 || !S.tickTimes[sym] || Date.now()-S.tickTimes[sym]>10000) return;
+  if(_autoStartBlocked || !c || sym!==c.symbol || !S.connected || !S.isDemo || S.feed!=='deriv' || S.accountId!==c.accountId || S.currency!==c.currency || !S.ws || S.ws.readyState!==1 || S.auto.running || S.manualOrder || S.uncertainOrder || (S.accountContracts||[]).some(x=>x.accountId===c.accountId && x.status==='OPEN') || !S.activeMarkets?.includes(sym) || S.precisionKnown[sym]===undefined || (S.ticks[sym]||[]).length<50 || !S.tickTimes[sym] || Date.now()-S.tickTimes[sym]>10000) return;
   if(!validRiskSettings(S.risk) || !Number.isFinite(S.balance) || c.stake>S.balance || c.stake>S.balance*S.risk.maxStakePct/100 || c.stake>c.sl || c.stake>S.risk.dailyLoss){ disarmDemoAutoStart(false); logConn('Automatic demo start cancelled: account or risk limits changed.'); return; }
   // Consume before starting; a reload, storage failure or disconnect cannot restart it.
   if(!disarmDemoAutoStart(false)){ logConn('Automatic demo start cancelled: tab storage unavailable.'); return; }
