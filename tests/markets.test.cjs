@@ -483,3 +483,20 @@ console.log('Read-only statement page comparison checks passed');
  ws.message({req_id:req.req_id,statement:{transactions:[{action_type:'buy',transaction_id:1,contract_id:123,amount:-1,transaction_time:100},{action_type:'sell',transaction_id:2,reference_id:999,contract_id:123,amount:1.63,transaction_time:110}]}});
  assert.match(h.el('accountStatement').children.map(x=>x.textContent).join(' '),/incomplete or ambiguous page/);
 }
+
+// Account snapshot errors are visible but never display arbitrary broker text.
+for(const kind of ['portfolio','statement']){
+ const h=harness();h.run("openNewDerivWS('wss://api.derivws.com/ws?otp=demo',{account_id:'VRTC1',account_type:'demo',currency:'USD',balance:1000})");
+ const ws=h.sockets[0];ws.open();
+ if(kind==='statement') h.run('fetchStatement()');
+ const req=ws.sent.filter(x=>x[kind]===1).at(-1);
+ ws.message({req_id:req.req_id,error:{code:'PermissionDenied',message:'secret-token-must-not-display'}});
+ const text=h.el(kind==='portfolio'?'openContracts':'accountStatement').textContent;
+ assert.match(text,/PermissionDenied/);assert.match(text,new RegExp('Request '+req.req_id));assert.doesNotMatch(text,/secret-token/);
+ if(kind==='portfolio') h.run('fetchPortfolio()'); else h.run('fetchStatement()');
+ const retry=ws.sent.filter(x=>x[kind]===1).at(-1);
+ ws.message({req_id:retry.req_id,error:{code:'secret-token-must-not-display',message:'secret-token-must-not-display'}});
+ assert.match(h.el(kind==='portfolio'?'openContracts':'accountStatement').textContent,/unclassified broker error/);
+ assert.doesNotMatch(h.el(kind==='portfolio'?'openContracts':'accountStatement').textContent,/secret-token/);
+ assert.equal(h.run(kind==='portfolio'?'S.accountPortfolio':'S.accountStatement'),null);
+}

@@ -166,3 +166,5 @@ On reconnect, the app checks up to 25 locally tracked open contracts with correl
 Recent transaction pages include a read-only comparison of complete, unique buy/sell pairs with locally tracked stake and P/L. Differences and missing pairs require checking Deriv; the comparison cannot reconcile transactions across pages or account-wide activity, and never clears uncertain orders.
 
 Statement cross-checks flag duplicate local contract records and reject conflicting or invalid sell references when supplied; an absent reference alone does not establish that a pair is linked. This remains a limited, read-only comparison.
+
+A broker error received after a buy was sent is treated as an uncertain purchase, even if it may be a rejection. Verify the authoritative Deriv history and open positions before acknowledging the warning; a delayed buy response is not used to clear it. No buy is sent for proposal errors. Portfolio and statement failures now show a safe request number and, for a short allowlist, a broker error code; raw broker messages are not displayed there. This diagnostic has only mocked coverage, not live verification.
