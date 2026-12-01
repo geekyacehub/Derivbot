@@ -70,6 +70,19 @@ const S = {
 const $ = id => document.getElementById(id);
 const fmt = (n,d=2)=> Number(n||0).toLocaleString('en-US',{minimumFractionDigits:d,maximumFractionDigits:d});
 const fmtPrice = (n,pip=2)=> Number(n||0).toLocaleString('en-US',{minimumFractionDigits:pip,maximumFractionDigits:pip});
+// Do not round account quotes or balances to cents; preserve the parsed number.
+function fmtAccountAmount(value){
+  if(value===null || value===undefined || (typeof value==='string' && !value.trim())) return '—';
+  const n=Number(value); if(!Number.isFinite(n)) return '—';
+  if(Math.abs(n)<1e21 && Number(n.toFixed(2))===n) return fmt(n);
+  const text=String(n), match=text.match(/^(-?)(\d)(?:\.(\d+))?e-(\d+)$/);
+  if(match && Number(match[4])<=20) return match[1]+'0.'+'0'.repeat(Number(match[4])-1)+match[2]+(match[3]||'');
+  return text;
+}
+// Calculated aggregates use floating point; display them as approximate, not exact broker amounts.
+function fmtApproxAmount(value){ return Number.isFinite(value)?fmtAccountAmount(Number(value.toPrecision(12))):'—'; }
+// Relative rounding allowance scales with the operands, never a fixed currency amount.
+function amountTolerance(...values){ return Number.EPSILON*8*Math.max(Number.MIN_VALUE,...values.map(Math.abs)); }
 const displayMarketPrice = (n,sym)=> S.feed==='deriv' && S.precisionKnown[sym]===undefined ? String(n) : fmtPrice(n,symByCode(sym).pip);
 const lastDigit = (p, sym=S.selected) => Math.abs(Math.round(Number(p) * 10 ** symByCode(sym).pip)) % 10;
 const rand = (a,b)=> a+Math.random()*(b-a);
@@ -374,8 +387,8 @@ function openNewDerivWS(wsUrl, acc){
     setConnecting(false); S.connected=true; S.balance=acc.balance==null?NaN:Number(acc.balance); S.currency=acc.currency||'USD';
     S.isDemo=isVerifiedDemoAccount(acc); S.accountId=String(acc.account_id||acc.loginid||acc.id||''); S.accountName=S.accountId||'Deriv';
     updateConnUI(); resumeAccountTracking(ws); saveTabConnection();
-    logConn(`✅ Connected & Authorized! Balance: ${S.currency} ${fmt(S.balance)} (${S.isDemo?'Demo':'Real'})`);
-    toast(`Connected to Deriv — ${S.currency} ${fmt(S.balance)}`);
+    logConn(`✅ Connected & Authorized! Balance: ${S.currency} ${fmtAccountAmount(S.balance)} (${S.isDemo?'Demo':'Real'})`);
+    toast(`Connected to Deriv — ${S.currency} ${fmtAccountAmount(S.balance)}`);
     try{ ws.send(JSON.stringify({balance:1, subscribe:1})); }catch(e){}
     fetchPortfolio(false);
   };
@@ -424,7 +437,7 @@ function tryConnect(token){
     const recoveryHandled=handleRecoveryMessage(d,ws);
     if(d.tick) receiveDerivTick(d.tick,ws);
     if(d.active_symbols){ logConn(`Received ${d.active_symbols.length} active symbols from Deriv.`); }
-    if(d.authorize && d.req_id===3 && !authorized){ authorized=true; activateLiveFeed(ws); setConnecting(false); S.connected=true; S.balance=+d.authorize.balance; S.currency=d.authorize.currency; S.isDemo=isVerifiedDemoAccount(d.authorize); S.accountId=String(d.authorize.loginid||''); S.accountName=S.accountId||'Deriv'; updateConnUI(); resumeAccountTracking(ws); saveTabConnection(); try{ws.send(JSON.stringify({balance:1,subscribe:1}));}catch(e){} logConn(`✅ Authorized! Balance: ${S.currency} ${fmt(S.balance)} (${S.isDemo?'Demo':'Real'} account)`); toast('Connected to Deriv — balance '+fmt(S.balance)); fetchPortfolio(); }
+    if(d.authorize && d.req_id===3 && !authorized){ authorized=true; activateLiveFeed(ws); setConnecting(false); S.connected=true; S.balance=+d.authorize.balance; S.currency=d.authorize.currency; S.isDemo=isVerifiedDemoAccount(d.authorize); S.accountId=String(d.authorize.loginid||''); S.accountName=S.accountId||'Deriv'; updateConnUI(); resumeAccountTracking(ws); saveTabConnection(); try{ws.send(JSON.stringify({balance:1,subscribe:1}));}catch(e){} logConn(`✅ Authorized! Balance: ${S.currency} ${fmtAccountAmount(S.balance)} (${S.isDemo?'Demo':'Real'} account)`); toast('Connected to Deriv — balance '+fmtAccountAmount(S.balance)); fetchPortfolio(); }
     if(d.error && !marketHandled && !portfolioHandled && !statementHandled && !monitorHandled && !recoveryHandled){ logConn('⚠️ Deriv error: '+d.error.message); toast('Deriv: '+d.error.message); if(d.req_id===3 && !authorized){ _epIdx=DERIV_ENDPOINTS.length-1; ws.close(); return; } }
     if(d.balance){ const newBal=Number(d.balance.balance); if(Number.isFinite(newBal)){ S.balance=newBal; updateConnUI(); } }
     handleManualOrderMessage(d, ws);
@@ -523,7 +536,7 @@ function compareStatementPage(snapshot,records){
     if(buys.length!==1 || sells.length!==1 || !buys[0].transactionId || !sells[0].transactionId || buys[0].transactionId===sells[0].transactionId || transactionCounts.get(buys[0].transactionId)!==1 || transactionCounts.get(sells[0].transactionId)!==1 || buys[0].amount===null || buys[0].amount>=0 || sells[0].amount===null || sells[0].amount<0 || buys[0].time===null || sells[0].time===null || sells[0].time<buys[0].time || sells[0].referenceInvalid || (sells[0].referenceId && sells[0].referenceId!==buys[0].transactionId)){results.push({id,status:'incomplete or ambiguous page'});continue;}
     if(local.status!=='SETTLED' || !Number.isFinite(local.stake) || !Number.isFinite(local.profit) || local.currency!==snapshot.currency){results.push({id,status:'local status or currency needs review'});continue;}
     const statementProfit=buys[0].amount+sells[0].amount;
-    const same=Math.abs(-buys[0].amount-local.stake)<1e-7 && Math.abs(statementProfit-local.profit)<1e-7;
+    const same=Math.abs(-buys[0].amount-local.stake)<=amountTolerance(buys[0].amount,local.stake) && Math.abs(statementProfit-local.profit)<=amountTolerance(buys[0].amount,sells[0].amount,local.profit);
     results.push({id,status:same?'matches local stake and P/L':'DIFFERENCE: verify in Deriv'});
   }
   return results;
@@ -545,7 +558,7 @@ function renderStatement(){
     const local=t.contractId && (S.accountContracts||[]).find(c=>c.accountId===snapshot.accountId && String(c.id)===t.contractId);
     const row=document.createElement('div'); row.className='contract';
     const when=t.time===null?'Time unavailable':new Date(t.time*1000).toLocaleString();
-    const amount=t.amount===null?'amount unavailable':`${S.currency} ${fmt(t.amount)}`;
+    const amount=t.amount===null?'amount unavailable':`${S.currency} ${fmtAccountAmount(t.amount)}`;
     row.textContent=`${when} · ${t.action} · ${amount}${t.contractId?' · contract '+t.contractId:''}${local?' · locally tracked '+local.status:''}`;
     target.appendChild(row);
   }
@@ -583,7 +596,7 @@ function updateConnUI(){
   $('connDot').className='dot'+(S.connected?' live':'');
   $('connLabel').textContent = S.connected ? `Connected · ${S.accountName}` : (REAL_DATA_ONLY?'Disconnected':'Demo Mode');
   $('connBadge').textContent = S.connected ? (S.isDemo?'DEMO':'REAL') : (REAL_DATA_ONLY?'OFFLINE':'DEMO');
-  $('connBalance').textContent = REAL_DATA_ONLY && !S.connected?'Account balance unavailable':`${S.currency} ${Number.isFinite(S.balance)?fmt(S.balance):'—'} · ${S.connected ? (S.isDemo?'Demo':'Real') : 'Simulated'} account`;
+  $('connBalance').textContent = REAL_DATA_ONLY && !S.connected?'Account balance unavailable':`${S.currency} ${Number.isFinite(S.balance)?fmtAccountAmount(S.balance):'—'} · ${S.connected ? (S.isDemo?'Demo':'Real') : 'Simulated'} account`;
   if($('sideLoginBtn')) $('sideLoginBtn').style.display = S.connected ? 'none' : 'block';
   $('connSub').textContent = S.connected ? 'Trading through your Deriv account via official API.' : 'Connect a Deriv account to receive market data and trade.';
   $('topConnectBtn').textContent = S.connected ? '✓ Connected' : 'Connect Deriv';
@@ -784,15 +797,15 @@ function updateProposal(){
   const type=$('contractType').value, barrier=+$('barrier').value, stake=+$('stake').value, dur=+$('duration').value;
   if(REAL_DATA_ONLY && !S.connected){ $('proposalBox').textContent='Connect to Deriv to request an actual quote.'; return {type,barrier,stake,dur}; }
   if(S.connected){
-    $('proposalBox').textContent=`${type} on ${S.selected} · Barrier: ${barrier} · Stake: ${S.currency} ${fmt(stake)} · Duration: ${dur} ticks. Request a quote to see Deriv's actual price and payout; no order is placed without confirmation.`;
+    $('proposalBox').textContent=`${type} on ${S.selected} · Barrier: ${barrier} · Stake: ${S.currency} ${fmtAccountAmount(stake)} · Duration: ${dur} ticks. Request a quote to see Deriv's actual price and payout; no order is placed without confirmation.`;
     return {type,barrier,stake,dur};
   }
   const payoutMap={DIGITOVER:0.92,DIGITUNDER:0.92,DIGITEVEN:0.95,DIGITODD:0.95,DIGITMATCH:8.5,DIGITDIFF:0.12,CALL:0.9,PUT:0.9};
   const profit=stake*(payoutMap[type]||0.9);
-  $('proposalBox').innerHTML=`<b>${htmlEscape(type)}</b> on <b>${htmlEscape(S.selected)}</b><br>Barrier: ${barrier} · Stake: $${fmt(stake)} · Duration: ${dur} ticks<br>Illustrative simulation only — not a Deriv quote: <b class="up">$${fmt(stake+profit)}</b> payout · Est. profit: <b class="up">$${fmt(profit)}</b>`;
+  $('proposalBox').innerHTML=`<b>${htmlEscape(type)}</b> on <b>${htmlEscape(S.selected)}</b><br>Barrier: ${barrier} · Stake: $${fmtAccountAmount(stake)} · Duration: ${dur} ticks<br>Illustrative simulation only — not a Deriv quote: <b class="up">$${fmt(stake+profit)}</b> payout · Est. profit: <b class="up">$${fmt(profit)}</b>`;
   return {type,barrier,stake,dur,profit};
 }
-function renderProposal(p,order){ $('proposalBox').textContent=`Deriv quote for ${order.type} on ${order.symbol} · Barrier: ${order.barrier} · Duration: ${order.dur} ticks · Ask: ${order.currency} ${fmt(p.ask_price)} · Payout: ${order.currency} ${fmt(p.payout)} · Quote ID: ${p.id}. A quote may expire; request another to trade.`; }
+function renderProposal(p,order){ $('proposalBox').textContent=`Deriv quote for ${order.type} on ${order.symbol} · Barrier: ${order.barrier} · Duration: ${order.dur} ticks · Ask: ${order.currency} ${fmtAccountAmount(p.ask_price)} · Payout: ${order.currency} ${fmtAccountAmount(p.payout)} · Quote ID: ${p.id}. A quote may expire; request another to trade.`; }
 function buyContract(){
   if(S.monitor.running) return toast('Stop the read-only monitor before placing an order.');
   const p=updateProposal();
@@ -846,7 +859,7 @@ function renderAccountTracking(){
   if(!current.length){ list.textContent='No locally tracked contracts for this account. Check Deriv for the complete history.'; return; }
   current.forEach(c=>{
     const row=document.createElement('div'); row.className='contract';
-    const amount=Number.isFinite(c.profit)?` · P/L ${c.currency} ${fmt(c.profit)}`:'';
+    const amount=Number.isFinite(c.profit)?` · P/L ${c.currency} ${fmtAccountAmount(c.profit)}`:'';
     row.textContent=`${c.type} ${c.symbol} · ID ${c.id} · ${c.status}${amount}`;
     list.appendChild(row);
   });
@@ -970,23 +983,23 @@ function handleManualOrderMessage(d, ws){
       const minimum=S.auto.minProfit ?? 0;
       if(!Number.isFinite(minimum) || minimum<0) return failManualOrder('Invalid minimum quoted profit; no purchase sent.');
       if(order.scanStartedAt && Date.now()-order.scanStartedAt>10000) return failManualOrder('Quote search expired; no purchase sent.');
-      if(payout-ask+1e-9<minimum){
+      if(payout-ask+amountTolerance(payout,ask,minimum)<minimum){
         if(order.remainingCandidates && order.remainingCandidates.length){
           const guard=checkAccountBotRisk(order.stake);
           if(guard) return failManualOrder(guard);
           if(!S.connected || S.ws!==ws || ws.readyState!==1 || order.accountId!==S.accountId || order.currency!==S.currency || S.uncertainOrder || (REAL_DATA_ONLY && (!Array.isArray(S.activeMarkets) || !S.activeMarkets.includes(order.symbol)))) return failManualOrder('Account or market changed; no purchase sent.');
-          autoLog(`Skipped ${order.type} ${order.barrier}: quoted profit ${order.currency} ${fmt(payout-ask)} below minimum; checking next quote.`, 'info');
+          autoLog(`Skipped ${order.type} ${order.barrier}: approximate quoted profit ${order.currency} ${fmtApproxAmount(payout-ask)} below minimum; checking next quote.`, 'info');
           const [next,...remaining]=order.remainingCandidates;
           S.manualOrder=null; renderAccountTracking();
           return requestDemoBotOrder(next,order.symbol,remaining,order.scanStartedAt);
         }
-        return failManualOrder(`Quote skipped: potential profit ${order.currency} ${fmt(payout-ask)} is below your minimum ${order.currency} ${fmt(minimum)}; no purchase sent.`);
+        return failManualOrder(`Quote skipped: approximate potential profit ${order.currency} ${fmtApproxAmount(payout-ask)} is below your minimum ${order.currency} ${fmtAccountAmount(minimum)}; no purchase sent.`);
       }
-      autoLog(`Quote: cost ${order.currency} ${fmt(ask)}, potential profit ${order.currency} ${fmt(payout-ask)}, break-even win rate ${(ask/payout*100).toFixed(1)}%. Not a profit forecast.`, 'info');
+      autoLog(`Quote: cost ${order.currency} ${fmtAccountAmount(ask)}, approximate potential profit ${order.currency} ${fmtApproxAmount(payout-ask)}, break-even win rate ${(ask/payout*100).toFixed(1)}%. Not a profit forecast.`, 'info');
       const guard=checkAccountBotRisk(ask);
       if(guard) return failManualOrder(guard);
     }else{
-      const confirmed=window.confirm(`ACCOUNT TRADE (${S.isDemo?'DEMO':'REAL'})\n${order.type} on ${order.symbol}\nBarrier: ${order.barrier}; duration: ${order.dur} ticks\nCost: ${S.currency} ${ask.toFixed(2)}; payout: ${S.currency} ${payout.toFixed(2)}\nYou may lose the full stake. Buy this contract?`);
+      const confirmed=window.confirm(`ACCOUNT TRADE (${S.isDemo?'DEMO':'REAL'})\n${order.type} on ${order.symbol}\nBarrier: ${order.barrier}; duration: ${order.dur} ticks\nCost: ${S.currency} ${fmtAccountAmount(ask)}; payout: ${S.currency} ${fmtAccountAmount(payout)}\nYou may lose the full stake. Buy this contract?`);
       if(!confirmed){ if(S.manualOrder===order) S.manualOrder=null; renderAccountTracking(); toast('Account order cancelled.'); return; }
     }
     if(S.manualOrder!==order) return toast('Order changed; no purchase sent.');
@@ -995,7 +1008,7 @@ function handleManualOrderMessage(d, ws){
     if(order.kind!=='auto'){
       const cap=Number(S.risk && S.risk.maxStakePct);
       if(Date.now()-quoteReceivedAt>30000) return failManualOrder('Quote is too old; request a new quote.');
-      if(!Number.isFinite(S.balance) || ask>S.balance || !Number.isFinite(cap) || cap<=0 || cap>100 || ask>S.balance*cap/100+1e-9) return failManualOrder('Balance or stake limit changed; no purchase sent.');
+      if(!Number.isFinite(S.balance) || ask>S.balance || !Number.isFinite(cap) || cap<=0 || cap>100 || ask>S.balance*cap/100) return failManualOrder('Balance or stake limit changed; no purchase sent.');
     }
     const marker={accountId:order.accountId,symbol:order.symbol,type:order.type,stake:ask,currency:order.currency,createdAt:Date.now(),kind:order.kind||'manual',botSessionId:order.botSessionId||null};
     if(!saveAccountData('dbx_uncertain_order',marker)) return failManualOrder('Unable to save order safety marker; no purchase sent.');
@@ -1016,7 +1029,7 @@ function handleManualOrderMessage(d, ws){
     S.accountContracts=updated;
     if(!saveAccountData('dbx_uncertain_order',null)) return failManualOrder('Purchase confirmed but the safety marker could not be cleared.');
     S.uncertainOrder=null; S.manualOrder=null; renderAccountTracking();
-    if(order.kind==='auto' && S.auto.sessionId===order.botSessionId){ S.auto.trades++; S.auto.totalStake=(S.auto.totalStake||0)+order.ask; autoLog(`Demo account BUY ${order.type} ${order.symbol} ${order.currency} ${fmt(order.ask)} · contract ${id}`,'info'); renderAutoStats(); }
+    if(order.kind==='auto' && S.auto.sessionId===order.botSessionId){ S.auto.trades++; S.auto.totalStake=(S.auto.totalStake||0)+order.ask; autoLog(`Demo account BUY ${order.type} ${order.symbol} ${order.currency} ${fmtAccountAmount(order.ask)} · contract ${id}`,'info'); renderAutoStats(); }
     subscribeAccountContract(ws,id);
     toast('Account contract purchased: '+id+'.'); logConn('Account contract purchased: '+id+'. Check Deriv for the authoritative status.');
   }
@@ -1097,7 +1110,7 @@ function renderOpenContracts(){
       list.textContent='';
       snapshot.contracts.forEach(c=>{
         const row=document.createElement('div'); row.className='contract';
-        const price=c.buyPrice===null?'':` · Paid ${c.currency||S.currency} ${fmt(c.buyPrice)}`;
+        const price=c.buyPrice===null?'':` · Paid ${c.currency||S.currency} ${fmtAccountAmount(c.buyPrice)}`;
         row.textContent=`${c.type||'Contract'}${c.symbol?' · '+c.symbol:''}${c.id?' · ID '+c.id:''}${price}${c.description?' · '+c.description:''}`;
         list.appendChild(row);
       });
@@ -1110,9 +1123,9 @@ function renderOpenContracts(){
 }
 function renderPortfolio(){
   if(REAL_DATA_ONLY && !S.connected){ $('portfolioBox').textContent='Connect to Deriv to view account balance. Check Deriv for your portfolio.'; return; }
-  if(S.connected){ const snapshot=S.accountPortfolio; const detail=snapshot && snapshot.accountId===S.accountId?` Open positions snapshot: ${new Date(snapshot.receivedAt).toLocaleTimeString()}.`:' Open positions snapshot unavailable.'; $('portfolioBox').textContent=`Account balance: ${S.currency} ${Number.isFinite(S.balance)?fmt(S.balance):'unavailable'}.${detail} Check Deriv for account history and P/L.`; return; }
+  if(S.connected){ const snapshot=S.accountPortfolio; const detail=snapshot && snapshot.accountId===S.accountId?` Open positions snapshot: ${new Date(snapshot.receivedAt).toLocaleTimeString()}.`:' Open positions snapshot unavailable.'; $('portfolioBox').textContent=`Account balance: ${S.currency} ${Number.isFinite(S.balance)?fmtAccountAmount(S.balance):'unavailable'}.${detail} Check Deriv for account history and P/L.`; return; }
   const openStake=S.openContracts.reduce((a,c)=>a+c.stake,0);
-  $('portfolioBox').innerHTML=`<div class="big-stat"><span>Balance</span><b>$${fmt(S.balance)}</b></div><div class="big-stat"><span>Open stake</span><b>$${fmt(openStake)}</b></div><div class="big-stat"><span>Session P/L</span><b style="color:${S.balance-10000>=0?'var(--green)':'var(--red)'}">${S.balance-10000>=0?'+':''}$${fmt(S.balance-10000)}</b></div>`;
+  $('portfolioBox').innerHTML=`<div class="big-stat"><span>Balance</span><b>$${fmtAccountAmount(S.balance)}</b></div><div class="big-stat"><span>Open stake</span><b>$${fmt(openStake)}</b></div><div class="big-stat"><span>Session P/L</span><b style="color:${S.balance-10000>=0?'var(--green)':'var(--red)'}">${S.balance-10000>=0?'+':''}$${fmt(S.balance-10000)}</b></div>`;
 }
 
 /* ================= BOTS ================= */
@@ -1439,8 +1452,8 @@ function evalBuilder(st, blocks=S.builderBlocks, ticks=S.ticks[S.selected]||[]){
 function checkAccountBotRisk(stake){
   if(!S.connected || !S.isDemo || S.feed!=='deriv' || !S.ws || S.ws.readyState!==1 || S.accountId!==S.auto.accountId) return 'Demo account connection changed.';
   if(S.auto.trades>=S.auto.maxTrades || S.auto.pnl>=S.auto.tp || S.auto.pnl<=-S.auto.sl || S.auto.lossStreak>=S.risk.maxLossStreak || (S.auto.guard && S.auto.pnl<=-S.auto.startBalance*0.1)) return 'Bot session limit reached.';
-  if(!validRiskSettings(S.risk) || !Number.isFinite(stake) || stake<=0 || !Number.isFinite(S.balance) || stake>S.balance || stake>S.balance*S.risk.maxStakePct/100+1e-9) return 'Account stake exceeds the configured balance or percentage limit.';
-  if(stake>S.auto.sl+S.auto.pnl+1e-9 || stake>S.risk.dailyLoss+Math.min(0,S.auto.pnl)+1e-9) return 'Next stake exceeds this bot session’s loss budget.';
+  if(!validRiskSettings(S.risk) || !Number.isFinite(stake) || stake<=0 || !Number.isFinite(S.balance) || stake>S.balance || stake>S.balance*S.risk.maxStakePct/100) return 'Account stake exceeds the configured balance or percentage limit.';
+  if(stake>S.auto.sl+S.auto.pnl || stake>S.risk.dailyLoss+Math.min(0,S.auto.pnl)) return 'Next stake exceeds this bot session’s loss budget.';
   return null;
 }
 function requestDemoBotOrder(dec,sym,remainingCandidates=[],scanStartedAt=null){
@@ -1450,7 +1463,7 @@ function requestDemoBotOrder(dec,sym,remainingCandidates=[],scanStartedAt=null){
   try{ ws.send(JSON.stringify({proposal:1,amount:stake,basis:'stake',contract_type:dec.type,currency:S.currency,duration:dur,duration_unit:'t',underlying_symbol:sym,...(['DIGITOVER','DIGITUNDER','DIGITMATCH','DIGITDIFF'].includes(dec.type)?{barrier:String(dec.barrier)}:{}),req_id:req})); }
   catch(e){ failManualOrder('Could not request demo bot quote.'); return; }
   setTimeout(()=>{ if(S.manualOrder && S.manualOrder.kind==='auto' && S.manualOrder.phase==='proposal' && S.manualOrder.req===req) failManualOrder('Demo bot quote timed out; no purchase sent.'); },15000);
-  renderAccountTracking(); autoLog(`Demo quote requested: ${dec.type}${['DIGITOVER','DIGITUNDER','DIGITMATCH','DIGITDIFF'].includes(dec.type)?' '+dec.barrier:''} ${sym} ${S.currency} ${fmt(stake)}.`, 'info');
+  renderAccountTracking(); autoLog(`Demo quote requested: ${dec.type}${['DIGITOVER','DIGITUNDER','DIGITMATCH','DIGITDIFF'].includes(dec.type)?' '+dec.barrier:''} ${sym} ${S.currency} ${fmtAccountAmount(stake)}.`, 'info');
 }
 // Rank a bounded set by observed digit frequency, never as a forecast or edge.
 function overUnderQuoteCandidates(sym,ticks,minScore){
@@ -1472,7 +1485,7 @@ function renderQuoteMonitor(){
   list.textContent='';
   for(const r of [...m.records].reverse()){
     const row=document.createElement('div');
-    row.textContent=`${new Date(r.quoteTime).toLocaleTimeString()} · ${r.symbol} ${r.type}${r.barrier===null?'':' '+r.barrier} · historical score ${r.score.toFixed(1)}% · quote ${r.currency} ${fmt(r.ask)} / payout ${fmt(r.payout)} · fifth observed digit ${r.digit} · ${r.matched?'condition met':'condition not met'} (not a trade)`;
+    row.textContent=`${new Date(r.quoteTime).toLocaleTimeString()} · ${r.symbol} ${r.type}${r.barrier===null?'':' '+r.barrier} · historical score ${r.score.toFixed(1)}% · quote ${r.currency} ${fmtAccountAmount(r.ask)} / payout ${fmtAccountAmount(r.payout)} · fifth observed digit ${r.digit} · ${r.matched?'condition met':'condition not met'} (not a trade)`;
     list.appendChild(row);
   }
 }
@@ -1520,7 +1533,7 @@ function handleQuoteMonitorMessage(d,ws){
   const p=d.proposal, ask=Number(p.ask_price), payout=Number(p.payout);
   if(!p.id || !Number.isFinite(ask) || ask<=0 || ask>m.stake || !Number.isFinite(payout) || payout<=0) {stopQuoteMonitor('Invalid quote; monitoring stopped.'); return true;}
   if(Date.now()-pending.requestedAt>10000 || Date.now()-pending.scanStarted>10000 || !S.tickTimes[m.symbol] || Date.now()-S.tickTimes[m.symbol]>10000 || S.precisionKnown[m.symbol]===undefined || !S.activeMarkets?.includes(m.symbol)){stopQuoteMonitor('Market data or quote expired; monitoring stopped.'); return true;}
-  if(payout-ask+1e-9<m.minProfit){
+  if(payout-ask+amountTolerance(payout,ask,m.minProfit)<m.minProfit){
     if(pending.remaining.length){const [next,...rest]=pending.remaining; m.pending=null; requestQuoteMonitorCandidate(next,rest,pending.scanStarted); return true;}
     stopQuoteMonitor('No checked quote met the minimum profit; no order was placed.'); return true;
   }
@@ -1614,7 +1627,7 @@ function autoTick(){
 function onAutoSettle(entry){
   S.auto.pnl+=entry.profit; S.auto.totalPayout=(S.auto.totalPayout||0)+Math.max(0,entry.stake+entry.profit); if(entry.win){S.auto.wins++; S.auto.grossWins=(S.auto.grossWins||0)+entry.profit; S.auto.lossStreak=0;} else {S.auto.losses++; S.auto.grossLosses=(S.auto.grossLosses||0)-entry.profit; S.auto.lossStreak++;} S.auto.curStake=nextSimStake(entry.stake,S.auto.stake,S.auto.recovery,entry.win,S.auto.recoveryState||(S.auto.recoveryState={}),entry.profit);
   const currency=S.auto.mode==='account'?S.currency:'USD';
-  autoLog(`${entry.win?'✅ WIN':'❌ LOSS'} ${entry.type} — ${entry.profit>=0?'+':''}${currency} ${fmt(entry.profit)} · Session P/L ${S.auto.pnl>=0?'+':''}${currency} ${fmt(S.auto.pnl)} · ${S.auto.recovery==='kelly'?'Next stake recalculated from next score':`Next stake ${currency} ${fmt(S.auto.curStake)}`}`, entry.win?'win':'loss');
+  autoLog(`${entry.win?'✅ WIN':'❌ LOSS'} ${entry.type} — ${entry.profit>=0?'+':''}${currency} ${fmtAccountAmount(entry.profit)} · Session P/L ${S.auto.pnl>=0?'+':''}${currency} ${fmtApproxAmount(S.auto.pnl)} · ${S.auto.recovery==='kelly'?'Next stake recalculated from next score':`Next stake ${currency} ${fmtAccountAmount(S.auto.curStake)}`}`, entry.win?'win':'loss');
   if(S.auto.strategy==='custom' && S.auto.lossStreak>=3 && (S.auto.blocks||[]).includes('stop')){ autoLog('Builder stop: 3 consecutive losses','warn'); stopAutoTrader(); }
   renderAutoStats();
 }
@@ -1631,10 +1644,10 @@ function renderAutoStats(){
   const totalPayout=a.totalPayout||0, currency=a.mode==='account'?htmlEscape(S.currency):'USD';
   const settled=a.wins+a.losses+(a.breakEven||0), winRate=settled?`${(a.wins/settled*100).toFixed(1)}%`:'—';
   const profitFactor=(a.grossLosses||0)>0?((a.grossWins||0)/a.grossLosses).toFixed(2):'—';
-  const averageWin=a.wins?`${currency} ${fmt((a.grossWins||0)/a.wins)}`:'—';
-  const averageLoss=a.losses?`${currency} ${fmt((a.grossLosses||0)/a.losses)}`:'—';
-  const averageResult=settled?`${currency} ${fmt(a.pnl/settled)}`:'—';
-  $('autoStats').innerHTML=`<div><b>${averageWin}</b><span>Average win</span></div><div><b>${averageLoss}</b><span>Average loss</span></div><div><b>${averageResult}</b><span>Average result / settlement</span></div><div><b>${winRate}</b><span>Win rate (settled)</span></div><div><b>${profitFactor}</b><span>Profit factor</span></div><div><b>${currency} ${fmt(totalStake)}</b><span>Total stake</span></div><div><b>${currency} ${fmt(totalPayout)}</b><span>Total payout</span></div><div><b>${a.trades}</b><span>No. of runs</span></div><div><b style="color:var(--red)">${a.losses}</b><span>Contracts lost</span></div><div><b style="color:var(--green)">${a.wins}</b><span>Contracts won</span></div><div><b style="color:${a.pnl>=0?'var(--green)':'var(--red)'}">${a.pnl>=0?'+':''}${currency} ${fmt(a.pnl)}</b><span>Total profit/loss</span></div>`;
+  const averageWin=a.wins?`${currency} ${fmtApproxAmount((a.grossWins||0)/a.wins)}`:'—';
+  const averageLoss=a.losses?`${currency} ${fmtApproxAmount((a.grossLosses||0)/a.losses)}`:'—';
+  const averageResult=settled?`${currency} ${fmtApproxAmount(a.pnl/settled)}`:'—';
+  $('autoStats').innerHTML=`<div><b>${averageWin}</b><span>Average win (approx.)</span></div><div><b>${averageLoss}</b><span>Average loss (approx.)</span></div><div><b>${averageResult}</b><span>Average result / settlement (approx.)</span></div><div><b>${winRate}</b><span>Win rate (settled)</span></div><div><b>${profitFactor}</b><span>Profit factor</span></div><div><b>${currency} ${fmtApproxAmount(totalStake)}</b><span>Total stake (approx.)</span></div><div><b>${currency} ${fmtApproxAmount(totalPayout)}</b><span>Total payout (approx.)</span></div><div><b>${a.trades}</b><span>No. of runs</span></div><div><b style="color:var(--red)">${a.losses}</b><span>Contracts lost</span></div><div><b style="color:var(--green)">${a.wins}</b><span>Contracts won</span></div><div><b style="color:${a.pnl>=0?'var(--green)':'var(--red)'}">${a.pnl>=0?'+':''}${currency} ${fmtApproxAmount(a.pnl)}</b><span>Total profit/loss (approx.)</span></div>`;
 }
 
 /* ================= COPY TRADING ================= */
@@ -1831,7 +1844,7 @@ function checkSimulationRisk(stake){
   if(!Number.isFinite(stake) || stake<=0) return 'Enter a positive simulated stake.';
   const exposure=S.openContracts.reduce((sum,c)=>sum+(Number.isFinite(c.stake)?c.stake:0),0);
   if(!Number.isFinite(S.balance) || stake+exposure>S.balance+1e-9) return 'Insufficient simulated balance after open stakes.';
-  if(stake>S.balance*S.risk.maxStakePct/100+1e-9) return 'Stake exceeds the simulated maximum stake percentage.';
+  if(stake>S.balance*S.risk.maxStakePct/100) return 'Stake exceeds the simulated maximum stake percentage.';
   const remaining=S.risk.dailyLoss+Math.min(0,currentSimulationDay().pnl)-exposure;
   if(stake>remaining+1e-9) return 'Stake and open exposure exceed the remaining simulated daily loss budget.';
   return null;
@@ -1970,8 +1983,8 @@ function updatePriceChip(){
 function renderSession(){
   const j=S.journal; const pnl=S.balance-10000;
   if(REAL_DATA_ONLY && !S.connected){ $('sessionStats').textContent='Connect to Deriv to see your account balance.'; $('statTicks').textContent='0'; return; }
-  if(S.connected){ $('sessionStats').innerHTML=`<div><b>${htmlEscape(S.currency)} ${Number.isFinite(S.balance)?fmt(S.balance):'—'}</b><span>Account balance</span></div><div><b>—</b><span>Account P/L not tracked</span></div>`; $('statTicks').textContent=S.tickCount.toLocaleString(); return; }
-  $('sessionStats').innerHTML=`<div><b>$${fmt(S.balance)}</b><span>Balance</span></div><div><b>${j.length}</b><span>Trades</span></div><div><b>${j.length?(j.filter(x=>x.win).length/j.length*100).toFixed(0)+'%':'—'}</b><span>Win Rate</span></div><div><b style="color:${pnl>=0?'var(--green)':'var(--red)'}">${pnl>=0?'+':''}$${fmt(pnl)}</b><span>Session P/L</span></div>`;
+  if(S.connected){ $('sessionStats').innerHTML=`<div><b>${htmlEscape(S.currency)} ${Number.isFinite(S.balance)?fmtAccountAmount(S.balance):'—'}</b><span>Account balance</span></div><div><b>—</b><span>Account P/L not tracked</span></div>`; $('statTicks').textContent=S.tickCount.toLocaleString(); return; }
+  $('sessionStats').innerHTML=`<div><b>$${fmtAccountAmount(S.balance)}</b><span>Balance</span></div><div><b>${j.length}</b><span>Trades</span></div><div><b>${j.length?(j.filter(x=>x.win).length/j.length*100).toFixed(0)+'%':'—'}</b><span>Win Rate</span></div><div><b style="color:${pnl>=0?'var(--green)':'var(--red)'}">${pnl>=0?'+':''}$${fmt(pnl)}</b><span>Session P/L</span></div>`;
   drawLineChart($('equityChart'), S.equity.slice(-80));
   $('statTicks').textContent=S.tickCount.toLocaleString();
 }
