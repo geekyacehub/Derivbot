@@ -499,15 +499,39 @@ function handlePortfolioMessage(d,ws){
   return true;
 }
 // Statement snapshots are read-only evidence, never automatic settlement or order acknowledgement.
+function compareStatementPage(snapshot,records){
+  const grouped=new Map(), transactionCounts=new Map();
+  for(const row of snapshot.transactions) if(row.transactionId) transactionCounts.set(row.transactionId,(transactionCounts.get(row.transactionId)||0)+1);
+  for(const row of snapshot.transactions){
+    if(!row.contractId || !['buy','sell'].includes(row.action)) continue;
+    if(!grouped.has(row.contractId)) grouped.set(row.contractId,[]);
+    grouped.get(row.contractId).push(row);
+  }
+  const results=[];
+  for(const [id,rows] of grouped){
+    const local=records.find(r=>r.accountId===snapshot.accountId && String(r.id)===id);
+    if(!local){results.push({id,status:'not tracked locally'}); continue;}
+    const buys=rows.filter(r=>r.action==='buy'), sells=rows.filter(r=>r.action==='sell');
+    if(buys.length!==1 || sells.length!==1 || !buys[0].transactionId || !sells[0].transactionId || buys[0].transactionId===sells[0].transactionId || transactionCounts.get(buys[0].transactionId)!==1 || transactionCounts.get(sells[0].transactionId)!==1 || buys[0].amount===null || buys[0].amount>=0 || sells[0].amount===null || sells[0].amount<0 || buys[0].time===null || sells[0].time===null || sells[0].time<buys[0].time){results.push({id,status:'incomplete or ambiguous page'});continue;}
+    if(local.status!=='SETTLED' || !Number.isFinite(local.stake) || !Number.isFinite(local.profit) || local.currency!==snapshot.currency){results.push({id,status:'local status or currency needs review'});continue;}
+    const statementProfit=buys[0].amount+sells[0].amount;
+    const same=Math.abs(-buys[0].amount-local.stake)<1e-7 && Math.abs(statementProfit-local.profit)<1e-7;
+    results.push({id,status:same?'matches local stake and P/L':'DIFFERENCE: verify in Deriv'});
+  }
+  return results;
+}
 function renderStatement(){
   const target=$('accountStatement'); if(!target) return;
   const snapshot=S.accountStatement;
   if(S.statementStatus==='loading'){target.textContent='Loading recent transactions…'; return;}
-  if(!snapshot || !S.connected || snapshot.accountId!==S.accountId){target.textContent='No recent statement loaded. Check Deriv for complete account history.'; return;}
+  if(!snapshot || !S.connected || snapshot.accountId!==S.accountId || snapshot.currency!==S.currency){target.textContent='No recent statement loaded. Check Deriv for complete account history.'; return;}
   target.textContent='';
   const summary=document.createElement('div');
   summary.textContent=`Page starting at transaction ${snapshot.offset+1}; ${snapshot.transactions.length} received at ${new Date(snapshot.receivedAt).toLocaleTimeString()}. This is a limited snapshot, not complete history.`;
   target.appendChild(summary);
+  const comparisons=compareStatementPage(snapshot,Array.isArray(S.accountContracts)?S.accountContracts:[]);
+  const review=document.createElement('div'); review.textContent=`Page-only comparison: ${comparisons.length} contract(s). Pairs split across pages or other activity cannot be verified here. No records or warnings are changed.`; target.appendChild(review);
+  for(const item of comparisons){const row=document.createElement('div'); row.className='contract'; row.textContent=`Contract ${item.id} · ${item.status}`; target.appendChild(row);}
   for(const t of snapshot.transactions){
     const local=t.contractId && (S.accountContracts||[]).find(c=>c.accountId===snapshot.accountId && String(c.id)===t.contractId);
     const row=document.createElement('div'); row.className='contract';
@@ -523,14 +547,14 @@ function fetchStatement(offset=0, dateTo=Math.floor(Date.now()/1000)){
   if(!S.connected || !S.accountId || !ws || ws.readyState!==1) return toast('Connect to Deriv before requesting account history.');
   if(S.statementRequest) return toast('Statement request already in progress.');
   const req=++S.orderSeq, accountId=S.accountId;
-  S.statementRequest={req,accountId,ws,offset,dateTo}; S.accountStatement=null; S.statementStatus='loading'; renderStatement();
+  S.statementRequest={req,accountId,currency:S.currency,ws,offset,dateTo}; S.accountStatement=null; S.statementStatus='loading'; renderStatement();
   try{ ws.send(JSON.stringify({statement:1,limit:100,offset,date_to:dateTo,req_id:req})); }
   catch(e){S.statementRequest=null; S.statementStatus='unavailable'; renderStatement(); return toast('Could not request account statement.');}
   setTimeout(()=>{if(S.statementRequest && S.statementRequest.req===req && S.statementRequest.ws===ws){S.statementRequest=null; S.statementStatus='unavailable'; renderStatement(); logConn('Statement request timed out; check Deriv.');}},15000);
 }
 function pageStatement(direction){
   const snapshot=S.accountStatement;
-  if(!snapshot || snapshot.accountId!==S.accountId || ![-1,1].includes(direction)) return;
+  if(!snapshot || snapshot.accountId!==S.accountId || snapshot.currency!==S.currency || ![-1,1].includes(direction)) return;
   if(direction===1 && snapshot.transactions.length<100) return toast('No further page is indicated.');
   const offset=snapshot.offset+direction*100;
   if(offset<0) return;
@@ -538,13 +562,13 @@ function pageStatement(direction){
 }
 function handleStatementMessage(d,ws){
   const pending=S.statementRequest;
-  if(!pending || pending.ws!==ws || ws!==S.ws || d.req_id!==pending.req || !S.connected || S.accountId!==pending.accountId) return false;
+  if(!pending || pending.ws!==ws || ws!==S.ws || d.req_id!==pending.req || !S.connected || S.accountId!==pending.accountId || S.currency!==pending.currency) return false;
   if(!d.error && !d.statement) return false;
   S.statementRequest=null;
   const rows=d.statement && d.statement.transactions;
   if(d.error || !Array.isArray(rows) || rows.length>100 || rows.some(t=>!t || typeof t!=='object' || Array.isArray(t))){S.accountStatement=null; S.statementStatus='unavailable'; renderStatement(); logConn('Could not read account statement; check Deriv.'); return true;}
-  const transactions=rows.map(t=>({action:typeof t.action_type==='string'?t.action_type.slice(0,40):'unknown',amount:typeof t.amount==='number' && Number.isFinite(t.amount)?t.amount:null,time:Number.isSafeInteger(t.transaction_time) && t.transaction_time>=0 && t.transaction_time<=9999999999?t.transaction_time:null,contractId:safeContractId(t.contract_id)?String(t.contract_id):''}));
-  S.accountStatement={accountId:pending.accountId,receivedAt:Date.now(),offset:pending.offset,dateTo:pending.dateTo,transactions}; S.statementStatus='loaded'; renderStatement(); return true;
+  const transactions=rows.map(t=>({action:typeof t.action_type==='string'?t.action_type.slice(0,40):'unknown',amount:typeof t.amount==='number' && Number.isFinite(t.amount)?t.amount:null,time:Number.isSafeInteger(t.transaction_time) && t.transaction_time>=0 && t.transaction_time<=9999999999?t.transaction_time:null,contractId:safeContractId(t.contract_id)?String(t.contract_id):'',transactionId:safeContractId(t.transaction_id)?String(t.transaction_id):''}));
+  S.accountStatement={accountId:pending.accountId,currency:pending.currency,receivedAt:Date.now(),offset:pending.offset,dateTo:pending.dateTo,transactions}; S.statementStatus='loaded'; renderStatement(); return true;
 }
 function updateConnUI(){
   $('connDot').className='dot'+(S.connected?' live':'');
