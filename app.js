@@ -216,7 +216,7 @@ function handleMarketDiscovery(d,ws){
   if(symbol && d.error){
     delete S.tickRequests[d.req_id]; S.activeMarkets=S.activeMarkets.filter(s=>s!==symbol);
     if(S.monitor.running && S.monitor.symbol===symbol) stopQuoteMonitor('Market subscription failed; observation incomplete.');
-    if(S.manualOrder && S.manualOrder.phase==='proposal' && S.manualOrder.symbol===symbol) failManualOrder('Market subscription failed; no purchase sent.');
+    if(S.manualOrder && ['proposal','balance','locking'].includes(S.manualOrder.phase) && S.manualOrder.symbol===symbol) failManualOrder('Market subscription failed; no purchase sent.');
     if(S.auto.running && S.auto.mode==='account' && S.auto.symbol===symbol){ autoLog(`Market ${symbol} is unavailable; stopping the bot.`, 'warn'); stopAutoTrader(); }
     S.ticks[symbol]=[]; S.candles[symbol]=[]; delete S.precisionKnown[symbol]; delete S.tickTimes[symbol]; delete S.tickEpochs[symbol];
     renderMarketSelectors(); updatePriceChip();
@@ -517,40 +517,49 @@ function parseAccountBalance(value){
 }
 function validAccountCurrency(value){ return typeof value==='string' && value.trim()===value && value.length>0 && value.length<=20; }
 function clearBalanceRequest(){ S.balanceRequest=null; S.balanceSeen=new Set(); S.balanceStatus='not requested'; S.balanceDiagnostic=''; }
-function refreshAccountBalance(){
-  const ws=S.ws;
-  if(!S.connected || !S.accountId || !ws || ws.readyState!==1) return toast('Connect to Deriv before refreshing the balance.');
-  if(S.balanceRequest) return toast('Balance request already in progress.');
-  if(S.balanceSeen.size>=1000) return toast('Reconnect before requesting another balance.');
-  const req=++S.orderSeq, pending={req,ws,accountId:S.accountId,currency:S.currency,revision:S.balanceRevision};
+function finishBalanceWait(pending,success){
+  const callback=pending && pending.onComplete; if(pending) pending.onComplete=null;
+  if(typeof callback==='function') callback(success);
+}
+function refreshAccountBalance(onComplete){
+  const callback=typeof onComplete==='function'?onComplete:null, ws=S.ws;
+  if(!S.connected || !S.accountId || !ws || ws.readyState!==1){if(callback) callback(false); else toast('Connect to Deriv before refreshing the balance.'); return;}
+  if(S.balanceRequest){
+    if(callback && !S.balanceRequest.onComplete) S.balanceRequest.onComplete=callback;
+    else if(callback) callback(false); else toast('Balance request already in progress.');
+    return;
+  }
+  if(S.balanceSeen.size>=1000){if(callback) callback(false); else toast('Reconnect before requesting another balance.'); return;}
+  const req=++S.orderSeq, pending={req,ws,accountId:S.accountId,currency:S.currency,revision:S.balanceRevision,onComplete:callback};
   S.balanceRequest=pending; S.balanceSeen.add(req); S.balanceStatus='loading'; S.balanceDiagnostic=''; renderPortfolio();
   try{ws.send(JSON.stringify({balance:1,req_id:req}));}
-  catch(e){S.balanceRequest=null; S.balanceStatus='unavailable'; S.balanceDiagnostic=`Request ${req}: could not send.`; renderPortfolio(); return;}
-  setTimeout(()=>{if(S.balanceRequest===pending){S.balanceRequest=null; S.balanceStatus='unavailable'; S.balanceDiagnostic=`Request ${req}: timed out.`; renderPortfolio();}},15000);
+  catch(e){S.balanceRequest=null; S.balanceStatus='unavailable'; S.balanceDiagnostic=`Request ${req}: could not send.`; renderPortfolio(); finishBalanceWait(pending,false); return;}
+  setTimeout(()=>{if(S.balanceRequest===pending){S.balanceRequest=null; S.balanceStatus='unavailable'; S.balanceDiagnostic=`Request ${req}: timed out.`; renderPortfolio(); finishBalanceWait(pending,false);}},15000);
 }
 function handleBalanceMessage(d,ws){
   if(ws!==S.ws) return false;
   const pending=S.balanceRequest, tracked=S.balanceSeen.has(d.req_id);
-  if(tracked && (!pending || pending.req!==d.req_id || pending.ws!==ws)) return true; // late refresh response
+  if(tracked && (!pending || pending.req!==d.req_id || pending.ws!==ws)) return true;
   if(!d.balance && !(tracked && d.error)) return false;
   if(!S.connected || !S.accountId) return tracked;
   if(tracked){
     S.balanceRequest=null;
-    if(S.accountId!==pending.accountId || S.currency!==pending.currency){S.balanceStatus='unavailable'; S.balanceDiagnostic='Account or currency changed.'; renderPortfolio(); return true;}
+    if(S.accountId!==pending.accountId || S.currency!==pending.currency){S.balanceStatus='unavailable'; S.balanceDiagnostic='Account or currency changed.'; renderPortfolio(); finishBalanceWait(pending,false); return true;}
   }
   const value=d.balance, amount=value && parseAccountBalance(value.balance);
   const identityValid=value && ['loginid','account_id'].every(k=>value[k]==null || (typeof value[k]==='string' && value[k]===S.accountId));
   const currencyValid=value && (value.currency==null || (validAccountCurrency(value.currency) && (!S.currency || value.currency===S.currency)));
   if(d.error || !value || !Number.isFinite(amount) || !identityValid || !currencyValid){
-    if(tracked){S.balanceStatus='unavailable'; S.balanceDiagnostic=d.error?snapshotError(d.error,pending.req):`Request ${pending.req}: invalid or mismatched response.`; renderPortfolio();}
+    if(tracked){S.balanceStatus='unavailable'; S.balanceDiagnostic=d.error?snapshotError(d.error,pending.req):`Request ${pending.req}: invalid or mismatched response.`; renderPortfolio(); finishBalanceWait(pending,false);}
     else logConn('Ignored invalid or mismatched account balance update; check Deriv.');
     return true;
   }
-  if(tracked && S.balanceRevision!==pending.revision){S.balanceStatus='loaded'; S.balanceDiagnostic='A newer balance update was already received.'; renderPortfolio(); return true;}
+  if(tracked && S.balanceRevision!==pending.revision){S.balanceStatus='loaded'; S.balanceDiagnostic='A newer balance update was already received.'; renderPortfolio(); finishBalanceWait(pending,true); return true;}
   if(!S.currency && value.currency) S.currency=value.currency;
   S.balance=amount; S.balanceReceivedAt=Date.now(); S.balanceRevision++;
   if(tracked){S.balanceStatus='loaded'; S.balanceDiagnostic='';}
   updateConnUI(); if($('sessionStats')) renderSession();
+  if(tracked) finishBalanceWait(pending,true);
   return true;
 }
 // Snapshot is read-only and is never used to clear uncertain orders or infer settlement.
@@ -1100,6 +1109,7 @@ function submitCoordinatedBuy(order,ws,quote,ask,quoteReceivedAt){
   }
   if(!S.connected || S.ws!==ws || ws.readyState!==1 || order.accountId!==S.accountId || order.currency!==S.currency || S.uncertainOrder) return failManualOrder('Connection or account changed; no purchase sent.');
   if(REAL_DATA_ONLY && (!Array.isArray(S.activeMarkets) || !S.activeMarkets.includes(order.symbol))) return failManualOrder('Market is no longer available; no purchase sent.');
+  if(REAL_DATA_ONLY && !balanceIsRecent()) return failManualOrder('Balance is stale; no purchase sent. Refresh it and request a new quote.');
   if(order.kind==='auto'){
     checkAutoTimer();
     if(S.manualOrder!==order) return;
@@ -1120,7 +1130,21 @@ function submitCoordinatedBuy(order,ws,quote,ask,quoteReceivedAt){
   const request=order.req;
   setTimeout(()=>{ if(S.manualOrder===order && order.phase==='buy' && order.req===request) failManualOrder('No buy response received.'); },15000);
 }
+function balanceIsRecent(){
+  const age=Date.now()-S.balanceReceivedAt;
+  return S.balanceReceivedAt!==null && Number.isFinite(age) && age>=0 && age<=30000;
+}
 function coordinateAccountBuy(order,ws,quote,ask,quoteReceivedAt){
+  if(S.manualOrder!==order) return;
+  if(REAL_DATA_ONLY && !balanceIsRecent()){
+    order.phase='balance'; renderAccountTracking();
+    refreshAccountBalance(ok=>{
+      if(S.manualOrder!==order || order.phase!=='balance') return;
+      if(!ok || !balanceIsRecent()) return failManualOrder('Could not verify a recent balance; no purchase sent.');
+      coordinateAccountBuy(order,ws,quote,ask,quoteReceivedAt);
+    });
+    return;
+  }
   order.phase='locking'; renderAccountTracking();
   if(!hasBuyLock()){ logConn('Cross-tab order coordination unavailable in this browser; other tabs can submit orders.'); return submitCoordinatedBuy(order,ws,quote,ask,quoteReceivedAt); }
   setTimeout(()=>{if(S.manualOrder===order && order.phase==='locking') failManualOrder('Cross-tab coordination timed out; no purchase sent.');},5000);
@@ -1496,7 +1520,7 @@ function startAutoTrader(permit){
 function checkAutoTimer(){
   if(S.auto.running && S.risk.timer>0 && Date.now()-S.auto.startedAt>=S.risk.timer*60000){ autoLog('Session timer reached — stopping after any open contract settles','warn'); stopAutoTrader(); }
 }
-function stopAutoTrader(){ const disarmed=disarmDemoAutoStart(false); if(!disarmed) toast('Could not clear auto-start consent; close this tab or clear site data.'); S.auto.running=false; if(S.manualOrder && S.manualOrder.kind==='auto' && ['proposal','locking'].includes(S.manualOrder.phase)){ releaseBuyLock(S.manualOrder); S.manualOrder=null; renderAccountTracking(); } const outstanding=(S.manualOrder && S.manualOrder.kind==='auto' && S.manualOrder.phase==='buy') || (Array.isArray(S.accountContracts) && S.accountContracts.some(c=>c.botSessionId && c.botSessionId===S.auto.sessionId && c.status==='OPEN')); $('autoBadge').textContent='STOPPED'; $('autoBadge').style.background=''; $('autoPill').textContent='OFF'; $('autoStartBtn').textContent='▶ START AUTO-TRADER'; autoLog(outstanding?'■ Bot stopped. A submitted or open account contract may still settle.':'■ Auto-Trader stopped','warn'); }
+function stopAutoTrader(){ const disarmed=disarmDemoAutoStart(false); if(!disarmed) toast('Could not clear auto-start consent; close this tab or clear site data.'); S.auto.running=false; if(S.manualOrder && S.manualOrder.kind==='auto' && ['proposal','balance','locking'].includes(S.manualOrder.phase)){ releaseBuyLock(S.manualOrder); S.manualOrder=null; renderAccountTracking(); } const outstanding=(S.manualOrder && S.manualOrder.kind==='auto' && S.manualOrder.phase==='buy') || (Array.isArray(S.accountContracts) && S.accountContracts.some(c=>c.botSessionId && c.botSessionId===S.auto.sessionId && c.status==='OPEN')); $('autoBadge').textContent='STOPPED'; $('autoBadge').style.background=''; $('autoPill').textContent='OFF'; $('autoStartBtn').textContent='▶ START AUTO-TRADER'; autoLog(outstanding?'■ Bot stopped. A submitted or open account contract may still settle.':'■ Auto-Trader stopped','warn'); }
 function autoDecision(sym, strat=S.auto.strategy, ticks=S.ticks[sym]||[], blocks=S.builderBlocks){
   const st=digitStats(sym,ticks);
   if(ticks.length<50 || (REAL_DATA_ONLY && S.feed==='deriv' && S.precisionKnown[sym]===undefined)) return null;

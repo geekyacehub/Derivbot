@@ -18,7 +18,7 @@ function harness(shared,lockManager){
  const ctx=vm.createContext({console,URL,navigator:{locks:lockManager},localStorage:store,sessionStorage:{getItem(){return null},setItem(){},removeItem(){}},socket,document:{getElementById:el,createElement:()=>({}),addEventListener(){}},window:{confirm:()=>true},setTimeout(){},clearTimeout(){}});
  vm.runInContext(source,ctx);const run=s=>vm.runInContext(s,ctx);
  for(const [id,v] of Object.entries({contractType:'DIGITEVEN',stake:'1',barrier:'5',duration:'5'}))el(id).value=v;
- run("S.connected=true; S.isDemo=true; S.feed='deriv'; S.ws=socket; S.accountId='VRTC1'; S.currency='USD'; S.balance=1000; S.activeMarkets=['R_75']; S.accountContracts=[]; S.uncertainOrder=null; S.risk={dailyLoss:20,maxStakePct:5,maxLossStreak:3,timer:0}");
+ run("S.connected=true; S.isDemo=true; S.feed='deriv'; S.ws=socket; S.accountId='VRTC1'; S.currency='USD'; S.balance=1000; S.balanceReceivedAt=Date.now(); S.activeMarkets=['R_75']; S.accountContracts=[]; S.uncertainOrder=null; S.risk={dailyLoss:20,maxStakePct:5,maxLossStreak:3,timer:0}");
  function quote(id){run('buyContract()');const q=sent.filter(x=>x.proposal).at(-1);assert.ok(q);ctx.req=q.req_id;ctx.quoteId=id;run("handleManualOrderMessage({req_id:req,proposal:{id:quoteId,ask_price:1,payout:1.9}},socket)");}
  return {run,ctx,el,sent,quote};
 }
@@ -110,6 +110,12 @@ function harness(shared,lockManager){
   assert.match(b.run('S.recoveryStatus'),/timed out/);
   a.run("handleManualOrderMessage({req_id:S.manualOrder.req,buy:{contract_id:456}},socket)");await new Promise(setImmediate);
   assert.equal(JSON.parse(shared.get('dbx_account_contracts')).find(c=>c.id==='123').status,'OPEN','timed-out queued response cannot apply later');
+ }
+ {
+  const shared=new Map(),manager={request(name,options,callback){return new Promise(resolve=>{this.grant=()=>resolve(callback({name}))})}},a=harness(shared,manager);
+  a.run('Date.now=()=>100000; S.balanceReceivedAt=100000');a.quote('delayed-lock');
+  a.run('Date.now=()=>131000');manager.grant();await new Promise(setImmediate);
+  assert.equal(a.sent.some(x=>x.buy),false,'balance that becomes stale while waiting for a lock cannot authorize a buy');
  }
  console.log('Same-origin cross-tab order coordination checks passed');
 })().catch(err=>{console.error(err);process.exitCode=1});
