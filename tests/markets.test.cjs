@@ -73,7 +73,7 @@ for(const change of [
  const h=harness();h.run("openNewDerivWS('wss://api.derivws.com/ws?otp=demo',{account_id:'VRTC1',account_type:'demo',currency:'USD',balance:1000})");
  const ws=h.sockets[0];ws.open();const req=ws.sent.find(x=>x.active_symbols).req_id;
  ws.message({req_id:req,active_symbols:[{underlying_symbol:'R_75'}]});
- h.run('Date.now=()=>1000; buyContract()');const quote=ws.sent.find(x=>x.proposal);
+ h.run('Date.now=()=>1000; S.balanceReceivedAt=Date.now(); buyContract()');const quote=ws.sent.find(x=>x.proposal);
  h.ctx.window.confirm=()=>{h.run(change);return true;};
  ws.message({req_id:quote.req_id,proposal:{id:'p',ask_price:1,payout:1.9}});
  assert.equal(ws.sent.some(x=>x.buy),false,`no buy after ${change}`);
@@ -198,7 +198,7 @@ function searchHarness(){
  ws.message({req_id:discovery.req_id,active_symbols:[{underlying_symbol:'R_75'}]});
  for(const [id,value] of Object.entries({autoStake:'1',autoMaxTrades:'1',autoTP:'10',autoSL:'1',autoConf:'0',autoMinProfit:'0.50',autoRecovery:'none',autoStrategy:'over_under',autoSymbol:'R_75'}))h.el(id).value=value;
  h.el('autoQuoteSearch').checked=true;
- h.run("Date.now=()=>100000; S.ticks.R_75=Array.from({length:100},(_,i)=>100+(i%10)/100); S.tickCounts.R_75=100; S.tickTimes.R_75=Date.now(); S.precisionKnown.R_75=2; startAutoTrader(); autoTick()");
+ h.run("Date.now=()=>100000; S.balanceReceivedAt=Date.now(); S.ticks.R_75=Array.from({length:100},(_,i)=>100+(i%10)/100); S.tickCounts.R_75=100; S.tickTimes.R_75=Date.now(); S.precisionKnown.R_75=2; startAutoTrader(); autoTick()");
  return {h,ws};
 }
 {
@@ -561,4 +561,55 @@ for(const kind of ['new','legacy']){
  assert.equal(h.run('S.currency'),'','missing currency must not be invented');
  h.run('buyContract()');assert.equal(ws.sent.some(x=>x.proposal),false,'unknown currency cannot request a trade');
  ws.message({balance:{balance:1000,currency:'USD',loginid:'VRTC1'}});assert.equal(h.run('S.currency'),'USD');
+}
+// Stale account balances are refreshed before account purchases, without replaying buys.
+function staleBalanceHarness(){
+ const h=harness();h.run("Date.now=()=>100000; openNewDerivWS('wss://api.derivws.com/ws?otp=demo',{account_id:'VRTC1',account_type:'demo',currency:'USD',balance:1000})");
+ const ws=h.sockets[0];ws.open();const discovery=ws.sent.find(x=>x.active_symbols);ws.message({req_id:discovery.req_id,active_symbols:[{underlying_symbol:'R_75'}]});
+ h.run('S.balanceReceivedAt=Date.now()-31000');return {h,ws};
+}
+{
+ const {h,ws}=staleBalanceHarness();h.run('buyContract()');const q=ws.sent.filter(x=>x.proposal).at(-1);
+ ws.message({req_id:q.req_id,proposal:{id:'needs-balance',ask_price:1,payout:1.9}});
+ const refresh=ws.sent.filter(x=>x.balance===1 && x.req_id).at(-1);assert.ok(refresh);assert.equal(ws.sent.some(x=>x.buy),false);assert.equal(h.run('S.manualOrder.phase'),'balance');
+ ws.message({req_id:refresh.req_id,balance:{balance:1000,currency:'USD',loginid:'VRTC1'}});
+ assert.equal(ws.sent.filter(x=>x.buy).length,1,'a valid recent balance permits the confirmed purchase');
+ assert.equal(ws.sent.filter(x=>x.buy)[0].buy,'needs-balance');
+}
+for(const failure of ['low','error','invalid','timeout','account','expired']){
+ const {h,ws}=staleBalanceHarness();const timers=[];h.ctx.setTimeout=(fn,ms)=>{timers.push({fn,ms})};
+ h.run('buyContract()');const q=ws.sent.filter(x=>x.proposal).at(-1);ws.message({req_id:q.req_id,proposal:{id:'stale',ask_price:1,payout:1.9}});
+ const refresh=ws.sent.filter(x=>x.balance===1 && x.req_id).at(-1);assert.ok(refresh);
+ if(failure==='low')ws.message({req_id:refresh.req_id,balance:{balance:.5,currency:'USD',loginid:'VRTC1'}});
+ if(failure==='error')ws.message({req_id:refresh.req_id,error:{code:'PermissionDenied',message:'not available'}});
+ if(failure==='invalid')ws.message({req_id:refresh.req_id,balance:{balance:null,currency:'USD',loginid:'VRTC1'}});
+ if(failure==='timeout'){timers.filter(x=>x.ms===15000).at(-1).fn();ws.message({req_id:refresh.req_id,balance:{balance:1000,currency:'USD',loginid:'VRTC1'}});}
+ if(failure==='account'){h.run("S.accountId='VRTC2'");ws.message({req_id:refresh.req_id,balance:{balance:1000,currency:'USD',loginid:'VRTC1'}});}
+ if(failure==='expired'){h.run('Date.now=()=>131000');ws.message({req_id:refresh.req_id,balance:{balance:1000,currency:'USD',loginid:'VRTC1'}});}
+ assert.equal(ws.sent.some(x=>x.buy),false,failure);assert.equal(h.run('S.manualOrder'),null,failure);assert.equal(h.run('S.uncertainOrder'),null,failure);
+}
+{
+ const {h,ws}=staleBalanceHarness();h.run('refreshAccountBalance(); buyContract()');const refresh=ws.sent.filter(x=>x.balance===1 && x.req_id).at(-1);
+ const q=ws.sent.filter(x=>x.proposal).at(-1);ws.message({req_id:q.req_id,proposal:{id:'reuse-refresh',ask_price:1,payout:1.9}});
+ assert.equal(ws.sent.filter(x=>x.balance===1 && x.req_id).length,1,'existing refresh is reused');
+ ws.message({req_id:refresh.req_id,balance:{balance:1000,currency:'USD',loginid:'VRTC1'}});
+ assert.equal(ws.sent.filter(x=>x.buy).length,1);
+}
+{
+ const {h,ws}=staleBalanceHarness();
+ for(const [id,value] of Object.entries({autoStake:'1',autoMaxTrades:'1',autoTP:'10',autoSL:'10',autoConf:'0',autoMinProfit:'0',autoRecovery:'none',autoStrategy:'even_odd',autoSymbol:'R_75'}))h.el(id).value=value;
+ h.run("S.ticks.R_75=Array.from({length:100},(_,i)=>100+i%10/100); S.tickCounts.R_75=100; S.tickTimes.R_75=Date.now(); S.precisionKnown.R_75=2; startAutoTrader(); autoTick()");
+ const q=ws.sent.filter(x=>x.proposal).at(-1);ws.message({req_id:q.req_id,proposal:{id:'bot-refresh',ask_price:1,payout:1.9}});
+ const refresh=ws.sent.filter(x=>x.balance===1 && x.req_id).at(-1);assert.ok(refresh);h.run('stopAutoTrader()');
+ ws.message({req_id:refresh.req_id,balance:{balance:1000,currency:'USD',loginid:'VRTC1'}});
+ assert.equal(ws.sent.some(x=>x.buy),false,'stopping while waiting for balance cancels bot purchase');
+}
+{
+ const {h,ws}=staleBalanceHarness();
+ for(const [id,value] of Object.entries({autoStake:'1',autoMaxTrades:'1',autoTP:'10',autoSL:'10',autoConf:'0',autoMinProfit:'0',autoRecovery:'none',autoStrategy:'even_odd',autoSymbol:'R_75'}))h.el(id).value=value;
+ h.run("S.ticks.R_75=Array.from({length:100},(_,i)=>100+i%10/100); S.tickCounts.R_75=100; S.tickTimes.R_75=Date.now(); S.precisionKnown.R_75=2; startAutoTrader(); autoTick()");
+ const q=ws.sent.filter(x=>x.proposal).at(-1);ws.message({req_id:q.req_id,proposal:{id:'expired-bot',ask_price:1,payout:1.9}});
+ const refresh=ws.sent.filter(x=>x.balance===1 && x.req_id).at(-1);h.run('Date.now=()=>110001');
+ ws.message({req_id:refresh.req_id,balance:{balance:1000,currency:'USD',loginid:'VRTC1'}});
+ assert.equal(ws.sent.some(x=>x.buy),false,'bot quote cannot outlive its 10-second limit while refreshing');assert.equal(h.run('S.auto.running'),false);
 }
