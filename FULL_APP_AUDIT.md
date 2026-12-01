@@ -94,3 +94,6 @@ A subsequent change coordinates settlement ledger writes with purchases across p
 A subsequent balance update validates account and currency, stops coercing missing balances to zero or assuming missing currency is USD, and adds a read-only refresh and browser receipt timestamp. Mocked tests cover invalid, mismatched, delayed and superseded responses. Risk checks still use the last known balance without a broker freshness guarantee; account-wide limits, live verification and other audit findings remain open.
 
 A subsequent guard requires a balance received within 30 seconds before an account buy; if stale, it requests a read-only balance and rechecks limits and quote freshness. Tests are mocked. Receipt time is not proof of broker freshness or protection from other devices, and full account-wide limits remain open.
+
+### Market freshness remediation
+The scanner and predictions now require a recent browser-received tick, stale market views are labelled, pending predictions expire across feed gaps, and per-symbol analysis buffers restart on interruption. A periodic check stops the demo bot and read-only monitor when their market goes stale. Mocked tests cover these changes; live Deriv behavior remains unverified. Browser receipt time is not proof of broker-side freshness, timers can be throttled, and stopping does not close a contract.

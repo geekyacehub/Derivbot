@@ -235,10 +235,30 @@ function updateFeedUI(){
   ['snapshotGrid','watchlistGrid','tickerTrack','indicatorStrip','indicatorTable','lastDigits','dashSignals','signalCards','signalTable','btResults'].forEach(id=>{ if($(id)) $(id).innerHTML=''; });
   ['mainChart','heroChart','distChart','aiDistChart','btChart'].forEach(id=>{ const cv=$(id); if(cv && cv.getContext){ const ctx=cv.getContext('2d'); if(ctx) ctx.clearRect(0,0,cv.width,cv.height); } });
 }
+const MARKET_FRESH_MS=10000;
+function marketHasRecentTick(sym){
+  if(!REAL_DATA_ONLY) return true;
+  const last=S.tickTimes[sym], age=Date.now()-last;
+  return S.connected && S.feed==='deriv' && Array.isArray(S.activeMarkets) && S.activeMarkets.includes(sym) && Number.isFinite(last) && Number.isFinite(age) && age>=0 && age<=MARKET_FRESH_MS;
+}
 function refreshFeedStatus(){
   const status=$('feedStatus'); if(!status || S.feed!=='deriv' || !Array.isArray(S.activeMarkets) || !S.activeMarkets.length) return;
-  const last=S.tickTimes[S.selected];
-  status.textContent=!last?'DATA: WAITING FOR SELECTED MARKET':Date.now()-last>15000?'DATA: NO RECENT SELECTED TICK':'DATA: DERIV LIVE';
+  status.textContent=!Number.isFinite(S.tickTimes[S.selected])?'DATA: WAITING FOR SELECTED MARKET':marketHasRecentTick(S.selected)?'DATA: DERIV LIVE':'DATA: NO RECENT SELECTED TICK';
+}
+function refreshMarketFreshness(){
+  refreshFeedStatus();
+  if(!REAL_DATA_ONLY || S.feed!=='deriv') return;
+  for(const sym of Object.keys(S.tickTimes)) if(!marketHasRecentTick(sym)) expireSymbolPredictions(sym,'Tick feed stale');
+  if(S.auto.running && S.auto.mode==='account' && Number.isFinite(S.tickTimes[S.auto.symbol]) && !marketHasRecentTick(S.auto.symbol)){
+    autoLog('Market tick feed is stale; stopping the demo bot. Check any open contract in Deriv.','warn'); stopAutoTrader();
+  }
+  if(S.monitor.running && !marketHasRecentTick(S.monitor.symbol)) stopQuoteMonitor('Tick feed stale; observation incomplete.');
+  updatePriceChip(); if(!marketHasRecentTick(S.selected)) ['heroDigit','heroEdge','heroParity','heroAI'].forEach(id=>{ if($(id)) $(id).textContent='—'; }); renderSignals(); renderTicker();
+  const active=document.querySelector('.view.active')?.id;
+  if(active==='view-dashboard') renderSnapshot();
+  if(active==='view-markets'){renderWatchlist($('.search')?.value||''); renderMainChart();}
+  if(active==='view-digits') renderDigits();
+  if(active==='view-ai') renderAI();
 }
 function receiveDerivTick(tick,ws){
   if(ws!==S.ws || S.feed!=='deriv' || !tick || !SYMBOLS.some(s=>s.sym===tick.symbol) || (REAL_DATA_ONLY && (!Array.isArray(S.activeMarkets) || !S.activeMarkets.includes(tick.symbol)))) return;
@@ -259,7 +279,14 @@ function receiveDerivTick(tick,ws){
     if(previous===undefined && S.ticks[sym].length){ S.ticks[sym]=[]; S.candles[sym]=[]; S.tickCounts[sym]=0; }
     meta.pip=tick.pip_size; S.precisionKnown[sym]=tick.pip_size;
   }
-  if(S.monitor.running && S.monitor.symbol===sym && S.tickTimes[sym] && Date.now()-S.tickTimes[sym]>10000) stopQuoteMonitor('Tick feed interrupted; observation incomplete.');
+  const previousTick=S.tickTimes[sym], gap=Number.isFinite(previousTick)?Date.now()-previousTick:0;
+  if(Number.isFinite(previousTick) && (gap>MARKET_FRESH_MS || gap<0)){
+    expireSymbolPredictions(sym,'Tick feed interrupted');
+    if(S.monitor.running && S.monitor.symbol===sym) stopQuoteMonitor('Tick feed interrupted; observation incomplete.');
+    if(S.auto.running && S.auto.mode==='account' && S.auto.symbol===sym){autoLog('Market tick feed interrupted; stopping the demo bot. Check any open contract in Deriv.','warn'); stopAutoTrader();}
+    // Do not join observations on opposite sides of a feed interruption.
+    S.ticks[sym]=[]; S.candles[sym]=[];
+  }
   S.ticks[sym].push(quote); if(S.ticks[sym].length>1500) S.ticks[sym].shift();
   S.tickCount++; S.tickCounts[sym]=(S.tickCounts[sym]||0)+1; S.tickTimes[sym]=Date.now();
   if(sym===S.selected) refreshFeedStatus();
@@ -811,6 +838,7 @@ function digitStats(sym, ticks=S.ticks[sym]||[]){
 function renderDigits(){
   const sym=S.selected, st=digitStats(sym);
   $('digitSample').textContent=st.n; $('digitSymLabel').textContent=symByCode(sym).name;
+  if($('digitFreshness')) $('digitFreshness').textContent=REAL_DATA_ONLY && S.feed==='deriv' && !marketHasRecentTick(sym)?'No recent tick; these are historical observations.':'';
   if(!st.n){ ['lastDigits','digitLegend','overUnderTable','parityPanel','transitionMatrix','streakPanel'].forEach(id=>{ $(id).textContent='Waiting for ticks and verified Deriv precision.'; }); ['digitFreqChart','distChart','dcircles'].forEach(id=>{ const cv=$(id); if(cv && cv.getContext){const c=cv.getContext('2d'); if(c) c.clearRect(0,0,cv.width,cv.height);} }); return; }
   const last20=st.digits.slice(-20).reverse();
   $('lastDigits').innerHTML=last20.map(d=>`<div class="digit-ball ${d%2===0?'even':'odd'}" title="${d%2===0?'Even':'Odd'}">${d}</div>`).join('');
@@ -846,6 +874,7 @@ function renderDigits(){
 function computeSignals(){
   const out=[];
   SYMBOLS.forEach(s=>{
+    if(REAL_DATA_ONLY && !marketHasRecentTick(s.sym)) return;
     const st=digitStats(s.sym); if(st.n<50) return;
     // best over/under
     let bestOU={type:'OVER',barrier:0,win:-1};
@@ -872,11 +901,11 @@ function renderSignals(){
     <div class="signal-card"><div class="head"><div><b>${s.name}</b><div class="muted small mono">${s.sym}</div></div><div class="conf" style="color:${s.win>55?'var(--green)':'var(--amber)'}">${s.win.toFixed(1)}%</div></div>
     <div style="font-size:20px;font-weight:800">⚡ ${s.signal}</div><div class="edge-bar"><i style="width:${s.win}%"></i></div>
     <div class="muted small">Observed frequency · ${s.sample} ${s.unit||'ticks'}</div>
-    <button class="btn btn-red btn-sm btn-block" style="margin-top:10px" onclick="selectSymbol('${s.sym}');showView('digits')">View analysis →</button></div>`).join('')||'<p class="muted">Not enough observed ticks for these calculations.</p>';
+    <button class="btn btn-red btn-sm btn-block" style="margin-top:10px" onclick="selectSymbol('${s.sym}');showView('digits')">View analysis →</button></div>`).join('')||'<p class="muted">No recent markets with enough verified observations.</p>';
   $('signalTable').innerHTML=`<tr><th>Symbol</th><th>Signal</th><th>Observed frequency</th><th>Sample</th><th></th></tr>`+
     shown.map(s=>`<tr><td>${s.name}</td><td><b>${s.signal}</b></td><td><span class="pill-win">${s.win.toFixed(1)}%</span></td><td>${s.sample} ${s.unit||'ticks'}</td><td><button class="btn btn-ghost btn-sm" onclick="selectSymbol('${s.sym}');showView('digits')">Analyse</button></td></tr>`).join('');
   $('dashSignals').innerHTML=sigs.slice(0,5).map(s=>`<div class="ou-row"><span>${s.name} — <b>${s.signal}</b></span><span class="pill-win">${s.win.toFixed(1)}%</span></div>`).join('')||'<p class="muted small">Waiting for enough live ticks.</p>';
-  $('scanInfo').textContent=`${sigs.length} markets with enough ticks · ${new Date().toLocaleTimeString()}`;
+  $('scanInfo').textContent=`${sigs.length} recent markets with enough ticks · ${new Date().toLocaleTimeString()}`;
 }
 function scanSignals(manual){ renderSignals(); if(manual) toast('Updated observed frequencies for markets with enough ticks.'); }
 
@@ -1844,6 +1873,12 @@ function expirePendingPredictions(reason){
   S.aiLog.forEach(p=>{ if(p && p.resolved==null && !p.expired){ p.expired=reason; changed=true; } });
   if(changed) saveAILog();
 }
+function expireSymbolPredictions(sym,reason){
+  if(!Array.isArray(S.aiLog)) return;
+  let changed=false;
+  S.aiLog.forEach(p=>{if(p && p.sym===sym && p.source===S.feed && p.feedGeneration===S.feedGeneration && p.resolved==null && !p.expired){p.expired=reason;changed=true;}});
+  if(changed) saveAILog();
+}
 function clearPredictionLog(){
   if(!window.confirm('Clear the locally stored prediction log and evaluation metrics?')) return;
   S.aiLog=[]; saveAILog(); renderAI(); toast('Prediction log cleared.');
@@ -1866,7 +1901,7 @@ function predictDistribution(sym,ticks){
 }
 function aiPredict(manual){
   const sym=S.selected, ticks=S.ticks[sym]||[], currentTick=S.tickCounts[sym]||0;
-  if(REAL_DATA_ONLY && (S.feed!=='deriv' || S.precisionKnown[sym]===undefined)){ if(manual) toast('Waiting for Deriv tick precision.'); return null; }
+  if(REAL_DATA_ONLY && (S.feed!=='deriv' || S.precisionKnown[sym]===undefined || !marketHasRecentTick(sym))){ if(manual) toast('Waiting for a recent Deriv tick with verified precision.'); return null; }
   if(!Array.isArray(S.aiLog)) S.aiLog=[];
   const existing=S.aiLog.find(p=>p && p.modelVersion===AI_MODEL_VERSION && p.feedGeneration===S.feedGeneration && p.sym===sym && p.createdTick===currentTick && p.resolved==null && !p.expired);
   if(existing){ if(manual){renderAI(existing); toast('Prediction already recorded for this tick.');} return existing; }
@@ -1904,10 +1939,10 @@ function aiCalibration(log,sym,source){
 }
 function renderAI(pred){
   if(!Array.isArray(S.aiLog)) S.aiLog=[];
-  pred=pred||S.aiLog.find(p=>p && p.modelVersion===AI_MODEL_VERSION && p.sym===S.selected && p.source===S.feed);
+  pred=pred||S.aiLog.find(p=>p && p.modelVersion===AI_MODEL_VERSION && p.sym===S.selected && p.source===S.feed && p.feedGeneration===S.feedGeneration && p.createdTick===(S.tickCounts[S.selected]||0) && p.resolved==null && !p.expired);
   const metrics=aiCalibration(S.aiLog,S.selected,S.feed);
   if($('aiCalibration')) $('aiCalibration').innerHTML=`<div class="big-stat"><span>Resolved predictions</span><b>${metrics.count}</b></div><div class="big-stat"><span>Hit rate</span><b>${metrics.count?metrics.hitRate.toFixed(1)+'%':'—'}</b></div><div class="big-stat"><span>Average top score</span><b>${metrics.count?metrics.avgScore.toFixed(1)+'%':'—'}</b></div><div class="big-stat"><span>Multiclass Brier score</span><b>${metrics.count?metrics.brier.toFixed(3):'—'}</b></div><div class="big-stat"><span>Skill vs uniform</span><b>${metrics.count?(metrics.brierSkill*100).toFixed(1)+'%':'—'}</b></div><p class="muted small">${S.feed==='deriv'?'Deriv':'Simulated'} ticks for ${htmlEscape(S.selected)} only; latest 200 log entries. Lower Brier is better; uniform scores 0.900. Positive skill means lower Brier than uniform on these logged outcomes, not proof of future performance. Previous model versions are excluded; small samples are unreliable.</p>`;
-  const validPred=pred && Number.isInteger(pred.digit) && pred.digit>=0 && pred.digit<=9 && Array.isArray(pred.dist) && pred.dist.length===10 && pred.dist.every(v=>Number.isFinite(v) && v>=0 && v<=100);
+  const validPred=(!REAL_DATA_ONLY || marketHasRecentTick(S.selected)) && pred && pred.resolved==null && !pred.expired && Number.isInteger(pred.digit) && pred.digit>=0 && pred.digit<=9 && Array.isArray(pred.dist) && pred.dist.length===10 && pred.dist.every(v=>Number.isFinite(v) && v>=0 && v<=100);
   if(validPred){
     const score=Math.max(...pred.dist);
     $('aiPrediction').innerHTML=`<div style="text-align:center;padding:10px"><div class="big-digit" style="font-size:52px">${pred.digit}</div><div class="muted">Selected digit · ${htmlEscape(pred.sym)}</div><div style="font-size:22px;font-weight:800;margin-top:8px">${score.toFixed(1)}% model score</div><div class="edge-bar"><i style="width:${score}%"></i></div><div class="muted small">${htmlEscape(pred.time)} · ${htmlEscape(pred.source)} · ${Number(pred.transitions)||0} matching transitions · Not a guarantee</div></div>`;
@@ -1916,7 +1951,7 @@ function renderAI(pred){
     const st=digitStats(S.selected), ticks=S.ticks[S.selected]||[], r=rsi(ticks);
     $('aiFeatures').innerHTML=`<div class="big-stat"><span>Last digit</span><b>${st.digits.at(-1)??'—'}</b></div><div class="big-stat"><span>Sample size</span><b>${st.n} ticks</b></div><div class="big-stat"><span>Even / Odd</span><b>${st.evenPct.toFixed(0)}% / ${st.oddPct.toFixed(0)}%</b></div><div class="big-stat"><span>Rise / Fall</span><b>${st.risePct.toFixed(0)}% / ${st.fallPct.toFixed(0)}%</b></div><div class="big-stat"><span>RSI(14)</span><b>${r==null?'—':r.toFixed(1)}</b></div>`;
   } else {
-    $('aiPrediction').textContent='Waiting for at least 20 ticks on this symbol and feed.';
+    $('aiPrediction').textContent=REAL_DATA_ONLY && S.feed==='deriv' && !marketHasRecentTick(S.selected)?'No recent tick; waiting for the feed.':'Waiting for a current prediction with at least 20 ticks.';
     $('aiFeatures').textContent='No model data available.';
     if($('aiDistLegend')) $('aiDistLegend').textContent='Waiting for model data.';
     const cv=$('aiDistChart'); if(cv && cv.getContext){ const ctx=cv.getContext('2d'); if(ctx) ctx.clearRect(0,0,cv.width,cv.height); }
@@ -2130,7 +2165,7 @@ function renderWatchlist(filter=''){
   const list=visible.filter(s=>!filter||s.name.toLowerCase().includes(filter.toLowerCase())||s.sym.toLowerCase().includes(filter.toLowerCase()));
   grid.innerHTML=list.map(s=>{
     const ticks=S.ticks[s.sym]||[]; const last=ticks[ticks.length-1]; if(last==null) return `<div class="sym-card"><div class="name">${s.name}</div><div class="muted">Waiting for tick</div></div>`; const prev=ticks[ticks.length-11]||last; const chg=(last-prev)/prev*100;
-    return `<button class="sym-card ${S.selected===s.sym?'sel':''}" onclick="selectSymbol('${s.sym}')"><div style="display:flex;justify-content:space-between"><span class="name">${s.name}</span><span class="sym">${s.sym}</span></div><div class="price">${displayMarketPrice(last,s.sym)}</div><div class="chg ${chg>=0?'up':'down'}">${chg>=0?'▲':'▼'} ${Math.abs(chg).toFixed(2)}% · Digit ${REAL_DATA_ONLY && S.feed==='deriv' && S.precisionKnown[s.sym]===undefined?'unavailable':lastDigit(last,s.sym)}</div><canvas data-spark="${s.sym}" height="36"></canvas></button>`;
+    return `<button class="sym-card ${S.selected===s.sym?'sel':''}" onclick="selectSymbol('${s.sym}')"><div style="display:flex;justify-content:space-between"><span class="name">${s.name}</span><span class="sym">${s.sym}</span></div><div class="price">${displayMarketPrice(last,s.sym)}</div><div class="chg ${chg>=0?'up':'down'}">${chg>=0?'▲':'▼'} ${Math.abs(chg).toFixed(2)}%${REAL_DATA_ONLY && !marketHasRecentTick(s.sym)?' · stale':''} · Digit ${REAL_DATA_ONLY && S.feed==='deriv' && S.precisionKnown[s.sym]===undefined?'unavailable':lastDigit(last,s.sym)}</div><canvas data-spark="${s.sym}" height="36"></canvas></button>`;
   }).join('');
   grid.querySelectorAll('canvas[data-spark]').forEach(cv=> drawSpark(cv,(S.ticks[cv.dataset.spark]||[]).slice(-40)));
 }
@@ -2139,16 +2174,16 @@ function renderSnapshot(){
   const visible=REAL_DATA_ONLY && S.feed==='deriv' && Array.isArray(S.activeMarkets)?SYMBOLS.filter(s=>S.activeMarkets.includes(s.sym)):SYMBOLS;
   grid.innerHTML=visible.slice(0,8).map(s=>{
     const ticks=S.ticks[s.sym]||[]; const last=ticks[ticks.length-1]; if(last==null) return `<div class="sym-card"><div class="name">${s.name}</div><div class="muted">Waiting for tick</div></div>`; const prev=ticks[ticks.length-11]||last; const chg=(last-prev)/prev*100;
-    return `<button class="sym-card ${S.selected===s.sym?'sel':''}" onclick="selectSymbol('${s.sym}');showView('markets')"><div class="name">${s.name}</div><div class="price">${displayMarketPrice(last,s.sym)}</div><div class="chg ${chg>=0?'up':'down'}">${chg>=0?'▲':'▼'} ${Math.abs(chg).toFixed(2)}%</div></button>`;
+    return `<button class="sym-card ${S.selected===s.sym?'sel':''}" onclick="selectSymbol('${s.sym}');showView('markets')"><div class="name">${s.name}</div><div class="price">${displayMarketPrice(last,s.sym)}</div><div class="chg ${chg>=0?'up':'down'}">${chg>=0?'▲':'▼'} ${Math.abs(chg).toFixed(2)}%${REAL_DATA_ONLY && !marketHasRecentTick(s.sym)?' · stale':''}</div></button>`;
   }).join('');
 }
 function renderMainChart(){
   const cv=$('mainChart'); if(!cv) return;
-  $('chartTitle').textContent=symByCode(S.selected).name+' — Tick-grouped chart ('+(S.feed==='deriv'?'Deriv':'simulated')+')';
+  $('chartTitle').textContent=symByCode(S.selected).name+' — Tick-grouped chart ('+(S.feed==='deriv'?(marketHasRecentTick(S.selected)?'Deriv':'last observed; stale'):(REAL_DATA_ONLY?'disconnected':'simulated'))+')';
   drawCandles(cv,S.candles[S.selected]||[],S.chartType);
   const c=(S.candles[S.selected]||[]).slice(-1)[0];
   if(!c) $('ohlcInfo').textContent='Waiting for ticks';
-  if(c) $('ohlcInfo').textContent=`O ${fmtPrice(c.o)} H ${fmtPrice(c.h)} L ${fmtPrice(c.l)} C ${fmtPrice(c.c)}`;
+  if(c) $('ohlcInfo').textContent=`O ${displayMarketPrice(c.o,S.selected)} H ${displayMarketPrice(c.h,S.selected)} L ${displayMarketPrice(c.l,S.selected)} C ${displayMarketPrice(c.c,S.selected)}`;
   const inds=computeIndicators(S.selected);
   $('indicatorStrip').innerHTML=inds.slice(0,8).map(([n,v])=>`<span class="ind-chip">${n}: <b>${v}</b></span>`).join('');
 }
@@ -2157,9 +2192,9 @@ function renderIndicators(){
   $('indicatorTable').innerHTML=inds.map(([n,v])=>`<div class="ind-cell"><span class="muted">${n}</span><b>${v}</b></div>`).join('');
 }
 function updatePriceChip(){
-  const ticks=S.ticks[S.selected]||[]; const last=ticks[ticks.length-1]; if($('marketEmpty')) $('marketEmpty').hidden=last!=null; if($('marketIndicator')){ $('marketIndicator').classList.toggle('has-ticks',last!=null); $('marketIndicator').innerHTML=last!=null?'<i></i> Tick received':'<i></i> Awaiting feed'; } if(last==null){ $('priceChip').textContent='Waiting for price…'; return; }
+  const ticks=S.ticks[S.selected]||[]; const last=ticks[ticks.length-1]; if($('marketEmpty')) $('marketEmpty').hidden=last!=null; if($('marketIndicator')){ const fresh=last!=null && marketHasRecentTick(S.selected); $('marketIndicator').classList.toggle('has-ticks',fresh); $('marketIndicator').innerHTML=last==null?'<i></i> Awaiting feed':fresh?'<i></i> Tick received':'<i></i> Last tick stale'; } if(last==null){ $('priceChip').textContent='Waiting for price…'; return; }
   const prev=ticks[ticks.length-11]||last; const chg=(last-prev)/prev*100;
-  $('priceChip').innerHTML=`${S.selected} ${S.feed==='deriv' && S.precisionKnown[S.selected]===undefined?htmlEscape(String(last)):fmtPrice(last,symByCode(S.selected).pip)} <span style="color:${chg>=0?'var(--green)':'var(--red)'}">${chg>=0?'+':''}${chg.toFixed(2)}%</span>`;
+  $('priceChip').innerHTML=`${S.selected}${REAL_DATA_ONLY && !marketHasRecentTick(S.selected)?' · stale':''} ${S.feed==='deriv' && S.precisionKnown[S.selected]===undefined?htmlEscape(String(last)):fmtPrice(last,symByCode(S.selected).pip)} <span style="color:${chg>=0?'var(--green)':'var(--red)'}">${chg>=0?'+':''}${chg.toFixed(2)}%</span>`;
   $('heroSymbol').textContent=symByCode(S.selected).name;
 }
 function renderSession(){
@@ -2171,7 +2206,7 @@ function renderSession(){
   $('statTicks').textContent=S.tickCount.toLocaleString();
 }
 function renderTicker(){
-  const items=SYMBOLS.map(s=>{ const t=S.ticks[s.sym]||[]; const last=t[t.length-1]; if(last==null) return `<span><b>${s.short}</b> waiting for tick</span>`; const prev=t[t.length-11]||last; const chg=(last-prev)/prev*100; return `<span><b>${s.short}</b> ${displayMarketPrice(last,s.sym)} <span class="${chg>=0?'g':'r'}">${chg>=0?'+':''}${chg.toFixed(2)}%</span></span>`; }).join('');
+  const items=SYMBOLS.map(s=>{ const t=S.ticks[s.sym]||[]; const last=t[t.length-1]; if(last==null) return `<span><b>${s.short}</b> waiting for tick</span>`; const prev=t[t.length-11]||last; const chg=(last-prev)/prev*100; return `<span><b>${s.short}</b> ${displayMarketPrice(last,s.sym)}${REAL_DATA_ONLY && !marketHasRecentTick(s.sym)?' (stale)':''} <span class="${chg>=0?'g':'r'}">${chg>=0?'+':''}${chg.toFixed(2)}%</span></span>`; }).join('');
   $('tickerTrack').innerHTML=items+items;
 }
 
@@ -2222,7 +2257,7 @@ function onTick(sym){
     let best={win:-1,label:'—'}; for(let b=0;b<10;b++){ if(st.over[b]>best.win)best={win:st.over[b],label:`OVER ${b}`}; if(st.under[b]>best.win)best={win:st.under[b],label:`UNDER ${b}`}; }
     $('heroEdge').textContent=st.n?best.label+' '+best.win.toFixed(0)+'%':'—';
     $('heroParity').textContent=st.n?st.evenPct.toFixed(0)+'% / '+st.oddPct.toFixed(0)+'%':'—';
-    $('heroClock').textContent=new Date().toLocaleTimeString();
+    $('heroClock').textContent=S.tickTimes[S.selected]?new Date(S.tickTimes[S.selected]).toLocaleTimeString():'--:--:--';
     if(sym===S.selected){ const pred=aiPredict(); if(pred) $('heroAI').textContent=pred.digit+' ('+Number(pred.conf).toFixed(1)+'%)'; }
     // view-specific refresh
     const active=document.querySelector('.view.active')?.id;
@@ -2284,7 +2319,7 @@ function init(){
   // mock feed loop (2s ticks, like Deriv synthetic indices)
   if(!REAL_DATA_ONLY) setInterval(mockTick, 2000);
   setInterval(checkAutoTimer, 1000);
-  setInterval(refreshFeedStatus, 5000);
+  setInterval(refreshMarketFreshness, 5000);
   setInterval(()=>{ if(S.ws&&S.ws.readyState===1){ try{S.ws.send(JSON.stringify({ping:1}));}catch(e){} } }, 25000);
   window.addEventListener('resize',()=>{ renderMainChart(); });
   // Keyboard shortcuts (1-9 switch views)

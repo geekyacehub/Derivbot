@@ -613,3 +613,39 @@ for(const failure of ['low','error','invalid','timeout','account','expired']){
  ws.message({req_id:refresh.req_id,balance:{balance:1000,currency:'USD',loginid:'VRTC1'}});
  assert.equal(ws.sent.some(x=>x.buy),false,'bot quote cannot outlive its 10-second limit while refreshing');assert.equal(h.run('S.auto.running'),false);
 }
+// Stale markets must not appear as current scanner results or new predictions.
+{
+ const h=harness();h.ctx.document.querySelector=()=>null; h.run('drawBars=()=>{}; drawLineChart=()=>{}; setupCanvas=()=>({ctx:{clearRect(){},beginPath(){},arc(){},fill(){},fillText(){}},w:400,h:200})');
+ h.run("Date.now=()=>100000; openNewDerivWS('wss://api.derivws.com/ws?otp=demo',{account_id:'VRTC1',account_type:'demo',currency:'USD',balance:1000})");
+ const ws=h.sockets[0];ws.open();const req=ws.sent.find(x=>x.active_symbols);ws.message({req_id:req.req_id,active_symbols:[{underlying_symbol:'R_75'},{underlying_symbol:'R_50'}]});
+ h.run("S.ticks.R_75=Array.from({length:60},(_,i)=>100+i%10/100); S.ticks.R_50=S.ticks.R_75.slice(); S.precisionKnown.R_75=2; S.precisionKnown.R_50=2; S.tickCounts.R_75=60; S.tickCounts.R_50=60; S.tickTimes.R_75=100000; S.tickTimes.R_50=89999; aiPredict(false)");
+ assert.equal(h.run('computeSignals().some(x=>x.sym===\'R_75\')'),true);
+ assert.equal(h.run('computeSignals().some(x=>x.sym===\'R_50\')'),false,'stale other market excluded');
+ assert.equal(h.run('S.aiLog[0].resolved'),null);
+ h.run('Date.now=()=>110001; refreshMarketFreshness(); renderAI(); renderDigits()');
+ assert.equal(h.run('computeSignals().length'),0);assert.match(h.el('feedStatus').textContent,/NO RECENT/);
+ assert.match(h.el('digitFreshness').textContent,/historical/);assert.match(h.el('aiPrediction').textContent,/No recent tick/);
+ assert.equal(h.run('S.aiLog[0].expired'),'Tick feed stale');assert.equal(h.run('aiPredict(true)'),null);
+ assert.match(h.el('marketIndicator').innerHTML,/stale/);assert.equal(h.el('heroAI').textContent,'—');
+ ws.message({tick:{symbol:'R_75',quote:100.03,pip_size:2,epoch:10}});
+ assert.equal(h.run('S.ticks.R_75.length'),1,'ticks across a gap must not be mixed');
+ assert.equal(h.run('S.aiLog[0].resolved'),null,'first tick after gap must not score an old prediction');
+ assert.equal(h.run('computeSignals().length'),0,'market must warm up again after gap');
+}
+{
+ const h=harness();h.run("Date.now=()=>100000; openNewDerivWS('wss://api.derivws.com/ws?otp=demo',{account_id:'VRTC1',account_type:'demo',currency:'USD',balance:1000})");const ws=h.sockets[0];ws.open();const req=ws.sent.find(x=>x.active_symbols);ws.message({req_id:req.req_id,active_symbols:[{underlying_symbol:'R_75'}]});
+ h.run("S.tickTimes.R_75=89999; S.ticks.R_75=Array(60).fill(100); S.precisionKnown.R_75=2; S.auto.running=true; S.auto.mode='account'; S.auto.symbol='R_75'; S.auto.log=[]; receiveDerivTick({symbol:'R_75',quote:100.01,pip_size:2,epoch:1},S.ws)");
+ assert.equal(h.run('S.auto.running'),false,'feed interruption stops demo automation');assert.equal(h.run('S.ticks.R_75.length'),1);
+}
+{
+ const h=harness();h.run("S.connected=true; S.feed='deriv'; S.activeMarkets=['R_75']; S.tickTimes.R_75=Date.now(); S.precisionKnown.R_75=4; symByCode('R_75').pip=4; S.candles.R_75=[{o:100.1234,h:100.1239,l:100.1231,c:100.1236}]; drawCandles=()=>{}; computeIndicators=()=>[]; renderMainChart()");
+ assert.match(h.el('ohlcInfo').textContent,/O 100\.1234 H 100\.1239 L 100\.1231 C 100\.1236/,'OHLC uses verified market precision');
+ h.run("delete S.precisionKnown.R_75; S.candles.R_75=[{o:100.123456,h:100.123456,l:100.123456,c:100.123456}]; renderMainChart()");
+ assert.match(h.el('ohlcInfo').textContent,/100\.123456/,'without verified precision, raw parsed price is not rounded to two decimals');
+}
+{
+ const h=harness(); h.ctx.document.querySelector=()=>null;
+ h.run("Date.now=()=>100000; S.connected=true; S.feed='deriv'; S.activeMarkets=['R_75','R_50']; S.tickTimes.R_75=100001; S.tickTimes.R_50=100000; S.auto.running=true; S.auto.mode='account'; S.auto.symbol='R_75'; S.auto.log=[]; S.monitor.running=true; S.monitor.symbol='R_75'; S.monitor.records=[]; S.aiLog=[{sym:'R_75',source:'deriv',feedGeneration:S.feedGeneration,resolved:null},{sym:'R_50',source:'deriv',feedGeneration:S.feedGeneration,resolved:null}]; refreshMarketFreshness()");
+ assert.equal(h.run('S.auto.running'),false); assert.equal(h.run('S.monitor.running'),false);
+ assert.equal(h.run('S.aiLog[0].expired'),'Tick feed stale'); assert.equal(h.run('S.aiLog[1].expired'),undefined,'other fresh symbols remain independent');
+}
