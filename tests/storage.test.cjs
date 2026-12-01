@@ -50,7 +50,7 @@ assert.equal(t.run('sent.length'),1);
 console.log('Real-data-only production policy checks passed');
 // Production must never infer a digit from the bundled symbol precision.
 t=setup({});
-t.run("onTick=()=>{}; var ws={send(){}}; S.ws=ws; activateLiveFeed(ws); handleMarketDiscovery({req_id:S.marketRequest,active_symbols:[{symbol:'R_50'}]},ws); receiveDerivTick({symbol:'R_50',quote:320.123},ws)");
+t.run("onTick=()=>{}; var ws={send(){}}; S.ws=ws; S.connected=true; activateLiveFeed(ws); handleMarketDiscovery({req_id:S.marketRequest,active_symbols:[{symbol:'R_50'}]},ws); receiveDerivTick({symbol:'R_50',quote:320.123},ws)");
 assert.equal(t.run("digitStats('R_50').n"),0);
 assert.equal(t.run("displayMarketPrice(320.123,'R_50')"),'320.123');
 assert.equal(t.run("autoDecision('R_50','even_odd',Array(60).fill(320.123))"),null);
@@ -75,7 +75,7 @@ assert.equal(t.run("texts.some(t=>t[0]==='33.3%')"),true);
 assert.equal(t.run('points.every(p=>p.every(Number.isFinite))'),true);
 // Deriv ticks older than the latest recorded exchange timestamp are ignored.
 t=setup({});
-t.run("onTick=()=>{}; var ws={readyState:1,send(){}}; S.ws=ws; activateLiveFeed(ws); handleMarketDiscovery({req_id:S.marketRequest,active_symbols:[{underlying_symbol:'R_75'}]},ws); receiveDerivTick({symbol:'R_75',quote:100.01,pip_size:2,epoch:20},ws); receiveDerivTick({symbol:'R_75',quote:100.09,pip_size:2,epoch:19},ws)");
+t.run("onTick=()=>{}; var ws={readyState:1,send(){}}; S.ws=ws; S.connected=true; activateLiveFeed(ws); handleMarketDiscovery({req_id:S.marketRequest,active_symbols:[{underlying_symbol:'R_75'}]},ws); receiveDerivTick({symbol:'R_75',quote:100.01,pip_size:2,epoch:20},ws); receiveDerivTick({symbol:'R_75',quote:100.09,pip_size:2,epoch:19},ws)");
 assert.equal(t.run('S.tickCounts.R_75'),1);
 assert.equal(t.run('S.ticks.R_75[0]'),100.01);
 assert.equal(t.get('feedStatus').textContent,'DATA: DERIV LIVE');
