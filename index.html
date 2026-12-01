@@ -375,8 +375,8 @@
           <input class="input full mono" id="appIdInput" value="1089">
           <label class="lbl">Deriv API Token (from app.deriv.com → API Token)</label>
           <input class="input full mono" id="tokenInput" type="password" placeholder="Paste your Deriv API token here…">
-          <label class="check reconnect-option"><input type="checkbox" id="rememberTab" onchange="updateTabReconnect()"> Reconnect after refresh in this tab</label>
-          <p class="muted small">Reconnect works after refresh in this tab. Scripts or extensions may access the stored token; disconnect to clear it.</p>
+          <label class="check reconnect-option"><input type="checkbox" id="rememberTab" onchange="updateTabReconnect()"> Reconnect after refresh or connection loss in this tab</label>
+          <p class="muted small">Retries up to three times after a disconnect; the bot and monitor do not restart. Scripts or extensions may access the stored token; disconnect to clear it.</p>
           <div class="btn-row">
             <button class="btn btn-red btn-lg" id="connectBtn" onclick="connectDeriv()">Connect & authorize</button>
             <button class="btn btn-outline" onclick="disconnectDeriv()">Disconnect</button>
