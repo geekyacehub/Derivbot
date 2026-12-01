@@ -80,3 +80,5 @@ Scope: source review of `index.html`, `style.css`, `app.js`, `render.yaml`, depl
 ## Subsequent remediation
 
 After the audit, correlated errors received in the buy phase were changed to preserve the uncertain-order marker, including across reload; quote errors remain pre-purchase failures. Portfolio and statement failures now display a request number and an allowlisted broker error code or a generic failure category without raw broker messages. Both changes have mocked coverage only and still need live verification. The other findings above, especially cross-tab coordination and account-wide reconciliation/risk, remain open.
+
+A subsequent automation-settings update aligned direct and armed validation at 100 maximum trades, expanded direct-start confirmation, froze session trading controls and the drawdown-guard choice, and rechecked account, currency, local open contracts, balance and risk settings after confirmation. Risk Manager limits still update live. These changes have mocked coverage only; other findings remain open.

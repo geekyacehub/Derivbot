@@ -90,3 +90,22 @@ for(const [id,value,pattern] of [
  h.run("S.ticks.R_75=Array(50).fill(100.01); S.precisionKnown.R_75=2; S.tickTimes.R_75=Date.now(); maybeStartArmedDemo('R_75')");
  assert.equal(h.run('S.auto.running'),false); assert.equal(h.socket.sent.length,0);
 }
+
+// Direct start uses the same bounds and freezes the approved settings.
+{
+ const h=harness();h.el('autoMaxTrades').value='101';h.run('startAutoTrader()');
+ assert.equal(h.run('S.auto.running'),false);assert.match(h.el('toast').textContent,/Max Trades/);
+ assert.equal(h.socket.sent.length,0);
+}
+{
+ const h=harness();let prompt='';
+ h.ctx.window.confirm=message=>{prompt=message;h.el('autoStake').value='9';h.el('autoTP').value='99';h.el('autoGuard').checked=false;return true};
+ h.run('startAutoTrader()');
+ assert.equal(h.run('S.auto.running'),true);assert.equal(h.run('S.auto.stake'),1);assert.equal(h.run('S.auto.tp'),1);assert.equal(h.run('S.auto.guard'),true);
+ for(const text of ['take profit: 1','stop loss: 1','minimum strategy score: 0%','recovery: none','drawdown guard: on','max stake 5%']) assert.ok(prompt.includes(text),text);
+ h.run('S.auto.pnl=-100; autoTick()');assert.equal(h.run('S.auto.running'),false,'changing the checkbox cannot remove the approved guard');
+}
+for(const mutation of ["S.risk.maxStakePct=4", "S.currency='EUR'", "S.balance=0.5", "S.accountContracts.push({accountId:'VRTC1',status:'OPEN'})"]){
+ const h=harness();h.ctx.window.confirm=()=>{h.run(mutation);return true};h.run('startAutoTrader()');
+ assert.equal(h.run('S.auto.running'),false,mutation);assert.equal(h.socket.sent.length,0);
+}
