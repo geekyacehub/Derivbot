@@ -383,3 +383,53 @@ for(const kind of ['new','legacy']) for(const parity of ['even','odd']){
  assert.equal(h.run('S.monitor.running'),false);assert.match(h.el('toast').textContent,/Turn off Over\/Under quote search/);assert.equal(ws.sent.length,before);
 }
 console.log('Even/Odd read-only monitoring checks passed');
+// Correlated reconnect recovery checks known local contracts only; unknown buys stay uncertain.
+for(const kind of ['new','legacy']){
+ const h=harness();
+ h.run("S.accountContracts=[{id:'123',accountId:'VRTC1',status:'OPEN',symbol:'R_75',type:'DIGITEVEN',currency:'USD',stake:1,createdAt:1000}]; S.uncertainOrder={accountId:'VRTC1'}");
+ if(kind==='new')h.run("openNewDerivWS('wss://api.derivws.com/ws?otp=demo',{account_id:'VRTC1',account_type:'demo',currency:'USD',balance:1000})");
+ else h.run("tryConnect('token')");
+ const ws=h.sockets[0];ws.open();if(kind==='legacy')ws.message({req_id:3,authorize:{loginid:'VRTC1',is_virtual:1,currency:'USD',balance:1000}});
+ const request=ws.sent.find(x=>x.proposal_open_contract===1 && x.contract_id===123 && x.req_id);
+ assert.ok(request,`${kind} reconnect requests a correlated snapshot`);assert.equal(request.subscribe,undefined);
+ ws.message({req_id:request.req_id,proposal_open_contract:{contract_id:999,is_sold:1,profit:'10'}});
+ assert.equal(h.run('S.accountContracts[0].status'),'OPEN','mismatched ID cannot settle record');
+ assert.match(h.el('recoveryStatus').textContent,/mismatched/);
+ ws.message({req_id:request.req_id,proposal_open_contract:{contract_id:123,is_sold:1,profit:'10'}});
+ assert.equal(h.run('S.accountContracts[0].status'),'OPEN','late response to used ID ignored');
+ h.run('refreshTrackedContracts()');const retry=ws.sent.filter(x=>x.proposal_open_contract===1 && x.req_id).at(-1);
+ ws.message({req_id:retry.req_id,proposal_open_contract:{contract_id:123,is_sold:1,profit:' '}});
+ assert.equal(h.run('S.accountContracts[0].status'),'OPEN','blank profit cannot fabricate a zero settlement');
+ h.run('refreshTrackedContracts()');const good=ws.sent.filter(x=>x.proposal_open_contract===1 && x.req_id).at(-1);
+ ws.message({req_id:good.req_id,proposal_open_contract:{contract_id:123,is_sold:1,profit:'-1.00'}});
+ assert.equal(h.run('S.accountContracts[0].status'),'SETTLED');assert.equal(h.run('S.accountContracts[0].profit'),-1);
+ assert.ok(h.run('S.uncertainOrder'),'known contract does not resolve uncertain purchase');
+ const after=ws.sent.length;ws.message({req_id:good.req_id,proposal_open_contract:{contract_id:123,is_sold:1,profit:'2'}});
+ assert.equal(h.run('S.accountContracts[0].profit'),-1);assert.equal(ws.sent.length,after,'duplicates cannot reapply');
+}
+// Socket or account changes, broker errors and invalid status must never settle a record.
+for(const bad of ['error','missing-status','account-change','disconnect']){
+ const h=harness();h.run("S.accountContracts=[{id:'123',accountId:'VRTC1',status:'OPEN',symbol:'R_75',type:'DIGITEVEN',currency:'USD',stake:1,createdAt:1000}]; openNewDerivWS('wss://api.derivws.com/ws?otp=demo',{account_id:'VRTC1',account_type:'demo',currency:'USD',balance:1000})");
+ const ws=h.sockets[0];ws.open();const q=ws.sent.find(x=>x.proposal_open_contract===1 && x.req_id);
+ if(bad==='account-change')h.run("S.accountId='VRTC2'");
+ if(bad==='disconnect')ws.close();
+ if(bad==='error')ws.message({req_id:q.req_id,error:{message:'not available'}});
+ else ws.message({req_id:q.req_id,proposal_open_contract:{contract_id:123,...(bad==='missing-status'?{}:{is_sold:1}),profit:1}});
+ assert.equal(h.run('S.accountContracts[0].status'),'OPEN',bad);
+}
+console.log('Correlated account recovery checks passed');
+// Timeouts and persistence failures do not silently resolve a known open contract.
+{
+ const h=harness();h.run("S.accountContracts=[{id:'123',accountId:'VRTC1',status:'OPEN',symbol:'R_75',type:'DIGITEVEN',currency:'USD',stake:1,createdAt:1000}]; openNewDerivWS('wss://api.derivws.com/ws?otp=demo',{account_id:'VRTC1',account_type:'demo',currency:'USD',balance:1000})");
+ const ws=h.sockets[0];ws.open();const initial=ws.sent.find(x=>x.proposal_open_contract===1 && x.req_id);
+ ws.message({req_id:initial.req_id,error:{message:'retry'}});
+ const callbacks=[];h.ctx.setTimeout=fn=>callbacks.push(fn);
+ h.run('refreshTrackedContracts()');const timed=ws.sent.filter(x=>x.proposal_open_contract===1 && x.req_id).at(-1);
+ callbacks.at(-1)();assert.match(h.el('recoveryStatus').textContent,/timed out/);
+ ws.message({req_id:timed.req_id,proposal_open_contract:{contract_id:123,is_sold:1,profit:'1'}});
+ assert.equal(h.run('S.accountContracts[0].status'),'OPEN','timed-out response cannot resolve');
+ h.run('refreshTrackedContracts()');const saving=ws.sent.filter(x=>x.proposal_open_contract===1 && x.req_id).at(-1);
+ h.ctx.localStorage.setItem=()=>{throw Error('blocked')};
+ ws.message({req_id:saving.req_id,proposal_open_contract:{contract_id:123,is_sold:1,profit:'1'}});
+ assert.equal(h.run('S.accountContracts[0].status'),'OPEN');assert.match(h.el('recoveryStatus').textContent,/Could not save/);
+}
