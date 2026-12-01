@@ -65,7 +65,7 @@ const S = {
   alerts:[], tickCount:0, startTime:Date.now(), equity:[10000],
   lastProposal:null, manualOrder:null, orderSeq:10000, accountId:'',
   monitor:{running:false,sessionId:0,pending:null,observation:null,records:[],lastTick:-1,status:'Not monitoring.'},
-  uncertainOrder:savedAccountState.order, accountContracts:savedAccountState.contracts, portfolioRequest:null, accountPortfolio:null, portfolioStatus:'not requested', statementRequest:null, accountStatement:null, statementStatus:'not requested', copyResults:{},
+  uncertainOrder:savedAccountState.order, accountContracts:savedAccountState.contracts, portfolioRequest:null, accountPortfolio:null, portfolioStatus:'not requested', statementRequest:null, accountStatement:null, statementStatus:'not requested', recoveryRequests:{}, recoverySeen:new Set(), recoveryStatus:'Not checked.', copyResults:{},
 };
 const $ = id => document.getElementById(id);
 const fmt = (n,d=2)=> Number(n||0).toLocaleString('en-US',{minimumFractionDigits:d,maximumFractionDigits:d});
@@ -386,14 +386,15 @@ function openNewDerivWS(wsUrl, acc){
     const portfolioHandled=handlePortfolioMessage(d,ws);
     const statementHandled=handleStatementMessage(d,ws);
     const monitorHandled=handleQuoteMonitorMessage(d,ws);
+    const recoveryHandled=handleRecoveryMessage(d,ws);
     if(d.tick) receiveDerivTick(d.tick,ws);
     if(d.balance){ const newBal=Number(d.balance.balance); if(Number.isFinite(newBal)){ S.balance=newBal; updateConnUI(); } }
     handleManualOrderMessage(d, ws);
-    handleAccountContractMessage(d,ws);
+    if(!recoveryHandled) handleAccountContractMessage(d,ws);
     // Account settlement is not yet reconciled into simulator statistics.
-    if(d.error && !marketHandled && !portfolioHandled && !statementHandled && !monitorHandled){ logConn('⚠️ Deriv error: '+d.error.message); toast('Deriv: '+d.error.message); }
+    if(d.error && !marketHandled && !portfolioHandled && !statementHandled && !monitorHandled && !recoveryHandled){ logConn('⚠️ Deriv error: '+d.error.message); toast('Deriv: '+d.error.message); }
   };
-  ws.onclose=(ev)=>{ if(S.ws!==ws) return; if(S.auto.running && S.auto.mode==='account') stopAutoTrader(); stopQuoteMonitor('Connection closed; observation incomplete.'); failManualOrder('Connection closed; check your Deriv account before placing another order.'); logConn(`WebSocket closed (code ${ev.code}).`); S.connected=false; setConnecting(false); S.accountId=''; S.ws=null; invalidatePortfolio(); restoreSimulationFeed(); updateConnUI(); renderAccountTracking(); };
+  ws.onclose=(ev)=>{ if(S.ws!==ws) return; if(S.auto.running && S.auto.mode==='account') stopAutoTrader(); stopQuoteMonitor('Connection closed; observation incomplete.'); failManualOrder('Connection closed; check your Deriv account before placing another order.'); logConn(`WebSocket closed (code ${ev.code}).`); S.connected=false; setConnecting(false); S.accountId=''; S.ws=null; clearRecoveryRequests(); invalidatePortfolio(); restoreSimulationFeed(); updateConnUI(); renderAccountTracking(); };
   ws.onerror=()=>{ logConn('WebSocket error.'); };
 }
 function tryConnect(token){
@@ -420,13 +421,14 @@ function tryConnect(token){
     const portfolioHandled=handlePortfolioMessage(d,ws);
     const statementHandled=handleStatementMessage(d,ws);
     const monitorHandled=handleQuoteMonitorMessage(d,ws);
+    const recoveryHandled=handleRecoveryMessage(d,ws);
     if(d.tick) receiveDerivTick(d.tick,ws);
     if(d.active_symbols){ logConn(`Received ${d.active_symbols.length} active symbols from Deriv.`); }
     if(d.authorize && d.req_id===3 && !authorized){ authorized=true; activateLiveFeed(ws); setConnecting(false); S.connected=true; S.balance=+d.authorize.balance; S.currency=d.authorize.currency; S.isDemo=isVerifiedDemoAccount(d.authorize); S.accountId=String(d.authorize.loginid||''); S.accountName=S.accountId||'Deriv'; updateConnUI(); resumeAccountTracking(ws); saveTabConnection(); try{ws.send(JSON.stringify({balance:1,subscribe:1}));}catch(e){} logConn(`✅ Authorized! Balance: ${S.currency} ${fmt(S.balance)} (${S.isDemo?'Demo':'Real'} account)`); toast('Connected to Deriv — balance '+fmt(S.balance)); fetchPortfolio(); }
-    if(d.error && !marketHandled && !portfolioHandled && !statementHandled && !monitorHandled){ logConn('⚠️ Deriv error: '+d.error.message); toast('Deriv: '+d.error.message); if(d.req_id===3 && !authorized){ _epIdx=DERIV_ENDPOINTS.length-1; ws.close(); return; } }
+    if(d.error && !marketHandled && !portfolioHandled && !statementHandled && !monitorHandled && !recoveryHandled){ logConn('⚠️ Deriv error: '+d.error.message); toast('Deriv: '+d.error.message); if(d.req_id===3 && !authorized){ _epIdx=DERIV_ENDPOINTS.length-1; ws.close(); return; } }
     if(d.balance){ const newBal=Number(d.balance.balance); if(Number.isFinite(newBal)){ S.balance=newBal; updateConnUI(); } }
     handleManualOrderMessage(d, ws);
-    handleAccountContractMessage(d,ws);
+    if(!recoveryHandled) handleAccountContractMessage(d,ws);
     if(d.history){ /* journal sync */ }
     if(d.contract){ /* open contract update */ }
   };
@@ -439,11 +441,11 @@ function tryConnect(token){
     logConn(`WebSocket closed (code ${ev.code}${ev.reason?': '+ev.reason:''}).`);
     if(!S.connected && _epIdx < DERIV_ENDPOINTS.length-1){ _epIdx++; logConn('🔄 Trying fallback endpoint…'); const generation=_connectionGeneration; setTimeout(()=>{ if(generation===_connectionGeneration) tryConnect(token); },800); }
     else if(!S.connected){ setConnecting(false); logConn('Could not connect to Deriv. Check network access, browser restrictions and App ID, then retry.'); }
-    S.connected=false; S.accountId=''; S.ws=null; invalidatePortfolio(); restoreSimulationFeed(); updateConnUI(); renderAccountTracking();
+    S.connected=false; S.accountId=''; S.ws=null; clearRecoveryRequests(); invalidatePortfolio(); restoreSimulationFeed(); updateConnUI(); renderAccountTracking();
   };
   ws.onerror=()=>{ logConn('WebSocket error — check app_id / network.'); };
 }
-function disconnectDeriv(options={}){ stopQuoteMonitor('Disconnected; observation incomplete.'); const autoCleared=disarmDemoAutoStart(false); let storageCleared=true; ++_connectionGeneration; setConnecting(false); if(_restAbort){_restAbort.abort(); _restAbort=null;} clearTimeout(_connTimer); if(S.auto.running) stopAutoTrader(); const ws=S.ws; S.ws=null; try{ws&&ws.close();}catch(e){} failManualOrder('Disconnected; verify any pending order in Deriv.'); S.connected=false; S.accountId=''; invalidatePortfolio(); if(!options.preserveToken){ storageCleared=clearTabConnection(); if($('rememberTab')) $('rememberTab').checked=false; S.token=''; if($('tokenInput')) $('tokenInput').value=''; if($('gateTokenInput')) $('gateTokenInput').value=''; try{localStorage.removeItem('dbx_token');}catch(e){} } restoreSimulationFeed(); updateConnUI(); renderAccountTracking(); logConn('Disconnected.'); toast(storageCleared && autoCleared?'Disconnected from Deriv':'Disconnected; could not clear tab storage. Close the tab or clear site data.'); }
+function disconnectDeriv(options={}){ stopQuoteMonitor('Disconnected; observation incomplete.'); const autoCleared=disarmDemoAutoStart(false); let storageCleared=true; ++_connectionGeneration; setConnecting(false); if(_restAbort){_restAbort.abort(); _restAbort=null;} clearTimeout(_connTimer); if(S.auto.running) stopAutoTrader(); const ws=S.ws; S.ws=null; try{ws&&ws.close();}catch(e){} failManualOrder('Disconnected; verify any pending order in Deriv.'); S.connected=false; S.accountId=''; clearRecoveryRequests(); invalidatePortfolio(); if(!options.preserveToken){ storageCleared=clearTabConnection(); if($('rememberTab')) $('rememberTab').checked=false; S.token=''; if($('tokenInput')) $('tokenInput').value=''; if($('gateTokenInput')) $('gateTokenInput').value=''; try{localStorage.removeItem('dbx_token');}catch(e){} } restoreSimulationFeed(); updateConnUI(); renderAccountTracking(); logConn('Disconnected.'); toast(storageCleared && autoCleared?'Disconnected from Deriv':'Disconnected; could not clear tab storage. Close the tab or clear site data.'); }
 function switchAccountMode(mode){
   if(S.connected || S.ws || _connecting) disconnectDeriv({preserveToken:true});
   if(S.isDemo!==(mode==='demo')) clearTabConnection();
@@ -800,6 +802,7 @@ function renderAccountTracking(){
     const uncertain=!!S.uncertainOrder;
     status.textContent=uncertain?(S.uncertainOrder.trackingDamaged?'ACCOUNT TRACKING UNAVAILABLE OR DAMAGED — verify account history and open contracts in Deriv before acknowledging.':'BUY STATUS UNKNOWN — verify account history in Deriv before acknowledging.'):(S.manualOrder?'Account order in progress.':'No uncertain account order.');
   }
+  if($('recoveryStatus')) $('recoveryStatus').textContent=S.recoveryStatus;
   if($('ackOrderBtn')) $('ackOrderBtn').style.display=S.uncertainOrder?'':'none';
   const list=$('accountContracts'); if(!list) return;
   const records=Array.isArray(S.accountContracts)?S.accountContracts:[];
@@ -845,11 +848,58 @@ function subscribeAccountContract(ws,id){
   try{ ws.send(JSON.stringify({proposal_open_contract:1,contract_id:Number(id),subscribe:1})); }
   catch(e){ logConn('Could not subscribe to contract updates. Check Deriv for contract '+id+'.'); }
 }
+// Read-only, request-correlated status checks for contracts already known locally.
+// Never infer that an unknown purchase did not occur or clear an uncertain marker.
+function clearRecoveryRequests(){
+  S.recoveryRequests={}; S.recoverySeen=new Set(); S.recoveryStatus='Not checked; connect and refresh.';
+  const el=$('recoveryStatus'); if(el) el.textContent=S.recoveryStatus;
+}
+function refreshTrackedContracts(manual=true){
+  const ws=S.ws;
+  if(!S.connected || !S.accountId || !ws || ws.readyState!==1){if(manual) toast('Connect to Deriv before checking tracked contracts.'); return;}
+  if(Object.keys(S.recoveryRequests).length){if(manual) toast('Contract checks are already in progress.'); return;}
+  const records=(S.accountContracts||[]).filter(c=>c.accountId===S.accountId && c.status==='OPEN' && safeContractId(c.id));
+  if(S.recoverySeen.size>=1000){S.recoveryStatus='Too many checks in this connection; reconnect before retrying.'; renderAccountTracking(); return;}
+  if(!records.length){S.recoveryStatus='No locally tracked open contracts to check. Other account activity may be missing.'; renderAccountTracking(); return;}
+  // A finite batch avoids flooding the socket on damaged or unusually large state.
+  const batch=records.slice(0,25); let sent=0;
+  for(const c of batch){
+    const req=++S.orderSeq, pending={req,id:String(c.id),accountId:S.accountId,ws};
+    S.recoveryRequests[req]=pending; S.recoverySeen.add(req);
+    try{ws.send(JSON.stringify({proposal_open_contract:1,contract_id:Number(c.id),req_id:req})); sent++;}
+    catch(e){delete S.recoveryRequests[req]; S.recoveryStatus='Some checks could not be sent; verify in Deriv.';}
+    setTimeout(()=>{if(S.recoveryRequests[req]===pending){delete S.recoveryRequests[req]; S.recoveryStatus='A contract status check timed out; verify in Deriv and retry.'; renderAccountTracking();}},15000);
+  }
+  if(sent===batch.length) S.recoveryStatus=`Checking ${sent} locally tracked open contract(s)${records.length>batch.length?'; more remain':' '}.`;
+  renderAccountTracking();
+}
+function handleRecoveryMessage(d,ws){
+  const pending=S.recoveryRequests[d.req_id];
+  if(!pending) return ws===S.ws && S.recoverySeen.has(d.req_id);
+  if(pending.ws!==ws || ws!==S.ws) return false;
+  if(!d.error && !d.proposal_open_contract) return false;
+  delete S.recoveryRequests[d.req_id];
+  if(!S.connected || S.accountId!==pending.accountId){S.recoveryStatus='Account changed; check contracts in Deriv.'; renderAccountTracking(); return true;}
+  const poc=d.proposal_open_contract;
+  if(d.error || !poc || !safeContractId(poc.contract_id) || String(poc.contract_id)!==pending.id){S.recoveryStatus='A contract check failed or returned a mismatched ID; verify in Deriv.'; renderAccountTracking(); return true;}
+  const record=(S.accountContracts||[]).find(c=>c.accountId===pending.accountId && String(c.id)===pending.id);
+  if(!record || record.status!=='OPEN'){renderAccountTracking(); return true;}
+  if(poc.is_sold===1 || poc.is_sold===true){
+    if(poc.profit==null || (typeof poc.profit!=='number' && (typeof poc.profit!=='string' || !poc.profit.trim())) || !Number.isFinite(Number(poc.profit))){S.recoveryStatus='Settlement profit missing or invalid; verify in Deriv.'; renderAccountTracking(); return true;}
+    handleAccountContractMessage(d,ws);
+    const current=(S.accountContracts||[]).find(c=>c.accountId===pending.accountId && String(c.id)===pending.id);
+    if(current && current.status==='SETTLED') S.recoveryStatus='Tracked settlement updated from Deriv; verify complete history in Deriv.';
+    else S.recoveryStatus='Could not save settlement; verify in Deriv and retry.';
+  }else if(poc.is_sold===0 || poc.is_sold===false){S.recoveryStatus='Tracked contract reported open; verify complete account history in Deriv.';}
+  else S.recoveryStatus='Contract status missing or invalid; verify in Deriv.';
+  renderAccountTracking(); return true;
+}
 function resumeAccountTracking(ws){
   if(Array.isArray(S.accountContracts) && S.accountId){
     S.accountContracts.filter(c=>c.accountId===S.accountId && c.status==='OPEN' && safeContractId(c.id)).forEach(c=>subscribeAccountContract(ws,c.id));
   }
   renderAccountTracking();
+  refreshTrackedContracts(false);
 }
 function handleAccountContractMessage(d,ws){
   if(ws!==S.ws || !d.proposal_open_contract || !Array.isArray(S.accountContracts)) return;
@@ -858,7 +908,7 @@ function handleAccountContractMessage(d,ws){
   if(!record || record.status!=='OPEN') return;
   if(poc.is_sold!==1 && poc.is_sold!==true) return;
   const profit=Number(poc.profit);
-  if(poc.profit==null || !Number.isFinite(profit)){ logConn('Settlement for '+id+' has no valid profit; check Deriv.'); return; }
+  if(poc.profit==null || (typeof poc.profit!=='number' && (typeof poc.profit!=='string' || !poc.profit.trim())) || !Number.isFinite(profit)){ logConn('Settlement for '+id+' has no valid profit; check Deriv.'); return; }
   const updated={...record,status:'SETTLED',profit};
   const records=S.accountContracts.map(c=>c===record?updated:c);
   if(!saveAccountData('dbx_account_contracts',records)){ logConn('Could not save settlement; check Deriv for contract '+id+'.'); return; }
