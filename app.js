@@ -884,6 +884,7 @@ function renderAccountTracking(){
     status.textContent=uncertain?(S.uncertainOrder.trackingDamaged?'ACCOUNT TRACKING UNAVAILABLE OR DAMAGED — verify account history and open contracts in Deriv before acknowledging.':'BUY STATUS UNKNOWN — verify account history in Deriv before acknowledging.'):(S.manualOrder?'Account order in progress.':'No uncertain account order.');
   }
   if($('recoveryStatus')) $('recoveryStatus').textContent=S.recoveryStatus;
+  if($('orderCoordination')) $('orderCoordination').textContent=hasBuyLock()?'Same-origin tabs can coordinate purchase submission. Other devices and older app versions are not covered.':'Cross-tab purchase coordination unavailable in this browser. Avoid other tabs; other devices are not covered.';
   if($('ackOrderBtn')) $('ackOrderBtn').style.display=S.uncertainOrder?'':'none';
   const list=$('accountContracts'); if(!list) return;
   const records=Array.isArray(S.accountContracts)?S.accountContracts:[];
@@ -901,15 +902,29 @@ function renderAccountTracking(){
 }
 function acknowledgeUncertainOrder(){
   if(!S.uncertainOrder) return;
+  if(S.manualOrder) return toast('Wait for the current order to finish before acknowledging.');
   if(!window.confirm(S.uncertainOrder.trackingDamaged?'Local account tracking could not be read. Check account history and open contracts in Deriv. Clearing discards damaged local tracking; continue only after checking?':'Have you checked the correct Deriv account history and verified whether this order was placed? Only clear this warning after checking.')) return;
-  if(S.uncertainOrder.trackingDamaged && !saveAccountData('dbx_account_contracts',[])) return toast('Could not reset damaged tracking; trading remains blocked.');
-  if(!saveAccountData('dbx_uncertain_order',null)) return toast('Could not save the acknowledgement; trading remains blocked.');
-  S.uncertainOrder=null; S.manualOrder=null; renderAccountTracking();
-  toast('Warning cleared. Continue to monitor your Deriv account.');
+  const expected=S.uncertainOrder;
+  const clear=()=>{
+    if(S.manualOrder || S.uncertainOrder!==expected) return toast('Order state changed; verify in Deriv before acknowledging.');
+    if(hasBuyLock()){
+      const stored=readAccountState().order;
+      if(JSON.stringify(stored)!==JSON.stringify(expected)) return toast('Another tab changed the warning. Reconnect and verify in Deriv.');
+    }
+    if(expected.trackingDamaged && !saveAccountData('dbx_account_contracts',[])) return toast('Could not reset damaged tracking; trading remains blocked.');
+    if(!saveAccountData('dbx_uncertain_order',null)) return toast('Could not save the acknowledgement; trading remains blocked.');
+    S.uncertainOrder=null; S.manualOrder=null; renderAccountTracking();
+    toast('Warning cleared. Continue to monitor your Deriv account.');
+  };
+  if(!hasBuyLock()) return clear();
+  try{ Promise.resolve(navigator.locks.request('dbx-account-buy-v1',{mode:'exclusive',ifAvailable:true},lock=>{if(!lock) return toast('Another tab is submitting an order; verify in Deriv before acknowledging.'); clear();})).catch(()=>toast('Could not coordinate with other tabs; warning not cleared.')); }
+  catch(e){ toast('Could not coordinate with other tabs; warning not cleared.'); }
+
 }
 function failManualOrder(message,definitive=false){
   if(!S.manualOrder) return;
   const isBot=S.manualOrder.kind==='auto';
+  releaseBuyLock(S.manualOrder);
   if(S.manualOrder.phase==='buy' && !definitive){
     // The persisted marker stays in place; do not automatically retry.
     S.manualOrder=null;
@@ -1002,6 +1017,57 @@ function handleAccountContractMessage(d,ws){
   const sub=d.subscription && d.subscription.id;
   if(sub){ try{ws.send(JSON.stringify({forget:sub}));}catch(e){} }
 }
+// Web Locks coordinate participating same-origin tabs through buy acknowledgement.
+// Other devices, older app versions and browsers without Web Locks remain uncoordinated.
+function hasBuyLock(){ return typeof navigator!=='undefined' && !!navigator.locks && typeof navigator.locks.request==='function'; }
+function releaseBuyLock(order){ if(order && order.releaseBuyLock){ const release=order.releaseBuyLock; order.releaseBuyLock=null; release(); } }
+function submitCoordinatedBuy(order,ws,quote,ask,quoteReceivedAt){
+  if(S.manualOrder!==order || order.phase!=='locking') return;
+  if(hasBuyLock()){
+    const shared=readAccountState();
+    if(shared.order){ S.uncertainOrder=shared.order; S.accountContracts=shared.contracts; return failManualOrder('Another tab has an uncertain order or damaged tracking. Verify in Deriv; no purchase sent.'); }
+    S.accountContracts=shared.contracts;
+  }
+  if(!S.connected || S.ws!==ws || ws.readyState!==1 || order.accountId!==S.accountId || order.currency!==S.currency || S.uncertainOrder) return failManualOrder('Connection or account changed; no purchase sent.');
+  if(REAL_DATA_ONLY && (!Array.isArray(S.activeMarkets) || !S.activeMarkets.includes(order.symbol))) return failManualOrder('Market is no longer available; no purchase sent.');
+  if(order.kind==='auto'){
+    checkAutoTimer();
+    if(S.manualOrder!==order) return;
+    if(!S.auto.running || S.auto.sessionId!==order.botSessionId || !S.isDemo || Date.now()-order.createdAt>10000 || (order.scanStartedAt && Date.now()-order.scanStartedAt>10000) || (REAL_DATA_ONLY && (!S.tickTimes[order.symbol] || Date.now()-S.tickTimes[order.symbol]>10000 || S.precisionKnown[order.symbol]===undefined))) return failManualOrder('Bot or market data changed; no purchase sent.');
+    if((S.accountContracts||[]).some(c=>c.accountId===S.accountId && c.status==='OPEN')) return failManualOrder('A locally tracked contract is open; no bot purchase sent.');
+    const guard=checkAccountBotRisk(ask); if(guard) return failManualOrder(guard);
+  }else{
+    const cap=Number(S.risk && S.risk.maxStakePct);
+    if(Date.now()-quoteReceivedAt>30000) return failManualOrder('Quote is too old; request a new quote.');
+    if(!Number.isFinite(S.balance) || ask>S.balance || !Number.isFinite(cap) || cap<=0 || cap>100 || ask>S.balance*cap/100) return failManualOrder('Balance or stake limit changed; no purchase sent.');
+  }
+  const marker={accountId:order.accountId,symbol:order.symbol,type:order.type,stake:ask,currency:order.currency,createdAt:Date.now(),kind:order.kind||'manual',botSessionId:order.botSessionId||null};
+  if(!saveAccountData('dbx_uncertain_order',marker)) return failManualOrder('Unable to save order safety marker; no purchase sent.');
+  S.uncertainOrder=marker; order.ask=ask; order.phase='buy'; order.req=++S.orderSeq;
+  invalidatePortfolio(); renderAccountTracking();
+  try { ws.send(JSON.stringify({buy:quote.id, price:ask, req_id:order.req})); }
+  catch(e){ return failManualOrder('Buy could not be confirmed.'); }
+  const request=order.req;
+  setTimeout(()=>{ if(S.manualOrder===order && order.phase==='buy' && order.req===request) failManualOrder('No buy response received.'); },15000);
+}
+function coordinateAccountBuy(order,ws,quote,ask,quoteReceivedAt){
+  order.phase='locking'; renderAccountTracking();
+  if(!hasBuyLock()){ logConn('Cross-tab order coordination unavailable in this browser; other tabs can submit orders.'); return submitCoordinatedBuy(order,ws,quote,ask,quoteReceivedAt); }
+  setTimeout(()=>{if(S.manualOrder===order && order.phase==='locking') failManualOrder('Cross-tab coordination timed out; no purchase sent.');},5000);
+  try{
+    const request=navigator.locks.request('dbx-account-buy-v1',{mode:'exclusive',ifAvailable:true},lock=>{
+      if(S.manualOrder!==order || order.phase!=='locking') return;
+      if(!lock) return failManualOrder('Another tab is submitting an account order; no purchase sent.');
+      return new Promise(resolve=>{
+        order.releaseBuyLock=resolve;
+        try{ submitCoordinatedBuy(order,ws,quote,ask,quoteReceivedAt); }
+        catch(e){ if(S.manualOrder===order) failManualOrder('Cross-tab order check failed; verify Deriv.'); else releaseBuyLock(order); }
+        if(S.manualOrder!==order || order.phase!=='buy') releaseBuyLock(order);
+      });
+    });
+    Promise.resolve(request).catch(()=>{if(S.manualOrder===order && order.phase==='locking') failManualOrder('Cross-tab coordination failed; no purchase sent.');});
+  }catch(e){ if(S.manualOrder===order) failManualOrder('Cross-tab coordination failed; no purchase sent.'); }
+}
 function handleManualOrderMessage(d, ws){
   const order=S.manualOrder;
   if(!order || ws!==S.ws) return;
@@ -1034,25 +1100,11 @@ function handleManualOrderMessage(d, ws){
       const guard=checkAccountBotRisk(ask);
       if(guard) return failManualOrder(guard);
     }else{
-      const confirmed=window.confirm(`ACCOUNT TRADE (${S.isDemo?'DEMO':'REAL'})\n${order.type} on ${order.symbol}\nBarrier: ${order.barrier}; duration: ${order.dur} ticks\nCost: ${S.currency} ${fmtAccountAmount(ask)}; payout: ${S.currency} ${fmtAccountAmount(payout)}\nYou may lose the full stake. Buy this contract?`);
+      const confirmed=window.confirm(`ACCOUNT TRADE (${S.isDemo?'DEMO':'REAL'})\n${order.type} on ${order.symbol}\nBarrier: ${order.barrier}; duration: ${order.dur} ticks\nCost: ${S.currency} ${fmtAccountAmount(ask)}; payout: ${S.currency} ${fmtAccountAmount(payout)}\nYou may lose the full stake.${hasBuyLock()?'':'\nCross-tab coordination is unavailable in this browser; avoid trading in other tabs.'} Buy this contract?`);
       if(!confirmed){ if(S.manualOrder===order) S.manualOrder=null; renderAccountTracking(); toast('Account order cancelled.'); return; }
     }
     if(S.manualOrder!==order) return toast('Order changed; no purchase sent.');
-    if(!S.connected || S.ws!==ws || ws.readyState!==1 || order.accountId!==S.accountId || order.currency!==S.currency || S.uncertainOrder) return failManualOrder('Connection or account changed; no purchase sent.');
-    if(REAL_DATA_ONLY && (!Array.isArray(S.activeMarkets) || !S.activeMarkets.includes(order.symbol))) return failManualOrder('Market is no longer available; no purchase sent.');
-    if(order.kind!=='auto'){
-      const cap=Number(S.risk && S.risk.maxStakePct);
-      if(Date.now()-quoteReceivedAt>30000) return failManualOrder('Quote is too old; request a new quote.');
-      if(!Number.isFinite(S.balance) || ask>S.balance || !Number.isFinite(cap) || cap<=0 || cap>100 || ask>S.balance*cap/100) return failManualOrder('Balance or stake limit changed; no purchase sent.');
-    }
-    const marker={accountId:order.accountId,symbol:order.symbol,type:order.type,stake:ask,currency:order.currency,createdAt:Date.now(),kind:order.kind||'manual',botSessionId:order.botSessionId||null};
-    if(!saveAccountData('dbx_uncertain_order',marker)) return failManualOrder('Unable to save order safety marker; no purchase sent.');
-    invalidatePortfolio();
-    S.uncertainOrder=marker; order.ask=ask; order.phase='buy'; order.req=++S.orderSeq; renderAccountTracking();
-    try { ws.send(JSON.stringify({buy:quote.id, price:ask, req_id:order.req})); }
-    catch(e){ return failManualOrder('Buy could not be confirmed.'); }
-    const request=order.req;
-    setTimeout(()=>{ if(S.manualOrder && S.manualOrder.phase==='buy' && S.manualOrder.req===request) failManualOrder('No buy response received.'); },15000);
+    return coordinateAccountBuy(order,ws,quote,ask,quoteReceivedAt);
   } else if(order.phase==='buy' && d.req_id===order.req && d.buy){
     const id=String(d.buy.contract_id||'');
     if(!safeContractId(id)) return failManualOrder('Buy response did not include a safely representable contract ID.');
@@ -1063,7 +1115,7 @@ function handleManualOrderMessage(d, ws){
     if(!saveAccountData('dbx_account_contracts',updated)) return failManualOrder('Purchase confirmed but local tracking could not be saved.');
     S.accountContracts=updated;
     if(!saveAccountData('dbx_uncertain_order',null)) return failManualOrder('Purchase confirmed but the safety marker could not be cleared.');
-    S.uncertainOrder=null; S.manualOrder=null; renderAccountTracking();
+    S.uncertainOrder=null; S.manualOrder=null; releaseBuyLock(order); renderAccountTracking();
     if(order.kind==='auto' && S.auto.sessionId===order.botSessionId){ S.auto.trades++; S.auto.totalStake=(S.auto.totalStake||0)+order.ask; autoLog(`Demo account BUY ${order.type} ${order.symbol} ${order.currency} ${fmtAccountAmount(order.ask)} · contract ${id}`,'info'); renderAutoStats(); }
     subscribeAccountContract(ws,id);
     toast('Account contract purchased: '+id+'.'); logConn('Account contract purchased: '+id+'. Check Deriv for the authoritative status.');
@@ -1313,7 +1365,7 @@ function armDemoAutoStart(){
   if(c.stake>S.risk.dailyLoss) return reportDemoAutoStartError('Base stake exceeds the Risk Manager loss limit.');
   if(!validDemoAutoStart(c)) return reportDemoAutoStartError('Could not validate the demo account or auto-start authorization.');
   const account=S.accountId, ws=S.ws;
-  if(!window.confirm(`ARM ONE AUTOMATIC DEMO SESSION?\n${c.strategy} on ${c.symbol}; stake ${c.stake} ${c.currency}; maximum ${c.maxTrades} trades; take profit ${c.tp}; stop loss ${c.sl}; score ${c.conf}%; recovery ${c.recovery}; minimum quoted win profit ${c.minProfit}; quote search ${c.quoteSearch?'up to 18 quotes':'off'}; drawdown guard ${c.guard?'on':'off'}.\n\nThis tab may start and buy automatically when data is ready, including after a refresh. Consent expires in 8 hours and is used once. Closing, duplicating, or restoring tabs may affect tab storage; copies may start separate sessions. Limits are local and cannot guarantee protection. Continue?`)) return;
+  if(!window.confirm(`ARM ONE AUTOMATIC DEMO SESSION?\n${c.strategy} on ${c.symbol}; stake ${c.stake} ${c.currency}; maximum ${c.maxTrades} trades; take profit ${c.tp}; stop loss ${c.sl}; score ${c.conf}%; recovery ${c.recovery}; minimum quoted win profit ${c.minProfit}; quote search ${c.quoteSearch?'up to 18 quotes':'off'}; drawdown guard ${c.guard?'on':'off'}.\n\n${hasBuyLock()?'':'Cross-tab coordination is unavailable in this browser; avoid other tabs.\n'}This tab may start and buy automatically when data is ready, including after a refresh. Consent expires in 8 hours and is used once. Closing, duplicating, or restoring tabs may affect tab storage; copies may start separate sessions. Limits are local and cannot guarantee protection. Continue?`)) return;
   if(!S.connected || !S.isDemo || S.accountId!==account || S.ws!==ws || ws.readyState!==1 || S.auto.running || S.manualOrder || S.uncertainOrder) return toast('Account changed; auto-start not armed.');
   try{sessionStorage.setItem(DEMO_AUTO_KEY,JSON.stringify(c)); if(!readDemoAutoStart()) throw Error('not saved');}
   catch(e){return toast('Could not save auto-start consent.');}
@@ -1359,7 +1411,7 @@ function startAutoTrader(permit){
     if(c.strategy==='multi_market' || c.recovery==='kelly') return toast('Multi-market and Kelly modes are simulator-only.');
     if(c.stake>S.balance*S.risk.maxStakePct/100 || c.stake>S.balance || c.stake>c.sl || c.stake>S.risk.dailyLoss) return toast('Base stake exceeds an account balance, stake or session loss limit.');
     const accountAtConfirm=S.accountId, currencyAtConfirm=S.currency, wsAtConfirm=S.ws, riskAtConfirm=JSON.stringify(S.risk);
-    const confirmed=permit===DEMO_AUTO_PERMIT || window.confirm(`START AUTOMATED DERIV DEMO TRADING?\nAccount: ${accountAtConfirm} (${currencyAtConfirm})\nStrategy: ${STRATEGIES[c.strategy]} on ${c.symbol}\nInitial stake: ${c.stake}; max trades: ${c.maxTrades}; take profit: ${c.tp}; stop loss: ${c.sl}; minimum strategy score: ${c.conf}%; recovery: ${c.recovery}; minimum quoted win profit: ${c.minProfit}; quote search: ${c.quoteSearch?'up to 18 Over/Under quotes':'off'}; drawdown guard: ${c.guard?'on':'off'}.${c.strategy==='custom'?'\nBuilder blocks: '+c.blocks.map(k=>BLOCKS[k]?.label||'unknown').join(' → '):''}\nRisk settings: session loss ${S.risk.dailyLoss}, max stake ${S.risk.maxStakePct}% of balance, max loss streak ${S.risk.maxLossStreak}, timer ${S.risk.timer} minutes.\n\nOrders will be placed automatically. Limits only track this browser session and cannot guarantee protection; other account activity is not included. This experimental flow needs further live verification. Continue?`);
+    const confirmed=permit===DEMO_AUTO_PERMIT || window.confirm(`START AUTOMATED DERIV DEMO TRADING?\nAccount: ${accountAtConfirm} (${currencyAtConfirm})\nStrategy: ${STRATEGIES[c.strategy]} on ${c.symbol}\nInitial stake: ${c.stake}; max trades: ${c.maxTrades}; take profit: ${c.tp}; stop loss: ${c.sl}; minimum strategy score: ${c.conf}%; recovery: ${c.recovery}; minimum quoted win profit: ${c.minProfit}; quote search: ${c.quoteSearch?'up to 18 Over/Under quotes':'off'}; drawdown guard: ${c.guard?'on':'off'}.${c.strategy==='custom'?'\nBuilder blocks: '+c.blocks.map(k=>BLOCKS[k]?.label||'unknown').join(' → '):''}\nRisk settings: session loss ${S.risk.dailyLoss}, max stake ${S.risk.maxStakePct}% of balance, max loss streak ${S.risk.maxLossStreak}, timer ${S.risk.timer} minutes.\n\n${hasBuyLock()?'':'Cross-tab coordination is unavailable in this browser; avoid other tabs.\n'}Orders will be placed automatically. Limits only track this browser session and cannot guarantee protection; other account activity is not included. This experimental flow needs further live verification. Continue?`);
     if(!confirmed) return;
     if(!S.connected || !S.isDemo || S.accountId!==accountAtConfirm || S.currency!==currencyAtConfirm || S.ws!==wsAtConfirm || wsAtConfirm.readyState!==1 || S.manualOrder || S.uncertainOrder || (S.accountContracts||[]).some(x=>x.accountId===accountAtConfirm && x.status==='OPEN') || JSON.stringify(S.risk)!==riskAtConfirm || !Number.isFinite(S.balance) || c.stake>S.balance || c.stake>S.balance*S.risk.maxStakePct/100 || (REAL_DATA_ONLY && !S.activeMarkets?.includes(c.symbol))) return toast('Account, market, balance or risk settings changed; bot was not started.');
   }else if(c.recovery!=='kelly'){
@@ -1374,7 +1426,7 @@ function startAutoTrader(permit){
 function checkAutoTimer(){
   if(S.auto.running && S.risk.timer>0 && Date.now()-S.auto.startedAt>=S.risk.timer*60000){ autoLog('Session timer reached — stopping after any open contract settles','warn'); stopAutoTrader(); }
 }
-function stopAutoTrader(){ const disarmed=disarmDemoAutoStart(false); if(!disarmed) toast('Could not clear auto-start consent; close this tab or clear site data.'); S.auto.running=false; if(S.manualOrder && S.manualOrder.kind==='auto' && S.manualOrder.phase==='proposal'){ S.manualOrder=null; renderAccountTracking(); } const outstanding=(S.manualOrder && S.manualOrder.kind==='auto' && S.manualOrder.phase==='buy') || (Array.isArray(S.accountContracts) && S.accountContracts.some(c=>c.botSessionId && c.botSessionId===S.auto.sessionId && c.status==='OPEN')); $('autoBadge').textContent='STOPPED'; $('autoBadge').style.background=''; $('autoPill').textContent='OFF'; $('autoStartBtn').textContent='▶ START AUTO-TRADER'; autoLog(outstanding?'■ Bot stopped. A submitted or open account contract may still settle.':'■ Auto-Trader stopped','warn'); }
+function stopAutoTrader(){ const disarmed=disarmDemoAutoStart(false); if(!disarmed) toast('Could not clear auto-start consent; close this tab or clear site data.'); S.auto.running=false; if(S.manualOrder && S.manualOrder.kind==='auto' && ['proposal','locking'].includes(S.manualOrder.phase)){ releaseBuyLock(S.manualOrder); S.manualOrder=null; renderAccountTracking(); } const outstanding=(S.manualOrder && S.manualOrder.kind==='auto' && S.manualOrder.phase==='buy') || (Array.isArray(S.accountContracts) && S.accountContracts.some(c=>c.botSessionId && c.botSessionId===S.auto.sessionId && c.status==='OPEN')); $('autoBadge').textContent='STOPPED'; $('autoBadge').style.background=''; $('autoPill').textContent='OFF'; $('autoStartBtn').textContent='▶ START AUTO-TRADER'; autoLog(outstanding?'■ Bot stopped. A submitted or open account contract may still settle.':'■ Auto-Trader stopped','warn'); }
 function autoDecision(sym, strat=S.auto.strategy, ticks=S.ticks[sym]||[], blocks=S.builderBlocks){
   const st=digitStats(sym,ticks);
   if(ticks.length<50 || (REAL_DATA_ONLY && S.feed==='deriv' && S.precisionKnown[sym]===undefined)) return null;
