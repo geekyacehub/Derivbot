@@ -109,3 +109,33 @@ for(const mutation of ["S.risk.maxStakePct=4", "S.currency='EUR'", "S.balance=0.
  const h=harness();h.ctx.window.confirm=()=>{h.run(mutation);return true};h.run('startAutoTrader()');
  assert.equal(h.run('S.auto.running'),false,mutation);assert.equal(h.socket.sent.length,0);
 }
+// Start failures and armed waiting states remain visible rather than disappearing as a toast.
+{
+ const h=harness(); h.el('autoStrategy').value='ai_recovery'; h.el('autoQuoteSearch').checked=true;
+ h.run('startAutoTrader()'); assert.match(h.el('autoRunStatus').textContent,/Not started: Quote search is only supported/);
+ assert.equal(h.run('S.auto.running'),false); assert.equal(h.socket.sent.length,0);
+}
+{
+ const h=harness(); h.run('armDemoAutoStart()');
+ assert.match(h.el('autoStartStatus').textContent,/verified tick precision/);
+ h.run("S.precisionKnown.R_75=2; S.tickTimes.R_75=Date.now(); S.ticks.R_75=Array(12).fill(100.01); refreshArmedDemoStatus()");
+ assert.match(h.el('autoStartStatus').textContent,/12\/50/);
+ h.run("Date.now=()=>100000+8*3600000; refreshArmedDemoStatus()");
+ assert.match(h.el('autoStartStatus').textContent,/expired/); assert.equal(h.socket.sent.length,0);
+}
+{
+ const h=harness();h.run("S.tickTimes.R_75=Date.now(); S.precisionKnown.R_75=2; S.ticks.R_75=Array(50).fill(100.01); S.tickCounts.R_75=50; startAutoTrader(); autoLog('Market tick feed interrupted; stopping the demo bot.','warn'); stopAutoTrader()");
+ assert.match(h.el('autoRunStatus').textContent,/Stopped.*Market tick feed interrupted/);
+ assert.equal(h.run('S.auto.running'),false); assert.equal(h.socket.sent.some(x=>x.buy),false);
+}
+{
+ const h=harness();h.run("startAutoTrader(); S.tickTimes.R_75=Date.now(); S.precisionKnown.R_75=2; S.ticks.R_75=Array(10).fill(100.01); S.tickCounts.R_75=10; autoTick()");
+ assert.match(h.el('autoRunStatus').textContent,/insufficient verified ticks or no strategy signal/); assert.equal(h.socket.sent.some(x=>x.proposal),false);
+}
+{
+ const h=harness(); h.run('armDemoAutoStart()'); const stored=[...h.tab.values()][0];
+ h.el('autoStake').value='3';h.run('armDemoAutoStart()');
+ assert.equal([...h.tab.values()][0],stored,'existing consent remains unchanged');
+ assert.match(h.el('autoStartStatus').textContent,/^Armed:/);
+ assert.match(h.el('toast').textContent,/Already armed/);
+}
