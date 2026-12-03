@@ -27,6 +27,7 @@ const BASE_SYMBOL_COUNT=SYMBOLS.length;
 const symByCode = c => SYMBOLS.find(s=>s.sym===c) || SYMBOLS[0];
 
 /* ================= STATE ================= */
+function readLocalValue(key){ try{return localStorage.getItem(key);}catch(e){return null;} }
 function readLocalJSON(key,fallback){ try{ const value=localStorage.getItem(key); return value?JSON.parse(value):fallback; }catch(e){ return fallback; } }
 // Damaged account tracking must not silently erase the duplicate-order warning.
 function readAccountState(){
@@ -247,6 +248,7 @@ function refreshFeedStatus(){
 }
 function refreshMarketFreshness(){
   refreshFeedStatus();
+  if(S.connected){ renderBalanceLabel(); renderSession(); }
   if(!REAL_DATA_ONLY || S.feed!=='deriv') return;
   for(const sym of Object.keys(S.tickTimes)) if(!marketHasRecentTick(sym)) expireSymbolPredictions(sym,'Tick feed stale');
   if(S.auto.running && S.auto.mode==='account' && Number.isFinite(S.tickTimes[S.auto.symbol]) && !marketHasRecentTick(S.auto.symbol)){
@@ -525,7 +527,7 @@ function switchAccountMode(mode){
   if(S.connected || S.ws || _connecting) disconnectDeriv({preserveToken:true});
   if(S.isDemo!==(mode==='demo')) clearTabConnection();
   S.isDemo=(mode==='demo');
-  localStorage.setItem('dbx_isdemo', S.isDemo?'1':'0');
+  try{localStorage.setItem('dbx_isdemo', S.isDemo?'1':'0');}catch(e){toast('Account mode will not be saved in this browser.');}
   if($('btnDemoAcc')) $('btnDemoAcc').className='btn '+(S.isDemo?'btn-outline':'btn-ghost')+' btn-sm';
   if($('btnRealAcc')) $('btnRealAcc').className='btn '+(!S.isDemo?'btn-red':'btn-ghost')+' btn-sm';
   if(S.token){
@@ -706,11 +708,14 @@ function handleStatementMessage(d,ws){
   const transactions=rows.map(t=>({action:typeof t.action_type==='string'?t.action_type.slice(0,40):'unknown',amount:typeof t.amount==='number' && Number.isFinite(t.amount)?t.amount:null,time:Number.isSafeInteger(t.transaction_time) && t.transaction_time>=0 && t.transaction_time<=9999999999?t.transaction_time:null,contractId:safeContractId(t.contract_id)?String(t.contract_id):'',transactionId:safeContractId(t.transaction_id)?String(t.transaction_id):'',referenceId:safeContractId(t.reference_id)?String(t.reference_id):'',referenceInvalid:t.reference_id!=null && !safeContractId(t.reference_id)}));
   S.accountStatement={accountId:pending.accountId,currency:pending.currency,receivedAt:Date.now(),offset:pending.offset,dateTo:pending.dateTo,transactions}; S.statementStatus='loaded'; renderStatement(); return true;
 }
+function renderBalanceLabel(){
+  $('connBalance').textContent = REAL_DATA_ONLY && !S.connected?'Account balance unavailable':`${S.currency||'Currency unavailable'} ${Number.isFinite(S.balance)?fmtAccountAmount(S.balance):'—'} · ${S.connected ? (S.isDemo?'Demo':'Real') : 'Simulated'} account${S.connected ? (Number.isFinite(S.balance) && balanceIsRecent()?' · recently received':' · stale or unavailable') : ''}`;
+}
 function updateConnUI(){
   $('connDot').className='dot'+(S.connected?' live':'');
   $('connLabel').textContent = S.connected ? `Connected · ${S.accountName}` : (REAL_DATA_ONLY?'Disconnected':'Demo Mode');
   $('connBadge').textContent = S.connected ? (S.isDemo?'DEMO':'REAL') : (REAL_DATA_ONLY?'OFFLINE':'DEMO');
-  $('connBalance').textContent = REAL_DATA_ONLY && !S.connected?'Account balance unavailable':`${S.currency||'Currency unavailable'} ${Number.isFinite(S.balance)?fmtAccountAmount(S.balance):'—'} · ${S.connected ? (S.isDemo?'Demo':'Real') : 'Simulated'} account`;
+  renderBalanceLabel();
   if($('sideLoginBtn')) $('sideLoginBtn').style.display = S.connected ? 'none' : 'block';
   $('connSub').textContent = S.connected ? 'Trading through your Deriv account via official API.' : 'Connect a Deriv account to receive market data and trade.';
   $('topConnectBtn').textContent = S.connected ? '✓ Connected' : 'Connect Deriv';
@@ -1407,7 +1412,7 @@ function renderBots(){
   const bots=S.bots||defaultBots();
   $('botGrid').innerHTML=bots.map(b=>`<div class="bot-card"><div class="ic">${htmlEscape(b.icon)}</div><h4>${htmlEscape(b.name)}</h4><p>${htmlEscape(b.unavailable?'Not implemented yet; this card cannot run an unrelated fallback strategy.':b.desc)}${REAL_DATA_ONLY && (b.strategy==='multi_market' || b.recovery==='kelly')?' Not available in real-data mode.':''}</p><div class="bot-meta">${(b.tags||[]).map(t=>`<span>${htmlEscape(t)}</span>`).join('')}</div><div class="btn-row">${b.unavailable?'<span class="muted">Not implemented</span>':`<button class="btn ${b.installed?'btn-outline':'btn-red'} btn-sm" onclick="installBot('${b.id}')">${b.installed?'✓ Installed':'Install Bot'}</button><button class="btn btn-ghost btn-sm" onclick="runBot('${b.id}')">▶ Run</button>${REAL_DATA_ONLY?'':`<button class="btn btn-ghost btn-sm" onclick="backtestBot('${b.id}')">◐ Backtest</button>`}`}</div></div>`).join('');
 }
-function installBot(id){ S.bots=S.bots||defaultBots(); const b=S.bots.find(x=>x.id===id); if(!b||b.unavailable) return; b.installed=!b.installed; localStorage.setItem('dbx_bots',JSON.stringify(S.bots)); renderBots(); toast(b.installed?`✅ ${b.name} installed`:`${b.name} removed`); }
+function installBot(id){ S.bots=S.bots||defaultBots(); const b=S.bots.find(x=>x.id===id); if(!b||b.unavailable) return; b.installed=!b.installed; try{localStorage.setItem('dbx_bots',JSON.stringify(S.bots));}catch(e){b.installed=!b.installed; return toast('Could not save bot settings.');} renderBots(); toast(b.installed?`✅ ${b.name} installed`:`${b.name} removed`); }
 function loadBot(id){
   const b=(S.bots||defaultBots()).find(x=>x.id===id); if(!b || b.unavailable) return null;
   if(b.strategy==='custom'){ S.builderBlocks=Array.isArray(b.blocks)?b.blocks.filter(k=>Object.hasOwn(BLOCKS,k)):[]; renderBuilder(); }
@@ -1432,7 +1437,7 @@ function saveBuilderBot(){
   if(!S.builderBlocks.length) return toast('Add at least one block first');
   const name=($('builderName').value.trim()||'Custom Bot').slice(0,80);
   const bot={id:'custom-'+Date.now(),icon:'🧩',name,desc:'Custom bot built with the visual builder: '+S.builderBlocks.map(k=>BLOCKS[k].label).join(' → '),tags:['Custom','Builder'],strategy:'custom',blocks:[...S.builderBlocks],symbol:$('builderSymbol').value,stake:+$('builderStake').value,installed:true};
-  S.bots=(S.bots||defaultBots()); S.bots.unshift(bot); localStorage.setItem('dbx_bots',JSON.stringify(S.bots)); renderBots(); toast(`💾 Saved "${name}" to Bot Library`);
+  const bots=[bot,...(S.bots||defaultBots())]; try{localStorage.setItem('dbx_bots',JSON.stringify(bots));}catch(e){return toast('Could not save bot settings.');} S.bots=bots; renderBots(); toast(`💾 Saved "${name}" to Bot Library`);
 }
 function runBuilderBot(){ if(!S.builderBlocks.length) return toast('Build a flow first'); $('autoStrategy').value='custom'; $('autoSymbol').value=$('builderSymbol').value; $('autoStake').value=$('builderStake').value; showView('autotrader'); toast('▶ Builder bot loaded — press START'); }
 
@@ -2203,7 +2208,7 @@ function updatePriceChip(){
 function renderSession(){
   const j=S.journal; const pnl=S.balance-10000;
   if(REAL_DATA_ONLY && !S.connected){ $('sessionStats').textContent='Connect to Deriv to see your account balance.'; $('statTicks').textContent='0'; return; }
-  if(S.connected){ $('sessionStats').innerHTML=`<div><b>${htmlEscape(S.currency)} ${Number.isFinite(S.balance)?fmtAccountAmount(S.balance):'—'}</b><span>Account balance</span></div><div><b>—</b><span>Account P/L not tracked</span></div>`; $('statTicks').textContent=S.tickCount.toLocaleString(); return; }
+  if(S.connected){ $('sessionStats').innerHTML=`<div><b>${htmlEscape(S.currency)} ${Number.isFinite(S.balance)?fmtAccountAmount(S.balance):'—'}</b><span>${Number.isFinite(S.balance) && balanceIsRecent()?'Balance · recently received':'Balance · stale or unavailable'}</span></div><div><b>—</b><span>Account P/L not tracked</span></div>`; $('statTicks').textContent=S.tickCount.toLocaleString(); return; }
   $('sessionStats').innerHTML=`<div><b>$${fmtAccountAmount(S.balance)}</b><span>Balance</span></div><div><b>${j.length}</b><span>Trades</span></div><div><b>${j.length?(j.filter(x=>x.win).length/j.length*100).toFixed(0)+'%':'—'}</b><span>Win Rate</span></div><div><b style="color:${pnl>=0?'var(--green)':'var(--red)'}">${pnl>=0?'+':''}$${fmt(pnl)}</b><span>Session P/L</span></div>`;
   drawLineChart($('equityChart'), S.equity.slice(-80));
   $('statTicks').textContent=S.tickCount.toLocaleString();
@@ -2299,8 +2304,8 @@ function init(){
   expirePendingPredictions('Page reloaded');
   if(REAL_DATA_ONLY){ SYMBOLS.forEach(s=>{S.ticks[s.sym]=[]; S.candles[s.sym]=[];}); updateFeedUI(); } else initMock();
   // restore
-  const savedApp=localStorage.getItem('dbx_appid'); if(savedApp){ $('appIdInput').value=savedApp; S.appId=savedApp; }
-  const savedDemo=localStorage.getItem('dbx_isdemo'); if(savedDemo!==null) S.isDemo=(savedDemo==='1');
+  const savedApp=readLocalValue('dbx_appid'); if(savedApp){ $('appIdInput').value=savedApp; S.appId=savedApp; }
+  const savedDemo=readLocalValue('dbx_isdemo'); if(savedDemo!==null) S.isDemo=(savedDemo==='1');
   restoreTabConnection(); renderDemoAutoStart();
   if($('btnDemoAcc')) $('btnDemoAcc').className='btn '+(S.isDemo?'btn-outline':'btn-ghost')+' btn-sm'; if($('btnRealAcc')) $('btnRealAcc').className='btn '+(!S.isDemo?'btn-red':'btn-ghost')+' btn-sm';
   const oauthURL=`https://app.deriv.com/oauth2/authorize?app_id=${S.appId}&redirect_uri=${encodeURIComponent(location.origin+location.pathname)}&scope=trade,accounts_read`;
@@ -2355,19 +2360,19 @@ function importBotSettings(){
   S.bots=bots; renderBots(); toast('Bot settings imported. Account credentials were not imported.');
 }
 function enterDemoMode(){
-  localStorage.setItem('dbx_entered','1');
+  try{localStorage.setItem('dbx_entered','1');}catch(e){/* entry remains available for this page */}
   if($('loginGate')) $('loginGate').style.display='none';
 }
 function loginWithToken(){
   const tok=($('gateTokenInput')?$('gateTokenInput').value:'').trim();
   if(!tok){ toast('Paste your Deriv API token first'); return; }
-  S.token=tok; $('gateTokenInput').value=''; localStorage.setItem('dbx_entered','1');
+  S.token=tok; $('gateTokenInput').value=''; try{localStorage.setItem('dbx_entered','1');}catch(e){/* token stays in memory */}
   if($('loginGate')) $('loginGate').style.display='none';
   connectDeriv();
 }
 document.addEventListener('DOMContentLoaded',()=>{
   init();
-  if(localStorage.getItem('dbx_entered')==='1' || S.token){
+  if(readLocalValue('dbx_entered')==='1' || S.token){
     if($('loginGate')) $('loginGate').style.display='none';
   }
   if(S.token){ logConn('Restoring saved connection; waiting for Deriv authorization.'); connectDeriv(); }

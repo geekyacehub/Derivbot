@@ -98,3 +98,22 @@ assert.equal(t.run('S.uncertainOrder.trackingDamaged'),true);
 t=setup({dbx_uncertain_order:'{}'});
 assert.equal(t.run('S.uncertainOrder.trackingDamaged'),true);
 console.log('Persisted account record integrity checks passed');
+// Storage denial must not break gate entry, account-mode selection, or fail open on order tracking.
+t=setup({},true);
+t.run("enterDemoMode(); switchAccountMode('demo')");
+assert.equal(t.get('loginGate').style.display,'none');
+assert.equal(t.run('readLocalValue("dbx_entered")'),null);
+assert.equal(t.run('S.uncertainOrder.trackingDamaged'),true);
+t.run("S.bots=defaultBots(); var firstBot=S.bots.find(b=>!b.unavailable); var previous=firstBot.installed; installBot(firstBot.id)");
+assert.equal(t.run('firstBot.installed===previous'),true,'failed settings write must not be presented as saved');
+// Exercise init's restore path with storage denied while stubbing unrelated rendering.
+{
+ const storage={getItem(){throw Error('blocked')},setItem(){throw Error('blocked')},removeItem(){throw Error('blocked')}};
+ const elems=new Map(), callbacks={};
+ const get=id=>{if(!elems.has(id))elems.set(id,{value:'',textContent:'',innerHTML:'',style:{},classList:{add(){},remove(){},toggle(){}},appendChild(){}});return elems.get(id)};
+ const ctx=vm.createContext({console,URL,URLSearchParams,location:{search:'',hash:'',pathname:'/',origin:'https://example.test'},history:{replaceState(){}},localStorage:storage,sessionStorage:storage,document:{getElementById:get,addEventListener(name,cb){callbacks[name]=cb}},window:{addEventListener(){}},setTimeout(){},clearTimeout(){},setInterval(){}});
+ vm.runInContext(source,ctx);
+ vm.runInContext("updateFeedUI=()=>{}; restoreTabConnection=()=>{}; renderDemoAutoStart=()=>{}; normalizeBots=()=>[]; renderAccountTracking=renderFeatures=renderBots=renderBuilder=renderFollowers=renderCourses=renderJournal=renderAutoStats=renderOpenContracts=updateConnUI=updateProposal=renderTicker=renderSnapshot=renderSession=renderSignals=renderAI=renderRisk=addAlert=()=>{}",ctx);
+ assert.doesNotThrow(()=>callbacks.DOMContentLoaded());
+ assert.equal(vm.runInContext('S.uncertainOrder.trackingDamaged',ctx),true);
+}

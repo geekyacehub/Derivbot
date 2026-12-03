@@ -1,0 +1,18 @@
+name: Checks
+on:
+  push:
+  pull_request:
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --check app.js
+      - run: |
+          set -eu
+          for f in tests/*.test.cjs; do node "$f"; done
+      - run: bash scripts/build-site.sh
+      - run: test "$(find dist -type f | wc -l)" -eq 3 && test -f dist/index.html && test -f dist/app.js && test -f dist/style.css

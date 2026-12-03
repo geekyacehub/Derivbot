@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="referrer" content="no-referrer">
 <title>DerivBot Pro X — Deriv Trading Terminal</title>
-<meta name="description" content="DerivBot Pro X — Live Deriv tick streaming, digit analysis, AI signals, automated bots, copy trading, backtester & risk manager.">
+<meta name="description" content="DerivBot Pro X — Deriv tick streaming, observed digit analysis, account quotes, demo automation and local risk controls.">
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0%25' stop-color='%23ff444f'/%3E%3Cstop offset='100%25' stop-color='%23ff7a3d'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='16' fill='url(%23g)'/%3E%3Cpath d='M32 14L50 32L32 50L14 32Z' fill='none' stroke='%23fff' stroke-width='5'/%3E%3Ccircle cx='32' cy='32' r='6' fill='%23fff'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=Space+Grotesk:wght@500;600;700&family=JetBrains+Mono:wght@400;600;700&display=swap" rel="stylesheet">
@@ -136,7 +136,7 @@
           <h4 id="chartTitle">Volatility 75 Index — Live Chart</h4>
           <div class="chart-legend"><span class="up">▲ Bullish</span><span class="down">▼ Bearish</span><span id="ohlcInfo" class="mono"></span></div>
         </div>
-        <canvas id="mainChart" height="340"></canvas>
+        <canvas role="img" aria-label="Tick-grouped market chart; current values follow below" id="mainChart" height="340"></canvas>
         <div class="indicator-strip" id="indicatorStrip"></div>
       </div>
       <div class="card">
@@ -179,7 +179,7 @@
       <div class="grid-2">
         <div class="card">
           <div class="card-head"><h4>⇄ Place Trade</h4><span class="badge" id="tradeModeBadge">DISCONNECTED</span></div>
-          <label class="lbl">Contract Type</label>
+          <label class="lbl" for="contractType">Contract Type</label>
           <select class="select full" id="contractType" onchange="updateProposal()">
             <option value="DIGITOVER">Over — Last digit higher than barrier</option>
             <option value="DIGITUNDER">Under — Last digit lower than barrier</option>
@@ -193,9 +193,9 @@
             <option value="MULTDOWN" disabled>Multiplier DOWN — not supported</option>
           </select>
           <div class="form-grid">
-            <div><label class="lbl">Barrier / Digit (0–9)</label><input class="input full" type="number" id="barrier" value="5" min="0" max="9" oninput="updateProposal()"></div>
-            <div><label class="lbl">Stake (account currency when connected)</label><input class="input full" type="number" id="stake" value="1" min="0.35" step="0.5" oninput="updateProposal()"></div>
-            <div><label class="lbl">Duration</label><select class="select full" id="duration" onchange="updateProposal()"><option value="1">1 tick</option><option value="5" selected>5 ticks</option><option value="10">10 ticks</option><option value="15">15 ticks</option></select></div>
+            <div><label class="lbl" for="barrier">Barrier / Digit (0–9)</label><input class="input full" type="number" id="barrier" value="5" min="0" max="9" oninput="updateProposal()"></div>
+            <div><label class="lbl" for="stake">Stake (account currency when connected)</label><input class="input full" type="number" id="stake" value="1" min="0.35" step="0.5" oninput="updateProposal()"></div>
+            <div><label class="lbl" for="duration">Duration</label><select class="select full" id="duration" onchange="updateProposal()"><option value="1">1 tick</option><option value="5" selected>5 ticks</option><option value="10">10 ticks</option><option value="15">15 ticks</option></select></div>
             <div><label class="lbl">Duration unit</label><span class="muted">Ticks only</span></div>
           </div>
           <div class="proposal-box" id="proposalBox">Connect to Deriv and request a quote for actual contract pricing.</div>
@@ -236,9 +236,9 @@
             <button class="block risk" onclick="addBlock('martingale')">Martingale ×2 on loss</button>
             <button class="block risk" onclick="addBlock('stop')">Stop after 3 losses</button>
           </div>
-          <label class="lbl">Bot Name</label><input class="input full" id="builderName" value="My Custom Bot">
-          <label class="lbl">Symbol</label><select class="select full" id="builderSymbol"></select>
-          <label class="lbl">Base Stake</label><input class="input full" type="number" id="builderStake" value="1">
+          <label class="lbl" for="builderName">Bot Name</label><input class="input full" id="builderName" value="My Custom Bot">
+          <label class="lbl" for="builderSymbol">Symbol</label><select class="select full" id="builderSymbol"></select>
+          <label class="lbl" for="builderStake">Base Stake</label><input class="input full" type="number" id="builderStake" value="1">
           <div class="btn-row"><button class="btn btn-green" onclick="saveBuilderBot()">💾 Save Bot</button><button class="btn btn-outline" onclick="runBuilderBot()">▶ Run Builder Bot</button><button class="btn btn-ghost" onclick="clearBuilder()">Clear</button></div>
         </div>
         <div class="card">
@@ -255,16 +255,16 @@
       <div class="grid-2">
         <div class="card">
           <div class="card-head"><h4>Auto-trader</h4><span class="badge" id="autoBadge">STOPPED</span></div>
-          <label class="lbl">Strategy</label><select class="select full" id="autoStrategy"></select>
-          <label class="lbl">Symbol</label><select class="select full" id="autoSymbol"></select>
+          <label class="lbl" for="autoStrategy">Strategy</label><select class="select full" id="autoStrategy"></select>
+          <label class="lbl" for="autoSymbol">Symbol</label><select class="select full" id="autoSymbol"></select>
           <div class="form-grid">
-            <div><label class="lbl">Base Stake / Kelly Cap (currency units)</label><input class="input full" type="number" id="autoStake" value="0.35" step="0.05" min="0.35"></div>
-            <div><label class="lbl">Max Trades</label><input class="input full" type="number" id="autoMaxTrades" value="15"></div>
-            <div><label class="lbl">Take Profit (currency units)</label><input class="input full" type="number" id="autoTP" value="1.50" step="0.1"></div>
-            <div><label class="lbl">Stop Loss (currency units)</label><input class="input full" type="number" id="autoSL" value="1.50" step="0.1"></div>
-            <div><label class="lbl">Minimum quoted profit per win (currency units)</label><input class="input full" type="number" id="autoMinProfit" value="0" min="0" step="0.01"></div>
-            <div><label class="lbl">Minimum strategy score %</label><input class="input full" type="number" id="autoConf" value="70"></div>
-            <div><label class="lbl">Recovery Mode</label><select class="select full" id="autoRecovery"><option value="none">None (Fixed Stake — Safest)</option><option value="dalembert">D'Alembert +1</option><option value="ai">Fixed 1.5× after loss</option><option value="martingale">Martingale ×2</option><option value="fibonacci">Fibonacci</option><option value="oscar">Oscar-style cycle</option><option value="paroli">Paroli (3-win cap)</option></select></div>
+            <div><label class="lbl" for="autoStake">Base Stake / Kelly Cap (currency units)</label><input class="input full" type="number" id="autoStake" value="0.35" step="0.05" min="0.35"></div>
+            <div><label class="lbl" for="autoMaxTrades">Max Trades</label><input class="input full" type="number" id="autoMaxTrades" value="15"></div>
+            <div><label class="lbl" for="autoTP">Take Profit (currency units)</label><input class="input full" type="number" id="autoTP" value="1.50" step="0.1"></div>
+            <div><label class="lbl" for="autoSL">Stop Loss (currency units)</label><input class="input full" type="number" id="autoSL" value="1.50" step="0.1"></div>
+            <div><label class="lbl" for="autoMinProfit">Minimum quoted profit per win (currency units)</label><input class="input full" type="number" id="autoMinProfit" value="0" min="0" step="0.01"></div>
+            <div><label class="lbl" for="autoConf">Minimum strategy score %</label><input class="input full" type="number" id="autoConf" value="70"></div>
+            <div><label class="lbl" for="autoRecovery">Recovery Mode</label><select class="select full" id="autoRecovery"><option value="none">None (Fixed Stake — Safest)</option><option value="dalembert">D'Alembert +1</option><option value="ai">Fixed 1.5× after loss</option><option value="martingale">Martingale ×2</option><option value="fibonacci">Fibonacci</option><option value="oscar">Oscar-style cycle</option><option value="paroli">Paroli (3-win cap)</option></select></div>
           </div>
           <p class="muted small">Demo only. Without quote search, a quote below the minimum stops the bot; it does not limit losses or ensure profitability. Scores are uncalibrated; recovery can increase losses. Most contracts use five ticks; One-Tick Momentum uses one. Session statistics use locally tracked settlements; past results are not forecasts. Stop cannot cancel an open contract.</p>
           <label class="check"><input type="checkbox" id="autoQuoteSearch"> Over/Under only: check up to 18 quotes for the minimum win profit</label>
@@ -326,18 +326,18 @@
       <div class="grid-3">
         <div class="card"><div class="card-head"><h4>🛡 Session Guards</h4></div>
           <p class="muted small">Demo bots use session loss, stake, streak and timer limits; manual account orders check only maximum stake %. Account-wide loss and other devices are not tracked. Limits cannot guarantee protection.</p>
-          <label class="lbl">Demo bot session loss limit</label><input class="input full" type="number" id="riskDailyLoss" value="20">
-          <label class="lbl">Max Stake % of Balance</label><input class="input full" type="number" id="riskMaxStakePct" value="5">
-          <label class="lbl">Max Consecutive Losses</label><input class="input full" type="number" id="riskMaxLossStreak" value="5">
-          <label class="lbl">Session Timer (minutes, 0 = off)</label><input class="input full" type="number" id="riskTimer" value="0">
+          <label class="lbl" for="riskDailyLoss">Demo bot session loss limit</label><input class="input full" type="number" id="riskDailyLoss" value="20">
+          <label class="lbl" for="riskMaxStakePct">Max Stake % of Balance</label><input class="input full" type="number" id="riskMaxStakePct" value="5">
+          <label class="lbl" for="riskMaxLossStreak">Max Consecutive Losses</label><input class="input full" type="number" id="riskMaxLossStreak" value="5">
+          <label class="lbl" for="riskTimer">Session Timer (minutes, 0 = off)</label><input class="input full" type="number" id="riskTimer" value="0">
           <button class="btn btn-green btn-block" onclick="saveRisk()">💾 Save Risk Settings</button>
           <div id="riskStatus" style="margin-top:12px"></div>
         </div>
         <div class="card" hidden style="display:none"><div class="card-head"><h4>🧮 Position Size Calculator</h4></div>
-          <label class="lbl">Balance</label><input class="input full" type="number" id="calcBalance" value="1000">
-          <label class="lbl">Risk % per trade</label><input class="input full" type="number" id="calcRiskPct" value="2">
-          <label class="lbl">Win Rate % (est.)</label><input class="input full" type="number" id="calcWinRate" value="55">
-          <label class="lbl">Avg Payout %</label><input class="input full" type="number" id="calcPayout" value="90">
+          <label class="lbl" for="calcBalance">Balance</label><input class="input full" type="number" id="calcBalance" value="1000">
+          <label class="lbl" for="calcRiskPct">Risk % per trade</label><input class="input full" type="number" id="calcRiskPct" value="2">
+          <label class="lbl" for="calcWinRate">Win Rate % (est.)</label><input class="input full" type="number" id="calcWinRate" value="55">
+          <label class="lbl" for="calcPayout">Avg Payout %</label><input class="input full" type="number" id="calcPayout" value="90">
           <button class="btn btn-outline btn-block" onclick="calcPosition()">Calculate</button>
           <div id="calcOut" style="margin-top:12px"></div>
         </div>
@@ -371,9 +371,9 @@
         <div class="card">
           <div class="card-head"><h4>Connect account</h4><span class="badge">Official Deriv API</span></div>
           <p class="muted small">For automatic reconnect, enable the option below before connecting.</p>
-          <label class="lbl">Deriv App ID</label>
+          <label class="lbl" for="appIdInput">Deriv App ID</label>
           <input class="input full mono" id="appIdInput" value="1089">
-          <label class="lbl">Deriv API Token (from app.deriv.com → API Token)</label>
+          <label class="lbl" for="tokenInput">Deriv API Token (from app.deriv.com → API Token)</label>
           <input class="input full mono" id="tokenInput" type="password" placeholder="Paste your Deriv API token here…">
           <label class="check reconnect-option"><input type="checkbox" id="rememberTab" onchange="updateTabReconnect()"> Reconnect after refresh or connection loss in this tab</label>
           <p class="muted small">Retries up to three times after a disconnect; the bot and monitor do not restart. Scripts or extensions may access the stored token; disconnect to clear it.</p>
@@ -412,7 +412,7 @@
   </main>
 </div>
 
-<div class="toast" id="toast"></div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
 <div class="alerts-drawer" id="alertsDrawer"><div class="card-head"><h4>🔔 Alerts</h4><button class="btn btn-ghost btn-sm" onclick="toggleAlerts()">✕</button></div><div id="alertsList"></div></div>
 
 <script src="app.js"></script>
