@@ -664,3 +664,11 @@ for(const failure of ['low','error','invalid','timeout','account','expired']){
  const html=fs.readFileSync('index.html','utf8');
  assert.match(html,/<option value="MULTUP" disabled>/); assert.match(html,/<option value="MULTDOWN" disabled>/);
 }
+// Dashboard and connection balance labels reflect receipt age even without ticks.
+{
+ const h=harness(); h.ctx.document.querySelector=()=>null;
+ h.run("Date.now=()=>100000; S.connected=true; S.feed='deriv'; S.activeMarkets=[]; S.balance=200; S.balanceReceivedAt=100000; renderBalanceLabel(); renderSession()");
+ assert.match(h.el('connBalance').textContent,/recently received/); assert.match(h.el('sessionStats').innerHTML,/recently received/);
+ h.run('Date.now=()=>130001; refreshMarketFreshness()');
+ assert.match(h.el('connBalance').textContent,/stale/); assert.match(h.el('sessionStats').innerHTML,/stale/);
+}

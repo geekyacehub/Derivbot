@@ -1,12 +1,12 @@
 # Render Blueprint — DerivBot Pro X (100% Free, Static Site)
 # Deploy: Render Dashboard → New → Blueprint → connect this repo
-# Or manually: New → Static Site → Repo: geekyacehub/Derivbot, Branch: arena/56b7229f-derivbot
+# Or manually: New → Static Site → Repo: geekyacehub/Derivbot, Branch: main
 services:
   - type: web
     name: derivbot-pro-x
     env: static
-    buildCommand: ""
-    staticPublishPath: .
+    buildCommand: "bash scripts/build-site.sh"
+    staticPublishPath: dist
     routes:
       - type: rewrite
         source: /*

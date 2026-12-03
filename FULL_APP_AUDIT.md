@@ -100,3 +100,6 @@ The scanner and predictions now require a recent browser-received tick, stale ma
 
 ### Multiplier form safeguard
 The manual tick-contract form now marks multiplier choices unsupported and rejects multiplier or unknown types before sending a proposal, including when the selector is manipulated. Digit and Rise/Fall account quotes remain available. Mocked tests verify request gating; a multiplier-specific configuration, lifecycle and live broker validation remain unimplemented.
+
+### Operations, storage and display updates
+A dedicated static build now copies only the three website files to `dist`, and CI runs syntax checks, all mocked suites and a build-output check. Render Blueprint uses the build output; manually configured services need matching dashboard settings. Startup and gate paths tolerate blocked local storage without suppressing the damaged-order warning; bot-setting writes report failure instead of claiming success. Account balance labels indicate whether receipt is recent or stale, metadata no longer advertises unavailable features, and several form labels and status announcements were improved. These are partial remediations: CI and production deployment have not been independently verified, browser accessibility and storage behavior need real-browser testing, and browser-receipt freshness is not broker freshness.
