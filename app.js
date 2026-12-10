@@ -218,7 +218,7 @@ function handleMarketDiscovery(d,ws){
     delete S.tickRequests[d.req_id]; S.activeMarkets=S.activeMarkets.filter(s=>s!==symbol);
     if(digitRecorder.running && digitRecorder.symbol===symbol) stopDigitRecorder('Market subscription failed; recording ended.');
     if(S.monitor.running && S.monitor.symbol===symbol) stopQuoteMonitor('Market subscription failed; observation incomplete.');
-    if(S.manualOrder && ['proposal','balance','locking'].includes(S.manualOrder.phase) && S.manualOrder.symbol===symbol) failManualOrder('Market subscription failed; no purchase sent.');
+    if(S.manualOrder && ['proposal','confirm','balance','locking'].includes(S.manualOrder.phase) && S.manualOrder.symbol===symbol) failManualOrder('Market subscription failed; no purchase sent.');
     if(S.auto.running && S.auto.mode==='account' && S.auto.symbol===symbol){ autoLog(`Market ${symbol} is unavailable; stopping the bot.`, 'warn'); stopAutoTrader(); }
     S.ticks[symbol]=[]; S.candles[symbol]=[]; delete S.precisionKnown[symbol]; delete S.tickTimes[symbol]; delete S.tickEpochs[symbol];
     renderMarketSelectors(); updatePriceChip(); renderDigitWorkspace();
@@ -1236,7 +1236,9 @@ function submitCoordinatedBuy(order,ws,quote,ask,quoteReceivedAt){
     const guard=checkAccountBotRisk(ask); if(guard) return failManualOrder(guard);
   }else{
     const cap=Number(S.risk && S.risk.maxStakePct);
-    if(Date.now()-quoteReceivedAt>30000) return failManualOrder('Quote is too old; request a new quote.');
+    const quoteAge=Date.now()-quoteReceivedAt;
+    if(!Number.isFinite(quoteAge) || quoteAge<0 || quoteAge>30000) return failManualOrder('Quote expired or the clock changed; request a new quote.');
+    if(S.isDemo!==order.confirmedDemoMode) return failManualOrder('Account mode changed; no purchase sent.');
     if(!Number.isFinite(S.balance) || ask>S.balance || !Number.isFinite(cap) || cap<=0 || cap>100 || ask>S.balance*cap/100) return failManualOrder('Balance or stake limit changed; no purchase sent.');
   }
   const marker={accountId:order.accountId,symbol:order.symbol,type:order.type,stake:ask,currency:order.currency,createdAt:Date.now(),kind:order.kind||'manual',botSessionId:order.botSessionId||null};
@@ -1287,7 +1289,7 @@ function handleManualOrderMessage(d, ws){
   if(d.error && d.req_id===order.req){ failManualOrder('Deriv order error: '+d.error.message,order.phase!=='buy'); return; }
   if(order.phase==='proposal' && d.req_id===order.req && d.proposal){
     const quote=d.proposal, ask=Number(quote.ask_price), payout=Number(quote.payout), quoteReceivedAt=Date.now();
-    if(!quote.id || !Number.isFinite(ask) || ask<=0 || ask>order.stake || !Number.isFinite(payout) || payout<=0) return failManualOrder('Invalid or higher-than-requested quote; no purchase sent.');
+    if(typeof quote.id!=='string' || !quote.id.trim() || !Number.isFinite(ask) || ask<=0 || ask>order.stake || !Number.isFinite(payout) || payout<=0) return failManualOrder('Invalid or higher-than-requested quote; no purchase sent.');
     if(order.kind!=='auto') renderProposal(quote,order);
     if(order.kind==='auto'){
       checkAutoTimer();
@@ -1312,8 +1314,11 @@ function handleManualOrderMessage(d, ws){
       const guard=checkAccountBotRisk(ask);
       if(guard) return failManualOrder(guard);
     }else{
+      // A duplicate response must not open another confirmation or submit another buy.
+      order.phase='confirm'; order.confirmedDemoMode=S.isDemo;
       const confirmed=window.confirm(`ACCOUNT TRADE (${S.isDemo?'DEMO':'REAL'})\n${order.type} on ${order.symbol}\nBarrier: ${order.barrier}; duration: ${order.dur} ticks\nCost: ${S.currency} ${fmtAccountAmount(ask)}; payout: ${S.currency} ${fmtAccountAmount(payout)}\nYou may lose the full stake.${hasBuyLock()?'':'\nCross-tab coordination is unavailable in this browser; avoid trading in other tabs.'} Buy this contract?`);
-      if(!confirmed){ if(S.manualOrder===order) S.manualOrder=null; renderAccountTracking(); toast('Account order cancelled.'); return; }
+      if(!confirmed){ if(S.manualOrder===order && order.phase==='confirm') S.manualOrder=null; renderAccountTracking(); toast('Account order cancelled.'); return; }
+      if(S.manualOrder!==order || order.phase!=='confirm') return toast('Order changed; no purchase sent.');
     }
     if(S.manualOrder!==order) return toast('Order changed; no purchase sent.');
     return coordinateAccountBuy(order,ws,quote,ask,quoteReceivedAt);

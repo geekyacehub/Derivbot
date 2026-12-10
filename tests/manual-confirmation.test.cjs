@@ -1,0 +1,31 @@
+'use strict';
+// Read-only transport mocks only; these tests do not contact Deriv or submit live orders.
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+const src=fs.readFileSync('app.js','utf8');
+function harness(demo=true){
+ const els=new Map(),store=new Map(),sent=[];const el=id=>{if(!els.has(id))els.set(id,{value:'',textContent:'',innerHTML:'',checked:false,style:{},children:[],classList:{add(){},remove(){},toggle(){}},appendChild(n){this.children.push(n)}});return els.get(id)};
+ const localStorage={getItem:k=>store.get(k)??null,setItem:(k,v)=>store.set(k,String(v)),removeItem:k=>store.delete(k)};
+ const socket={readyState:1,send(s){sent.push(JSON.parse(s))}};
+ const ctx=vm.createContext({console,localStorage,socket,document:{getElementById:el,createElement:()=>({}),addEventListener(){}},window:{confirm:()=>true},setTimeout(){},clearTimeout(){}});
+ vm.runInContext(src,ctx);const run=s=>vm.runInContext(s,ctx);
+ for(const [id,value] of Object.entries({contractType:'DIGITEVEN',barrier:'5',stake:'1',duration:'5'}))el(id).value=value;
+ ctx.demo=demo;run("Date.now=()=>100000; S.connected=true; S.isDemo=demo; S.feed='deriv'; S.activeMarkets=['R_75']; S.ws=socket; S.accountId=demo?'VRTC1':'CR1'; S.currency='USD'; S.balance=100; S.balanceReceivedAt=Date.now(); S.risk={dailyLoss:20,maxStakePct:5,maxLossStreak:3,timer:0}; S.uncertainOrder=null; S.accountContracts=[];");
+ function propose(id='quote'){run('buyContract()');const req=sent.at(-1).req_id;ctx.msg={req_id:req,proposal:{id,ask_price:1,payout:1.9}};return ()=>run('handleManualOrderMessage(msg,socket)');}
+ return {el,run,ctx,sent,store,propose};
+}
+// A repeated response during confirmation must not open a second prompt or buy twice.
+for(const demo of [true,false]){
+ const h=harness(demo),reply=h.propose();let prompts=0;
+ h.ctx.window.confirm=()=>{prompts++;reply();return true};reply();
+ assert.equal(prompts,1);assert.equal(h.sent.filter(x=>x.buy).length,1);assert.equal(h.sent.find(x=>x.buy).buy,'quote');assert.equal(h.run('S.manualOrder.phase'),'buy');assert.ok(h.store.get('dbx_uncertain_order'));
+}
+for(const mutation of ["Date.now=()=>99999; S.balanceReceivedAt=99999", "Date.now=()=>130001; S.balanceReceivedAt=130001", "S.isDemo=false", "S.accountId='OTHER'", "S.activeMarkets=[]", "failManualOrder('cancelled')"]){
+ const h=harness(),reply=h.propose();h.ctx.window.confirm=()=>{h.run(mutation);return true};reply();assert.equal(h.sent.filter(x=>x.buy).length,0,mutation);assert.equal(h.store.has('dbx_uncertain_order'),false,mutation);
+}
+{
+ const h=harness(),reply=h.propose();h.ctx.window.confirm=()=>false;reply();assert.equal(h.sent.filter(x=>x.buy).length,0);assert.equal(h.run('S.manualOrder'),null);
+}
+for(const id of [null,{},'  ']){
+ const h=harness(),reply=h.propose(id);reply();assert.equal(h.sent.filter(x=>x.buy).length,0);assert.equal(h.run('S.manualOrder'),null);
+}
+console.log('Manual confirmation reentrancy and freshness checks passed');
