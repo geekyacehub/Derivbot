@@ -783,3 +783,43 @@ for(const kind of ['new','legacy']){
  ws.message({req_id:req.req_id,portfolio:{contracts:[{}]}});assert.match(h.el('portfolioComparison').textContent,/incomplete/,'missing broker ID is not a zero-position comparison');
  h.run('fetchPortfolio()');req=ws.sent.filter(x=>x.portfolio===1).at(-1);ws.message({req_id:req.req_id,error:{code:'PermissionDenied'}});assert.match(h.el('portfolioComparison').textContent,/unavailable/,'failed request is not empty positions');
 }
+// Explicitly loaded adjacent statement pages can compare split transaction pairs without mutating tracking.
+for(const kind of ['new','legacy']){
+ const h=harness();h.run('Date.now=()=>2000000000000');
+ if(kind==='new')h.run("openNewDerivWS('wss://api.derivws.com/ws?otp=demo',{account_id:'VRTC1',account_type:'demo',currency:'USD',balance:1000})");else h.run("tryConnect('token')");
+ const ws=h.sockets[0];ws.open();if(kind==='legacy')ws.message({req_id:3,authorize:{loginid:'VRTC1',is_virtual:1,currency:'USD',balance:1000}});
+ h.run("S.accountContracts=[{id:'123',accountId:'VRTC1',status:'SETTLED',currency:'USD',stake:1,profit:0.63}]; S.uncertainOrder={accountId:'VRTC1'}; var beforeLedger=JSON.stringify(S.accountContracts); fetchStatement()");
+ const first=ws.sent.filter(x=>x.statement===1).at(-1);
+ const filler=Array.from({length:99},(_,i)=>({action_type:'deposit',transaction_id:1000+i,amount:1,transaction_time:120}));
+ ws.message({req_id:first.req_id,statement:{transactions:[{action_type:'sell',transaction_id:2,reference_id:1,contract_id:123,amount:1.63,transaction_time:110},...filler]}});
+ assert.equal(h.run('Object.keys(S.statementPages.pages).length'),1);
+ h.run('pageStatement(1)');const second=ws.sent.filter(x=>x.statement===1).at(-1);assert.equal(second.offset,100);assert.equal(second.date_to,first.date_to);
+ ws.message({req_id:second.req_id,statement:{transactions:[{action_type:'buy',transaction_id:1,contract_id:123,amount:-1,transaction_time:100}]}});
+ assert.equal(h.run('loadedStatementComparison(S.statementPages,S.accountContracts).results[0].status'),'matches local stake and P/L');
+ assert.match(h.el('accountStatement').children.map(x=>x.textContent).join(' '),/Loaded-page comparison: 2 pages/);
+ assert.ok(h.run('S.uncertainOrder'));assert.equal(h.run('JSON.stringify(S.accountContracts)'),h.run('beforeLedger'));assert.equal(ws.sent.some(x=>x.buy),false);
+ // Replace the first page with an overlapping transaction ID: comparisons are withheld.
+ h.run('pageStatement(-1)');const previous=ws.sent.filter(x=>x.statement===1).at(-1);
+ ws.message({req_id:previous.req_id,statement:{transactions:[{action_type:'sell',transaction_id:1,contract_id:123,amount:1.63,transaction_time:110},...filler]}});
+ assert.match(h.run('loadedStatementComparison(S.statementPages,S.accountContracts).error'),/Duplicate transaction IDs/);
+ h.run('fetchStatement()');assert.equal(h.run('Object.keys(S.statementPages.pages).length'),0,'load recent starts a new comparison even within the same second');
+ const fresh=ws.sent.filter(x=>x.statement===1).at(-1);ws.message({req_id:fresh.req_id,statement:{transactions:[]}});assert.equal(h.run('Object.keys(S.statementPages.pages).length'),1);
+ h.run('disconnectDeriv()');assert.equal(h.run('S.statementPages'),null,'disconnect clears account history from memory');
+}
+{
+ const h=harness();h.run("Date.now=()=>2000000000000; openNewDerivWS('wss://api.derivws.com/ws?otp=demo',{account_id:'VRTC1',account_type:'demo',currency:'USD',balance:1000})");const ws=h.sockets[0];ws.open();h.run('fetchStatement()');
+ for(let page=0;page<6;page++){
+  const req=ws.sent.filter(x=>x.statement===1).at(-1);assert.equal(req.offset,page*100);
+  ws.message({req_id:req.req_id,statement:{transactions:Array.from({length:100},(_,i)=>({action_type:'deposit',transaction_id:10000+page*100+i,amount:1,transaction_time:100}))}});
+  if(page<5)h.run('pageStatement(1)');
+ }
+ assert.deepEqual(Array.from(h.run('Object.keys(S.statementPages.pages).map(Number).sort((a,b)=>a-b)')),[100,200,300,400,500]);
+ assert.equal(h.run('loadedStatementComparison(S.statementPages,S.accountContracts).pages.length'),5);
+ h.run("S.statementPages.pages[200].transactions[0].action='buy'; S.statementPages.pages[200].transactions[0].transactionId=''");
+ assert.match(h.run('loadedStatementComparison(S.statementPages,S.accountContracts).error'),/missing an ID/);
+ assert.equal(ws.sent.some(x=>x.buy),false);
+}
+{
+ const h=harness();h.run("var snap={accountId:'VRTC1',currency:'USD',transactions:[{contractId:'1',action:'buy',amount:-1,time:10,transactionId:'10'},{contractId:'1',action:'sell',amount:1.5,time:11,transactionId:'11'}]}; var rec=[{id:'001',accountId:'VRTC1',status:'SETTLED',currency:'USD',stake:1,profit:.5}]");
+ assert.equal(h.run('compareStatementPage(snap,rec)[0].status'),'matches local stake and P/L','local IDs normalized');
+}

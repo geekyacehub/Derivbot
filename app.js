@@ -66,7 +66,7 @@ const S = {
   alerts:[], tickCount:0, startTime:Date.now(), equity:[10000],
   lastProposal:null, manualOrder:null, orderSeq:10000, accountId:'', balanceReceivedAt:null, balanceRevision:0, balanceRequest:null, balanceSeen:new Set(), balanceStatus:'not requested', balanceDiagnostic:'',
   monitor:{running:false,sessionId:0,pending:null,observation:null,records:[],lastTick:-1,status:'Not monitoring.'},
-  uncertainOrder:savedAccountState.order, accountContracts:savedAccountState.contracts, portfolioRequest:null, accountPortfolio:null, portfolioStatus:'not requested', portfolioDiagnostic:'', statementRequest:null, accountStatement:null, statementStatus:'not requested', statementDiagnostic:'', recoveryRequests:{}, recoverySeen:new Set(), recoveryStatus:'Not checked.', copyResults:{},
+  uncertainOrder:savedAccountState.order, accountContracts:savedAccountState.contracts, portfolioRequest:null, accountPortfolio:null, portfolioStatus:'not requested', portfolioDiagnostic:'', statementRequest:null, accountStatement:null, statementPages:null, statementStatus:'not requested', statementDiagnostic:'', recoveryRequests:{}, recoverySeen:new Set(), recoveryStatus:'Not checked.', copyResults:{},
 };
 const $ = id => document.getElementById(id);
 const fmt = (n,d=2)=> Number(n||0).toLocaleString('en-US',{minimumFractionDigits:d,maximumFractionDigits:d});
@@ -608,7 +608,7 @@ function handleBalanceMessage(d,ws){
   return true;
 }
 // Snapshot is read-only and is never used to clear uncertain orders or infer settlement.
-function invalidatePortfolio(){ S.portfolioRequest=null; S.accountPortfolio=null; S.portfolioStatus='not requested'; S.portfolioDiagnostic=''; S.statementRequest=null; S.accountStatement=null; S.statementStatus='not requested'; S.statementDiagnostic=''; if($('openContracts')) renderOpenContracts(); renderStatement(); }
+function invalidatePortfolio(){ S.portfolioRequest=null; S.accountPortfolio=null; S.portfolioStatus='not requested'; S.portfolioDiagnostic=''; S.statementRequest=null; S.accountStatement=null; S.statementPages=null; S.statementStatus='not requested'; S.statementDiagnostic=''; if($('openContracts')) renderOpenContracts(); renderStatement(); }
 // Never display arbitrary broker error text or credentials in snapshot diagnostics.
 function snapshotError(error,req){
   const known=['AuthorizationRequired','PermissionDenied','InvalidToken','InputValidationFailed','RateLimit','InternalServerError'];
@@ -687,7 +687,7 @@ function compareStatementPage(snapshot,records){
   }
   const results=[];
   for(const [id,rows] of grouped){
-    const locals=records.filter(r=>r.accountId===snapshot.accountId && String(r.id)===id);
+    const locals=records.filter(r=>r && r.accountId===snapshot.accountId && safeContractId(r.id) && String(Number(r.id))===id);
     if(!locals.length){results.push({id,status:'not tracked locally'}); continue;}
     if(locals.length!==1){results.push({id,status:'duplicate local records need review'}); continue;}
     const local=locals[0];
@@ -699,6 +699,20 @@ function compareStatementPage(snapshot,records){
     results.push({id,status:same?'matches local stake and P/L':'DIFFERENCE: verify in Deriv'});
   }
   return results;
+}
+// Bounded, explicitly loaded pages are compared without mutating the local ledger.
+function loadedStatementComparison(cache,records,trackingDamaged=false){
+  if(!cache || typeof cache.accountId!=='string' || !cache.accountId || !validAccountCurrency(cache.currency) || trackingDamaged || !Array.isArray(records) || !cache.pages) return {error:'Local tracking or loaded pages are unavailable.'};
+  const pages=Object.values(cache.pages).sort((a,b)=>a.offset-b.offset);
+  if(pages.length<2) return {error:'Load an adjacent page to compare across pages.'};
+  if(pages.length>5 || pages.some((page,i)=>page.accountId!==cache.accountId || page.currency!==cache.currency || page.dateTo!==cache.dateTo || !Array.isArray(page.transactions) || page.transactions.length>100 || (i && page.offset!==pages[i-1].offset+100) || (i<pages.length-1 && page.transactions.length!==100))) return {error:'Loaded pages are not contiguous or complete enough to compare.'};
+  const transactions=pages.flatMap(page=>page.transactions), seen=new Set();
+  for(const row of transactions){
+    if(!row || !row.transactionId || (['buy','sell'].includes(row.action) && !row.contractId)) return {error:'A transaction is missing an ID; comparison is incomplete.'};
+    if(row.transactionId){if(seen.has(row.transactionId)) return {error:'Duplicate transaction IDs across loaded pages; pages may have shifted.'}; seen.add(row.transactionId);}
+  }
+  const snapshot={accountId:cache.accountId,currency:cache.currency,transactions};
+  return {pages,results:compareStatementPage(snapshot,records)};
 }
 function renderStatement(){
   const target=$('accountStatement'); if(!target) return;
@@ -713,6 +727,17 @@ function renderStatement(){
   const comparisons=compareStatementPage(snapshot,Array.isArray(S.accountContracts)?S.accountContracts:[]);
   const review=document.createElement('div'); review.textContent=`Page-only comparison: ${comparisons.length} contract(s). Pairs split across pages or other activity cannot be verified here. No records or warnings are changed.`; target.appendChild(review);
   for(const item of comparisons){const row=document.createElement('div'); row.className='contract'; row.textContent=`Contract ${item.id} · ${item.status}`; target.appendChild(row);}
+  const cache=S.statementPages;
+  if(cache && cache.accountId===S.accountId && cache.currency===S.currency && cache.dateTo===snapshot.dateTo && Object.keys(cache.pages).length>=2){
+    const combined=loadedStatementComparison(cache,S.accountContracts,!!S.uncertainOrder?.trackingDamaged);
+    const cross=document.createElement('div'); cross.className='statement-cross-page';
+    cross.textContent=combined.error?'Loaded-page comparison unavailable: '+combined.error:`Loaded-page comparison: ${combined.pages.length} pages, ${combined.results.length} contract(s). Pages were received separately and can shift; amount matches without sell references do not prove linkage. This is not complete history or settlement verification.`;
+    target.appendChild(cross);
+    if(!combined.error){
+      for(const item of combined.results.slice(0,50)){const row=document.createElement('div'); row.className='contract'; row.textContent=`Loaded pages · contract ${item.id} · ${item.status.replace('ambiguous page','ambiguous loaded pages')}`; target.appendChild(row);}
+      if(combined.results.length>50){const more=document.createElement('div'); more.textContent=`${combined.results.length-50} more contract comparisons not shown.`; target.appendChild(more);}
+    }
+  }
   for(const t of snapshot.transactions){
     const local=t.contractId && (S.accountContracts||[]).find(c=>c.accountId===snapshot.accountId && String(c.id)===t.contractId);
     const row=document.createElement('div'); row.className='contract';
@@ -722,11 +747,15 @@ function renderStatement(){
     target.appendChild(row);
   }
 }
-function fetchStatement(offset=0, dateTo=Math.floor(Date.now()/1000)){
+function fetchStatement(offset=0, dateTo=Math.floor(Date.now()/1000), append=false){
   const ws=S.ws;
   if(!Number.isSafeInteger(offset) || offset<0 || offset>1000000 || !Number.isSafeInteger(dateTo) || dateTo<0 || dateTo>9999999999) return toast('Invalid statement page.');
   if(!S.connected || !S.accountId || !ws || ws.readyState!==1) return toast('Connect to Deriv before requesting account history.');
   if(S.statementRequest) return toast('Statement request already in progress.');
+  if(append){
+    const current=S.accountStatement, cache=S.statementPages;
+    if(!current || !cache || current.accountId!==S.accountId || current.currency!==S.currency || current.dateTo!==dateTo || cache.accountId!==S.accountId || cache.currency!==S.currency || cache.dateTo!==dateTo || Math.abs(offset-current.offset)!==100) return toast('Load an adjacent statement page from the current snapshot.');
+  }else S.statementPages={accountId:S.accountId,currency:S.currency,dateTo,pages:{}};
   const req=++S.orderSeq, accountId=S.accountId;
   S.statementRequest={req,accountId,currency:S.currency,ws,offset,dateTo}; S.accountStatement=null; S.statementStatus='loading'; S.statementDiagnostic=''; renderStatement();
   try{ ws.send(JSON.stringify({statement:1,limit:100,offset,date_to:dateTo,req_id:req})); }
@@ -739,7 +768,7 @@ function pageStatement(direction){
   if(direction===1 && snapshot.transactions.length<100) return toast('No further page is indicated.');
   const offset=snapshot.offset+direction*100;
   if(offset<0) return;
-  fetchStatement(offset,snapshot.dateTo);
+  fetchStatement(offset,snapshot.dateTo,true);
 }
 function handleStatementMessage(d,ws){
   const pending=S.statementRequest;
@@ -748,8 +777,16 @@ function handleStatementMessage(d,ws){
   S.statementRequest=null;
   const rows=d.statement && d.statement.transactions;
   if(d.error || !Array.isArray(rows) || rows.length>100 || rows.some(t=>!t || typeof t!=='object' || Array.isArray(t))){S.accountStatement=null; S.statementStatus='unavailable'; S.statementDiagnostic=d.error?snapshotError(d.error,pending.req):`Request ${pending.req}: invalid response.`; renderStatement(); logConn('Could not read account statement; check Deriv.'); return true;}
-  const transactions=rows.map(t=>({action:typeof t.action_type==='string'?t.action_type.slice(0,40):'unknown',amount:typeof t.amount==='number' && Number.isFinite(t.amount)?t.amount:null,time:Number.isSafeInteger(t.transaction_time) && t.transaction_time>=0 && t.transaction_time<=9999999999?t.transaction_time:null,contractId:safeContractId(t.contract_id)?String(t.contract_id):'',transactionId:safeContractId(t.transaction_id)?String(t.transaction_id):'',referenceId:safeContractId(t.reference_id)?String(t.reference_id):'',referenceInvalid:t.reference_id!=null && !safeContractId(t.reference_id)}));
-  S.accountStatement={accountId:pending.accountId,currency:pending.currency,receivedAt:Date.now(),offset:pending.offset,dateTo:pending.dateTo,transactions}; S.statementStatus='loaded'; renderStatement(); return true;
+  const transactions=rows.map(t=>({action:typeof t.action_type==='string'?t.action_type.slice(0,40):'unknown',amount:typeof t.amount==='number' && Number.isFinite(t.amount)?t.amount:null,time:Number.isSafeInteger(t.transaction_time) && t.transaction_time>=0 && t.transaction_time<=9999999999?t.transaction_time:null,contractId:safeContractId(t.contract_id)?String(Number(t.contract_id)):'',transactionId:safeContractId(t.transaction_id)?String(Number(t.transaction_id)):'',referenceId:safeContractId(t.reference_id)?String(Number(t.reference_id)):'',referenceInvalid:t.reference_id!=null && !safeContractId(t.reference_id)}));
+  S.accountStatement={accountId:pending.accountId,currency:pending.currency,receivedAt:Date.now(),offset:pending.offset,dateTo:pending.dateTo,transactions};
+  const cache=S.statementPages;
+  if(cache && cache.accountId===pending.accountId && cache.currency===pending.currency && cache.dateTo===pending.dateTo){
+    if(!Object.hasOwn(cache.pages,pending.offset) && Object.keys(cache.pages).length>=5){
+      const farthest=Object.keys(cache.pages).map(Number).sort((a,b)=>Math.abs(b-pending.offset)-Math.abs(a-pending.offset))[0]; delete cache.pages[farthest];
+    }
+    cache.pages[pending.offset]=S.accountStatement;
+  }
+  S.statementStatus='loaded'; renderStatement(); return true;
 }
 function renderBalanceLabel(){
   $('connBalance').textContent = REAL_DATA_ONLY && !S.connected?'Account balance unavailable':`${S.currency||'Currency unavailable'} ${Number.isFinite(S.balance)?fmtAccountAmount(S.balance):'—'} · ${S.connected ? (S.isDemo?'Demo':'Real') : 'Simulated'} account${S.connected ? (Number.isFinite(S.balance) && balanceIsRecent()?' · recently received':' · stale or unavailable') : ''}`;
