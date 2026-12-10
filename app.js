@@ -263,6 +263,7 @@ function refreshMarketFreshness(){
   if(active==='view-markets'){renderWatchlist($('.search')?.value||''); renderMainChart();}
   if(active==='view-digits') renderDigits();
   if(active==='view-digit-workspace') renderDigitWorkspace();
+  if(active==='view-bot-workspace') renderBotWorkspace();
   if(active==='view-ai') renderAI();
 }
 function receiveDerivTick(tick,ws){
@@ -1432,6 +1433,7 @@ function removeBlock(i){ S.builderBlocks.splice(i,1); renderBuilder(); }
 function clearBuilder(){ S.builderBlocks=[]; renderBuilder(); }
 function renderBuilder(){
   $('builderCount').textContent=S.builderBlocks.length+' blocks';
+  renderBotWorkspace();
   if($('bwFlow')) $('bwFlow').innerHTML=S.builderBlocks.length?S.builderBlocks.map((k,i)=>`<div class="flow-item"><span>${i+1}. ${BLOCKS[k].label}</span><button aria-label="Remove block ${i+1}" onclick="removeBlock(${i})">✕</button></div>`).join(''):'<p class="muted">Add a condition and an action to begin.</p>';
   $('builderFlow').innerHTML=S.builderBlocks.length? S.builderBlocks.map((k,i)=>`<div class="flow-item"><span>${i+1}. ${BLOCKS[k].label}</span><button onclick="removeBlock(${i})">✕</button></div>`).join('') : '<p class="muted">Your flow is empty — click blocks on the left to build a strategy.</p>';
   const name=$('builderName')?.value||'My Bot';
@@ -2189,6 +2191,33 @@ function renderDigitWorkspace(){
   const winners=data.map(x=>x.winner);
   $('dwAgreement').textContent=winners.every(x=>x!==null) && winners.every(x=>x===winners[0])?`All three windows: digit ${winners[0]} (observed frequency only)`:'No agreement: windows incomplete, tied, or different.';
 }
+function renderBotWorkspace(){
+  const out=$('bwPreflight'); if(!out || !$('bwStrategy') || !$('bwStake')) return;
+  const strategy=$('bwStrategy').value, stake=Number($('bwStake').value);
+  const value=id=>$(id)?.value??'';
+  const blockMartingale=strategy==='custom' && S.builderBlocks.includes('martingale');
+  const c={strategy,symbol:S.selected,stake,maxTrades:Number(value('autoMaxTrades')),tp:Number(value('autoTP')),sl:Number(value('autoSL')),conf:Number(value('autoConf')),minProfit:Number(value('autoMinProfit')),recovery:blockMartingale?'martingale':value('autoRecovery'),quoteSearch:false};
+  const messages=[];
+  if(S.auto.running) messages.push('Stop the running bot before preparing another.');
+  if(_autoStartBlocked) messages.push('Auto-start consent storage is blocked; close the tab or clear site data.');
+  else if(readDemoAutoStart()) messages.push('Cancel the armed session before changing settings.');
+  if(!S.connected || !S.isDemo || S.feed!=='deriv' || !S.ws || S.ws.readyState!==1) messages.push('Connect and authorize a Deriv demo account.');
+  if(S.connected && S.isDemo && (!Number.isFinite(S.balance) || !balanceIsRecent())) messages.push('Balance is stale or unavailable; a refresh is required before purchase.');
+  if(S.uncertainOrder || S.manualOrder || (S.accountContracts||[]).some(x=>x.accountId===S.accountId && x.status==='OPEN')) messages.push('Pending, uncertain or locally tracked open contract: verify in Deriv.');
+  if(S.feed==='deriv' && !S.activeMarkets?.includes(S.selected)) messages.push('Selected market is unavailable.');
+  else if(!marketHasRecentTick(S.selected) || S.precisionKnown[S.selected]===undefined) messages.push('Waiting for a recent tick and verified precision.');
+  else if((S.ticks[S.selected]||[]).length<50) messages.push(`Collecting ticks: ${(S.ticks[S.selected]||[]).length}/50.`);
+  if(strategy==='custom' && S.builderBlocks.filter(k=>BLOCKS[k]?.type==='act').length!==1) messages.push('Custom flow requires exactly one buy action.');
+  const settingsError=demoAutoStartSettingsError(c,true); if(settingsError) messages.push(settingsError);
+  if(!validRiskSettings(S.risk)) messages.push('Save valid Risk Manager settings.');
+  else if(Number.isFinite(stake) && Number.isFinite(S.balance) && (stake>S.balance || stake>S.balance*S.risk.maxStakePct/100 || stake>c.sl || stake>S.risk.dailyLoss)) messages.push('Stake exceeds a balance, maximum stake or loss limit.');
+  const show=id=>value(id)||'not set';
+  const lines=[`Market: ${S.selected} · stake: ${Number.isFinite(stake)&&stake>0?stake:'invalid'} ${S.connected&&S.currency?S.currency:'account currency'}`,
+    `Carried over: max trades ${show('autoMaxTrades')}, take profit ${show('autoTP')}, stop loss ${show('autoSL')}, score ${show('autoConf')}%, minimum win profit ${show('autoMinProfit')}.`,
+    `Recovery: ${c.recovery||'not set'}${blockMartingale?' (builder block)':''}; drawdown guard: ${$('autoGuard')?.checked?'on':'off'}. Quote search will be turned off.`,
+    messages.length?'Check: '+messages.join(' '):'Basic checks passed; review the full settings before confirmation.'];
+  out.textContent=lines.join('\n');
+}
 function prepareBotWorkspace(){
   const status=$('bwStatus'), strategy=$('bwStrategy').value, stake=Number($('bwStake').value);
   const error=message=>{if(status) status.textContent=message;};
@@ -2219,7 +2248,7 @@ function showView(v){
   if(v==='markets'){ renderWatchlist(); renderMainChart(); renderIndicators(); }
   if(v==='digits') renderDigits();
   if(v==='digit-workspace') renderDigitWorkspace();
-  if(v==='bot-workspace') renderBuilder();
+  if(v==='bot-workspace'){ renderBuilder(); renderBotWorkspace(); }
   if(v==='signals') renderSignals();
   if(v==='trade'){ updateProposal(); renderOpenContracts(); }
   if(v==='bots') renderBots();
@@ -2239,7 +2268,7 @@ function selectSymbol(sym){
   $('symbolSelect').value=sym; $('heroSymbol').textContent=symByCode(sym).name;
   ['heroDigit','heroEdge','heroParity','heroAI'].forEach(id=>{ if($(id)) $(id).textContent='—'; });
   drawLineChart($('heroChart'),(S.ticks[sym]||[]).slice(-60));
-  renderMainChart(); renderDigits(); renderDigitWorkspace(); updateProposal(); updatePriceChip();
+  renderMainChart(); renderDigits(); renderDigitWorkspace(); renderBotWorkspace(); updateProposal(); updatePriceChip();
 }
 function changeTF(tf){ S.tf=+tf; buildCandles(S.selected,S.tf); renderMainChart(); }
 function changeChartType(t){ S.chartType=t; renderMainChart(); }
