@@ -48,6 +48,18 @@ for(const kind of ['new','legacy']){
  const h=harness();h.run("openNewDerivWS('wss://api.derivws.com/ws?otp=demo',{account_id:'VRTC1',account_type:'demo',currency:'USD',balance:1000})");const ws=h.sockets[0];ws.open();const req=ws.sent.find(x=>x.active_symbols).req_id;
  ws.message({req_id:req,error:{message:'unavailable'}});assert.equal(h.run('S.activeMarkets.length'),0);h.run('buyContract()');assert.equal(ws.sent.filter(x=>x.proposal).length,0);
 }
+// Discovered on-demand markets have actionable empty cards; selecting subscribes once.
+{
+ const h=harness(); h.run("openNewDerivWS('wss://api.derivws.com/ws?otp=demo',{account_id:'VRTC1',account_type:'demo',currency:'USD',balance:1000})");
+ const ws=h.sockets[0];ws.open();const req=ws.sent.find(x=>x.active_symbols).req_id;
+ ws.message({req_id:req,active_symbols:[{underlying_symbol:'R_75'},{underlying_symbol:'frxEURUSD'}]});
+ h.el('watchlistGrid').querySelectorAll=()=>[];h.run('renderWatchlist()');
+ assert.match(h.el('watchlistGrid').innerHTML,/onclick="selectSymbol\('frxEURUSD'\)"/);
+ assert.match(h.el('watchlistGrid').innerHTML,/Select to load ticks/);
+ assert.equal(ws.sent.filter(x=>x.ticks==='frxEURUSD').length,0);
+ h.run("renderMainChart=renderDigits=renderDigitWorkspace=renderBotWorkspace=updateProposal=updatePriceChip=drawLineChart=()=>{}; selectSymbol('frxEURUSD'); selectSymbol('frxEURUSD')");
+ assert.equal(ws.sent.filter(x=>x.ticks==='frxEURUSD').length,1);assert.equal(ws.sent.some(x=>x.buy||x.proposal),false);
+}
 // Current Deriv API schema returns underlying_symbol rather than symbol.
 {
  const h=harness(); h.run("openNewDerivWS('wss://api.derivws.com/ws?otp=demo',{account_id:'VRTC1',account_type:'demo',currency:'USD',balance:1000})");
