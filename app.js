@@ -1489,9 +1489,21 @@ function normalizeBots(saved){
   return [...custom,...templates];
 }
 function htmlEscape(value){ return String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+// A saved draft is configuration, not a live quote or an execution result.
+function savedFlowPreview(bot){
+  if(bot.strategy!=='custom') return '';
+  const blocks=Array.isArray(bot.blocks)?bot.blocks:[];
+  const valid=blocks.every(k=>typeof k==='string' && Object.hasOwn(BLOCKS,k));
+  const market=typeof bot.symbol==='string' && SYMBOLS.some(s=>s.sym===bot.symbol)?bot.symbol:'Unknown market';
+  const stake=Number.isFinite(bot.stake) && bot.stake>0?String(bot.stake):'Invalid';
+  const availability=S.feed==='deriv' && S.connected && Array.isArray(S.activeMarkets)?(S.activeMarkets.includes(market)?'Available in current market list':'Not in current market list'):'Market availability not checked';
+  const list=blocks.length?blocks.map(k=>`<li>${htmlEscape(typeof k==='string' && Object.hasOwn(BLOCKS,k)?BLOCKS[k].label:'Unsupported block')}</li>`).join(''):'<li>No blocks saved</li>';
+  const notes=valid?builderFlowDiagnostics(blocks):['Unsupported block detected; review this flow before use.'];
+  return `<details class="saved-flow-preview"><summary>Review saved flow</summary><div class="saved-flow-body"><div><strong>Market:</strong> ${htmlEscape(market)} · ${htmlEscape(availability)}</div><div><strong>Base stake:</strong> ${htmlEscape(stake)} (account currency)</div><ol>${list}</ol><div class="saved-flow-notes">${htmlEscape(notes.length?notes.join(' '):'Add blocks to inspect the flow.')}</div><div>Session limits and recovery settings are configured separately. This check does not predict results.</div></div></details>`;
+}
 function renderBots(){
   const bots=S.bots||defaultBots();
-  $('botGrid').innerHTML=bots.map(b=>`<div class="bot-card"><div class="ic">${htmlEscape(b.icon)}</div><h4>${htmlEscape(b.name)}</h4><p>${htmlEscape(b.unavailable?'Not implemented yet; this card cannot run an unrelated fallback strategy.':b.desc)}${REAL_DATA_ONLY && (b.strategy==='multi_market' || b.recovery==='kelly')?' Not available in real-data mode.':''}</p><div class="bot-meta">${(b.tags||[]).map(t=>`<span>${htmlEscape(t)}</span>`).join('')}</div><div class="btn-row">${b.unavailable?'<span class="muted">Not implemented</span>':`<button class="btn ${b.installed?'btn-outline':'btn-red'} btn-sm" onclick="installBot('${b.id}')">${b.installed?'✓ Installed':'Install Bot'}</button><button class="btn btn-ghost btn-sm" onclick="runBot('${b.id}')">▶ Run</button>${b.strategy==='custom' && /^custom-\d+$/.test(b.id)?`<button class="btn btn-ghost btn-sm" onclick="editWorkspaceBot('${b.id}')">✎ Edit flow</button><button class="btn btn-ghost btn-sm" onclick="deleteWorkspaceBot('${b.id}')">Delete flow</button>`:''}${REAL_DATA_ONLY?'':`<button class="btn btn-ghost btn-sm" onclick="backtestBot('${b.id}')">◐ Backtest</button>`}`}</div></div>`).join('');
+  $('botGrid').innerHTML=bots.map(b=>`<div class="bot-card"><div class="ic">${htmlEscape(b.icon)}</div><h4>${htmlEscape(b.name)}</h4><p>${htmlEscape(b.unavailable?'Not implemented yet; this card cannot run an unrelated fallback strategy.':b.desc)}${REAL_DATA_ONLY && (b.strategy==='multi_market' || b.recovery==='kelly')?' Not available in real-data mode.':''}</p><div class="bot-meta">${(b.tags||[]).map(t=>`<span>${htmlEscape(t)}</span>`).join('')}</div>${savedFlowPreview(b)}<div class="btn-row">${b.unavailable?'<span class="muted">Not implemented</span>':`<button class="btn ${b.installed?'btn-outline':'btn-red'} btn-sm" onclick="installBot('${b.id}')">${b.installed?'✓ Installed':'Install Bot'}</button><button class="btn btn-ghost btn-sm" onclick="runBot('${b.id}')">▶ Run</button>${b.strategy==='custom' && /^custom-\d+$/.test(b.id)?`<button class="btn btn-ghost btn-sm" onclick="editWorkspaceBot('${b.id}')">✎ Edit flow</button><button class="btn btn-ghost btn-sm" onclick="deleteWorkspaceBot('${b.id}')">Delete flow</button>`:''}${REAL_DATA_ONLY?'':`<button class="btn btn-ghost btn-sm" onclick="backtestBot('${b.id}')">◐ Backtest</button>`}`}</div></div>`).join('');
 }
 function installBot(id){ S.bots=S.bots||defaultBots(); const b=S.bots.find(x=>x.id===id); if(!b||b.unavailable) return; b.installed=!b.installed; try{localStorage.setItem('dbx_bots',JSON.stringify(S.bots));}catch(e){b.installed=!b.installed; return toast('Could not save bot settings.');} renderBots(); toast(b.installed?`✅ ${b.name} installed`:`${b.name} removed`); }
 function loadBot(id){
