@@ -294,6 +294,8 @@ for(const [id,value] of Object.entries(botControls)) element(id).value=value;
 element('autoGuard').checked=false;
 ctx.window.confirm=()=>true;
 run("S.connected=true; S.feed='deriv'; S.ws=socket; S.isDemo=true; S.accountId='VRTC456'; S.currency='USD'; S.balance=10000; S.risk={dailyLoss:20,maxStakePct:5,maxLossStreak:3,timer:0}; S.manualOrder=null; S.uncertainOrder=null; S.accountContracts=[]; S.openContracts=[]; S.ticks.R_75=kTicks.slice(0,100); S.tickCounts.R_75=100; S.tickTimes.R_75=Date.now(); S.auto.running=false;");
+// Prior recovery fixtures intentionally used incomplete records; isolate the next live-order fixture.
+store.set('dbx_account_contracts','[]'); store.set('dbx_uncertain_order','null');
 const botBefore=sent.length;
 run('startAutoTrader(); autoTick()');
 assert.equal(run('S.auto.running'),true);
@@ -339,6 +341,8 @@ const afterBotUncertain=sent.length;
 run('startAutoTrader(); autoTick()');
 assert.equal(sent.length,afterBotUncertain,'unresolved buys must block a restarted bot');
 assert.equal(run('S.auto.running'),false);
+// Simulate verified acknowledgement before independent start-race fixtures.
+run('acknowledgeUncertainOrder()');
 // Confirming a start must not proceed if the socket has changed while the dialog is open.
 run("S.uncertainOrder=null; S.manualOrder=null; S.accountContracts=[]; S.isDemo=true; S.connected=true; S.ws=socket;");
 ctx.window.confirm=()=>{ctx.socket.readyState=3; return true;};
