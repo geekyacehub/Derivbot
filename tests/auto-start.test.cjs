@@ -161,3 +161,21 @@ for(const mutation of ["S.risk.maxStakePct=4", "S.currency='EUR'", "S.balance=0.
  const h=harness();h.ctx.window.confirm=()=>{h.run(mutation);return true};h.run('armDemoAutoStart()');
  assert.equal(h.tab.size,0,mutation);assert.equal(h.run('S.auto.running'),false);assert.equal(h.socket.sent.length,0);
 }
+// Session clock moves backward even if it remains later than the original start.
+{
+ const h=harness();h.run('S.risk.timer=2; startAutoTrader(); Date.now=()=>110000; checkAutoTimer()');assert.equal(h.run('S.auto.running'),true);
+ h.run('Date.now=()=>109999; checkAutoTimer()');assert.equal(h.run('S.auto.running'),false);assert.match(h.el('autoRunStatus').textContent,/clock changed/);assert.equal(h.socket.sent.length,0);
+}
+// A clock rollback stops the bot even if a verified new tick has arrived in the meantime.
+{
+ const h=harness();h.run("startAutoTrader(); Date.now=()=>110000; checkAutoTimer(); S.ticks.R_75=Array(60).fill(100.01); S.precisionKnown.R_75=2; S.tickCounts.R_75=60; Date.now=()=>109999; S.tickTimes.R_75=Date.now(); autoTick()");
+ assert.equal(h.run('S.auto.running'),false);assert.equal(h.socket.sent.some(x=>x.proposal||x.buy),false);
+}
+// A submitted buy cannot be cancelled by stopping; keep the uncertainty marker intact.
+{
+ const h=harness();h.run("startAutoTrader(); S.manualOrder={kind:'auto',phase:'buy',botSessionId:S.auto.sessionId}; S.uncertainOrder={accountId:'VRTC1'}; Date.now=()=>99999; checkAutoTimer()");
+ assert.equal(h.run('S.auto.running'),false);assert.ok(h.run('S.uncertainOrder'));assert.equal(h.run('S.manualOrder.phase'),'buy');assert.match(h.el('autoRunStatus').textContent,/open contract may still settle/);
+}
+{
+ const h=harness();h.run('S.risk.timer=1; startAutoTrader(); Date.now=()=>159999; checkAutoTimer()');assert.equal(h.run('S.auto.running'),true);h.run('Date.now=()=>160000; checkAutoTimer()');assert.equal(h.run('S.auto.running'),false);assert.match(h.el('autoRunStatus').textContent,/Session timer reached/);
+}
