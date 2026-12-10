@@ -83,6 +83,20 @@ for(const kind of ['new','legacy']){
  assert.equal(h.el('heroDigit').textContent,1);assert.equal(h.el('heroAI').textContent,'—','prediction from an older tick is not current');
  h.run("S.aiLog[0].createdTick=51; S.aiLog[0].resolved=true; Date.now=()=>114000; actualOnTick('R_50')");assert.equal(h.el('heroAI').textContent,'—','resolved prediction is not current');
 }
+// Inconsistent precision or unsafe parsed prices cannot feed digit decisions.
+{
+ const h=harness();h.run("openNewDerivWS('wss://api.derivws.com/ws?otp=demo',{account_id:'VRTC1',account_type:'demo',currency:'USD',balance:1000})");
+ const ws=h.sockets[0];ws.open();const req=ws.sent.find(x=>x.active_symbols).req_id;ws.message({req_id:req,active_symbols:[{underlying_symbol:'R_75'}]});
+ h.run("Date.now=()=>100000; receiveDerivTick({symbol:'R_75',quote:100.01,pip_size:2},S.ws); S.auto.running=true; S.auto.mode='account'; S.auto.symbol='R_75'; S.monitor.running=true; S.monitor.symbol='R_75'; digitRecorder.running=true; digitRecorder.symbol='R_75'; globalThis.stops=[]; stopAutoTrader=()=>{stops.push('bot');S.auto.running=false}; stopQuoteMonitor=()=>{stops.push('monitor');S.monitor.running=false}; stopDigitRecorder=()=>{stops.push('recorder');digitRecorder.running=false}; receiveDerivTick({symbol:'R_75',quote:100.015,pip_size:2},S.ws)");
+ assert.equal(h.run('S.ticks.R_75.length'),0);assert.equal(h.run('S.precisionKnown.R_75'),undefined);assert.equal(h.run('S.tickTimes.R_75'),undefined);
+ assert.deepEqual(Array.from(h.run('stops')).sort(),['bot','monitor','recorder']);assert.equal(ws.sent.some(x=>x.buy),false);
+ for(const data of ["{quote:true,pip_size:2}","{quote:1,pip_size:-1}","{quote:9007199254740992,pip_size:0}"]){
+   h.run(`receiveDerivTick({symbol:'R_75',quote:100.01,pip_size:2},S.ws); receiveDerivTick({symbol:'R_75',...${data}},S.ws)`);
+   assert.equal(h.run('S.ticks.R_75.length'),0);assert.equal(h.run('S.precisionKnown.R_75'),undefined);
+ }
+ h.run("receiveDerivTick({symbol:'R_75',quote:'100.20',pip_size:2},S.ws)");assert.equal(h.run('S.ticks.R_75.length'),1);assert.equal(h.run("lastDigit(S.ticks.R_75[0],'R_75')"),0);
+ assert.equal(h.run('reliableDigitQuote(0.000001,6)'),true);assert.equal(h.run('reliableDigitQuote(100.015,2)'),false);
+}
 // Current Deriv API schema returns underlying_symbol rather than symbol.
 {
  const h=harness(); h.run("openNewDerivWS('wss://api.derivws.com/ws?otp=demo',{account_id:'VRTC1',account_type:'demo',currency:'USD',balance:1000})");
