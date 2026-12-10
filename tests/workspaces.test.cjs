@@ -159,3 +159,17 @@ run("S.builderBlocks=['buy_even','buy_odd']; renderBuilder()");assert.match(el('
 assert.equal(sent.length,0);
 assert.match(html,/id="builderStake"[^>]*oninput="renderBuilder\(\)"/);
 assert.match(html,/id="builderSymbol"[^>]*onchange="renderBuilder\(\)"/);
+// Confirmation must not apply a stale saved flow after state changes in the dialog.
+for(const change of [
+  "S.auto.running=true", "readDemoAutoStart=()=>({})", "S.accountId='OTHER'", "S.selected='R_50'",
+  "S.activeMarkets=[]", "S.bots[0].stake=9", "S.builderBlocks=['digit_over','buy_over']", "$('autoQuoteSearch').checked=false"
+]){
+ run(`S.auto.running=false; readDemoAutoStart=()=>null; S.connected=true; S.accountId='VRTC1'; S.currency='USD'; S.feed='deriv'; S.ws={readyState:1}; S.selected='R_75'; S.activeMarkets=['R_75']; S.bots=normalizeBots([{id:'custom-901',strategy:'custom',name:'Saved',symbol:'R_75',stake:2,blocks:['even','buy_even']}]); S.builderBlocks=['odd','buy_odd']; globalThis.opened=''`);
+ el('autoStrategy').value='even_odd';el('autoQuoteSearch').checked=true;
+ ctx.window.confirm=()=>{run(change);return true;};run("runBot('custom-901')");
+ assert.notEqual(run('S.builderBlocks.join(",")'),'even,buy_even',change);assert.equal(el('autoStrategy').value,'even_odd',change);assert.equal(ctx.opened,'',change);assert.equal(sent.length,0);
+}
+// A second confirmation for an unavailable market cannot substitute a newly selected market.
+run(`S.auto.running=false; readDemoAutoStart=()=>null; S.connected=true; S.accountId='VRTC1'; S.currency='USD'; S.feed='deriv'; S.ws={readyState:1}; S.selected='R_75'; S.activeMarkets=['R_75']; S.bots=normalizeBots([{id:'custom-902',strategy:'custom',name:'Saved',symbol:'unavailableMarket',stake:2,blocks:['even','buy_even']}]); S.builderBlocks=['odd','buy_odd']; globalThis.opened=''`);
+let confirmations=0;ctx.window.confirm=()=>{if(++confirmations===2)run("S.selected='R_50'");return true;};run("editWorkspaceBot('custom-902')");
+assert.equal(confirmations,2);assert.equal(run('S.builderBlocks.join(",")'),'odd,buy_odd');assert.equal(ctx.opened,'');assert.equal(sent.length,0);ctx.window.confirm=()=>true;
