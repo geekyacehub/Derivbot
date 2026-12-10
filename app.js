@@ -231,6 +231,7 @@ function updateFeedUI(){
   stopDigitRecorder('Feed changed or disconnected; recording ended.');
   invalidatePairQuote('Feed changed; request new quotes.');
   invalidateManualQuotePreview('Connection changed; request another quote.');
+  clearManualQuoteHistory();
   if($('feedStatus')) $('feedStatus').textContent=S.feed==='deriv'?'DATA: DERIV LIVE (awaiting subscribed ticks)':(REAL_DATA_ONLY?'DATA: DISCONNECTED':'DATA: SIMULATED');
   if($('priceChip')) $('priceChip').textContent='Waiting for price…';
   if(REAL_DATA_ONLY && S.feed!=='deriv' && $('sessionStats')) $('sessionStats').textContent='Connect to Deriv to see your account balance.';
@@ -1027,6 +1028,32 @@ function renderProposal(p,order){
 // A separate, short-lived proposal preview never authorizes or submits a purchase.
 let manualQuotePreview=null;
 const manualQuotePreviewRequests=new Set();
+// The board stores only validated quote snapshots in memory, never proposal IDs or credentials.
+let manualQuoteHistory=null;
+function clearManualQuoteHistory(){
+  manualQuoteHistory=null;
+  if($('manualQuoteHistoryStatus')) $('manualQuoteHistoryStatus').textContent='No quote snapshots in this tab.';
+  if($('manualQuoteHistoryRows')) $('manualQuoteHistoryRows').textContent='';
+}
+function refreshManualQuoteHistory(){
+  const h=manualQuoteHistory;
+  if(h && (!S.connected || S.feed!=='deriv' || S.ws!==h.ws || h.ws.readyState!==1 || S.accountId!==h.accountId || S.currency!==h.currency)) clearManualQuoteHistory();
+}
+function recordManualQuoteSnapshot(q,ask,payout){
+  const receivedAt=Date.now();
+  if(!Number.isFinite(receivedAt) || receivedAt<0 || receivedAt>8640000000000000) return;
+  refreshManualQuoteHistory();
+  if(!manualQuoteHistory) manualQuoteHistory={ws:q.ws,accountId:q.accountId,currency:q.currency,quotes:[]};
+  const h=manualQuoteHistory;
+  if(h.ws!==q.ws || h.accountId!==q.accountId || h.currency!==q.currency) return;
+  h.quotes.unshift({receivedAt,symbol:q.symbol,type:q.type,barrier:q.barrier,dur:q.dur,ask,payout,currency:q.currency});
+  h.quotes=h.quotes.slice(0,10);
+  if($('manualQuoteHistoryStatus')) $('manualQuoteHistoryStatus').textContent=`${h.quotes.length} past snapshot(s), newest first. Not current or tradable quotes.`;
+  if($('manualQuoteHistoryRows')) $('manualQuoteHistoryRows').textContent=h.quotes.map(x=>{
+    const barrier=['DIGITOVER','DIGITUNDER','DIGITMATCH','DIGITDIFF'].includes(x.type)?` ${x.barrier}`:'';
+    return `${new Date(x.receivedAt).toISOString()} · ${x.symbol} ${x.type}${barrier} · ${x.dur} ticks · ask ${x.currency} ${fmtAccountAmount(x.ask)} · payout ${x.currency} ${fmtAccountAmount(x.payout)} · net at payout ≈ ${x.currency} ${fmtApproxAmount(x.payout-x.ask)}`;
+  }).join('\n');
+}
 function invalidateManualQuotePreview(reason){
   manualQuotePreview=null;
   if($('manualPreviewStatus')) $('manualPreviewStatus').textContent=reason;
@@ -1037,6 +1064,7 @@ function manualPreviewContextValid(q){
   return S.connected && S.feed==='deriv' && !S.auto.running && !S.monitor.running && !S.manualOrder && !S.uncertainOrder && !readDemoAutoStart() && S.ws===q.ws && q.ws.readyState===1 && S.accountId===q.accountId && S.currency===q.currency && S.selected===q.symbol && Array.isArray(S.activeMarkets) && S.activeMarkets.includes(q.symbol) && $('contractType')?.value===q.type && $('barrier')?.value===q.barrierInput && $('stake')?.value===q.stakeInput && $('duration')?.value===q.durationInput && Number.isFinite(age) && age>=0 && age<=15000;
 }
 function refreshManualQuotePreview(){
+  refreshManualQuoteHistory();
   if(manualQuotePreview && !manualPreviewContextValid(manualQuotePreview)) invalidateManualQuotePreview('Quote expired or settings changed; request another.');
 }
 function requestManualQuotePreview(){
@@ -1065,6 +1093,7 @@ function handleManualQuotePreviewMessage(d,ws){
   const p=d.proposal, numeric=v=>(typeof v==='number' || (typeof v==='string' && v.trim()!=='')) && Number.isFinite(Number(v));
   if(typeof p.id!=='string' || !p.id.trim() || !numeric(p.ask_price) || !numeric(p.payout) || Number(p.ask_price)<=0 || Number(p.ask_price)>q.stake || Number(p.payout)<=0){invalidateManualQuotePreview('Invalid quote response. No order was placed.');return true;}
   q.received=true;
+  recordManualQuoteSnapshot(q,Number(p.ask_price),Number(p.payout));
   $('manualPreviewStatus').textContent='Read-only Deriv quote received. No order was placed. Validity is not guaranteed; purchase requires a separate fresh quote and confirmation.';
   $('manualPreviewResult').hidden=false;
   $('manualPreviewResult').textContent=`${q.type} ${q.symbol} · barrier ${q.barrier} · ${q.dur} tick(s) · ask ${q.currency} ${fmtAccountAmount(p.ask_price)} · payout ${q.currency} ${fmtAccountAmount(p.payout)}. ${quoteEconomics(Number(p.ask_price),Number(p.payout),q.currency)}`;
