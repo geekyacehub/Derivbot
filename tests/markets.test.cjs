@@ -755,3 +755,31 @@ for(const kind of ['new','legacy']){
  assert.equal(h.run('digitRecorder.running'),false);assert.equal(h.run('digitRecorder.records.length'),1);assert.match(h.el('digitRecorderStatus').textContent,/clock changed/);
  h.ctx.window.confirm=()=>false;h.run('clearDigitRecorder()');assert.equal(h.run('digitRecorder.records.length'),1,'declining clear preserves data');
 }
+// Portfolio vs local IDs is read-only, account-bound and conservative about invalid evidence.
+for(const kind of ['new','legacy']){
+ const h=harness();if(kind==='new')h.run("openNewDerivWS('wss://api.derivws.com/ws?otp=demo',{account_id:'VRTC1',account_type:'demo',currency:'USD',balance:1000})");else h.run("tryConnect('token')");
+ const ws=h.sockets[0];ws.open();if(kind==='legacy')ws.message({req_id:3,authorize:{loginid:'VRTC1',is_virtual:1,currency:'USD',balance:1000}});
+ const req=ws.sent.find(x=>x.portfolio===1);
+ h.run("S.accountContracts=[{accountId:'VRTC1',id:'11',currency:'USD',status:'OPEN'},{accountId:'VRTC1',id:'22',currency:'USD',status:'OPEN'},{accountId:'OTHER',id:'44',currency:'USD',status:'OPEN'}]; S.uncertainOrder={accountId:'VRTC1'}; var originalRecords=JSON.stringify(S.accountContracts)");
+ ws.message({req_id:req.req_id,portfolio:{contracts:[{contract_id:11,currency:'USD'},{contract_id:33}]}});
+ assert.match(h.el('portfolioComparison').textContent,/Matched IDs: 1/);
+ assert.match(h.el('portfolioComparison').textContent,/snapshot, not locally open: 1 \(33\)/);
+ assert.match(h.el('portfolioComparison').textContent,/Locally open, not in snapshot: 1 \(22\)/);
+ assert.match(h.el('portfolioComparison').textContent,/Currency not supplied for 1/);
+ assert.ok(h.run('S.uncertainOrder'));assert.equal(h.run('JSON.stringify(S.accountContracts)'),h.run('originalRecords'));assert.equal(ws.sent.some(x=>x.buy),false);
+ h.run("S.uncertainOrder={trackingDamaged:true}; renderPortfolioComparison()");assert.match(h.el('portfolioComparison').textContent,/incomplete/);
+ h.run("S.uncertainOrder=null; S.accountContracts.push({accountId:'VRTC1',id:'011',currency:'USD',status:'OPEN'}); renderPortfolioComparison()");assert.match(h.el('portfolioComparison').textContent,/incomplete/,'duplicate normalized IDs are ambiguous');
+}
+{
+ const h=harness();h.run("openNewDerivWS('wss://api.derivws.com/ws?otp=demo',{account_id:'VRTC1',account_type:'demo',currency:'USD',balance:1000})");const ws=h.sockets[0];ws.open();
+ let req=ws.sent.find(x=>x.portfolio===1);ws.message({req_id:req.req_id,portfolio:{contracts:[{contract_id:11,currency:5}]}});assert.match(h.el('portfolioComparison').textContent,/incomplete/,'invalid supplied currency is not absent');
+ h.run('fetchPortfolio()');req=ws.sent.filter(x=>x.portfolio===1).at(-1);ws.message({req_id:req.req_id,portfolio:{contracts:[{contract_id:11},{contract_id:11}]}});assert.match(h.el('portfolioComparison').textContent,/incomplete/,'duplicate broker IDs');
+ h.run('fetchPortfolio()');req=ws.sent.filter(x=>x.portfolio===1).at(-1);ws.message({req_id:req.req_id,portfolio:{contracts:[{contract_id:'9007199254740993'}]}});assert.match(h.el('portfolioComparison').textContent,/incomplete/,'unsafe ID');
+ h.run('fetchPortfolio()');req=ws.sent.filter(x=>x.portfolio===1).at(-1);h.run("S.currency='EUR'");ws.message({req_id:req.req_id,portfolio:{contracts:[]}});assert.equal(h.run('S.accountPortfolio'),null);assert.match(h.el('portfolioComparison').textContent,/unavailable/);
+ assert.equal(ws.sent.some(x=>x.buy),false);
+}
+{
+ const h=harness();h.run("openNewDerivWS('wss://api.derivws.com/ws?otp=demo',{account_id:'VRTC1',account_type:'demo',currency:'USD',balance:1000})");const ws=h.sockets[0];ws.open();let req=ws.sent.find(x=>x.portfolio===1);
+ ws.message({req_id:req.req_id,portfolio:{contracts:[{}]}});assert.match(h.el('portfolioComparison').textContent,/incomplete/,'missing broker ID is not a zero-position comparison');
+ h.run('fetchPortfolio()');req=ws.sent.filter(x=>x.portfolio===1).at(-1);ws.message({req_id:req.req_id,error:{code:'PermissionDenied'}});assert.match(h.el('portfolioComparison').textContent,/unavailable/,'failed request is not empty positions');
+}

@@ -109,3 +109,6 @@ Direct-start errors and running/stopped status are now displayed persistently; a
 
 ### Read-only tick recording
 An opt-in, 1,000-tick browser-memory recorder can export accepted tick observations with browser receipt times, supplied broker epochs when present, parsed quotes, precision and digits. Mocked coverage checks interruption, precision change, clock reversal, disconnect and the cap. It does not establish broker feed completeness, exact decimal preservation, authoritative settlement or profitability; live behavior and independent out-of-sample analysis remain unverified.
+
+### Open-position ID comparison
+A read-only comparison now identifies IDs common to the last correlated portfolio snapshot and local open records, plus IDs present on only one side. It fails incomplete on ambiguous IDs, damaged local tracking or account/currency inconsistencies, flags missing broker currency, and never changes records or clears uncertainty. It is a snapshot comparison, not authoritative reconciliation: other devices, timing, unknown or already settled purchases, incomplete snapshots and missing fields remain unresolved. Mocked tests only; live Deriv portfolio compatibility remains unverified.
