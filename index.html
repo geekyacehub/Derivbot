@@ -283,7 +283,7 @@
           <label class="lbl" for="builderName">Bot Name</label><input class="input full" id="builderName" value="My Custom Bot">
           <label class="lbl" for="builderSymbol">Symbol</label><select class="select full" id="builderSymbol"></select>
           <label class="lbl" for="builderStake">Base Stake</label><input class="input full" type="number" id="builderStake" value="1">
-          <div class="btn-row"><button class="btn btn-green" onclick="saveBuilderBot()">💾 Save Bot</button><button class="btn btn-outline" onclick="runBuilderBot()">▶ Run Builder Bot</button><button class="btn btn-ghost" onclick="clearBuilder()">Clear</button></div>
+          <div class="btn-row"><button class="btn btn-green" onclick="saveBuilderBot()">💾 Save Bot</button><button class="btn btn-outline" onclick="runBuilderBot()">▶ Run Builder Bot</button><button class="btn btn-ghost" onclick="clearBuilder()">Clear</button></div><p id="builderSaveStatus" class="muted small" role="status"></p><p class="muted small">Saving creates a new local flow; it does not start trading. Session limits are configured separately.</p>
         </div>
         <div class="card">
           <div class="card-head"><h4>Your Strategy Flow</h4><span class="muted" id="builderCount">0 blocks</span></div>
