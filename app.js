@@ -1755,15 +1755,15 @@ function backtestBot(id){
 }
 
 /* ================= BUILDER ================= */
-const BLOCKS={digit_over:{label:'IF Last Digit > 5',type:'cond'},digit_under:{label:'IF Last Digit < 5',type:'cond'},even:{label:'IF Digit is Even',type:'cond'},odd:{label:'IF Digit is Odd',type:'cond'},streak:{label:'IF Streak ≥ 3',type:'cond'},rsi:{label:'IF RSI < 30 or > 70',type:'cond'},buy_over:{label:'THEN Buy OVER',type:'act'},buy_under:{label:'THEN Buy UNDER',type:'act'},buy_even:{label:'THEN Buy EVEN',type:'act'},buy_odd:{label:'THEN Buy ODD',type:'act'},martingale:{label:'Martingale ×2 on loss',type:'risk'},stop:{label:'Stop after 3 losses',type:'risk'}};
+const BLOCKS={digit_over:{label:'IF Last Digit > 5',type:'cond'},digit_under:{label:'IF Last Digit < 5',type:'cond'},even:{label:'IF Digit is Even',type:'cond'},odd:{label:'IF Digit is Odd',type:'cond'},streak:{label:'IF same digit ≥ 3 in a row',type:'cond'},rsi:{label:'IF simple RSI(14) < 30 or > 70',type:'cond'},buy_over:{label:'THEN Buy OVER',type:'act'},buy_under:{label:'THEN Buy UNDER',type:'act'},buy_even:{label:'THEN Buy EVEN',type:'act'},buy_odd:{label:'THEN Buy ODD',type:'act'},martingale:{label:'Martingale ×2 on loss',type:'risk'},stop:{label:'Stop after 3 losses',type:'risk'}};
 function addBlock(k){ if(!Object.hasOwn(BLOCKS,k)) return; S.builderBlocks.push(k); renderBuilder(); }
 function removeBlock(i){ S.builderBlocks.splice(i,1); renderBuilder(); }
 function clearBuilder(){ S.builderBlocks=[]; renderBuilder(); }
 function renderBuilder(){
   $('builderCount').textContent=S.builderBlocks.length+' blocks';
   renderBotWorkspace(); renderBotFlowCheck();
-  if($('bwFlow')) $('bwFlow').innerHTML=S.builderBlocks.length?S.builderBlocks.map((k,i)=>`<div class="flow-item"><span>${i+1}. ${BLOCKS[k].label}</span><button aria-label="Remove block ${i+1}" onclick="removeBlock(${i})">✕</button></div>`).join(''):'<p class="muted">Add a condition and an action to begin.</p>';
-  $('builderFlow').innerHTML=S.builderBlocks.length? S.builderBlocks.map((k,i)=>`<div class="flow-item"><span>${i+1}. ${BLOCKS[k].label}</span><button onclick="removeBlock(${i})">✕</button></div>`).join('') : '<p class="muted">Your flow is empty — click blocks on the left to build a strategy.</p>';
+  if($('bwFlow')) $('bwFlow').innerHTML=S.builderBlocks.length?S.builderBlocks.map((k,i)=>`<div class="flow-item"><span>${i+1}. ${htmlEscape(BLOCKS[k].label)}</span><button aria-label="Remove block ${i+1}" onclick="removeBlock(${i})">✕</button></div>`).join(''):'<p class="muted">Add a condition and an action to begin.</p>';
+  $('builderFlow').innerHTML=S.builderBlocks.length? S.builderBlocks.map((k,i)=>`<div class="flow-item"><span>${i+1}. ${htmlEscape(BLOCKS[k].label)}</span><button onclick="removeBlock(${i})">✕</button></div>`).join('') : '<p class="muted">Your flow is empty — click blocks on the left to build a strategy.</p>';
   const notes=builderFlowDiagnostics(S.builderBlocks);
   if($('builderFlowCheck')) $('builderFlowCheck').textContent=notes.length?notes.join('\n'):'Add blocks to inspect the flow.';
   const name=$('builderName')?.value||'My Bot', blocks=S.builderBlocks;
@@ -2873,6 +2873,8 @@ function builderFlowDiagnostics(blocks){
   if(!possible.length) notes.push('Digit conditions contradict each other; no digit can satisfy them.');
   else if(conditions.some(k=>['even','odd','digit_over','digit_under'].includes(k))) notes.push('Digits satisfying the digit conditions: '+possible.join(', ')+'.');
   if(blocks.includes('streak') || blocks.includes('rsi')) notes.push('Streak and RSI conditions are additional filters; they are not evaluated in this check.');
+  if(blocks.includes('streak')) notes.push('Streak means the same last digit on at least three consecutive observed ticks, not a win or loss streak.');
+  if(blocks.includes('rsi')) notes.push('RSI uses simple averages of the last 14 price changes; only values strictly below 30 or above 70 qualify. Either extreme permits the selected action.');
   if(blocks.includes('martingale')) notes.push('Martingale increases the next stake after losses and can amplify losses; session limits still apply.');
   if(blocks.includes('stop')) notes.push('The builder stop rule stops after three consecutive losses.');
   if(actions.length===1 && conditions.length && possible.length) notes.push('This check does not validate performance, quotes or profitability.');

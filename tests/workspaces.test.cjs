@@ -173,3 +173,17 @@ for(const change of [
 run(`S.auto.running=false; readDemoAutoStart=()=>null; S.connected=true; S.accountId='VRTC1'; S.currency='USD'; S.feed='deriv'; S.ws={readyState:1}; S.selected='R_75'; S.activeMarkets=['R_75']; S.bots=normalizeBots([{id:'custom-902',strategy:'custom',name:'Saved',symbol:'unavailableMarket',stake:2,blocks:['even','buy_even']}]); S.builderBlocks=['odd','buy_odd']; globalThis.opened=''`);
 let confirmations=0;ctx.window.confirm=()=>{if(++confirmations===2)run("S.selected='R_50'");return true;};run("editWorkspaceBot('custom-902')");
 assert.equal(confirmations,2);assert.equal(run('S.builderBlocks.join(",")'),'odd,buy_odd');assert.equal(ctx.opened,'');assert.equal(sent.length,0);ctx.window.confirm=()=>true;
+// Flow descriptions identify the actual streak and simple-RSI filters.
+run("S.builderBlocks=['streak','rsi','buy_even']; renderBuilder()");
+assert.match(el('builderCode').textContent,/same digit ≥ 3 in a row/);assert.match(el('builderCode').textContent,/simple RSI\(14\) < 30 or > 70/);
+assert.match(el('builderFlowCheck').textContent,/same last digit on at least three consecutive observed ticks/);assert.match(el('bwFlowCheck').textContent,/not a win or loss streak/);
+assert.match(el('builderFlowCheck').textContent,/strictly below 30 or above 70/);assert.match(el('builderFlowCheck').textContent,/Either extreme permits the selected action/);
+assert.match(el('builderFlow').innerHTML,/RSI\(14\) &lt; 30 or &gt; 70/);assert.match(el('bwFlow').innerHTML,/RSI\(14\) &lt; 30 or &gt; 70/);
+assert.match(html,/IF same digit ≥ 3 in a row/);assert.match(html,/IF simple RSI\(14\) &lt; 30/);
+run("S.feed='deriv'; S.precisionKnown.R_75=2; var three=Array(47).fill(100.02).concat([100.01,100.01,100.01]); var two=Array(48).fill(100.02).concat([100.01,100.01]); var threeStats=digitStats('R_75',three), twoStats=digitStats('R_75',two)");
+assert.ok(run("evalBuilder(threeStats,['streak','buy_even'],three)"));assert.equal(run("evalBuilder(twoStats,['streak','buy_even'],two)"),null);
+run('var savedBuilderRsi=rsi');
+for(const [value,passes] of [[29.9,true],[30,false],[70,false],[70.1,true]]){
+ run(`rsi=()=>${value}`);assert.equal(!!run("evalBuilder(threeStats,['rsi','buy_even'],three)"),passes);
+}
+run('rsi=savedBuilderRsi');assert.equal(sent.length,0);
