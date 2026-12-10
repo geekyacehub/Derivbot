@@ -1488,11 +1488,12 @@ function handleManualOrderMessage(d, ws){
     if(S.manualOrder!==order) return toast('Order changed; no purchase sent.');
     return coordinateAccountBuy(order,ws,quote,ask,quoteReceivedAt);
   } else if(order.phase==='buy' && d.req_id===order.req && d.buy){
-    const id=String(d.buy.contract_id||'');
-    if(!safeContractId(id)) return failManualOrder('Buy response did not include a safely representable contract ID.');
-    const records=Array.isArray(S.accountContracts)?S.accountContracts:[];
+    if(!safeContractId(d.buy.contract_id)) return failManualOrder('Buy response did not include a safely representable contract ID.');
+    const id=String(d.buy.contract_id), records=Array.isArray(S.accountContracts)?S.accountContracts:[];
+    // A reused ID cannot prove which purchase the broker acknowledged; never overwrite history.
+    if(records.some(c=>c.accountId===order.accountId && safeContractId(c.id) && Number(c.id)===Number(id))) return failManualOrder('Buy response reused a locally tracked contract ID.');
     const contract={id,accountId:order.accountId,symbol:order.symbol,type:order.type,stake:order.ask,currency:order.currency,status:'OPEN',createdAt:Date.now(),botSessionId:order.kind==='auto'?order.botSessionId:null};
-    const all=[contract,...records.filter(c=>!(c.accountId===contract.accountId && String(c.id)===id))];
+    const all=[contract,...records];
     const updated=[...all.filter(c=>c.status==='OPEN'),...all.filter(c=>c.status!=='OPEN').slice(0,200)];
     if(!saveAccountData('dbx_account_contracts',updated)) return failManualOrder('Purchase confirmed but local tracking could not be saved.');
     S.accountContracts=updated;

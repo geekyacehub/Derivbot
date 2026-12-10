@@ -254,3 +254,5 @@ Saved custom flows retain a syntactically valid market code even before that mar
 The original Bot Builder's pseudocode is a draft summary: conditions are combined, custom Over/Under actions use barrier 5, and custom demo proposals use five ticks. Evaluation occurs only when the bot's eligibility, score and risk checks allow it, not on every tick. The builder checks describe the flow; they do not start trading or establish an edge.
 
 Loading a saved flow after a confirmation rechecks the in-tab draft, saved flow, account, selected market and relevant handoff controls. If they change while the confirmation is open, the handoff is cancelled. This does not lock settings in other tabs or devices; review the final Auto-Trader settings before starting.
+
+If a buy acknowledgement lacks a safely representable contract ID or reuses an ID already tracked for the account, the app preserves the prior record and retains the uncertain-order warning. Check the authoritative account history and open positions in Deriv before clearing that warning; the app cannot determine from the acknowledgement whether the purchase executed.
