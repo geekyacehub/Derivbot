@@ -22,6 +22,7 @@ assert.equal(replaced,'/index.html?keep=ok#view');
 assert.ok(!replaced.includes('secret'));
 // Config export selects only supported fields and omits account credentials.
 run("S.bots=normalizeBots([{id:'macd',installed:true},{id:'custom-123',strategy:'custom',name:'My rule',symbol:'R_75',stake:2,blocks:['even','buy_even']}]); S.auto.running=false; exportBotSettings()");
+store.set('dbx_bots',run('JSON.stringify(S.bots)')); // Mirror the persisted configuration shown in this tab.
 const exported=el('botConfigText').value;
 assert.equal(exported.includes('oauth-secret'),false);
 assert.equal(exported.includes('dbx_token'),false);
