@@ -10,7 +10,7 @@ function harness(){
   class WS{constructor(){this.readyState=0;this.sent=[];sockets.push(this)}send(s){this.sent.push(JSON.parse(s))}open(){this.readyState=1;this.onopen()}message(d){this.onmessage({data:JSON.stringify(d)})}close(){this.readyState=3;this.onclose?.({code:1000,reason:''})}}
   const ctx=vm.createContext({console,URL,WebSocket:WS,localStorage,document:{getElementById:el,createElement:()=>({}),addEventListener(){}},window:{confirm:()=>true},setTimeout(){},clearTimeout(){}});
   vm.runInContext(source,ctx); const run=s=>vm.runInContext(s,ctx);
-  run("onTick=()=>{}; SYMBOLS.forEach(s=>{S.ticks[s.sym]=[];S.candles[s.sym]=[]})");
+  run("globalThis.actualOnTick=onTick; onTick=()=>{}; SYMBOLS.forEach(s=>{S.ticks[s.sym]=[];S.candles[s.sym]=[]})");
   for(const [id,v] of Object.entries({contractType:'DIGITEVEN',barrier:'5',stake:'1',duration:'5'}))el(id).value=v;
   return {ctx,run,el,sockets};
 }
@@ -71,6 +71,17 @@ for(const kind of ['new','legacy']){
  h.run("S.ticks.R_75[10]=100.001; renderWatchlist()");assert.match(h.el('watchlistGrid').innerHTML,/\+&lt;0\.01%/);
  h.run("S.ticks.R_75[10]=100; renderWatchlist()");assert.match(h.el('watchlistGrid').innerHTML,/>0\.00%/);
  assert.equal(h.run('observedTenTickChange([0,...Array(10).fill(1)])'),null);
+}
+// Another market's ticks must not revive stale selected-market dashboard metrics.
+{
+ const h=harness();h.ctx.document.querySelector=()=>null;
+ h.run(`Date.now=()=>100000; S.connected=true; S.feed='deriv'; S.feedGeneration=7; S.activeMarkets=['R_75','R_50']; S.selected='R_75'; S.precisionKnown.R_75=2; S.ticks.R_75=Array(50).fill(100.01); S.tickCounts.R_75=50; S.tickTimes.R_75=100000; S.aiLog=[{modelVersion:AI_MODEL_VERSION,feedGeneration:7,source:'deriv',sym:'R_75',createdTick:50,resolved:null,digit:1,conf:20,dist:[10,20,10,10,10,10,10,10,5,5]}]; renderTicker=renderSession=drawLineChart=settleMock=autoTick=()=>{}; aiPredict=()=>null; actualOnTick('R_50')`);
+ assert.equal(h.el('heroDigit').textContent,1);assert.match(h.el('heroAI').textContent,/1 \(20\.0%\)/);
+ h.run("Date.now=()=>111201; actualOnTick('R_50')");
+ for(const id of ['heroDigit','heroEdge','heroParity','heroAI'])assert.equal(h.el(id).textContent,'—');
+ h.run("Date.now=()=>112500; S.tickTimes.R_75=Date.now(); S.tickCounts.R_75=51; actualOnTick('R_50')");
+ assert.equal(h.el('heroDigit').textContent,1);assert.equal(h.el('heroAI').textContent,'—','prediction from an older tick is not current');
+ h.run("S.aiLog[0].createdTick=51; S.aiLog[0].resolved=true; Date.now=()=>114000; actualOnTick('R_50')");assert.equal(h.el('heroAI').textContent,'—','resolved prediction is not current');
 }
 // Current Deriv API schema returns underlying_symbol rather than symbol.
 {

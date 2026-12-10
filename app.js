@@ -3065,20 +3065,23 @@ function renderFeatures(){
 let lastRender=0;
 function onTick(sym){
   // hero + chip (cheap)
-  if(sym===S.selected){ updatePriceChip(); }
+  if(sym===S.selected){ updatePriceChip(); $('heroAI').textContent='—'; }
   const now=Date.now();
   if(now-lastRender>1200){
     lastRender=now;
     renderTicker(); renderSession();
     // hero panel
-    const ticks=S.ticks[S.selected]||[]; const st=digitStats(S.selected);
+    const ticks=S.ticks[S.selected]||[], fresh=!REAL_DATA_ONLY || marketHasRecentTick(S.selected);
+    const st=digitStats(S.selected,fresh?ticks:[]);
     drawLineChart($('heroChart'), ticks.slice(-60));
     $('heroDigit').textContent=st.digits[st.digits.length-1]??'—';
     let best={win:-1,label:'—'}; for(let b=0;b<10;b++){ if(st.over[b]>best.win)best={win:st.over[b],label:`OVER ${b}`}; if(st.under[b]>best.win)best={win:st.under[b],label:`UNDER ${b}`}; }
     $('heroEdge').textContent=st.n?best.label+' '+best.win.toFixed(0)+'%':'—';
     $('heroParity').textContent=st.n?st.evenPct.toFixed(0)+'% / '+st.oddPct.toFixed(0)+'%':'—';
     $('heroClock').textContent=S.tickTimes[S.selected]?new Date(S.tickTimes[S.selected]).toLocaleTimeString():'--:--:--';
-    if(sym===S.selected){ const pred=aiPredict(); if(pred) $('heroAI').textContent=pred.digit+' ('+Number(pred.conf).toFixed(1)+'%)'; }
+    if(fresh && sym===S.selected) aiPredict();
+    const pred=fresh && Array.isArray(S.aiLog) && S.aiLog.find(p=>p && p.modelVersion===AI_MODEL_VERSION && p.sym===S.selected && p.source===S.feed && p.feedGeneration===S.feedGeneration && p.createdTick===(S.tickCounts[S.selected]||0) && p.resolved==null && !p.expired && Number.isInteger(p.digit) && p.digit>=0 && p.digit<=9 && Number.isFinite(p.conf) && p.conf>=0 && p.conf<=100 && Array.isArray(p.dist) && p.dist.length===10 && p.dist.every(v=>typeof v==='number' && Number.isFinite(v) && v>=0 && v<=100) && Math.abs(p.dist.reduce((a,b)=>a+b,0)-100)<0.01 && Math.abs(p.conf-Math.max(...p.dist))<0.01 && p.dist[p.digit]===Math.max(...p.dist));
+    $('heroAI').textContent=pred?pred.digit+' ('+pred.conf.toFixed(1)+'%)':'—';
     // view-specific refresh
     const active=document.querySelector('.view.active')?.id;
     if(active==='view-markets'){ renderWatchlist($('.search')?.value||''); renderMainChart(); }
