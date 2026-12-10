@@ -216,6 +216,7 @@ function handleMarketDiscovery(d,ws){
   const symbol=S.tickRequests[d.req_id];
   if(symbol && d.error){
     delete S.tickRequests[d.req_id]; S.activeMarkets=S.activeMarkets.filter(s=>s!==symbol);
+    if(digitRecorder.running && digitRecorder.symbol===symbol) stopDigitRecorder('Market subscription failed; recording ended.');
     if(S.monitor.running && S.monitor.symbol===symbol) stopQuoteMonitor('Market subscription failed; observation incomplete.');
     if(S.manualOrder && ['proposal','balance','locking'].includes(S.manualOrder.phase) && S.manualOrder.symbol===symbol) failManualOrder('Market subscription failed; no purchase sent.');
     if(S.auto.running && S.auto.mode==='account' && S.auto.symbol===symbol){ autoLog(`Market ${symbol} is unavailable; stopping the bot.`, 'warn'); stopAutoTrader(); }
@@ -227,6 +228,7 @@ function handleMarketDiscovery(d,ws){
   return false;
 }
 function updateFeedUI(){
+  stopDigitRecorder('Feed changed or disconnected; recording ended.');
   invalidatePairQuote('Feed changed; request new quotes.');
   if($('feedStatus')) $('feedStatus').textContent=S.feed==='deriv'?'DATA: DERIV LIVE (awaiting subscribed ticks)':(REAL_DATA_ONLY?'DATA: DISCONNECTED':'DATA: SIMULATED');
   if($('priceChip')) $('priceChip').textContent='Waiting for price…';
@@ -251,6 +253,7 @@ function refreshFeedStatus(){
 function refreshMarketFreshness(){
   refreshFeedStatus();
   refreshPairQuote();
+  refreshDigitRecorder();
   refreshArmedDemoStatus();
   if(S.connected){ renderBalanceLabel(); renderSession(); }
   if(!REAL_DATA_ONLY || S.feed!=='deriv') return;
@@ -278,6 +281,7 @@ function receiveDerivTick(tick,ws){
   if(Number.isInteger(tick.pip_size) && tick.pip_size>=0 && tick.pip_size<=10){
     const previous=S.precisionKnown[sym];
     if(previous!==undefined && previous!==tick.pip_size){
+      if(digitRecorder.running && digitRecorder.symbol===sym) stopDigitRecorder('Market precision changed; recording ended.');
       if(pairQuote?.symbol===sym) invalidatePairQuote('Market precision changed; request new quotes.');
       expirePendingPredictions('Deriv precision changed');
       if(S.monitor.running && S.monitor.symbol===sym) stopQuoteMonitor('Market precision changed; observation incomplete.');
@@ -290,6 +294,7 @@ function receiveDerivTick(tick,ws){
   }
   const previousTick=S.tickTimes[sym], gap=Number.isFinite(previousTick)?Date.now()-previousTick:0;
   if(Number.isFinite(previousTick) && (gap>MARKET_FRESH_MS || gap<0)){
+    if(digitRecorder.running && digitRecorder.symbol===sym) stopDigitRecorder('Tick feed interrupted or clock changed; recording ended.');
     if(pairQuote?.symbol===sym) invalidatePairQuote('Tick feed interrupted; request new quotes.');
     expireSymbolPredictions(sym,'Tick feed interrupted');
     if(S.monitor.running && S.monitor.symbol===sym) stopQuoteMonitor('Tick feed interrupted; observation incomplete.');
@@ -299,6 +304,7 @@ function receiveDerivTick(tick,ws){
   }
   S.ticks[sym].push(quote); if(S.ticks[sym].length>1500) S.ticks[sym].shift();
   S.tickCount++; S.tickCounts[sym]=(S.tickCounts[sym]||0)+1; S.tickTimes[sym]=Date.now();
+  recordDigitTick(sym,quote,epoch,ws);
   if(sym===S.selected) refreshFeedStatus();
   resolveAI(sym,quote);
   buildCandles(sym,S.tf); monitorObservedTick(sym,quote); maybeStartArmedDemo(sym); onTick(sym);
@@ -2175,6 +2181,49 @@ function digitWorkspaceData(sym){
     return {size,stats,winner:stats.n===size && winners.length===1?winners[0]:null,tied:stats.n===size && winners.length>1};
   });
 }
+/* Opt-in, bounded browser-observed tick recording. Never sends orders or stores credentials. */
+const digitRecorder={running:false,symbol:'',ws:null,accountId:'',generation:null,precision:null,records:[],status:'Not recording.'};
+function renderDigitRecorder(){
+  if($('digitRecorderStatus')) $('digitRecorderStatus').textContent=digitRecorder.status+(digitRecorder.records.length?` · ${digitRecorder.records.length} ticks retained in this tab`: '');
+}
+function startDigitRecorder(){
+  const r=digitRecorder, sym=S.selected;
+  if(r.running) return toast('Recording is already running.');
+  if(r.records.length) return toast('Export if needed, then clear the retained ticks before a new recording.');
+  if(!S.connected || S.feed!=='deriv' || !S.ws || S.ws.readyState!==1 || !S.accountId || !marketHasRecentTick(sym) || S.precisionKnown[sym]===undefined) return toast('Connect to Deriv and wait for a recent tick with verified precision.');
+  Object.assign(r,{running:true,symbol:sym,ws:S.ws,accountId:S.accountId,generation:S.feedGeneration,precision:S.precisionKnown[sym],status:`Recording ${sym}; waiting for the next accepted tick.`});
+  renderDigitRecorder();
+}
+function stopDigitRecorder(reason='Stopped.'){
+  const r=digitRecorder; if(!r.running) return;
+  r.running=false; r.ws=null; r.accountId=''; r.status=reason; renderDigitRecorder();
+}
+function refreshDigitRecorder(){
+  const r=digitRecorder; if(!r.running) return;
+  if(!S.connected || S.feed!=='deriv' || S.ws!==r.ws || r.ws.readyState!==1 || S.accountId!==r.accountId || S.feedGeneration!==r.generation || S.precisionKnown[r.symbol]!==r.precision || !marketHasRecentTick(r.symbol)) stopDigitRecorder('Connection, precision or tick freshness changed; recording ended.');
+}
+function recordDigitTick(sym,quote,epoch,ws){
+  const r=digitRecorder; if(!r.running || sym!==r.symbol) return;
+  if(!S.connected || S.feed!=='deriv' || ws!==S.ws || ws!==r.ws || S.accountId!==r.accountId || S.feedGeneration!==r.generation || S.precisionKnown[sym]!==r.precision || !marketHasRecentTick(sym)){stopDigitRecorder('Connection, precision or tick freshness changed; recording ended.'); return;}
+  const receivedAt=S.tickTimes[sym]; if(!Number.isFinite(new Date(receivedAt).getTime())){stopDigitRecorder('Invalid browser clock; recording ended.'); return;}
+  r.records.push({receivedAt,epoch,quote,precision:r.precision,digit:lastDigit(quote,sym)});
+  r.status=`Recording ${sym}.`;
+  if(r.records.length>=1000) stopDigitRecorder('Reached 1,000 ticks; recording ended.'); else renderDigitRecorder();
+}
+function clearDigitRecorder(){
+  const r=digitRecorder; if(r.running) return toast('Stop recording before clearing ticks.');
+  if(r.records.length && !window.confirm('Clear recorded ticks from this tab? Export them first if you want to keep them.')) return;
+  r.records=[]; r.symbol=''; r.status='Recording cleared.'; renderDigitRecorder();
+}
+function exportDigitRecorder(){
+  const r=digitRecorder; if(r.running) return toast('Stop recording before exporting.');
+  if(!r.records.length) return toast('No recorded ticks to export.');
+  const rows=[['sequence','symbol','browser_receipt_time_utc','broker_epoch_seconds_if_provided','parsed_quote','verified_pip_size','digit','recording_end_reason'],...r.records.map((t,i)=>[i+1,r.symbol,new Date(t.receivedAt).toISOString(),t.epoch??'',t.quote,t.precision,t.digit,r.status])];
+  let url;
+  try{const csv=rows.map(row=>row.map(csvCell).join(',')).join('\r\n'), a=document.createElement('a'); url=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'})); a.href=url; a.download='derivbot-observed-ticks.csv'; a.click(); setTimeout(()=>URL.revokeObjectURL(url),1000); toast('Observed ticks exported.');}
+  catch(e){if(url) URL.revokeObjectURL(url); toast('Could not export recorded ticks in this browser.');}
+}
+
 function digitTransitionCounts(digits){
   const counts=Array.from({length:10},()=>Array(10).fill(0));
   for(let i=1;i<digits.length;i++) counts[digits[i-1]][digits[i]]++;

@@ -716,3 +716,42 @@ for(const kind of ['new','legacy']){
  assert.match(h.el('pairStatus').textContent,/interrupted/);
  ws.message({req_id:req[0].req_id,proposal:{id:'late',ask_price:1,payout:3}});assert.equal(h.el('pairResult').textContent,'');assert.equal(ws.sent.some(x=>x.buy),false);
 }
+// Recorder is opt-in, scoped to accepted ticks and never emits a proposal or buy.
+{
+ const {h,ws}=pairHarness();h.run("S.ticks.R_75=[]; S.candles.R_75=[]; S.tickCounts.R_75=0; S.tickTimes.R_75=Date.now(); startDigitRecorder()");
+ assert.equal(h.run('digitRecorder.running'),true);
+ h.run("Date.now=()=>100001; receiveDerivTick({symbol:'R_75',quote:100.12,pip_size:2,epoch:20},S.ws); receiveDerivTick({symbol:'R_75',quote:100.19,pip_size:2,epoch:19},S.ws)");
+ assert.equal(h.run('digitRecorder.records.length'),1,'older broker epoch is rejected before recording');
+ assert.equal(h.run('digitRecorder.records[0].digit'),2);assert.equal(h.run('digitRecorder.records[0].receivedAt'),100001);assert.equal(h.run('digitRecorder.records[0].epoch'),20);
+ h.run("Date.now=()=>100002; receiveDerivTick({symbol:'R_75',quote:100.13,pip_size:2},S.ws); stopDigitRecorder('Stopped by user.')");
+ assert.equal(h.run('digitRecorder.records.length'),2);assert.equal(h.run('digitRecorder.records[1].epoch'),null);
+ assert.equal(ws.sent.some(x=>x.buy || x.proposal),false);
+ let csv='',clicked=false;h.ctx.Blob=class{constructor(parts){csv=parts.join('')}};h.ctx.URL={createObjectURL(){return 'blob:local'},revokeObjectURL(){}};h.ctx.document.createElement=()=>({click(){clicked=true}});
+ h.run('exportDigitRecorder()');assert.equal(clicked,true);assert.match(csv,/"broker_epoch_seconds_if_provided"/);assert.match(csv,/"100.12"/);assert.doesNotMatch(csv,/VRTC1/);assert.equal(ws.sent.some(x=>x.buy || x.proposal),false);
+ h.run('startDigitRecorder()');assert.equal(h.run('digitRecorder.running'),false,'do not overwrite unexported data');
+ h.run('clearDigitRecorder()');assert.equal(h.run('digitRecorder.records.length'),0);
+}
+{
+ const {h,ws}=pairHarness();h.run("S.ticks.R_75=[]; S.candles.R_75=[]; startDigitRecorder(); Date.now=()=>100001; receiveDerivTick({symbol:'R_75',quote:100.01,pip_size:2,epoch:1},S.ws); Date.now=()=>110002; receiveDerivTick({symbol:'R_75',quote:100.02,pip_size:2,epoch:2},S.ws)");
+ assert.equal(h.run('digitRecorder.running'),false);assert.equal(h.run('digitRecorder.records.length'),1,'first tick after gap is not joined to the recording');assert.match(h.el('digitRecorderStatus').textContent,/interrupted/);
+}
+{
+ const {h,ws}=pairHarness();h.run("S.ticks.R_75=[]; S.candles.R_75=[]; startDigitRecorder(); receiveDerivTick({symbol:'R_75',quote:100.01,pip_size:2,epoch:1},S.ws); receiveDerivTick({symbol:'R_75',quote:100.012,pip_size:3,epoch:2},S.ws)");
+ assert.equal(h.run('digitRecorder.running'),false);assert.equal(h.run('digitRecorder.records.length'),1);assert.match(h.el('digitRecorderStatus').textContent,/precision changed/);
+}
+{
+ const {h,ws}=pairHarness();h.run("startDigitRecorder(); Date.now=()=>110001; refreshDigitRecorder()");assert.equal(h.run('digitRecorder.running'),false);assert.match(h.el('digitRecorderStatus').textContent,/freshness/);
+}
+{
+ const {h,ws}=pairHarness();h.run("S.ticks.R_75=[]; S.candles.R_75=[]; startDigitRecorder(); digitRecorder.records=Array.from({length:999},()=>({})); receiveDerivTick({symbol:'R_75',quote:100.01,pip_size:2,epoch:1},S.ws)");
+ assert.equal(h.run('digitRecorder.running'),false);assert.equal(h.run('digitRecorder.records.length'),1000);assert.match(h.el('digitRecorderStatus').textContent,/1,000/);
+}
+{
+ const {h,ws}=pairHarness();h.run("S.ticks.R_75=[]; S.candles.R_75=[]; startDigitRecorder(); receiveDerivTick({symbol:'R_75',quote:100.01,pip_size:2,epoch:1},S.ws)");ws.close();
+ assert.equal(h.run('digitRecorder.running'),false);assert.equal(h.run('digitRecorder.records.length'),1);assert.match(h.el('digitRecorderStatus').textContent,/Feed changed or disconnected/);
+}
+{
+ const {h,ws}=pairHarness();h.run("S.ticks.R_75=[]; S.candles.R_75=[]; startDigitRecorder(); receiveDerivTick({symbol:'R_75',quote:100.01,pip_size:2,epoch:1},S.ws); Date.now=()=>99999; receiveDerivTick({symbol:'R_75',quote:100.02,pip_size:2,epoch:2},S.ws)");
+ assert.equal(h.run('digitRecorder.running'),false);assert.equal(h.run('digitRecorder.records.length'),1);assert.match(h.el('digitRecorderStatus').textContent,/clock changed/);
+ h.ctx.window.confirm=()=>false;h.run('clearDigitRecorder()');assert.equal(h.run('digitRecorder.records.length'),1,'declining clear preserves data');
+}
