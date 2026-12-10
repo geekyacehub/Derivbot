@@ -54,7 +54,7 @@ const savedAccountState=readAccountState();
 const S = {
   connected:false, ws:null, token:'', appId:'1089', balance:10000, currency:'USD', isDemo:true, accountName:'Demo',
   selected:'R_75', tf:60, chartType:'candles',
-  ticks:{}, tickCounts:{}, tickTimes:{}, tickEpochs:{}, precisionKnown:{}, activeMarkets:null, marketRequest:null, tickRequests:{}, candles:{}, history:{}, feed:'simulation', feedGeneration:0, simulationState:null, // per symbol arrays
+  ticks:{}, tickCounts:{}, tickTimes:{}, tickEpochs:{}, precisionKnown:{}, activeMarkets:null, marketRequest:null, tickRequests:{}, tickSubscriptions:new Map(), tickCorrelationWarned:false, candles:{}, history:{}, feed:'simulation', feedGeneration:0, simulationState:null, // per symbol arrays
   openContracts:[], journal: readJournal(),
   bots: readLocalJSON('dbx_bots',null),
   builderBlocks:[], followers:[],
@@ -141,7 +141,7 @@ function activateLiveFeed(ws){
   }
   updateFeedUI();
   if(REAL_DATA_ONLY){
-    S.activeMarkets=null; S.tickRequests={}; S.marketRequest=++S.orderSeq;
+    S.activeMarkets=null; S.tickRequests={}; S.tickSubscriptions=new Map(); S.tickCorrelationWarned=false; S.marketRequest=++S.orderSeq;
     try{ ws.send(JSON.stringify({active_symbols:'brief',req_id:S.marketRequest})); }
     catch(e){ S.marketRequest=null; logConn('Could not request available markets; account orders are blocked until discovery succeeds.'); }
   }else SYMBOLS.forEach(s=>{ try{ws.send(JSON.stringify({ticks:s.sym,subscribe:1}));}catch(e){ logConn(`Unable to subscribe to ${s.sym}.`); } });
@@ -155,7 +155,7 @@ function restoreSimulationFeed(){
   SYMBOLS.splice(BASE_SYMBOL_COUNT);
   SYMBOLS.forEach((s,i)=>{s.pip=saved.precisions[i];});
   if(!SYMBOLS.some(s=>s.sym===S.selected)) S.selected=SYMBOLS[0].sym;
-  S.simulationState=null; S.feed='simulation'; S.feedGeneration++; S.activeMarkets=null; S.marketRequest=null; S.tickRequests={};
+  S.simulationState=null; S.feed='simulation'; S.feedGeneration++; S.activeMarkets=null; S.marketRequest=null; S.tickRequests={}; S.tickSubscriptions=new Map(); S.tickCorrelationWarned=false;
   if(REAL_DATA_ONLY) renderMarketSelectors();
   updateFeedUI();
 }
@@ -215,7 +215,7 @@ function handleMarketDiscovery(d,ws){
   }
   const symbol=S.tickRequests[d.req_id];
   if(symbol && d.error){
-    delete S.tickRequests[d.req_id]; S.activeMarkets=S.activeMarkets.filter(s=>s!==symbol);
+    delete S.tickRequests[d.req_id]; S.tickSubscriptions.delete(symbol); S.activeMarkets=S.activeMarkets.filter(s=>s!==symbol);
     if(digitRecorder.running && digitRecorder.symbol===symbol) stopDigitRecorder('Market subscription failed; recording ended.');
     if(S.monitor.running && S.monitor.symbol===symbol) stopQuoteMonitor('Market subscription failed; observation incomplete.');
     if(S.manualOrder && ['proposal','confirm','balance','locking'].includes(S.manualOrder.phase) && S.manualOrder.symbol===symbol) failManualOrder('Market subscription failed; no purchase sent.');
@@ -226,6 +226,27 @@ function handleMarketDiscovery(d,ws){
     return true;
   }
   return false;
+}
+// Bind tick responses to a request sent on this socket; never use a conflicting
+// request, symbol, echo or subscription ID as a market observation.
+function handleTickMessage(d,ws){
+  if(ws!==S.ws || !d.tick) return;
+  if(!REAL_DATA_ONLY){receiveDerivTick(d.tick,ws); return;}
+  const sym=d.tick.symbol, reqProvided=d.req_id!==undefined && d.req_id!==null;
+  const requested=typeof sym==='string' && Object.values(S.tickRequests).includes(sym);
+  const reqMatches=reqProvided && Number.isSafeInteger(d.req_id) && S.tickRequests[d.req_id]===sym;
+  const echoValid=!d.echo_req || d.echo_req.ticks===undefined || d.echo_req.ticks===sym;
+  const subPresent=d.subscription!==undefined && d.subscription!==null;
+  const sub=subPresent && d.subscription && typeof d.subscription.id==='string' && d.subscription.id.length>0 && d.subscription.id.length<=256?d.subscription.id:null;
+  const existing=S.tickSubscriptions.get(sym);
+  const subConflict=sub && (existing && existing!==sub || [...S.tickSubscriptions].some(([other,id])=>other!==sym && id===sub));
+  const knownSubscription=sub && existing===sub;
+  if(!requested || !echoValid || (reqProvided && !reqMatches) || (subPresent && !sub) || subConflict || (!reqMatches && !knownSubscription)){
+    if(!S.tickCorrelationWarned){S.tickCorrelationWarned=true; logConn('Ignored an uncorrelated tick response. If market data does not arrive, reconnect and check Deriv.');}
+    return;
+  }
+  if(sub && !existing) S.tickSubscriptions.set(sym,sub);
+  receiveDerivTick(d.tick,ws);
 }
 function updateFeedUI(){
   stopDigitRecorder('Feed changed or disconnected; recording ended.');
@@ -506,7 +527,7 @@ function openNewDerivWS(wsUrl, acc){
     const previewHandled=handleManualQuotePreviewMessage(d,ws);
     const recoveryHandled=handleRecoveryMessage(d,ws);
     const balanceHandled=handleBalanceMessage(d,ws);
-    if(d.tick) receiveDerivTick(d.tick,ws);
+    if(d.tick) handleTickMessage(d,ws);
     handleManualOrderMessage(d, ws);
     if(!recoveryHandled) handleAccountContractMessage(d,ws);
     // Account settlement is not yet reconciled into simulator statistics.
@@ -543,7 +564,7 @@ function tryConnect(token){
     const previewHandled=handleManualQuotePreviewMessage(d,ws);
     const recoveryHandled=handleRecoveryMessage(d,ws);
     const balanceHandled=handleBalanceMessage(d,ws);
-    if(d.tick) receiveDerivTick(d.tick,ws);
+    if(d.tick) handleTickMessage(d,ws);
     if(d.active_symbols){ logConn(`Received ${d.active_symbols.length} active symbols from Deriv.`); }
     if(d.authorize && d.req_id===3 && !authorized){ if(!reconnectAccountMatches(d.authorize.loginid,d.authorize.currency,isVerifiedDemoAccount(d.authorize))){logConn('Reconnect account changed; reconnect manually.'); cancelReconnect(); _epIdx=DERIV_ENDPOINTS.length-1; ws.close(); return;} clearTimeout(_connTimer); reconnectSucceeded(); authorized=true; activateLiveFeed(ws); setConnecting(false); S.connected=true; S.balance=parseAccountBalance(d.authorize.balance); S.balanceReceivedAt=Number.isFinite(S.balance)?Date.now():null; S.currency=validAccountCurrency(d.authorize.currency)?d.authorize.currency:''; clearBalanceRequest(); S.isDemo=isVerifiedDemoAccount(d.authorize); S.accountId=String(d.authorize.loginid||''); S.accountName=S.accountId||'Deriv'; updateConnUI(); resumeAccountTracking(ws); saveTabConnection(); try{ws.send(JSON.stringify({balance:1,subscribe:1}));}catch(e){} logConn(`✅ Authorized! Balance: ${S.currency} ${fmtAccountAmount(S.balance)} (${S.isDemo?'Demo':'Real'} account)`); toast('Connected to Deriv — balance '+fmtAccountAmount(S.balance)); fetchPortfolio(); }
     if(d.error && !marketHandled && !portfolioHandled && !statementHandled && !monitorHandled && !pairHandled && !previewHandled && !recoveryHandled && !balanceHandled){ logConn('⚠️ Deriv error: '+d.error.message); toast('Deriv: '+d.error.message); if(d.req_id===3 && !authorized){ cancelReconnect(); _epIdx=DERIV_ENDPOINTS.length-1; ws.close(); return; } }
