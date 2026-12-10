@@ -145,6 +145,19 @@ for(const kind of ['new','legacy']){
  assert.notEqual(h.el('indicatorTable').innerHTML,previous,'indicator table refreshes while Market Monitor is active');
 
 }
+// Empty denominators do not become fake zero-percent frequencies.
+{
+ const h=harness();h.run(`Date.now=()=>100000; S.connected=true; S.feed='deriv'; S.activeMarkets=['R_75']; S.selected='R_75'; S.precisionKnown.R_75=2; S.tickTimes.R_75=Date.now(); S.ticks.R_75=Array(50).fill(100); drawBars=()=>{}; setupCanvas=()=>({ctx:{clearRect(){},beginPath(){},arc(){},fill(){},fillText(){}},w:400,h:200}); renderDigits()`);
+ assert.match(h.el('parityPanel').innerHTML,/Rise \(non-flat moves\)<\/span><b class="up">—/);
+ assert.match(h.el('parityPanel').innerHTML,/Fall \(non-flat moves\)<\/span><b class="down">—/);
+ assert.match(h.el('transitionMatrix').innerHTML,/<th>0 \(49\)<\/th>/);assert.match(h.el('transitionMatrix').innerHTML,/<th>1 \(0\)<\/th><td style="background:transparent">—<\/td>/);
+ h.run(`var pred={digit:0,sym:'R_75',time:'12:00',source:'deriv',transitions:0,dist:Array(10).fill(10),resolved:null}; renderAI(pred)`);
+ assert.match(h.el('aiFeatures').innerHTML,/Rise \/ Fall \(non-flat\)<\/span><b>—/);
+ h.run(`S.ticks.R_75=[...Array(51).fill(100),...Array.from({length:9},(_,i)=>100+(i+1)/100)]; renderSignals()`);
+ assert.match(h.el('signalCards').innerHTML,/9 non-flat moves · 50 unchanged excluded/);
+ assert.match(h.el('signalTable').innerHTML,/9 non-flat moves · 50 unchanged excluded/);
+ assert.match(h.el('dashSignals').innerHTML,/9 non-flat moves · 50 unchanged excluded/);
+}
 // Current Deriv API schema returns underlying_symbol rather than symbol.
 {
  const h=harness(); h.run("openNewDerivWS('wss://api.derivws.com/ws?otp=demo',{account_id:'VRTC1',account_type:'demo',currency:'USD',balance:1000})");
