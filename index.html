@@ -204,6 +204,7 @@
           </div>
           <div class="proposal-box" id="proposalBox">Connect to Deriv and request a quote for actual contract pricing.</div>
           <button class="btn btn-outline btn-sm" onclick="requestManualQuotePreview()">Preview quote without buying</button><p id="manualPreviewStatus" class="muted small" role="status">No read-only quote requested.</p><div id="manualPreviewResult" class="workspace-preflight" hidden></div>
+          <details><summary>Recent quote snapshots</summary><p class="muted small">Up to 10 past previews in this tab. Quotes were requested at different times, may already be invalid and cannot be bought. Net at payout is conditional, not profit earned or a forecast.</p><p id="manualQuoteHistoryStatus" class="muted small" role="status">No quote snapshots in this tab.</p><div id="manualQuoteHistoryRows" class="log-box workspace-pair-results"></div><button class="btn btn-ghost btn-sm" onclick="clearManualQuoteHistory()">Clear snapshots</button></details>
           <button class="btn btn-red btn-lg btn-block" id="buyBtn" onclick="buyContract()">CONNECT TO REQUEST QUOTE</button>
           <p class="muted small">Orders require a Deriv quote and confirmation. If the last balance is over 30 seconds old, the app refreshes it before buying. Quotes may expire; local limits are not account-wide.</p>
         </div>

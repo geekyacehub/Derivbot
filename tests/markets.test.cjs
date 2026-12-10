@@ -920,3 +920,18 @@ for(const kind of ['new','legacy']){
  const h=harness();h.run("Date.now=()=>100000; openNewDerivWS('wss://api.derivws.com/ws?otp=demo',{account_id:'CR1',account_type:'real',currency:'USD',balance:1000})");const ws=h.sockets[0];ws.open();const discovery=ws.sent.find(x=>x.active_symbols && x.req_id!==2);ws.message({req_id:discovery.req_id,active_symbols:[{symbol:'R_75'}]});
  h.run('requestManualQuotePreview()');const q=ws.sent.filter(x=>x.proposal).at(-1);assert.ok(q);ws.message({req_id:q.req_id,proposal:{id:'real-preview',ask_price:1,payout:1.63}});assert.match(h.el('manualPreviewResult').textContent,/1\.63/);assert.equal(ws.sent.some(x=>x.buy),false);assert.equal(h.run('S.manualOrder'),null);
 }
+// Quote snapshots are actual received previews, bounded, account-bound and never reusable.
+{
+ const h=harness();h.ctx.testClock=100000;h.run("Date.now=()=>globalThis.testClock; openNewDerivWS('wss://api.derivws.com/ws?otp=demo',{account_id:'VRTC1',account_type:'demo',currency:'USD',balance:1000})");const ws=h.sockets[0];ws.open();const discovery=ws.sent.find(x=>x.active_symbols && x.req_id!==2);ws.message({req_id:discovery.req_id,active_symbols:[{symbol:'R_75'}]});
+ for(let i=0;i<11;i++){
+  h.ctx.testClock=100000+i*1000;h.el('contractType').value=i%2?'DIGITOVER':'DIGITUNDER';h.el('barrier').value=String(i%10);h.run('updateProposal(); requestManualQuotePreview()');
+  const q=ws.sent.filter(x=>x.proposal).at(-1);ws.message({req_id:q.req_id,proposal:{id:'quote-'+i,ask_price:1,payout:1.5+i/100}});
+  if(i===10) ws.message({req_id:q.req_id,proposal:{id:'duplicate',ask_price:1,payout:2}});
+ }
+ assert.match(h.el('manualQuoteHistoryStatus').textContent,/10 past snapshot\(s\).*Not current or tradable/);assert.equal(h.ctx.localStorage.getItem('dbx_uncertain_order'),null);assert.equal(h.run('S.manualOrder'),null);
+ const lines=h.el('manualQuoteHistoryRows').textContent.split('\n');assert.equal(lines.length,10);assert.match(lines[0],/1970-01-01T00:01:50\.000Z/);assert.match(lines[0],/payout USD 1\.60/);assert.match(lines[0],/net at payout ≈ USD 0\.60/);assert.doesNotMatch(lines.join('\n'),/quote-10|duplicate|VRTC1/);assert.doesNotMatch(lines.join('\n'),/00:01:40\.000Z/);
+ h.el('stake').value='2';h.run('updateProposal()');assert.equal(h.el('manualQuoteHistoryRows').textContent.split('\n').length,10,'editing settings keeps past snapshots clearly labelled');
+ h.run('clearManualQuoteHistory()');assert.equal(h.el('manualQuoteHistoryRows').textContent,'');assert.match(h.el('manualQuoteHistoryStatus').textContent,/No quote snapshots/);
+ h.el('stake').value='1';h.run('requestManualQuotePreview()');const q=ws.sent.filter(x=>x.proposal).at(-1);ws.message({req_id:q.req_id,proposal:{id:'after-clear',ask_price:1,payout:1.63}});assert.match(h.el('manualQuoteHistoryRows').textContent,/1\.63/);
+ h.run("S.currency='EUR'; refreshManualQuotePreview()");assert.equal(h.el('manualQuoteHistoryRows').textContent,'');assert.equal(ws.sent.some(x=>x.buy),false);
+}
