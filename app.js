@@ -228,7 +228,7 @@ function handleMarketDiscovery(d,ws){
   return false;
 }
 // Aggregate categories only; no account IDs, request IDs, subscription IDs, URLs or token data.
-function newTickDiagnostics(){ return {correlated:0,unrequested:0,request:0,echo:0,subscription:0,missing:0,invalidQuote:0}; }
+function newTickDiagnostics(){ return {correlated:0,unrequested:0,request:0,echo:0,subscription:0,missing:0,invalidQuote:0,outOfOrder:0}; }
 function countTickDiagnostic(category){
   const counts=S.tickDiagnostics;
   if(counts && Object.hasOwn(counts,category)) counts[category]=Math.min(1000000,counts[category]+1);
@@ -238,7 +238,7 @@ function renderTickDiagnostics(){
   const c=S.tickDiagnostics;
   if(!S.connected || S.feed!=='deriv' || !c){out.textContent='Connect to Deriv to see tick diagnostics for this connection.'; return;}
   const n=value=>value>=1000000?'1,000,000+':String(value);
-  out.textContent=`This connection · correlated messages (before quote checks): ${n(c.correlated)}. Ignored: unrequested market ${n(c.unrequested)}, request mismatch ${n(c.request)}, echo mismatch ${n(c.echo)}, invalid or conflicting subscription ${n(c.subscription)}, missing correlation ${n(c.missing)}, invalid quote or precision ${n(c.invalidQuote)}. Counts reset on reconnect; they do not prove feed completeness. No account or subscription IDs are shown.`;
+  out.textContent=`This connection · correlated messages (before quote checks): ${n(c.correlated)}. Ignored: unrequested market ${n(c.unrequested)}, request mismatch ${n(c.request)}, echo mismatch ${n(c.echo)}, invalid or conflicting subscription ${n(c.subscription)}, missing correlation ${n(c.missing)}, invalid quote or precision ${n(c.invalidQuote)}, older broker timestamp ${n(c.outOfOrder)}. Counts reset on reconnect; they do not prove feed completeness. No account or subscription IDs are shown.`;
 }
 // Bind tick responses to a request sent on this socket; never use a conflicting
 // request, symbol, echo or subscription ID as a market observation.
@@ -319,20 +319,20 @@ function reliableDigitQuote(quote,precision){
   const scaled=quote*10**precision;
   return Number.isSafeInteger(Math.round(scaled)) && Number(quote.toFixed(precision))===quote;
 }
-function invalidateDigitFeed(sym){
-  countTickDiagnostic('invalidQuote');
-  if(digitRecorder.running && digitRecorder.symbol===sym) stopDigitRecorder('Tick precision or quote is invalid; recording ended.');
-  if(pairQuote?.symbol===sym) invalidatePairQuote('Tick precision or quote is invalid; request new quotes.');
-  if(S.monitor.running && S.monitor.symbol===sym) stopQuoteMonitor('Tick precision or quote is invalid; observation incomplete.');
-  if(S.auto.running && S.auto.mode==='account' && S.auto.symbol===sym){autoLog('Tick precision or quote is invalid; stopping bot. Check any open contract in Deriv.','warn'); stopAutoTrader();}
-  expireSymbolPredictions(sym,'Invalid tick precision or quote');
+function invalidateDigitFeed(sym,reason='Tick precision or quote is invalid',category='invalidQuote'){
+  countTickDiagnostic(category);
+  if(digitRecorder.running && digitRecorder.symbol===sym) stopDigitRecorder(`${reason}; recording ended.`);
+  if(pairQuote?.symbol===sym) invalidatePairQuote(`${reason}; request new quotes.`);
+  if(S.monitor.running && S.monitor.symbol===sym) stopQuoteMonitor(`${reason}; observation incomplete.`);
+  if(S.auto.running && S.auto.mode==='account' && S.auto.symbol===sym){autoLog(`${reason}; stopping bot. Check any open contract in Deriv.`,'warn'); stopAutoTrader();}
+  expireSymbolPredictions(sym,reason);
   S.ticks[sym]=[]; S.candles[sym]=[]; S.tickCounts[sym]=0;
   delete S.precisionKnown[sym]; delete S.tickTimes[sym]; delete S.tickEpochs[sym];
   if(sym===S.selected){
     ['heroDigit','heroEdge','heroParity','heroAI'].forEach(id=>{if($(id)) $(id).textContent='—';});
     updatePriceChip(); refreshFeedStatus();
   }
-  logConn('Ignored a tick with invalid precision or an unrepresentable quote; waiting for verified data.');
+  logConn(`${reason}; observation history reset. Waiting for verified data.`);
 }
 function receiveDerivTick(tick,ws){
   if(ws!==S.ws || S.feed!=='deriv' || !tick || !SYMBOLS.some(s=>s.sym===tick.symbol) || (REAL_DATA_ONLY && (!Array.isArray(S.activeMarkets) || !S.activeMarkets.includes(tick.symbol)))) return;
@@ -344,7 +344,7 @@ function receiveDerivTick(tick,ws){
   const precision=hasPrecision?tick.pip_size:S.precisionKnown[sym];
   if(!Number.isFinite(quote) || quote<=0 || (hasPrecision && !validPrecision) || (precision!==undefined && !reliableDigitQuote(quote,precision))){if(REAL_DATA_ONLY) invalidateDigitFeed(sym); return;}
   const epoch=typeof tick.epoch==='number' && Number.isFinite(tick.epoch)?tick.epoch:null;
-  if(epoch!==null && Number.isFinite(S.tickEpochs[sym]) && epoch<S.tickEpochs[sym]) return;
+  if(epoch!==null && Number.isFinite(S.tickEpochs[sym]) && epoch<S.tickEpochs[sym]){ if(REAL_DATA_ONLY) invalidateDigitFeed(sym,'Older broker timestamp received','outOfOrder'); return; }
   if(epoch!==null) S.tickEpochs[sym]=epoch;
   if(Number.isInteger(tick.pip_size) && tick.pip_size>=0 && tick.pip_size<=10){
     const previous=S.precisionKnown[sym];

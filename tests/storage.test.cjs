@@ -7,7 +7,7 @@ function setup(entries,unavailable=false){
   const store=new Map(Object.entries(entries));
   const storage={getItem(k){if(unavailable)throw Error('blocked');return store.has(k)?store.get(k):null},setItem(k,v){if(unavailable)throw Error('blocked');store.set(k,String(v))},removeItem(k){store.delete(k)}};
   const elements=new Map();
-  const get=id=>{if(!elements.has(id))elements.set(id,{textContent:'',innerHTML:'',style:{},classList:{add(){},remove(){}},appendChild(){}});return elements.get(id)};
+  const get=id=>{if(!elements.has(id))elements.set(id,{textContent:'',innerHTML:'',style:{},classList:{add(){},remove(){},toggle(){}},appendChild(){}});return elements.get(id)};
   const ctx=vm.createContext({console,localStorage:storage,document:{getElementById:get,createElement:()=>({}),addEventListener(){}},window:{confirm:()=>true},setTimeout(){},clearTimeout(){}});
   vm.runInContext(source,ctx);
   return {run:s=>vm.runInContext(s,ctx),store,get};
@@ -74,11 +74,13 @@ assert.equal(t.run('rectangles.length'),2);
 assert.equal(t.run('rectangles.every(r=>r.every(Number.isFinite))'),true);
 assert.equal(t.run("texts.some(t=>t[0]==='33.3%')"),true);
 assert.equal(t.run('points.every(p=>p.every(Number.isFinite))'),true);
-// Deriv ticks older than the latest recorded exchange timestamp are ignored.
+// Older exchange timestamps reset the interrupted observation window.
 t=setup({});
 t.run("onTick=()=>{}; var ws={readyState:1,send(){}}; S.ws=ws; S.connected=true; activateLiveFeed(ws); handleMarketDiscovery({req_id:S.marketRequest,active_symbols:[{underlying_symbol:'R_75'}]},ws); receiveDerivTick({symbol:'R_75',quote:100.01,pip_size:2,epoch:20},ws); receiveDerivTick({symbol:'R_75',quote:100.09,pip_size:2,epoch:19},ws)");
-assert.equal(t.run('S.tickCounts.R_75'),1);
-assert.equal(t.run('S.ticks.R_75[0]'),100.01);
+assert.equal(t.run('S.tickCounts.R_75'),0);
+assert.equal(t.run('S.ticks.R_75.length'),0);
+assert.equal(t.get('feedStatus').textContent,'DATA: WAITING FOR SELECTED MARKET');
+t.run("receiveDerivTick({symbol:'R_75',quote:100.02,pip_size:2,epoch:21},ws)");
 assert.equal(t.get('feedStatus').textContent,'DATA: DERIV LIVE');
 t.run("S.tickTimes.R_75=Date.now()-16000; refreshFeedStatus()");
 assert.equal(t.get('feedStatus').textContent,'DATA: NO RECENT SELECTED TICK');
