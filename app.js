@@ -227,6 +227,7 @@ function handleMarketDiscovery(d,ws){
   return false;
 }
 function updateFeedUI(){
+  invalidatePairQuote('Feed changed; request new quotes.');
   if($('feedStatus')) $('feedStatus').textContent=S.feed==='deriv'?'DATA: DERIV LIVE (awaiting subscribed ticks)':(REAL_DATA_ONLY?'DATA: DISCONNECTED':'DATA: SIMULATED');
   if($('priceChip')) $('priceChip').textContent='Waiting for price…';
   if(REAL_DATA_ONLY && S.feed!=='deriv' && $('sessionStats')) $('sessionStats').textContent='Connect to Deriv to see your account balance.';
@@ -249,6 +250,7 @@ function refreshFeedStatus(){
 }
 function refreshMarketFreshness(){
   refreshFeedStatus();
+  refreshPairQuote();
   refreshArmedDemoStatus();
   if(S.connected){ renderBalanceLabel(); renderSession(); }
   if(!REAL_DATA_ONLY || S.feed!=='deriv') return;
@@ -276,6 +278,7 @@ function receiveDerivTick(tick,ws){
   if(Number.isInteger(tick.pip_size) && tick.pip_size>=0 && tick.pip_size<=10){
     const previous=S.precisionKnown[sym];
     if(previous!==undefined && previous!==tick.pip_size){
+      if(pairQuote?.symbol===sym) invalidatePairQuote('Market precision changed; request new quotes.');
       expirePendingPredictions('Deriv precision changed');
       if(S.monitor.running && S.monitor.symbol===sym) stopQuoteMonitor('Market precision changed; observation incomplete.');
       if(S.auto.running && S.auto.mode==='account' && S.auto.symbol===sym){ autoLog('Deriv precision changed; stopping bot. Check any submitted or open contract in Deriv.','warn'); stopAutoTrader(); }
@@ -287,6 +290,7 @@ function receiveDerivTick(tick,ws){
   }
   const previousTick=S.tickTimes[sym], gap=Number.isFinite(previousTick)?Date.now()-previousTick:0;
   if(Number.isFinite(previousTick) && (gap>MARKET_FRESH_MS || gap<0)){
+    if(pairQuote?.symbol===sym) invalidatePairQuote('Tick feed interrupted; request new quotes.');
     expireSymbolPredictions(sym,'Tick feed interrupted');
     if(S.monitor.running && S.monitor.symbol===sym) stopQuoteMonitor('Tick feed interrupted; observation incomplete.');
     if(S.auto.running && S.auto.mode==='account' && S.auto.symbol===sym){autoLog('Market tick feed interrupted; stopping the demo bot. Check any open contract in Deriv.','warn'); stopAutoTrader();}
@@ -463,13 +467,14 @@ function openNewDerivWS(wsUrl, acc){
     const portfolioHandled=handlePortfolioMessage(d,ws);
     const statementHandled=handleStatementMessage(d,ws);
     const monitorHandled=handleQuoteMonitorMessage(d,ws);
+    const pairHandled=handlePairQuoteMessage(d,ws);
     const recoveryHandled=handleRecoveryMessage(d,ws);
     const balanceHandled=handleBalanceMessage(d,ws);
     if(d.tick) receiveDerivTick(d.tick,ws);
     handleManualOrderMessage(d, ws);
     if(!recoveryHandled) handleAccountContractMessage(d,ws);
     // Account settlement is not yet reconciled into simulator statistics.
-    if(d.error && !marketHandled && !portfolioHandled && !statementHandled && !monitorHandled && !recoveryHandled && !balanceHandled){ logConn('⚠️ Deriv error: '+d.error.message); toast('Deriv: '+d.error.message); }
+    if(d.error && !marketHandled && !portfolioHandled && !statementHandled && !monitorHandled && !pairHandled && !recoveryHandled && !balanceHandled){ logConn('⚠️ Deriv error: '+d.error.message); toast('Deriv: '+d.error.message); }
   };
   ws.onclose=(ev)=>{ if(S.ws!==ws) return; clearTimeout(_connTimer); rememberDisconnect(); if(S.auto.running && S.auto.mode==='account') stopAutoTrader(); stopQuoteMonitor('Connection closed; observation incomplete.'); failManualOrder('Connection closed; check your Deriv account before placing another order.'); logConn(`WebSocket closed (code ${ev.code}).`); S.connected=false; setConnecting(false); S.accountId=''; S.ws=null; clearBalanceRequest(); S.balanceReceivedAt=null; clearRecoveryRequests(); invalidatePortfolio(); restoreSimulationFeed(); updateConnUI(); renderAccountTracking(); scheduleReconnect(); };
   ws.onerror=()=>{ logConn('WebSocket error.'); };
@@ -498,12 +503,13 @@ function tryConnect(token){
     const portfolioHandled=handlePortfolioMessage(d,ws);
     const statementHandled=handleStatementMessage(d,ws);
     const monitorHandled=handleQuoteMonitorMessage(d,ws);
+    const pairHandled=handlePairQuoteMessage(d,ws);
     const recoveryHandled=handleRecoveryMessage(d,ws);
     const balanceHandled=handleBalanceMessage(d,ws);
     if(d.tick) receiveDerivTick(d.tick,ws);
     if(d.active_symbols){ logConn(`Received ${d.active_symbols.length} active symbols from Deriv.`); }
     if(d.authorize && d.req_id===3 && !authorized){ if(!reconnectAccountMatches(d.authorize.loginid,d.authorize.currency,isVerifiedDemoAccount(d.authorize))){logConn('Reconnect account changed; reconnect manually.'); cancelReconnect(); _epIdx=DERIV_ENDPOINTS.length-1; ws.close(); return;} clearTimeout(_connTimer); reconnectSucceeded(); authorized=true; activateLiveFeed(ws); setConnecting(false); S.connected=true; S.balance=parseAccountBalance(d.authorize.balance); S.balanceReceivedAt=Number.isFinite(S.balance)?Date.now():null; S.currency=validAccountCurrency(d.authorize.currency)?d.authorize.currency:''; clearBalanceRequest(); S.isDemo=isVerifiedDemoAccount(d.authorize); S.accountId=String(d.authorize.loginid||''); S.accountName=S.accountId||'Deriv'; updateConnUI(); resumeAccountTracking(ws); saveTabConnection(); try{ws.send(JSON.stringify({balance:1,subscribe:1}));}catch(e){} logConn(`✅ Authorized! Balance: ${S.currency} ${fmtAccountAmount(S.balance)} (${S.isDemo?'Demo':'Real'} account)`); toast('Connected to Deriv — balance '+fmtAccountAmount(S.balance)); fetchPortfolio(); }
-    if(d.error && !marketHandled && !portfolioHandled && !statementHandled && !monitorHandled && !recoveryHandled && !balanceHandled){ logConn('⚠️ Deriv error: '+d.error.message); toast('Deriv: '+d.error.message); if(d.req_id===3 && !authorized){ cancelReconnect(); _epIdx=DERIV_ENDPOINTS.length-1; ws.close(); return; } }
+    if(d.error && !marketHandled && !portfolioHandled && !statementHandled && !monitorHandled && !pairHandled && !recoveryHandled && !balanceHandled){ logConn('⚠️ Deriv error: '+d.error.message); toast('Deriv: '+d.error.message); if(d.req_id===3 && !authorized){ cancelReconnect(); _epIdx=DERIV_ENDPOINTS.length-1; ws.close(); return; } }
     handleManualOrderMessage(d, ws);
     if(!recoveryHandled) handleAccountContractMessage(d,ws);
     if(d.history){ /* journal sync */ }
@@ -2221,6 +2227,65 @@ function renderDigitWorkspace(){
   const winners=data.map(x=>x.winner);
   $('dwAgreement').textContent=winners.every(x=>x!==null) && winners.every(x=>x===winners[0])?`All three windows: digit ${winners[0]} (observed frequency only)`:'No agreement: windows incomplete, tied, or different.';
 }
+/* Read-only, request-correlated pair quotes. A quote cannot be bought from this tool. */
+let pairQuote=null;
+const pairQuoteRequests=new Set();
+function invalidatePairQuote(reason){
+  pairQuote=null;
+  if($('pairStatus')) $('pairStatus').textContent=reason;
+  if($('pairResult')) $('pairResult').textContent='';
+}
+function pairInputs(){
+  const over=Number($('pairOver')?.value), under=Number($('pairUnder')?.value), stake=Number($('pairStake')?.value), duration=Number($('pairDuration')?.value);
+  if(!Number.isInteger(over) || over<0 || over>9 || !Number.isInteger(under) || under<0 || under>9 || !Number.isFinite(stake) || stake<=0 || ![1,5,10,15].includes(duration) || $('pairOver')?.value==='' || $('pairUnder')?.value==='') return null;
+  return {over,under,stake,duration};
+}
+function pairQuoteValid(q){
+  const input=pairInputs(), age=Date.now()-q.startedAt;
+  return !!input && q.ws===S.ws && q.ws.readyState===1 && S.connected && S.feed==='deriv' && S.accountId===q.accountId && S.currency===q.currency && S.selected===q.symbol && marketHasRecentTick(q.symbol) && S.precisionKnown[q.symbol]===q.precision && !S.auto.running && !S.monitor.running && !S.manualOrder && !S.uncertainOrder && Number.isFinite(age) && age>=0 && age<=10000 && input.over===q.over && input.under===q.under && input.stake===q.stake && input.duration===q.duration;
+}
+function refreshPairQuote(){
+  if(pairQuote && !pairQuoteValid(pairQuote)) invalidatePairQuote('Quotes expired or context changed; request new quotes.');
+}
+function requestPairQuotes(){
+  invalidatePairQuote('');
+  const input=pairInputs(), ws=S.ws;
+  if(!input) return invalidatePairQuote('Enter two barriers from 0–9, a positive stake and a supported duration.');
+  if(!S.connected || !ws || ws.readyState!==1 || !S.accountId || !S.currency || !marketHasRecentTick(S.selected) || S.precisionKnown[S.selected]===undefined) return invalidatePairQuote('Connect an account and wait for a recent verified market tick.');
+  if(S.auto.running || S.monitor.running || S.manualOrder || S.uncertainOrder) return invalidatePairQuote('Stop the bot or monitor and resolve pending or uncertain orders first.');
+  const q=pairQuote={...input,ws,accountId:S.accountId,currency:S.currency,symbol:S.selected,precision:S.precisionKnown[S.selected],startedAt:Date.now(),reqs:{},quotes:{}};
+  try{
+    for(const [leg,type,barrier] of [['over','DIGITOVER',q.over],['under','DIGITUNDER',q.under]]){
+      const req=++S.orderSeq; q.reqs[req]=leg; pairQuoteRequests.add(req);
+      if(pairQuoteRequests.size>200) pairQuoteRequests.delete(pairQuoteRequests.values().next().value);
+      ws.send(JSON.stringify({proposal:1,amount:q.stake,basis:'stake',contract_type:type,currency:q.currency,duration:q.duration,duration_unit:'t',underlying_symbol:q.symbol,barrier:String(barrier),req_id:req}));
+    }
+  }catch(e){return invalidatePairQuote('Could not request both quotes; no order was placed.');}
+  $('pairStatus').textContent='Requesting two independent proposals; no order has been placed.';
+  setTimeout(()=>{if(pairQuote===q) invalidatePairQuote('Pair quotes timed out or expired; no order was placed.');},10000);
+}
+function handlePairQuoteMessage(d,ws){
+  if(!pairQuoteRequests.has(d.req_id)) return false;
+  const q=pairQuote, leg=q?.reqs[d.req_id];
+  if(!q || !leg || ws!==q.ws) return true;
+  if(!pairQuoteValid(q)){invalidatePairQuote('Quotes expired or context changed; request new quotes.'); return true;}
+  if(d.error){invalidatePairQuote('Deriv rejected a pair quote; no order was placed. Request another or check the contract settings.'); return true;}
+  if(!d.proposal) return true;
+  const p=d.proposal, validNumber=x=>(typeof x==='number' || (typeof x==='string' && x.trim()!=='')) && Number.isFinite(Number(x));
+  if(!p || typeof p.id!=='string' || !p.id || !validNumber(p.ask_price) || !validNumber(p.payout) || Number(p.ask_price)<=0 || Number(p.ask_price)>q.stake || Number(p.payout)<=0){invalidatePairQuote('Invalid pair quote; no order was placed.'); return true;}
+  q.quotes[leg]={ask:Number(p.ask_price),payout:Number(p.payout)}; delete q.reqs[d.req_id];
+  if(!q.quotes.over || !q.quotes.under) return true;
+  const cost=q.quotes.over.ask+q.quotes.under.ask;
+  if(!Number.isFinite(cost) || !Number.isFinite(q.quotes.over.payout+q.quotes.under.payout)){invalidatePairQuote('Invalid pair quote amounts; no order was placed.'); return true;}
+  const lines=Array.from({length:10},(_,digit)=>{
+    const payoff=(digit>q.over?q.quotes.over.payout:0)+(digit<q.under?q.quotes.under.payout:0);
+    return `Digit ${digit}: ${q.currency} ${fmtApproxAmount(payoff-cost)}`;
+  });
+  $('pairStatus').textContent=`Quotes received for ${q.symbol}, ${q.duration} ticks. No order placed. Browser quote window: up to 10 seconds from request.`;
+  $('pairResult').textContent=`Over ${q.over}: ask ${q.currency} ${fmtAccountAmount(q.quotes.over.ask)}, payout ${q.currency} ${fmtAccountAmount(q.quotes.over.payout)}. Under ${q.under}: ask ${q.currency} ${fmtAccountAmount(q.quotes.under.ask)}, payout ${q.currency} ${fmtAccountAmount(q.quotes.under.payout)}. Combined ask ${q.currency} ${fmtApproxAmount(cost)}.\nConditional net if both legs settled on the same digit (approximate; not actual results):\n${lines.join('\n')}`;
+  return true;
+}
+
 function builderFlowDiagnostics(blocks){
   const actions=blocks.filter(k=>BLOCKS[k]?.type==='act');
   const conditions=blocks.filter(k=>BLOCKS[k]?.type==='cond');
@@ -2314,6 +2379,7 @@ function showView(v){
   window.scrollTo({top:0,behavior:'smooth'});
 }
 function selectSymbol(sym){
+  if(sym!==S.selected) invalidatePairQuote('Market changed; request new quotes.');
   if(REAL_DATA_ONLY && S.feed==='deriv' && (!S.activeMarkets || !S.activeMarkets.includes(sym))) return toast('Market is unavailable.');
   S.selected=sym;
   if(REAL_DATA_ONLY && S.feed==='deriv'){ subscribeLiveSymbol(sym); refreshFeedStatus(); }
