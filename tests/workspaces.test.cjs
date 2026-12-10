@@ -33,3 +33,14 @@ assert.match(el('dwAgreement').textContent,/No agreement/);
 el('dwSize1').value='-200';el('dwSize2').value='999999';el('dwSize3').value='0';run('renderDigitWorkspace()');
 assert.match(el('dwWindows').innerHTML,/LAST 25 TICKS/);assert.match(el('dwFrequencySample').textContent,/100 of 100/);
 run('S.tickTimes.R_75=89999; renderDigitWorkspace()');assert.equal(el('dwFrequencySample').textContent,'Window 3 observations');assert.equal(el('dwMesh').innerHTML,'');
+// Read-only preflight shows carried settings and blockers without initiating requests.
+run("readDemoAutoStart=()=>null; S.connected=true; S.isDemo=true; S.feed='deriv'; S.activeMarkets=['R_75']; S.accountId='VRTC1'; S.currency='USD'; S.balance=100; S.balanceReceivedAt=Date.now(); S.risk={dailyLoss:20,maxStakePct:5,maxLossStreak:3,timer:0}; S.ws={readyState:1,send:x=>globalThis.sent.push(x)}; S.uncertainOrder=null; S.manualOrder=null; S.accountContracts=[]; S.ticks.R_75=Array(50).fill(100.01); S.precisionKnown.R_75=2; S.tickTimes.R_75=Date.now(); S.auto.running=false");
+for(const [id,value] of Object.entries({bwStrategy:'even_odd',bwStake:'1',autoMaxTrades:'15',autoTP:'1.5',autoSL:'1.5',autoConf:'70',autoMinProfit:'0.5',autoRecovery:'none'}))el(id).value=value;
+el('autoGuard').checked=true;run('renderBotWorkspace()');
+assert.match(el('bwPreflight').textContent,/max trades 15, take profit 1\.5, stop loss 1\.5/);
+assert.match(el('bwPreflight').textContent,/Quote search will be turned off/);
+assert.match(el('bwPreflight').textContent,/Basic checks passed/);assert.equal(sent.length,0);
+el('bwStake').value='10';run("S.balanceReceivedAt=Date.now()-31000; S.uncertainOrder={trackingDamaged:true}; renderBotWorkspace()");
+assert.match(el('bwPreflight').textContent,/Balance is stale/);assert.match(el('bwPreflight').textContent,/uncertain/);assert.match(el('bwPreflight').textContent,/Stake exceeds/);assert.equal(sent.length,0);
+el('bwStrategy').value='custom';el('bwStake').value='1';run("S.builderBlocks=['even','buy_even','martingale']; renderBotWorkspace()");
+assert.match(el('bwPreflight').textContent,/Recovery: martingale \(builder block\)/);
