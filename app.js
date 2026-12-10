@@ -1075,14 +1075,12 @@ function renderAccountTracking(){
 function acknowledgeUncertainOrder(){
   if(!S.uncertainOrder) return;
   if(S.manualOrder) return toast('Wait for the current order to finish before acknowledging.');
-  if(!window.confirm(S.uncertainOrder.trackingDamaged?'Local account tracking could not be read. Check account history and open contracts in Deriv. Clearing discards damaged local tracking; continue only after checking?':'Have you checked the correct Deriv account history and verified whether this order was placed? Only clear this warning after checking.')) return;
-  const expected=S.uncertainOrder;
+  const expected=S.uncertainOrder, expectedSnapshot=JSON.stringify(expected);
+  if(!window.confirm(expected.trackingDamaged?'Local account tracking could not be read. Check account history and open contracts in Deriv. Clearing discards damaged local tracking; continue only after checking?':'Have you checked the correct Deriv account history and verified whether this order was placed? Only clear this warning after checking.')) return;
   const clear=()=>{
-    if(S.manualOrder || S.uncertainOrder!==expected) return toast('Order state changed; verify in Deriv before acknowledging.');
-    if(hasBuyLock()){
-      const stored=readAccountState().order;
-      if(JSON.stringify(stored)!==JSON.stringify(expected)) return toast('Another tab changed the warning. Reconnect and verify in Deriv.');
-    }
+    if(S.manualOrder || S.uncertainOrder!==expected || JSON.stringify(S.uncertainOrder)!==expectedSnapshot) return toast('Order state changed; verify in Deriv before acknowledging.');
+    const stored=readAccountState().order;
+    if(JSON.stringify(stored)!==expectedSnapshot) return toast('Another tab changed the warning. Reconnect and verify in Deriv.');
     if(expected.trackingDamaged && !saveAccountData('dbx_account_contracts',[])) return toast('Could not reset damaged tracking; trading remains blocked.');
     if(!saveAccountData('dbx_uncertain_order',null)) return toast('Could not save the acknowledgement; trading remains blocked.');
     S.uncertainOrder=null; S.manualOrder=null; renderAccountTracking();
@@ -1226,11 +1224,11 @@ function hasBuyLock(){ return typeof navigator!=='undefined' && !!navigator.lock
 function releaseBuyLock(order){ if(order && order.releaseBuyLock){ const release=order.releaseBuyLock; order.releaseBuyLock=null; release(); } }
 function submitCoordinatedBuy(order,ws,quote,ask,quoteReceivedAt){
   if(S.manualOrder!==order || order.phase!=='locking') return;
-  if(hasBuyLock()){
-    const shared=readAccountState();
-    if(shared.order){ S.uncertainOrder=shared.order; S.accountContracts=shared.contracts; return failManualOrder('Another tab has an uncertain order or damaged tracking. Verify in Deriv; no purchase sent.'); }
-    S.accountContracts=shared.contracts;
-  }
+  // Even without Web Locks, re-read persisted safety state immediately before buying.
+  // This detects prior changes but does not make simultaneous writes atomic.
+  const shared=readAccountState();
+  if(shared.order){ S.uncertainOrder=shared.order; S.accountContracts=shared.contracts; return failManualOrder('Another tab has an uncertain order or damaged tracking. Verify in Deriv; no purchase sent.'); }
+  S.accountContracts=shared.contracts;
   if(!S.connected || S.ws!==ws || ws.readyState!==1 || order.accountId!==S.accountId || order.currency!==S.currency || S.uncertainOrder) return failManualOrder('Connection or account changed; no purchase sent.');
   if(REAL_DATA_ONLY && (!Array.isArray(S.activeMarkets) || !S.activeMarkets.includes(order.symbol))) return failManualOrder('Market is no longer available; no purchase sent.');
   if(REAL_DATA_ONLY && !balanceIsRecent()) return failManualOrder('Balance is stale; no purchase sent. Refresh it and request a new quote.');

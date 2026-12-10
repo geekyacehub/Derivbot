@@ -117,5 +117,30 @@ function harness(shared,lockManager){
   a.run('Date.now=()=>131000');manager.grant();await new Promise(setImmediate);
   assert.equal(a.sent.some(x=>x.buy),false,'balance that becomes stale while waiting for a lock cannot authorize a buy');
  }
+ {
+  // Without Web Locks, a marker written after this tab loaded must still block a later buy.
+  const shared=new Map(),a=harness(shared,undefined);
+  const marker={accountId:'VRTC1',symbol:'R_75',type:'DIGITEVEN',currency:'USD',stake:1,createdAt:1234};
+  a.ctx.window.confirm=()=>{shared.set('dbx_uncertain_order',JSON.stringify(marker));return true};a.quote('fallback-stale');
+  assert.equal(a.sent.some(x=>x.buy),false);assert.equal(a.run('S.uncertainOrder.accountId'),'VRTC1');assert.deepEqual(JSON.parse(shared.get('dbx_uncertain_order')),marker);
+ }
+ {
+  const shared=new Map(),a=harness(shared,undefined);a.ctx.window.confirm=()=>{shared.set('dbx_account_contracts','{bad');return true};a.quote('fallback-damaged');
+  assert.equal(a.sent.some(x=>x.buy),false);assert.equal(a.run('S.uncertainOrder.trackingDamaged'),true);
+ }
+ {
+  const shared=new Map(),a=harness(shared,undefined);
+  shared.set('dbx_account_contracts',JSON.stringify([{id:'555',accountId:'VRTC1',symbol:'R_75',type:'DIGITEVEN',currency:'USD',stake:1,status:'OPEN',createdAt:1234}]));
+  a.run("S.auto={running:true,mode:'account',accountId:'VRTC1',sessionId:'session',startedAt:Date.now(),trades:0,maxTrades:3,pnl:0,tp:10,sl:10,lossStreak:0,startBalance:1000,log:[]}; S.precisionKnown.R_75=2; S.tickTimes.R_75=Date.now(); S.manualOrder={kind:'auto',phase:'proposal',symbol:'R_75',accountId:'VRTC1',currency:'USD',type:'DIGITEVEN',stake:1,barrier:0,dur:5,botSessionId:'session',createdAt:Date.now()}; coordinateAccountBuy(S.manualOrder,socket,{id:'bot'},1,Date.now())");
+  assert.equal(a.sent.some(x=>x.buy),false,'open local contract blocks demo bot even without locks');assert.equal(a.run('S.auto.running'),false);
+ }
+ {
+  const shared=new Map(),a=harness(shared,undefined),first={accountId:'VRTC1',symbol:'R_75',type:'DIGITEVEN',currency:'USD',stake:1,createdAt:1},second={...first,createdAt:2};
+  shared.set('dbx_uncertain_order',JSON.stringify(first));a.ctx.first=first;a.ctx.second=second;a.run('S.uncertainOrder=first');
+  a.ctx.window.confirm=()=>{shared.set('dbx_uncertain_order',JSON.stringify(second));return true};a.run('acknowledgeUncertainOrder()');
+  assert.deepEqual(JSON.parse(shared.get('dbx_uncertain_order')),second);assert.ok(a.run('S.uncertainOrder'));
+  a.ctx.window.confirm=()=>{a.run('S.uncertainOrder=second');return true};a.run('acknowledgeUncertainOrder()');assert.deepEqual(JSON.parse(shared.get('dbx_uncertain_order')),second);
+  a.run('S.uncertainOrder=second');a.ctx.window.confirm=()=>{a.run('S.uncertainOrder.createdAt=3');shared.set('dbx_uncertain_order',JSON.stringify(second));return true};a.run('acknowledgeUncertainOrder()');assert.equal(JSON.parse(shared.get('dbx_uncertain_order')).createdAt,3,'mutating a warning during confirmation must not acknowledge it');
+ }
  console.log('Same-origin cross-tab order coordination checks passed');
 })().catch(err=>{console.error(err);process.exitCode=1});
