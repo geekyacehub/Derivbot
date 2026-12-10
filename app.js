@@ -2428,7 +2428,7 @@ function aiPredict(manual){
   const sym=S.selected, ticks=S.ticks[sym]||[], currentTick=S.tickCounts[sym]||0;
   if(REAL_DATA_ONLY && (S.feed!=='deriv' || S.precisionKnown[sym]===undefined || !marketHasRecentTick(sym))){ if(manual) toast('Waiting for a recent Deriv tick with verified precision.'); return null; }
   if(!Array.isArray(S.aiLog)) S.aiLog=[];
-  const existing=S.aiLog.find(p=>p && p.modelVersion===AI_MODEL_VERSION && p.feedGeneration===S.feedGeneration && p.sym===sym && p.createdTick===currentTick && p.resolved==null && !p.expired);
+  const existing=S.aiLog.find(p=>p && p.modelVersion===AI_MODEL_VERSION && p.source===S.feed && p.feedGeneration===S.feedGeneration && p.sym===sym && p.createdTick===currentTick && p.resolved==null && !p.expired);
   if(existing){ if(manual){renderAI(existing); toast('Prediction already recorded for this tick.');} return existing; }
   const model=predictDistribution(sym,ticks);
   if(!model){ if(manual) toast('At least 20 ticks are required for a prediction.'); return null; }
@@ -2444,7 +2444,7 @@ function resolveAI(sym,quote){
   let changed=false;
   const count=S.tickCounts[sym]||0;
   S.aiLog.forEach(p=>{
-    if(!p || p.resolved!=null || p.expired || p.modelVersion!==AI_MODEL_VERSION || p.feedGeneration!==S.feedGeneration || p.sym!==sym || !Number.isInteger(p.createdTick)) return;
+    if(!p || p.resolved!=null || p.expired || p.modelVersion!==AI_MODEL_VERSION || p.source!==S.feed || p.feedGeneration!==S.feedGeneration || p.sym!==sym || !Number.isInteger(p.createdTick)) return;
     if(count===p.createdTick+1){ p.actual=lastDigit(quote,sym); p.resolved=p.actual===p.digit; changed=true; }
     else if(count>p.createdTick+1){ p.expired='Next tick missed'; changed=true; }
   });
@@ -2454,7 +2454,7 @@ function aiCalibration(log,sym,source){
   const valid=(Array.isArray(log)?log:[]).filter(p=>{
     if(!p || p.modelVersion!==AI_MODEL_VERSION || p.sym!==sym || p.source!==source || (p.resolved!==true && p.resolved!==false) || !Number.isInteger(p.actual) || p.actual<0 || p.actual>9 || !Number.isInteger(p.digit) || p.digit<0 || p.digit>9 || p.resolved!==(p.actual===p.digit) || !Array.isArray(p.dist) || p.dist.length!==10) return false;
     if(!p.dist.every(v=>typeof v==='number' && Number.isFinite(v) && v>=0 && v<=100)) return false;
-    return Math.abs(p.dist.reduce((a,b)=>a+b,0)-100)<0.01;
+    return Math.abs(p.dist.reduce((a,b)=>a+b,0)-100)<0.01 && p.dist[p.digit]===Math.max(...p.dist);
   });
   if(!valid.length) return {count:0,hits:0,hitRate:null,avgScore:null,brier:null,brierSkill:null};
   const hits=valid.filter(p=>p.resolved).length;
@@ -2466,7 +2466,7 @@ function renderAI(pred){
   if(!Array.isArray(S.aiLog)) S.aiLog=[];
   pred=pred||S.aiLog.find(p=>p && p.modelVersion===AI_MODEL_VERSION && p.sym===S.selected && p.source===S.feed && p.feedGeneration===S.feedGeneration && p.createdTick===(S.tickCounts[S.selected]||0) && p.resolved==null && !p.expired);
   const metrics=aiCalibration(S.aiLog,S.selected,S.feed);
-  if($('aiCalibration')) $('aiCalibration').innerHTML=`<div class="big-stat"><span>Resolved predictions</span><b>${metrics.count}</b></div><div class="big-stat"><span>Hit rate</span><b>${metrics.count?metrics.hitRate.toFixed(1)+'%':'—'}</b></div><div class="big-stat"><span>Average top score</span><b>${metrics.count?metrics.avgScore.toFixed(1)+'%':'—'}</b></div><div class="big-stat"><span>Multiclass Brier score</span><b>${metrics.count?metrics.brier.toFixed(3):'—'}</b></div><div class="big-stat"><span>Skill vs uniform</span><b>${metrics.count?(metrics.brierSkill*100).toFixed(1)+'%':'—'}</b></div><p class="muted small">${S.feed==='deriv'?'Deriv':'Simulated'} ticks for ${htmlEscape(S.selected)} only; latest 200 log entries. Lower Brier is better; uniform scores 0.900. Positive skill means lower Brier than uniform on these logged outcomes, not proof of future performance. Previous model versions are excluded; small samples are unreliable.</p>`;
+  if($('aiCalibration')) $('aiCalibration').innerHTML=`<div class="big-stat"><span>Resolved predictions</span><b>${metrics.count}</b></div><div class="big-stat"><span>Hit rate</span><b>${metrics.count?metrics.hitRate.toFixed(1)+'%':'—'}</b></div><div class="big-stat"><span>Average top score</span><b>${metrics.count?metrics.avgScore.toFixed(1)+'%':'—'}</b></div><div class="big-stat"><span>Multiclass Brier score</span><b>${metrics.count?metrics.brier.toFixed(3):'—'}</b></div><div class="big-stat"><span>Skill vs uniform</span><b>${metrics.count?(metrics.brierSkill*100).toFixed(1)+'%':'—'}</b></div><p class="muted small">${S.feed==='deriv'?'Deriv':'Simulated'} ticks for ${htmlEscape(S.selected)} only; up to 200 log entries across all markets. Predictions are logged only when this tab evaluates the selected market; accepted ticks may be incomplete. Results are not trades or settlement. Lower Brier is better; uniform scores 0.900. Positive skill means lower Brier than uniform on these logged outcomes, not proof of future performance. Previous model versions are excluded; small samples are unreliable.</p>`;
   const validPred=(!REAL_DATA_ONLY || marketHasRecentTick(S.selected)) && pred && pred.resolved==null && !pred.expired && Number.isInteger(pred.digit) && pred.digit>=0 && pred.digit<=9 && Array.isArray(pred.dist) && pred.dist.length===10 && pred.dist.every(v=>Number.isFinite(v) && v>=0 && v<=100);
   if(validPred){
     const score=Math.max(...pred.dist);
