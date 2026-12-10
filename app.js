@@ -1009,7 +1009,16 @@ function updateProposal(){
   $('proposalBox').innerHTML=`<b>${htmlEscape(type)}</b> on <b>${htmlEscape(S.selected)}</b><br>Barrier: ${barrier} · Stake: $${fmtAccountAmount(stake)} · Duration: ${dur} ticks<br>Illustrative simulation only — not a Deriv quote: <b class="up">$${fmt(stake+profit)}</b> payout · Est. profit: <b class="up">$${fmt(profit)}</b>`;
   return {type,barrier,stake,dur,profit};
 }
-function renderProposal(p,order){ $('proposalBox').textContent=`Deriv quote for ${order.type} on ${order.symbol} · Barrier: ${order.barrier} · Duration: ${order.dur} ticks · Ask: ${order.currency} ${fmtAccountAmount(p.ask_price)} · Payout: ${order.currency} ${fmtAccountAmount(p.payout)} · Quote ID: ${p.id}. A quote may expire; request another to trade.`; }
+// Conditional quote arithmetic assumes full loss or the quoted payout, not a forecast.
+function quoteEconomics(ask,payout,currency){
+  if(!Number.isFinite(ask) || ask<=0 || !Number.isFinite(payout) || payout<=0) return 'Quote arithmetic unavailable.';
+  const rate=ask/payout*100;
+  const threshold=!Number.isFinite(rate)?'unavailable':rate<0.005?'<0.01%':rate>100 && rate<100.005?'>100%':`${rate.toFixed(2)}%`;
+  return `Net at quoted payout: approximately ${currency} ${fmtApproxAmount(payout-ask)}; full loss: ${currency} ${fmtAccountAmount(ask)}; break-even win rate (approx.): ${threshold}. Assumes full loss or quoted payout; excludes refunds, early sale and adjustments. Not a forecast.`;
+}
+function renderProposal(p,order){
+  $('proposalBox').textContent=`Deriv quote for ${order.type} on ${order.symbol} · Barrier: ${order.barrier} · Duration: ${order.dur} ticks · Ask: ${order.currency} ${fmtAccountAmount(p.ask_price)} · Payout: ${order.currency} ${fmtAccountAmount(p.payout)} · Quote ID: ${p.id}. ${quoteEconomics(Number(p.ask_price),Number(p.payout),order.currency)} Quote may expire; request another to trade.`;
+}
 function buyContract(){
   if(S.monitor.running) return toast('Stop the read-only monitor before placing an order.');
   const p=updateProposal();
@@ -1320,7 +1329,7 @@ function handleManualOrderMessage(d, ws){
     }else{
       // A duplicate response must not open another confirmation or submit another buy.
       order.phase='confirm'; order.confirmedDemoMode=S.isDemo;
-      const confirmed=window.confirm(`ACCOUNT TRADE (${S.isDemo?'DEMO':'REAL'})\n${order.type} on ${order.symbol}\nBarrier: ${order.barrier}; duration: ${order.dur} ticks\nCost: ${S.currency} ${fmtAccountAmount(ask)}; payout: ${S.currency} ${fmtAccountAmount(payout)}\nYou may lose the full stake.${hasBuyLock()?'':'\nCross-tab coordination is unavailable in this browser; avoid trading in other tabs.'} Buy this contract?`);
+      const confirmed=window.confirm(`ACCOUNT TRADE (${S.isDemo?'DEMO':'REAL'})\n${order.type} on ${order.symbol}\nBarrier: ${order.barrier}; duration: ${order.dur} ticks\nCost: ${order.currency} ${fmtAccountAmount(ask)}; payout: ${order.currency} ${fmtAccountAmount(payout)}\n${quoteEconomics(ask,payout,order.currency)}\nYou may lose the full stake.${hasBuyLock()?'':'\nCross-tab coordination is unavailable in this browser; avoid trading in other tabs.'} Buy this contract?`);
       if(!confirmed){ if(S.manualOrder===order && order.phase==='confirm') S.manualOrder=null; renderAccountTracking(); toast('Account order cancelled.'); return; }
       if(S.manualOrder!==order || order.phase!=='confirm') return toast('Order changed; no purchase sent.');
     }
