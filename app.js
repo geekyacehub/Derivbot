@@ -1214,6 +1214,11 @@ function handleAccountContractMessage(d,ws,fromRecovery=false){
     Promise.resolve(request).catch(()=>{if(pending){pending=false; clearTimeout(timer); logConn('Settlement coordination failed; verify in Deriv.'); report('Settlement coordination failed; verify in Deriv and retry.');}});
   }catch(e){ if(pending){pending=false; clearTimeout(timer); logConn('Settlement coordination failed; verify in Deriv.'); report('Settlement coordination failed; verify in Deriv and retry.');} }
 }
+// Browser-receipt time windows reject missing timestamps and backwards clock movement.
+function timestampWithin(timestamp,limit){
+  const age=Date.now()-timestamp;
+  return Number.isFinite(timestamp) && Number.isFinite(age) && age>=0 && age<=limit;
+}
 // Web Locks coordinate participating same-origin tabs through buy acknowledgement.
 // Other devices, older app versions and browsers without Web Locks remain uncoordinated.
 function hasBuyLock(){ return typeof navigator!=='undefined' && !!navigator.locks && typeof navigator.locks.request==='function'; }
@@ -1231,7 +1236,7 @@ function submitCoordinatedBuy(order,ws,quote,ask,quoteReceivedAt){
   if(order.kind==='auto'){
     checkAutoTimer();
     if(S.manualOrder!==order) return;
-    if(!S.auto.running || S.auto.sessionId!==order.botSessionId || !S.isDemo || Date.now()-order.createdAt>10000 || (order.scanStartedAt && Date.now()-order.scanStartedAt>10000) || (REAL_DATA_ONLY && (!S.tickTimes[order.symbol] || Date.now()-S.tickTimes[order.symbol]>10000 || S.precisionKnown[order.symbol]===undefined))) return failManualOrder('Bot or market data changed; no purchase sent.');
+    if(!S.auto.running || S.auto.sessionId!==order.botSessionId || !S.isDemo || !timestampWithin(order.createdAt,10000) || (order.scanStartedAt!=null && !timestampWithin(order.scanStartedAt,10000)) || (REAL_DATA_ONLY && (!timestampWithin(S.tickTimes[order.symbol],MARKET_FRESH_MS) || S.precisionKnown[order.symbol]===undefined))) return failManualOrder('Bot or market data changed; no purchase sent.');
     if((S.accountContracts||[]).some(c=>c.accountId===S.accountId && c.status==='OPEN')) return failManualOrder('A locally tracked contract is open; no bot purchase sent.');
     const guard=checkAccountBotRisk(ask); if(guard) return failManualOrder(guard);
   }else{
@@ -1293,11 +1298,11 @@ function handleManualOrderMessage(d, ws){
     if(order.kind!=='auto') renderProposal(quote,order);
     if(order.kind==='auto'){
       checkAutoTimer();
-      if(!S.auto.running || S.auto.mode!=='account' || S.auto.sessionId!==order.botSessionId || !S.isDemo || Date.now()-order.createdAt>10000) return failManualOrder('Bot stopped, quote expired, or account changed; no purchase sent.');
-      if(REAL_DATA_ONLY && (!S.tickTimes[order.symbol] || Date.now()-S.tickTimes[order.symbol]>10000 || S.precisionKnown[order.symbol]===undefined)) return failManualOrder('Market data became stale or precision is unavailable; no purchase sent.');
+      if(!S.auto.running || S.auto.mode!=='account' || S.auto.sessionId!==order.botSessionId || !S.isDemo || !timestampWithin(order.createdAt,10000)) return failManualOrder('Bot stopped, quote expired, or account changed; no purchase sent.');
+      if(REAL_DATA_ONLY && (!timestampWithin(S.tickTimes[order.symbol],MARKET_FRESH_MS) || S.precisionKnown[order.symbol]===undefined)) return failManualOrder('Market data became stale or precision is unavailable; no purchase sent.');
       const minimum=S.auto.minProfit ?? 0;
       if(!Number.isFinite(minimum) || minimum<0) return failManualOrder('Invalid minimum quoted profit; no purchase sent.');
-      if(order.scanStartedAt && Date.now()-order.scanStartedAt>10000) return failManualOrder('Quote search expired; no purchase sent.');
+      if(order.scanStartedAt!=null && !timestampWithin(order.scanStartedAt,10000)) return failManualOrder('Quote search expired or the clock changed; no purchase sent.');
       if(payout-ask+amountTolerance(payout,ask,minimum)<minimum){
         if(order.remainingCandidates && order.remainingCandidates.length){
           const guard=checkAccountBotRisk(order.stake);
