@@ -1090,3 +1090,23 @@ for(const mode of ['manual','auto']) for(const proposal of [
  ws.message({req_id:q.req_id,proposal:{id:'real-mock',ask_price:'1',payout:'1.95'}});
  assert.equal(confirmed,1);assert.equal(ws.sent.filter(x=>x.buy).at(-1).buy,'real-mock');
 }
+// Settlement snapshots and streaming updates must use decimal profits and real ID types.
+for(const mode of ['stream','recovery']) for(const malformed of [
+ {contract_id:123,profit:'0x10'}, {contract_id:123,profit:'0b1'}, {contract_id:123,profit:[1]},
+ {contract_id:123,profit:true}, {contract_id:123,profit:' '}, {contract_id:[123],profit:1}
+]){
+ const h=harness();h.run("S.accountContracts=[{id:'123',accountId:'VRTC1',status:'OPEN',symbol:'R_75',type:'DIGITEVEN',currency:'USD',stake:1,createdAt:1000}]; openNewDerivWS('wss://api.derivws.com/ws?otp=demo',{account_id:'VRTC1',account_type:'demo',currency:'USD',balance:1000})");
+ const ws=h.sockets[0];ws.open();const request=ws.sent.find(x=>x.proposal_open_contract===1 && x.req_id);
+ assert.ok(request);const payload={proposal_open_contract:{...malformed,is_sold:1}};
+ if(mode==='recovery')payload.req_id=request.req_id;
+ ws.message(payload);
+ assert.equal(h.run('S.accountContracts[0].status'),'OPEN',`${mode}: ${JSON.stringify(malformed)}`);
+ assert.equal(h.run('S.auto.wins'),0);assert.equal(h.run('S.auto.losses'),0);
+ if(mode==='recovery')assert.match(h.el('recoveryStatus').textContent,/invalid|mismatched/);
+}
+// Valid decimal strings, including zero and exponent notation, remain accepted.
+for(const profit of ['0','-1.00','1e-3']){
+ const h=harness();h.run("S.accountContracts=[{id:'123',accountId:'VRTC1',status:'OPEN',symbol:'R_75',type:'DIGITEVEN',currency:'USD',stake:1,createdAt:1000}]; openNewDerivWS('wss://api.derivws.com/ws?otp=demo',{account_id:'VRTC1',account_type:'demo',currency:'USD',balance:1000})");
+ const ws=h.sockets[0];ws.open();ws.message({proposal_open_contract:{contract_id:123,is_sold:1,profit}});
+ assert.equal(h.run('S.accountContracts[0].status'),'SETTLED');assert.equal(h.run('S.accountContracts[0].profit'),Number(profit));
+}
