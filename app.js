@@ -1298,6 +1298,11 @@ function refreshTrackedContracts(manual=true){
   if(sent===batch.length) S.recoveryStatus=`Checking ${sent} locally tracked open contract(s)${records.length>batch.length?'; more remain':' '}.`;
   renderAccountTracking();
 }
+// Optional broker fields, when present, must agree with the locally tracked contract.
+// account_id is a numeric internal ID in the schema, not the login ID stored here.
+function contractResponseMatches(record,poc){
+  return !!record && !!poc && [['currency','currency'],['contract_type','type'],['underlying_symbol','symbol']].every(([broker,local])=>poc[broker]===undefined || (typeof poc[broker]==='string' && poc[broker]===record[local]));
+}
 function handleRecoveryMessage(d,ws){
   const pending=S.recoveryRequests[d.req_id];
   if(!pending) return ws===S.ws && S.recoverySeen.has(d.req_id);
@@ -1309,6 +1314,7 @@ function handleRecoveryMessage(d,ws){
   if(d.error || !poc || !safeContractId(poc.contract_id) || String(Number(poc.contract_id))!==pending.id){S.recoveryStatus='A contract check failed or returned a mismatched ID; verify in Deriv.'; renderAccountTracking(); return true;}
   const record=(S.accountContracts||[]).find(c=>c.accountId===pending.accountId && safeContractId(c.id) && String(Number(c.id))===pending.id);
   if(!record || record.status!=='OPEN'){renderAccountTracking(); return true;}
+  if(!contractResponseMatches(record,poc)){S.recoveryStatus='Contract details do not match local tracking; verify in Deriv.'; renderAccountTracking(); return true;}
   if(poc.is_sold===1 || poc.is_sold===true){
     if(!Number.isFinite(parseAccountBalance(poc.profit))){S.recoveryStatus='Settlement profit missing or invalid; verify in Deriv.'; renderAccountTracking(); return true;}
     handleAccountContractMessage(d,ws,true);
@@ -1331,6 +1337,7 @@ function handleAccountContractMessage(d,ws,fromRecovery=false){
   const id=String(Number(poc.contract_id)), accountId=S.accountId;
   const record=S.accountContracts.find(c=>c.accountId===accountId && safeContractId(c.id) && String(Number(c.id))===id);
   if(!record || record.status!=='OPEN' || (poc.is_sold!==1 && poc.is_sold!==true)) return;
+  if(!contractResponseMatches(record,poc)){S.recoveryStatus='Contract details do not match local tracking; verify in Deriv.'; renderAccountTracking(); logConn('Settlement details do not match local tracking; check Deriv.'); return;}
   const profit=parseAccountBalance(poc.profit), sub=d.subscription && d.subscription.id;
   if(!Number.isFinite(profit)){ logConn('Settlement for '+id+' has no valid profit; check Deriv.'); return; }
   const report=(text)=>{ if(fromRecovery && ws===S.ws && S.accountId===accountId){S.recoveryStatus=text; renderAccountTracking();} };
