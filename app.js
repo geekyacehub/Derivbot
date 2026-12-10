@@ -274,10 +274,36 @@ function refreshMarketFreshness(){
   if(active==='view-bot-workspace') renderBotWorkspace();
   if(active==='view-ai') renderAI();
 }
+// A parsed number must fit its advertised precision and safe integer scaling.
+// This cannot recover decimal digits already lost during JSON parsing.
+function reliableDigitQuote(quote,precision){
+  if(typeof quote!=='number' || !Number.isFinite(quote) || quote<=0 || !Number.isInteger(precision) || precision<0 || precision>10) return false;
+  const scaled=quote*10**precision;
+  return Number.isSafeInteger(Math.round(scaled)) && Number(quote.toFixed(precision))===quote;
+}
+function invalidateDigitFeed(sym){
+  if(digitRecorder.running && digitRecorder.symbol===sym) stopDigitRecorder('Tick precision or quote is invalid; recording ended.');
+  if(pairQuote?.symbol===sym) invalidatePairQuote('Tick precision or quote is invalid; request new quotes.');
+  if(S.monitor.running && S.monitor.symbol===sym) stopQuoteMonitor('Tick precision or quote is invalid; observation incomplete.');
+  if(S.auto.running && S.auto.mode==='account' && S.auto.symbol===sym){autoLog('Tick precision or quote is invalid; stopping bot. Check any open contract in Deriv.','warn'); stopAutoTrader();}
+  expireSymbolPredictions(sym,'Invalid tick precision or quote');
+  S.ticks[sym]=[]; S.candles[sym]=[]; S.tickCounts[sym]=0;
+  delete S.precisionKnown[sym]; delete S.tickTimes[sym]; delete S.tickEpochs[sym];
+  if(sym===S.selected){
+    ['heroDigit','heroEdge','heroParity','heroAI'].forEach(id=>{if($(id)) $(id).textContent='—';});
+    updatePriceChip(); refreshFeedStatus();
+  }
+  logConn('Ignored a tick with invalid precision or an unrepresentable quote; waiting for verified data.');
+}
 function receiveDerivTick(tick,ws){
   if(ws!==S.ws || S.feed!=='deriv' || !tick || !SYMBOLS.some(s=>s.sym===tick.symbol) || (REAL_DATA_ONLY && (!Array.isArray(S.activeMarkets) || !S.activeMarkets.includes(tick.symbol)))) return;
-  const quote=Number(tick.quote); if(!Number.isFinite(quote) || quote<=0) return;
   const sym=tick.symbol, meta=SYMBOLS.find(s=>s.sym===sym);
+  const numeric=typeof tick.quote==='number' || (typeof tick.quote==='string' && /^[+]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(tick.quote.trim()));
+  const quote=numeric?Number(tick.quote):NaN;
+  const hasPrecision=tick.pip_size!==undefined && tick.pip_size!==null;
+  const validPrecision=Number.isInteger(tick.pip_size) && tick.pip_size>=0 && tick.pip_size<=10;
+  const precision=hasPrecision?tick.pip_size:S.precisionKnown[sym];
+  if(!Number.isFinite(quote) || quote<=0 || (hasPrecision && !validPrecision) || (precision!==undefined && !reliableDigitQuote(quote,precision))){if(REAL_DATA_ONLY) invalidateDigitFeed(sym); return;}
   const epoch=typeof tick.epoch==='number' && Number.isFinite(tick.epoch)?tick.epoch:null;
   if(epoch!==null && Number.isFinite(S.tickEpochs[sym]) && epoch<S.tickEpochs[sym]) return;
   if(epoch!==null) S.tickEpochs[sym]=epoch;
