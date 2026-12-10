@@ -833,8 +833,9 @@ for(const kind of ['new','legacy']){
  h.run("Date.now=()=>100001; receiveDerivTick({symbol:'R_75',quote:100.12,pip_size:2,epoch:20},S.ws); receiveDerivTick({symbol:'R_75',quote:100.19,pip_size:2,epoch:19},S.ws)");
  assert.equal(h.run('digitRecorder.records.length'),1,'older broker epoch is rejected before recording');
  assert.equal(h.run('digitRecorder.records[0].digit'),2);assert.equal(h.run('digitRecorder.records[0].receivedAt'),100001);assert.equal(h.run('digitRecorder.records[0].epoch'),20);
- h.run("Date.now=()=>100002; receiveDerivTick({symbol:'R_75',quote:100.13,pip_size:2},S.ws); stopDigitRecorder('Stopped by user.')");
- assert.equal(h.run('digitRecorder.records.length'),2);assert.equal(h.run('digitRecorder.records[1].epoch'),null);
+ assert.equal(h.run('digitRecorder.running'),false,'out-of-order timestamp stops recording');
+ h.run("Date.now=()=>100002; receiveDerivTick({symbol:'R_75',quote:100.13,pip_size:2},S.ws)");
+ assert.equal(h.run('digitRecorder.records.length'),1,'a stopped recording cannot bridge a feed interruption');
  assert.equal(ws.sent.some(x=>x.buy || x.proposal),false);
  let csv='',clicked=false;h.ctx.Blob=class{constructor(parts){csv=parts.join('')}};h.ctx.URL={createObjectURL(){return 'blob:local'},revokeObjectURL(){}};h.ctx.document.createElement=()=>({click(){clicked=true}});
  h.run('exportDigitRecorder()');assert.equal(clicked,true);assert.match(csv,/"broker_epoch_seconds_if_provided"/);assert.match(csv,/"100.12"/);assert.doesNotMatch(csv,/VRTC1/);assert.equal(ws.sent.some(x=>x.buy || x.proposal),false);
@@ -1161,4 +1162,17 @@ for(const mode of ['stream','recovery']){
  const {h,ws}=staleBalanceHarness();h.run('S.balanceReceivedAt=Date.now(); buyContract()');const q=ws.sent.filter(x=>x.proposal).at(-1);ws.message({req_id:q.req_id,proposal:{id:'quote',ask_price:1,payout:1.95}});
  const buy=ws.sent.filter(x=>x.buy).at(-1);ws.message({req_id:buy.req_id,buy:{contract_id:'00123'}});assert.equal(h.run('S.accountContracts[0].id'),'123');
  ws.message({proposal_open_contract:{contract_id:123,is_sold:1,profit:0}});assert.equal(h.run('S.accountContracts[0].status'),'SETTLED');
+}
+// A backwards broker timestamp invalidates the affected observation window and stops dependent activities.
+{
+ const h=harness();h.run("openNewDerivWS('wss://api.derivws.com/ws?otp=mock',{account_id:'VRTC1',account_type:'demo',currency:'USD',balance:1000})");const ws=h.sockets[0];ws.open();const req=ws.sent.find(x=>x.active_symbols).req_id;ws.message({req_id:req,active_symbols:[{underlying_symbol:'R_75'},{underlying_symbol:'R_50'}]});
+ const r75=ws.sent.find(x=>x.ticks==='R_75').req_id,r50=ws.sent.find(x=>x.ticks==='R_50').req_id;
+ const send=(r,sym,epoch,quote)=>ws.message({req_id:r,tick:{symbol:sym,epoch,quote,pip_size:2}});
+ send(r50,'R_50',20,200.01);send(r75,'R_75',20,100.01);
+ h.run("S.auto.running=true; S.auto.mode='account'; S.auto.symbol='R_75'; S.monitor.running=true; S.monitor.symbol='R_75'; digitRecorder.running=true; digitRecorder.symbol='R_75'; S.aiLog=[{sym:'R_75',source:'deriv',feedGeneration:S.feedGeneration,resolved:null}]; globalThis.stops=[]; stopAutoTrader=()=>{stops.push('bot');S.auto.running=false}; stopQuoteMonitor=()=>{stops.push('monitor');S.monitor.running=false}; stopDigitRecorder=()=>{stops.push('recorder');digitRecorder.running=false}");
+ send(r75,'R_75',19,100.02);assert.deepEqual(Array.from(h.run('stops')).sort(),['bot','monitor','recorder']);
+ assert.equal(h.run('S.ticks.R_75.length'),0);assert.equal(h.run('S.tickCounts.R_75'),0);assert.equal(h.run('S.tickTimes.R_75'),undefined);assert.equal(h.run('S.aiLog[0].expired'),'Older broker timestamp received');
+ assert.equal(h.run('S.ticks.R_50.length'),1);h.run('renderTickDiagnostics()');assert.match(h.el('tickDiagnostics').textContent,/older broker timestamp 1/);assert.equal(ws.sent.some(x=>x.buy),false);
+ send(r75,'R_75',21,100.03);send(r75,'R_75',21,100.03);assert.equal(h.run('S.ticks.R_75.length'),2,'equal timestamps are not assumed to be duplicates');
+ assert.equal(h.run('S.auto.running'),false);assert.equal(h.run('S.monitor.running'),false);
 }
