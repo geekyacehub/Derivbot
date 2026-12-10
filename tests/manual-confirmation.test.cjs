@@ -29,3 +29,17 @@ for(const id of [null,{},'  ']){
  const h=harness(),reply=h.propose(id);reply();assert.equal(h.sent.filter(x=>x.buy).length,0);assert.equal(h.run('S.manualOrder'),null);
 }
 console.log('Manual confirmation reentrancy and freshness checks passed');
+// Read-only arithmetic uses the actual quote, and is shown before explicit consent.
+{
+ const h=harness(),reply=h.propose();h.ctx.msg.proposal.payout=1.63;let prompt='';h.ctx.window.confirm=text=>{prompt=text;return false};reply();
+ assert.match(h.el('proposalBox').textContent,/Ask: USD 1\.00.*Payout: USD 1\.63/);
+ for(const text of [prompt,h.el('proposalBox').textContent]){assert.match(text,/approximately USD 0\.63/);assert.match(text,/full loss: USD 1\.00/);assert.match(text,/break-even win rate \(approx\.\): 61\.35%/);assert.match(text,/Assumes full loss or quoted payout/);assert.match(text,/Not a forecast/);}
+ assert.equal(h.sent.some(x=>x.buy),false);
+}
+{
+ const h=harness(),reply=h.propose();h.ctx.msg.proposal.payout=0.5;let prompt='';h.ctx.window.confirm=text=>{prompt=text;return false};reply();
+ assert.match(prompt,/approximately USD -0\.50/);assert.match(prompt,/break-even win rate \(approx\.\): 200\.00%/);assert.equal(h.sent.some(x=>x.buy),false);
+ assert.match(h.run("quoteEconomics(1,0,'USD')"),/unavailable/);
+ assert.match(h.run("quoteEconomics(1e-8,1,'USD')"),/<0\.01%/);
+ assert.match(h.run("quoteEconomics(1,0.999999,'USD')"),/>100%/);
+}
