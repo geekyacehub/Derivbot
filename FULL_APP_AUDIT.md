@@ -106,3 +106,6 @@ A dedicated static build now copies only the three website files to `dist`, and 
 
 ### Demo automation feedback
 Direct-start errors and running/stopped status are now displayed persistently; armed-start feedback identifies common waiting conditions and expiration. Tests are mocked. This is a usability improvement, not autonomous account management: demo-only consent, existing order/risk checks, interruption stops and non-restart behavior remain in place. Live behavior and browser timer scheduling remain unverified.
+
+### Read-only tick recording
+An opt-in, 1,000-tick browser-memory recorder can export accepted tick observations with browser receipt times, supplied broker epochs when present, parsed quotes, precision and digits. Mocked coverage checks interruption, precision change, clock reversal, disconnect and the cap. It does not establish broker feed completeness, exact decimal preservation, authoritative settlement or profitability; live behavior and independent out-of-sample analysis remain unverified.
