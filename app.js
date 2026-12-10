@@ -54,7 +54,7 @@ const savedAccountState=readAccountState();
 const S = {
   connected:false, ws:null, token:'', appId:'1089', balance:10000, currency:'USD', isDemo:true, accountName:'Demo',
   selected:'R_75', tf:60, chartType:'candles',
-  ticks:{}, tickCounts:{}, tickTimes:{}, tickEpochs:{}, precisionKnown:{}, activeMarkets:null, marketRequest:null, tickRequests:{}, tickSubscriptions:new Map(), tickCorrelationWarned:false, candles:{}, history:{}, feed:'simulation', feedGeneration:0, simulationState:null, // per symbol arrays
+  ticks:{}, tickCounts:{}, tickTimes:{}, tickEpochs:{}, precisionKnown:{}, activeMarkets:null, marketRequest:null, tickRequests:{}, tickSubscriptions:new Map(), tickCorrelationWarned:false, tickDiagnostics:null, candles:{}, history:{}, feed:'simulation', feedGeneration:0, simulationState:null, // per symbol arrays
   openContracts:[], journal: readJournal(),
   bots: readLocalJSON('dbx_bots',null),
   builderBlocks:[], followers:[],
@@ -141,7 +141,7 @@ function activateLiveFeed(ws){
   }
   updateFeedUI();
   if(REAL_DATA_ONLY){
-    S.activeMarkets=null; S.tickRequests={}; S.tickSubscriptions=new Map(); S.tickCorrelationWarned=false; S.marketRequest=++S.orderSeq;
+    S.activeMarkets=null; S.tickRequests={}; S.tickSubscriptions=new Map(); S.tickCorrelationWarned=false; S.tickDiagnostics=newTickDiagnostics(); S.marketRequest=++S.orderSeq;
     try{ ws.send(JSON.stringify({active_symbols:'brief',req_id:S.marketRequest})); }
     catch(e){ S.marketRequest=null; logConn('Could not request available markets; account orders are blocked until discovery succeeds.'); }
   }else SYMBOLS.forEach(s=>{ try{ws.send(JSON.stringify({ticks:s.sym,subscribe:1}));}catch(e){ logConn(`Unable to subscribe to ${s.sym}.`); } });
@@ -155,7 +155,7 @@ function restoreSimulationFeed(){
   SYMBOLS.splice(BASE_SYMBOL_COUNT);
   SYMBOLS.forEach((s,i)=>{s.pip=saved.precisions[i];});
   if(!SYMBOLS.some(s=>s.sym===S.selected)) S.selected=SYMBOLS[0].sym;
-  S.simulationState=null; S.feed='simulation'; S.feedGeneration++; S.activeMarkets=null; S.marketRequest=null; S.tickRequests={}; S.tickSubscriptions=new Map(); S.tickCorrelationWarned=false;
+  S.simulationState=null; S.feed='simulation'; S.feedGeneration++; S.activeMarkets=null; S.marketRequest=null; S.tickRequests={}; S.tickSubscriptions=new Map(); S.tickCorrelationWarned=false; S.tickDiagnostics=null; renderTickDiagnostics();
   if(REAL_DATA_ONLY) renderMarketSelectors();
   updateFeedUI();
 }
@@ -227,6 +227,19 @@ function handleMarketDiscovery(d,ws){
   }
   return false;
 }
+// Aggregate categories only; no account IDs, request IDs, subscription IDs, URLs or token data.
+function newTickDiagnostics(){ return {correlated:0,unrequested:0,request:0,echo:0,subscription:0,missing:0,invalidQuote:0}; }
+function countTickDiagnostic(category){
+  const counts=S.tickDiagnostics;
+  if(counts && Object.hasOwn(counts,category)) counts[category]=Math.min(1000000,counts[category]+1);
+}
+function renderTickDiagnostics(){
+  const out=$('tickDiagnostics'); if(!out) return;
+  const c=S.tickDiagnostics;
+  if(!S.connected || S.feed!=='deriv' || !c){out.textContent='Connect to Deriv to see tick diagnostics for this connection.'; return;}
+  const n=value=>value>=1000000?'1,000,000+':String(value);
+  out.textContent=`This connection · correlated messages (before quote checks): ${n(c.correlated)}. Ignored: unrequested market ${n(c.unrequested)}, request mismatch ${n(c.request)}, echo mismatch ${n(c.echo)}, invalid or conflicting subscription ${n(c.subscription)}, missing correlation ${n(c.missing)}, invalid quote or precision ${n(c.invalidQuote)}. Counts reset on reconnect; they do not prove feed completeness. No account or subscription IDs are shown.`;
+}
 // Bind tick responses to a request sent on this socket; never use a conflicting
 // request, symbol, echo or subscription ID as a market observation.
 function handleTickMessage(d,ws){
@@ -241,10 +254,13 @@ function handleTickMessage(d,ws){
   const existing=S.tickSubscriptions.get(sym);
   const subConflict=sub && (existing && existing!==sub || [...S.tickSubscriptions].some(([other,id])=>other!==sym && id===sub));
   const knownSubscription=sub && existing===sub;
-  if(!requested || !echoValid || (reqProvided && !reqMatches) || (subPresent && !sub) || subConflict || (!reqMatches && !knownSubscription)){
+  const rejected=!requested?'unrequested':!echoValid?'echo':reqProvided && !reqMatches?'request':(subPresent && !sub) || subConflict?'subscription':!reqMatches && !knownSubscription?'missing':null;
+  if(rejected){
+    countTickDiagnostic(rejected);
     if(!S.tickCorrelationWarned){S.tickCorrelationWarned=true; logConn('Ignored an uncorrelated tick response. If market data does not arrive, reconnect and check Deriv.');}
     return;
   }
+  countTickDiagnostic('correlated');
   if(sub && !existing) S.tickSubscriptions.set(sym,sub);
   receiveDerivTick(d.tick,ws);
 }
@@ -279,6 +295,7 @@ function refreshMarketFreshness(){
   refreshManualQuotePreview();
   refreshDigitRecorder();
   refreshArmedDemoStatus();
+  renderTickDiagnostics();
   if(S.connected){ renderBalanceLabel(); renderSession(); }
   if(!REAL_DATA_ONLY || S.feed!=='deriv') return;
   for(const sym of Object.keys(S.tickTimes)) if(!marketHasRecentTick(sym)) expireSymbolPredictions(sym,'Tick feed stale');
@@ -303,6 +320,7 @@ function reliableDigitQuote(quote,precision){
   return Number.isSafeInteger(Math.round(scaled)) && Number(quote.toFixed(precision))===quote;
 }
 function invalidateDigitFeed(sym){
+  countTickDiagnostic('invalidQuote');
   if(digitRecorder.running && digitRecorder.symbol===sym) stopDigitRecorder('Tick precision or quote is invalid; recording ended.');
   if(pairQuote?.symbol===sym) invalidatePairQuote('Tick precision or quote is invalid; request new quotes.');
   if(S.monitor.running && S.monitor.symbol===sym) stopQuoteMonitor('Tick precision or quote is invalid; observation incomplete.');
@@ -2997,6 +3015,7 @@ function showView(v){
   if(v==='journal') renderJournal();
   if(v==='risk') renderRisk();
   if(v==='academy') renderCourses();
+  if(v==='connect') renderTickDiagnostics();
   window.scrollTo({top:0,behavior:'smooth'});
 }
 function selectSymbol(sym){
