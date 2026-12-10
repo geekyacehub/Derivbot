@@ -1048,6 +1048,7 @@ function saveAccountData(key,value){
   catch(e){ return false; }
 }
 function renderAccountTracking(){
+  renderAutoSessionContracts();
   renderPortfolioComparison();
   const status=$('accountOrderStatus');
   if(status){
@@ -1737,7 +1738,7 @@ function startAutoTraderAttempt(permit,revision){
   }else if(c.recovery!=='kelly'){
     const riskError=checkSimulationRisk(c.stake); if(riskError) return autoStartError(riskError);
   }
-  S.auto={...S.auto,running:true,mode:accountMode?'account':'simulation',accountId:accountMode?S.accountId:'',sessionId:`${Date.now()}-${Math.random().toString(36).slice(2)}`,lastDecisionTick:-1,startedAt:Date.now(),startBalance:S.balance,strategy:c.strategy,symbol:c.symbol,stake:c.stake,minProfit:c.minProfit,quoteSearch:c.quoteSearch,guard:c.guard,blocks:c.blocks,maxTrades:c.maxTrades,tp:c.tp,sl:c.sl,conf:c.conf,recovery:c.recovery,trades:0,wins:0,losses:0,breakEven:0,grossWins:0,grossLosses:0,pnl:0,totalStake:0,totalPayout:0,recoveryState:{},curStake:c.stake,lossStreak:0};
+  S.auto={...S.auto,running:true,mode:accountMode?'account':'simulation',accountId:accountMode?S.accountId:'',currency:accountMode?S.currency:'USD',sessionId:`${Date.now()}-${Math.random().toString(36).slice(2)}`,lastDecisionTick:-1,startedAt:Date.now(),startBalance:S.balance,strategy:c.strategy,symbol:c.symbol,stake:c.stake,minProfit:c.minProfit,quoteSearch:c.quoteSearch,guard:c.guard,blocks:c.blocks,maxTrades:c.maxTrades,tp:c.tp,sl:c.sl,conf:c.conf,recovery:c.recovery,trades:0,wins:0,losses:0,breakEven:0,grossWins:0,grossLosses:0,pnl:0,totalStake:0,totalPayout:0,recoveryState:{},curStake:c.stake,lossStreak:0};
   $('autoBadge').textContent=accountMode?'DEMO ACCOUNT RUNNING':'SIMULATOR RUNNING'; $('autoBadge').style.background='rgba(0,208,156,.2)';
   $('autoPill').textContent='ON'; $('autoStartBtn').textContent='■ RUNNING…';
   autoLog(`▶ ${accountMode?'DERIV DEMO':'SIMULATOR'} Auto-Trader started — ${STRATEGIES[S.auto.strategy]} on ${S.auto.symbol}, stake ${S.auto.stake}, recovery ${S.auto.recovery}`,'warn');
@@ -2073,7 +2074,39 @@ function resetAutoStats(){
   renderAutoStats();
   toast('Auto-Trader stats reset');
 }
+// Current-session view is a partial local record, never a broker statement.
+function autoSessionContractData(){
+  const a=S.auto;
+  if(!a || a.mode!=='account' || !a.sessionId || !a.accountId) return {error:'No demo account session is available in this tab.'};
+  if(!S.connected || !S.isDemo || S.accountId!==a.accountId || S.currency!==a.currency) return {error:'Connect the same demo account and currency to view this session.'};
+  if(!Array.isArray(S.accountContracts) || S.uncertainOrder?.trackingDamaged) return {error:'Local tracking is unavailable or damaged. Verify in Deriv.'};
+  const records=S.accountContracts.filter(c=>c && c.accountId===a.accountId && c.botSessionId===a.sessionId);
+  const valid=c=>safeContractId(c.id) && typeof c.symbol==='string' && c.symbol.length>0 && typeof c.type==='string' && c.type.length>0 && c.currency===a.currency && Number.isFinite(c.stake) && c.stake>0 && Number.isFinite(c.createdAt) && c.createdAt>=0 && c.createdAt<=8640000000000000 && (c.status==='OPEN' || (c.status==='SETTLED' && Number.isFinite(c.profit)));
+  if(records.some(c=>!valid(c)) || new Set(records.map(c=>Number(c.id))).size!==records.length) return {error:'Session records are invalid, duplicated or have a different currency. Verify in Deriv.'};
+  return {records,uncertain:!!S.uncertainOrder || !!(S.manualOrder && S.manualOrder.kind==='auto' && S.manualOrder.phase==='buy')};
+}
+function renderAutoSessionContracts(){
+  const status=$('autoSessionContractStatus'), list=$('autoSessionContracts'); if(!status || !list) return;
+  const data=autoSessionContractData();
+  if(data.error){status.textContent=data.error; list.textContent=''; return;}
+  const open=data.records.filter(c=>c.status==='OPEN').length, settled=data.records.length-open;
+  status.textContent=`${data.records.length} local record(s): ${open} open, ${settled} settled.${data.uncertain?' An order may be uncertain; check Deriv.':''} This list may be incomplete and is not account history. Counters may differ after reset or reload.`;
+  list.textContent=data.records.length?data.records.map(c=>`${c.status} · ${c.type} ${c.symbol} · ID ${c.id} · Stake ${c.currency} ${fmtAccountAmount(c.stake)}${c.status==='SETTLED'?` · P/L ${c.currency} ${fmtAccountAmount(c.profit)}`:''}`).join('\n'):'No locally tracked contracts for this session.';
+}
+function exportAutoSessionContracts(){
+  const data=autoSessionContractData();
+  if(data.error || !data.records?.length) return toast(data.error || 'No locally tracked session contracts to export.');
+  const rows=[['Browser recorded time UTC','Contract ID','Market','Contract type','Currency','Stake','Local status','Reported profit (settled only)','Coverage','Uncertain or pending buy'],...data.records.map(c=>[new Date(c.createdAt).toISOString(),String(c.id),c.symbol,c.type,c.currency,c.stake,c.status,c.status==='SETTLED'?c.profit:'','Local session records; may be incomplete',data.uncertain?'yes':'no'])];
+  let url;
+  try{
+    const csv=rows.map(r=>r.map(csvCell).join(',')).join('\r\n');
+    const a=document.createElement('a');url=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));
+    a.href=url;a.download='derivbot-demo-session-contracts.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+    toast('Exported local session records. Verify complete history in Deriv.');
+  }catch(e){if(url) URL.revokeObjectURL(url);toast('Could not export session records in this browser.');}
+}
 function renderAutoStats(){
+  renderAutoSessionContracts();
   const a=S.auto;
   const totalStake=a.totalStake||0;
   const totalPayout=a.totalPayout||0, currency=a.mode==='account'?htmlEscape(S.currency):'USD';
