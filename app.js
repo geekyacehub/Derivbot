@@ -1737,8 +1737,13 @@ function renderBuilder(){
   renderBotWorkspace(); renderBotFlowCheck();
   if($('bwFlow')) $('bwFlow').innerHTML=S.builderBlocks.length?S.builderBlocks.map((k,i)=>`<div class="flow-item"><span>${i+1}. ${BLOCKS[k].label}</span><button aria-label="Remove block ${i+1}" onclick="removeBlock(${i})">✕</button></div>`).join(''):'<p class="muted">Add a condition and an action to begin.</p>';
   $('builderFlow').innerHTML=S.builderBlocks.length? S.builderBlocks.map((k,i)=>`<div class="flow-item"><span>${i+1}. ${BLOCKS[k].label}</span><button onclick="removeBlock(${i})">✕</button></div>`).join('') : '<p class="muted">Your flow is empty — click blocks on the left to build a strategy.</p>';
-  const name=$('builderName')?.value||'My Bot';
-  $('builderCode').textContent = S.builderBlocks.length? `// ${name}\nON EVERY TICK:\n${S.builderBlocks.map(k=>'  '+BLOCKS[k].label).join('\n')}\n\n// Risk: stake = base × recovery\n// Symbol: ${$('builderSymbol')?.value||S.selected} · Base stake: $${$('builderStake')?.value||1}` : '// Add blocks to generate your strategy…';
+  const notes=builderFlowDiagnostics(S.builderBlocks);
+  if($('builderFlowCheck')) $('builderFlowCheck').textContent=notes.length?notes.join('\n'):'Add blocks to inspect the flow.';
+  const name=$('builderName')?.value||'My Bot', blocks=S.builderBlocks;
+  const conditions=blocks.filter(k=>BLOCKS[k]?.type==='cond'), actions=blocks.filter(k=>BLOCKS[k]?.type==='act');
+  const action=actions.length===1?BLOCKS[actions[0]].label+(actions[0]==='buy_over'||actions[0]==='buy_under'?' (barrier 5)':''):'Choose exactly one buy action';
+  const recovery=blocks.includes('martingale')?'Martingale ×2 on loss (overrides Auto-Trader recovery)':'Recovery selected in Auto-Trader';
+  $('builderCode').textContent = blocks.length? `// Draft: ${name}\n// Evaluated on eligible observed ticks, not every tick\nALL CONDITIONS:\n${conditions.length?conditions.map(k=>'  '+BLOCKS[k].label).join('\n'):actions.length===1?'  None: action can qualify on every eligible evaluation':'  None'}\nACTION: ${action} · 5-tick contract\nRISK: ${recovery}${blocks.includes('stop')?'\nSTOP: after 3 consecutive losses':''}\n// Other score and risk limits apply in Auto-Trader\n// Draft market: ${$('builderSymbol')?.value||'not selected'} · base stake: ${$('builderStake')?.value||'not set'} (account currency)` : '// Add blocks to generate your strategy…';
 }
 function saveBuilderBot(){
   const report=message=>{ if($('builderSaveStatus')) $('builderSaveStatus').textContent=message; };

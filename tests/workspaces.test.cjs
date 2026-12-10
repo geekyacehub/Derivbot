@@ -144,3 +144,18 @@ run("SYMBOLS.push({sym:'frxEURUSD',name:'frxEURUSD',short:'frxEURUSD',pip:2,live
 // Malformed stored inputs are never turned into a valid default market, stake or flow.
 run(`S.bots=normalizeBots([{id:'custom-401',strategy:'custom',name:'Damaged',symbol:'<invalid>',stake:-1,blocks:['even','unknown','buy_even']}]); globalThis.opened=''; renderBots(); runBot('custom-401')`);
 assert.equal(run('S.bots[0].symbol'),'');assert.equal(run('S.bots[0].stake'),null);assert.equal(run('S.bots[0].blocks'),null);assert.match(el('botGrid').innerHTML,/Invalid block list/);assert.equal(ctx.opened,'');assert.equal(sent.length,0);
+
+// Builder pseudocode is a draft summary of execution, not a promise to trade on every tick.
+run("S.builderBlocks=['buy_over','even','martingale','stop']; renderBuilder()");
+assert.match(el('builderCode').textContent,/eligible observed ticks, not every tick/);
+assert.match(el('builderCode').textContent,/ALL CONDITIONS:[\s\S]*IF Digit is Even/);
+assert.match(el('builderCode').textContent,/THEN Buy OVER \(barrier 5\) · 5-tick contract/);
+assert.match(el('builderCode').textContent,/overrides Auto-Trader recovery/);
+assert.match(el('builderCode').textContent,/after 3 consecutive losses/);
+assert.doesNotMatch(el('builderCode').textContent,/ON EVERY TICK|Base stake: \$/);
+run("S.builderBlocks=['even','odd','buy_even']; renderBuilder()");assert.match(el('builderFlowCheck').textContent,/contradict each other/);
+run("S.builderBlocks=['buy_even']; renderBuilder()");assert.match(el('builderFlowCheck').textContent,/No conditions/);assert.match(el('builderCode').textContent,/None: action can qualify/);
+run("S.builderBlocks=['buy_even','buy_odd']; renderBuilder()");assert.match(el('builderCode').textContent,/Choose exactly one buy action/);assert.match(el('builderFlowCheck').textContent,/currently 2/);
+assert.equal(sent.length,0);
+assert.match(html,/id="builderStake"[^>]*oninput="renderBuilder\(\)"/);
+assert.match(html,/id="builderSymbol"[^>]*onchange="renderBuilder\(\)"/);

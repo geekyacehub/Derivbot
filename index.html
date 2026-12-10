@@ -285,14 +285,15 @@
             <button class="block risk" onclick="addBlock('martingale')">Martingale ×2 on loss</button>
             <button class="block risk" onclick="addBlock('stop')">Stop after 3 losses</button>
           </div>
-          <label class="lbl" for="builderName">Bot Name</label><input class="input full" id="builderName" value="My Custom Bot">
-          <label class="lbl" for="builderSymbol">Symbol</label><select class="select full" id="builderSymbol"></select>
-          <label class="lbl" for="builderStake">Base Stake</label><input class="input full" type="number" id="builderStake" value="1">
+          <label class="lbl" for="builderName">Bot Name</label><input class="input full" id="builderName" value="My Custom Bot" oninput="renderBuilder()">
+          <label class="lbl" for="builderSymbol">Symbol</label><select class="select full" id="builderSymbol" onchange="renderBuilder()"></select>
+          <label class="lbl" for="builderStake">Base Stake</label><input class="input full" type="number" id="builderStake" value="1" oninput="renderBuilder()">
           <div class="btn-row"><button class="btn btn-green" onclick="saveBuilderBot()">💾 Save Bot</button><button class="btn btn-outline" onclick="runBuilderBot()">Review in Auto-Trader</button><button class="btn btn-ghost" onclick="clearBuilder()">Clear</button></div><p id="builderSaveStatus" class="muted small" role="status"></p><p class="muted small">Saving creates a new local flow; it does not start trading. Session limits are configured separately.</p>
         </div>
         <div class="card">
           <div class="card-head"><h4>Your Strategy Flow</h4><span class="muted" id="builderCount">0 blocks</span></div>
           <div id="builderFlow" class="flow"></div>
+          <p id="builderFlowCheck" class="workspace-preflight" role="status">Add blocks to inspect the flow.</p>
           <div class="card-head" style="margin-top:16px"><h4>Generated Logic (pseudo-code)</h4></div>
           <pre class="code" id="builderCode">// Add blocks to generate your strategy…</pre>
         </div>
