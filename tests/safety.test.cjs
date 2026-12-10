@@ -431,6 +431,12 @@ assert.match(element('autoStats').innerHTML,/0\.63/);
 assert.match(element('autoStats').innerHTML,/USD 0\.50/);
 assert.match(element('autoStats').innerHTML,/USD 0\.80/);
 assert.match(element('autoStats').innerHTML,/USD -0\.15/);
+// Zero-P/L settlements appear separately and remain in the win-rate denominator.
+run("S.auto.breakEven=1; S.auto.totalPayout+=1; renderAutoStats()");
+assert.match(element('autoStats').innerHTML,/33\.3%/);
+assert.match(element('autoStats').innerHTML,/>1<\/b><span>Zero P\/L/);
+assert.match(element('autoStats').innerHTML,/Implied return \(approx\.\)/);
+assert.match(element('autoStats').innerHTML,/Win rate \(all settled\)/);
 console.log('Preset mapping and settled performance checks passed');
 // Exercise every built-in preset's actual strategy on deterministic data. These are
 // implementation fixtures, not evidence of future performance or broker support.
