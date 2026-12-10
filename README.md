@@ -201,6 +201,8 @@ Bot Library and Bot Builder prepare configurations for review in Auto-Trader; th
 
 The original visual builder uses the same validation and storage checks as Bot Workspace when saving a flow. Saving incomplete flows is allowed for later editing; the flow checks are not a trading guarantee.
 
+If another tab changes saved bots, use **Refresh saved bots** in Bot Library to reload supported settings without reloading the page. Refresh reads only local bot settings and does not replace the current visual flow, modify saved data, disconnect the account or start/stop automation. It cannot repair unreadable data; restore a backup through the import control instead.
+
 Named custom flows can be saved locally to Bot Library and reopened with **Edit flow**, or deleted after confirmation. Saving creates a new copy rather than overwriting a flow; market, stake and blocks are saved, but Auto-Trader limits are not. Export bot settings to back up drafts. Loading replaces the shared builder flow only after confirmation and does not start a bot or place an order. Storage is browser-local. Where Web Locks are available, participating tabs serialize bot settings writes and reject stale changes; unsupported browsers still have a simultaneous-write race. Other origins, devices, extensions and older app versions do not participate. Avoid editing settings in multiple tabs and export backups.
 
 Bot Workspace also counts how many recent browser-observed ticks match the flow’s simple digit conditions, using a selectable 25–500 tick window and reporting partial windows. It requires a fresh Deriv feed and verified precision. RSI and streak filters, action timing, quotes and settlement are not evaluated; counts are not signals, win rates or predictions.

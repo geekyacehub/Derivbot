@@ -24,9 +24,16 @@ function tab(shared,locks){
 (async()=>{
  const shared=new Map(),locks=manager(),a=tab(shared,locks),b=tab(shared,locks);
  a.run('saveWorkspaceBot()');b.run('saveWorkspaceBot()');assert.match(b.el('bwSaveStatus').textContent,/Another tab/);assert.equal(shared.has('dbx_bots'),false);
+ b.run('refreshSavedBots()');assert.match(b.el('botLibraryStatus').textContent,/Another tab/);assert.equal(shared.has('dbx_bots'),false);
  a.run("S.builderBlocks=['odd']");locks.grant();await Promise.resolve();
  assert.deepEqual(JSON.parse(shared.get('dbx_bots'))[0].blocks,['even','buy_even'],'queued work captures the submitted draft');
  b.run('saveWorkspaceBot()');locks.grant();await Promise.resolve();assert.match(b.el('bwSaveStatus').textContent,/differ from this tab/);assert.equal(JSON.parse(shared.get('dbx_bots')).filter(x=>x.strategy==='custom').length,1);
+ // Refresh reconciles this tab without touching the active flow, session or storage.
+ const savedRaw=shared.get('dbx_bots');b.run("S.auto.running=true; S.token='memory-only'; S.builderBlocks=['odd']; refreshSavedBots()");locks.grant();await Promise.resolve();
+ assert.match(b.el('botLibraryStatus').textContent,/Library refreshed/);assert.equal(b.run("S.bots.some(x=>x.id==='custom-100000')"),true);assert.equal(b.run('S.builderBlocks.join()'),'odd');assert.equal(b.run('S.auto.running'),true);assert.equal(b.run('S.token'),'memory-only');assert.equal(shared.get('dbx_bots'),savedRaw);
+ // Another tab can still make this tab stale again after the refresh.
+ b.run('S.auto.running=false');shared.set('dbx_bots','[]');b.run("installBot('macd')");locks.grant();await Promise.resolve();assert.match(b.el('toast').textContent,/differ from this tab/);shared.set('dbx_bots',savedRaw);
+ b.run("S.bots=normalizeBots([])");
  b.run("installBot('macd')");locks.grant();await Promise.resolve();assert.match(b.el('toast').textContent,/differ from this tab/);
  b.el('botConfigText').value=JSON.stringify({version:1,bots:[]});b.run('importBotSettings()');assert.match(b.el('toast').textContent,/differ from this tab/);
  a.run("deleteWorkspaceBot('custom-100000')");a.run('S.auto.running=true');locks.grant();await Promise.resolve();assert.equal(JSON.parse(shared.get('dbx_bots')).some(x=>x.id==='custom-100000'),true,'late grant must recheck session before deletion');
@@ -34,6 +41,9 @@ function tab(shared,locks){
  const damagedStore=new Map([['dbx_bots','{bad']]), damagedLocks=manager(), damaged=tab(damagedStore,damagedLocks);
  damaged.el('botConfigText').value=JSON.stringify({version:1,bots:[]});damaged.ctx.window.confirm=()=>false;damaged.run('importBotSettings()');assert.equal(damagedStore.get('dbx_bots'),'{bad');
  damaged.ctx.window.confirm=()=>true;damaged.run('importBotSettings()');damagedLocks.grant();await Promise.resolve();assert.ok(Array.isArray(JSON.parse(damagedStore.get('dbx_bots'))),'confirmed import can recover damaged settings');
+ const badStore=new Map([['dbx_bots','{bad']]), badLocks=manager(), bad=tab(badStore,badLocks);
+ bad.run('refreshSavedBots()');badLocks.grant();await Promise.resolve();assert.match(bad.el('botLibraryStatus').textContent,/unreadable/);assert.equal(badStore.get('dbx_bots'),'{bad');
+ const emptyStore=new Map(), emptyLocks=manager(), empty=tab(emptyStore,emptyLocks);empty.run('refreshSavedBots()');emptyLocks.grant();await Promise.resolve();assert.match(empty.el('botLibraryStatus').textContent,/No saved bot settings/);assert.equal(emptyStore.has('dbx_bots'),false);
  const failing=tab(new Map(),{request(){return Promise.reject(Error('denied'))}});failing.run('saveWorkspaceBot()');await new Promise(setImmediate);assert.match(failing.el('bwSaveStatus').textContent,/Could not coordinate/);
  console.log('Bot settings lock and stale-tab checks passed');
 })().catch(e=>{console.error(e);process.exitCode=1});

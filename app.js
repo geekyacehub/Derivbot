@@ -2594,11 +2594,25 @@ function withBotSettingsLock(work,report){
 function workspaceBotStorageError(existing){
   let raw;
   try{raw=localStorage.getItem('dbx_bots');}catch(e){return 'Browser storage is unavailable; no settings were saved.';}
-  if(raw===null) return existing.some(b=>b.strategy==='custom' || b.installed)?'Saved bot settings differ from this tab; reload and review before saving.':null;
+  if(raw===null) return existing.some(b=>b.strategy==='custom' || b.installed)?'Saved bot settings differ from this tab; refresh Bot Library and review before saving.':null;
   let shared; try{shared=JSON.parse(raw);}catch(e){return 'Saved bot settings are unreadable; no settings were saved.';}
   if(!Array.isArray(shared)) return 'Saved bot settings are unreadable; no settings were saved.';
-  if(JSON.stringify(normalizeBots(shared))!==JSON.stringify(existing)) return 'Saved bot settings differ from this tab; reload and review before saving.';
+  if(JSON.stringify(normalizeBots(shared))!==JSON.stringify(existing)) return 'Saved bot settings differ from this tab; refresh Bot Library and review before saving.';
   return null;
+}
+// Refreshes only this tab's library view; never modifies persisted settings or the current flow.
+function refreshSavedBots(){
+  const report=message=>{if($('botLibraryStatus')) $('botLibraryStatus').textContent=message;};
+  withBotSettingsLock(()=>{
+    let raw; try{raw=localStorage.getItem('dbx_bots');}catch(e){return report('Browser storage is unavailable. Library was not refreshed.');}
+    if(raw!==null && raw.length>1000000) return report('Saved bot settings are too large to refresh. Library was not changed.');
+    let saved=[];
+    if(raw!==null){try{saved=JSON.parse(raw);}catch(e){return report('Saved bot settings are unreadable. Library was not changed; restore a backup from Connect.');}}
+    if(!Array.isArray(saved)) return report('Saved bot settings are unreadable. Library was not changed; restore a backup from Connect.');
+    const bots=normalizeBots(saved);
+    S.bots=bots; renderBots();
+    report(raw===null?'No saved bot settings found; showing the default library. Current flow and session were not changed.':'Library refreshed from this browser. Only supported settings are shown; current flow and session were not changed.');
+  },report);
 }
 // Both editors save through the same validation and persistence path. Saving is not execution.
 function saveCustomFlow(rawName,rawStake,symbol,blocks,report){
@@ -2644,7 +2658,7 @@ function deleteWorkspaceBot(id){
   withBotSettingsLock(()=>{
     if(S.auto.running || readDemoAutoStart()) return toast('Stop the bot and cancel armed auto-start before deleting a saved flow.');
     const existing=normalizeBots(S.bots||[]), current=existing.find(b=>b.id===id && b.strategy==='custom');
-    if(!current || JSON.stringify(current)!==JSON.stringify(bot)) return toast('Saved flow changed; reload and review before deleting.');
+    if(!current || JSON.stringify(current)!==JSON.stringify(bot)) return toast('Saved flow changed; refresh Bot Library and review before deleting.');
     const error=workspaceBotStorageError(existing); if(error) return toast(error);
     const bots=existing.filter(b=>b.id!==id);
     try{localStorage.setItem('dbx_bots',JSON.stringify(bots));}catch(e){return toast('Browser storage is unavailable; flow was not deleted.');}
@@ -2907,7 +2921,7 @@ function importBotSettings(){
   withBotSettingsLock(()=>{
     if(S.auto.running || readDemoAutoStart()) return toast('Stop the bot and cancel armed auto-start before importing settings.');
     let current; try{current=localStorage.getItem('dbx_bots');}catch(e){return toast('Browser storage is unavailable; no settings were saved.');}
-    if(current!==priorRaw) return toast('Saved bot settings changed; reload and review before importing.');
+    if(current!==priorRaw) return toast('Saved bot settings changed; refresh Bot Library and review before importing.');
     if(!damaged){const error=workspaceBotStorageError(normalizeBots(S.bots||[])); if(error) return toast(error);}
     try{localStorage.setItem('dbx_bots',JSON.stringify(bots));}catch(e){return toast('Could not save imported settings.');}
     S.bots=bots; renderBots(); toast('Bot settings imported. Account credentials were not imported.');
