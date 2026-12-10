@@ -225,12 +225,16 @@
     <section class="view" id="view-digit-workspace">
       <div class="workspace-intro"><div><div class="overline">LIVE ANALYSIS</div><h2>Digit Workspace</h2><p>Explore the selected market across three observation windows.</p></div><span class="workspace-status" id="dwStatus" role="status">Waiting for Deriv ticks</span></div>
       <p class="muted small">Browser-observed ticks only. Historical frequency and agreement are not forecasts or trade signals. No orders are placed here.</p>
-      <div class="workspace-windows" id="dwWindows"></div>
+      <div class="workspace-window-controls" aria-label="Observation windows">
+        <label>Window 1 <select class="select" id="dwSize1" onchange="renderDigitWorkspace()"><option value="25" selected>25 ticks</option><option value="50">50 ticks</option><option value="100">100 ticks</option><option value="250">250 ticks</option><option value="500">500 ticks</option></select></label>
+        <label>Window 2 <select class="select" id="dwSize2" onchange="renderDigitWorkspace()"><option value="25">25 ticks</option><option value="50" selected>50 ticks</option><option value="100">100 ticks</option><option value="250">250 ticks</option><option value="500">500 ticks</option></select></label>
+        <label>Window 3 <select class="select" id="dwSize3" onchange="renderDigitWorkspace()"><option value="25">25 ticks</option><option value="50">50 ticks</option><option value="100" selected>100 ticks</option><option value="250">250 ticks</option><option value="500">500 ticks</option></select></label>
+      </div><div class="workspace-windows" id="dwWindows"></div>
       <div class="grid-2 workspace-panels">
-        <div class="card"><div class="card-head"><div><h4>Frequency field</h4><span class="muted small">Last 100 observed ticks</span></div></div><div id="dwBubbles" class="workspace-bubbles"></div></div>
-        <div class="card"><div class="card-head"><div><h4>Transition mesh</h4><span class="muted small">Last 100 observed ticks · counts</span></div></div><div id="dwMesh" class="workspace-mesh"></div></div>
+        <div class="card"><div class="card-head"><div><h4>Frequency field</h4><span class="muted small" id="dwFrequencySample">Window 3 observations</span></div></div><div id="dwBubbles" class="workspace-bubbles"></div></div>
+        <div class="card"><div class="card-head"><div><h4>Transition mesh</h4><span class="muted small" id="dwTransitionSample">Window 3 observations · counts</span></div></div><div id="dwMesh" class="workspace-mesh"></div></div>
       </div>
-      <div class="card workspace-agreement"><div class="overline">WINDOW AGREEMENT</div><div id="dwAgreement">Waiting for three complete windows.</div><p class="muted small">A tie pauses agreement; this is descriptive only.</p></div>
+      <div class="card workspace-agreement"><div class="overline">WINDOW AGREEMENT</div><div id="dwAgreement">Waiting for three complete windows.</div><p class="muted small">A tie pauses agreement. Windows overlap; agreement is not independent evidence or a forecast.</p></div>
     </section>
 
     <section class="view" id="view-bot-workspace">
