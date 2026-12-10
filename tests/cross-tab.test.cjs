@@ -142,5 +142,12 @@ function harness(shared,lockManager){
   a.ctx.window.confirm=()=>{a.run('S.uncertainOrder=second');return true};a.run('acknowledgeUncertainOrder()');assert.deepEqual(JSON.parse(shared.get('dbx_uncertain_order')),second);
   a.run('S.uncertainOrder=second');a.ctx.window.confirm=()=>{a.run('S.uncertainOrder.createdAt=3');shared.set('dbx_uncertain_order',JSON.stringify(second));return true};a.run('acknowledgeUncertainOrder()');assert.equal(JSON.parse(shared.get('dbx_uncertain_order')).createdAt,3,'mutating a warning during confirmation must not acknowledge it');
  }
+ {
+  const shared=new Map(),manager=locks(),a=harness(shared,manager);
+  const record={id:'00123',accountId:'VRTC1',symbol:'R_75',type:'DIGITEVEN',currency:'USD',stake:1,status:'OPEN',createdAt:1234};
+  shared.set('dbx_account_contracts',JSON.stringify([record]));a.ctx.record=record;a.run('S.accountContracts=[record]');
+  a.run("handleAccountContractMessage({proposal_open_contract:{contract_id:123,is_sold:1,profit:0.5}},socket,true)");await new Promise(setImmediate);
+  assert.equal(JSON.parse(shared.get('dbx_account_contracts'))[0].status,'SETTLED');assert.match(a.run('S.recoveryStatus'),/updated/);
+ }
  console.log('Same-origin cross-tab order coordination checks passed');
 })().catch(err=>{console.error(err);process.exitCode=1});

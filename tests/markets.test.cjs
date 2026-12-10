@@ -1141,3 +1141,24 @@ for(const mode of ['manual','auto']){
  h.run("S.currency='EUR'; renderOpenContracts()");assert.equal(h.el('openCount').textContent,'');assert.match(h.el('openContracts').textContent,/unavailable or out of date/);assert.match(h.el('portfolioBox').textContent,/snapshot unavailable/);
  h.run("S.currency='USD'; S.portfolioStatus='unavailable'; renderOpenContracts()");assert.equal(h.el('openCount').textContent,'');assert.match(h.el('openContracts').textContent,/unavailable or out of date/);
 }
+// Legacy leading-zero IDs resolve against broker numeric IDs in both recovery and streaming paths.
+for(const mode of ['stream','recovery']){
+ const h=harness();h.run("S.accountContracts=[{id:'00123',accountId:'VRTC1',status:'OPEN',symbol:'R_75',type:'DIGITEVEN',currency:'USD',stake:1,createdAt:1000}]; localStorage.setItem('dbx_account_contracts',JSON.stringify(S.accountContracts)); openNewDerivWS('wss://api.derivws.com/ws?otp=demo',{account_id:'VRTC1',account_type:'demo',currency:'USD',balance:1000})");
+ const ws=h.sockets[0];ws.open();const req=ws.sent.find(x=>x.proposal_open_contract===1 && x.req_id);assert.equal(req.contract_id,123);
+ const payload={proposal_open_contract:{contract_id:123,is_sold:1,profit:'0.5'}};if(mode==='recovery')payload.req_id=req.req_id;ws.message(payload);
+ assert.equal(h.run('S.accountContracts[0].status'),'SETTLED',mode);assert.equal(h.run('S.accountContracts[0].profit'),0.5);
+}
+// Persisted equivalent IDs within the same account mean damaged, ambiguous tracking.
+{
+ const {h,ws}=staleBalanceHarness();h.run("var record={id:'123',accountId:'VRTC1',status:'SETTLED',symbol:'R_75',type:'DIGITEVEN',currency:'USD',stake:1,profit:0.5,createdAt:1000}; localStorage.setItem('dbx_account_contracts',JSON.stringify([record,{...record,id:'00123'}])); S.balanceReceivedAt=Date.now()");
+ assert.equal(h.run('readAccountState().order.trackingDamaged'),true);h.run('buyContract()');const q=ws.sent.filter(x=>x.proposal).at(-1);ws.message({req_id:q.req_id,proposal:{id:'quote',ask_price:1,payout:1.95}});
+ assert.equal(ws.sent.some(x=>x.buy),false);assert.equal(h.run('S.uncertainOrder.trackingDamaged'),true);
+ assert.equal(JSON.parse(h.ctx.localStorage.getItem('dbx_account_contracts')).length,2,'damaged records are retained for review');
+ h.run("localStorage.setItem('dbx_account_contracts',JSON.stringify([record,{...record,id:'00123',accountId:'VRTC2'}]))");assert.equal(h.run('readAccountState().order'),null,'same ID in another account is not a duplicate');
+}
+// New broker IDs are stored canonically so later numeric updates can match.
+{
+ const {h,ws}=staleBalanceHarness();h.run('S.balanceReceivedAt=Date.now(); buyContract()');const q=ws.sent.filter(x=>x.proposal).at(-1);ws.message({req_id:q.req_id,proposal:{id:'quote',ask_price:1,payout:1.95}});
+ const buy=ws.sent.filter(x=>x.buy).at(-1);ws.message({req_id:buy.req_id,buy:{contract_id:'00123'}});assert.equal(h.run('S.accountContracts[0].id'),'123');
+ ws.message({proposal_open_contract:{contract_id:123,is_sold:1,profit:0}});assert.equal(h.run('S.accountContracts[0].status'),'SETTLED');
+}
