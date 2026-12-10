@@ -988,7 +988,7 @@ function digitStats(sym, ticks=S.ticks[sym]||[]){
   const gaps=Array(10).fill(0); const lastSeen=Array(10).fill(-1);
   digits.forEach((d,i)=>{ lastSeen[d]=i; });
   for(let d=0;d<10;d++) gaps[d]= lastSeen[d]===-1? n : n-1-lastSeen[d];
-  return {digits,freq,movements:rise+fall,flat:Math.max(0,ticks.length-1-rise-fall),evenPct:even/divisor*100,oddPct:odd/divisor*100,over,under,match,risePct:rise/((rise+fall)||1)*100,fallPct:fall/((rise+fall)||1)*100,riseAllPct:rise/(Math.max(1,ticks.length-1))*100,fallAllPct:fall/(Math.max(1,ticks.length-1))*100,transPct,gaps,streaks,n};
+  return {digits,freq,movements:rise+fall,flat:Math.max(0,ticks.length-1-rise-fall),evenPct:even/divisor*100,oddPct:odd/divisor*100,over,under,match,risePct:rise/((rise+fall)||1)*100,fallPct:fall/((rise+fall)||1)*100,riseAllPct:rise/(Math.max(1,ticks.length-1))*100,fallAllPct:fall/(Math.max(1,ticks.length-1))*100,trans,transPct,gaps,streaks,n};
 }
 function renderDigits(){
   const sym=S.selected, st=digitStats(sym);
@@ -1003,13 +1003,13 @@ function renderDigits(){
   $('parityPanel').innerHTML = `
     <div class="big-stat"><span>Even</span><b class="up">${st.evenPct.toFixed(1)}%</b></div>
     <div class="big-stat"><span>Odd</span><b style="color:var(--amber)">${st.oddPct.toFixed(1)}%</b></div>
-    <div class="big-stat"><span>Rise (non-flat moves)</span><b class="up">${st.risePct.toFixed(1)}%</b></div>
-    <div class="big-stat"><span>Fall (non-flat moves)</span><b class="down">${st.fallPct.toFixed(1)}%</b></div>
+    <div class="big-stat"><span>Rise (non-flat moves)</span><b class="up">${st.movements?st.risePct.toFixed(1)+'%':'—'}</b></div>
+    <div class="big-stat"><span>Fall (non-flat moves)</span><b class="down">${st.movements?st.fallPct.toFixed(1)+'%':'—'}</b></div>
     <div class="big-stat"><span>Best Matches digit</span><b>${st.match? Object.entries(st.match).sort((a,b)=>b[1]-a[1])[0][0] : '—'} (${Math.max(...Object.values(st.match||{0:0})).toFixed(1)}%)</b></div>
     <div class="big-stat"><span>Best Differs digit</span><b>${Object.entries(st.match).sort((a,b)=>a[1]-b[1])[0][0]} (${(100-Object.entries(st.match).sort((a,b)=>a[1]-b[1])[0][1]).toFixed(1)}%)</b></div>`;
   // transition matrix
-  let html='<table class="matrix"><tr><th>→</th>'+Array.from({length:10},(_,i)=>`<th>${i}</th>`).join('')+'</tr>';
-  st.transPct.forEach((row,i)=>{ html+=`<tr><th>${i}</th>`+row.map(v=>{ const bg=v>15?'rgba(0,208,156,.35)':v>11?'rgba(255,176,32,.25)':'transparent'; return `<td style="background:${bg}">${v.toFixed(0)}</td>`; }).join('')+'</tr>'; });
+  let html='<table class="matrix"><tr><th>From (n) →</th>'+Array.from({length:10},(_,i)=>`<th>${i}</th>`).join('')+'</tr>';
+  st.transPct.forEach((row,i)=>{ const count=st.trans[i].reduce((a,b)=>a+b,0); html+=`<tr><th>${i} (${count})</th>`+row.map(v=>{ const bg=v>15?'rgba(0,208,156,.35)':v>11?'rgba(255,176,32,.25)':'transparent'; return `<td style="background:${bg}">${count?v.toFixed(0):'—'}</td>`; }).join('')+'</tr>'; });
   $('transitionMatrix').innerHTML=html+'</table>';
   const hot=[...st.freq.keys()].sort((a,b)=>st.freq[b]-st.freq[a]);
   $('streakPanel').innerHTML = `
@@ -1042,11 +1042,15 @@ function computeSignals(){
       {sym:s.sym,name:s.name,signal:`${bestOU.type} ${bestOU.barrier}`,win:bestOU.win,conf:bestOU.win,sample:st.n},
       {sym:s.sym,name:s.name,signal:parity.type,win:parity.win,conf:parity.win,sample:st.n},
       {sym:s.sym,name:s.name,signal:`DIFFERS ${coldest[0]}`,win:differsWin,conf:Math.min(98,differsWin),sample:st.n},
-      ...(st.movements?[{sym:s.sym,name:s.name,signal:riseFall.type,win:riseFall.win,conf:riseFall.win,sample:st.movements,unit:'non-flat moves'}]:[]),
+      ...(st.movements?[{sym:s.sym,name:s.name,signal:riseFall.type,win:riseFall.win,conf:riseFall.win,sample:st.movements,unit:'non-flat moves',flat:st.flat}]:[]),
     ];
     candidates.sort((a,b)=>b.win-a.win); out.push(candidates[0]);
   });
   return out.sort((a,b)=>b.win-a.win);
+}
+// The scanner compares candidate types with different denominators.
+function signalSample(s){
+  return s.unit==='non-flat moves'?`${s.sample} non-flat moves · ${s.flat} unchanged excluded`:`${s.sample} observed ticks`;
 }
 function renderSignals(){
   const sigs=computeSignals(); const only=$('onlyEdge')?.checked;
@@ -1055,11 +1059,11 @@ function renderSignals(){
   $('signalCards').innerHTML=shown.slice(0,8).map(s=>`
     <div class="signal-card"><div class="head"><div><b>${s.name}</b><div class="muted small mono">${s.sym}</div></div><div class="conf" style="color:${s.win>55?'var(--green)':'var(--amber)'}">${s.win.toFixed(1)}%</div></div>
     <div style="font-size:20px;font-weight:800">⚡ ${s.signal}</div><div class="edge-bar"><i style="width:${s.win}%"></i></div>
-    <div class="muted small">Observed frequency · ${s.sample} ${s.unit||'ticks'}</div>
+    <div class="muted small">Observed frequency · ${signalSample(s)}</div>
     <button class="btn btn-red btn-sm btn-block" style="margin-top:10px" onclick="selectSymbol('${s.sym}');showView('digits')">View analysis →</button></div>`).join('')||'<p class="muted">No recent markets with enough verified observations.</p>';
   $('signalTable').innerHTML=`<tr><th>Symbol</th><th>Signal</th><th>Observed frequency</th><th>Sample</th><th></th></tr>`+
-    shown.map(s=>`<tr><td>${s.name}</td><td><b>${s.signal}</b></td><td><span class="pill-win">${s.win.toFixed(1)}%</span></td><td>${s.sample} ${s.unit||'ticks'}</td><td><button class="btn btn-ghost btn-sm" onclick="selectSymbol('${s.sym}');showView('digits')">Analyse</button></td></tr>`).join('');
-  $('dashSignals').innerHTML=sigs.slice(0,5).map(s=>`<div class="ou-row"><span>${s.name} — <b>${s.signal}</b></span><span class="pill-win">${s.win.toFixed(1)}%</span></div>`).join('')||'<p class="muted small">Waiting for enough live ticks.</p>';
+    shown.map(s=>`<tr><td>${s.name}</td><td><b>${s.signal}</b></td><td><span class="pill-win">${s.win.toFixed(1)}%</span></td><td>${signalSample(s)}</td><td><button class="btn btn-ghost btn-sm" onclick="selectSymbol('${s.sym}');showView('digits')">Analyse</button></td></tr>`).join('');
+  $('dashSignals').innerHTML=sigs.slice(0,5).map(s=>`<div class="ou-row"><span>${s.name} — <b>${s.signal}</b></span><span class="pill-win">${s.win.toFixed(1)}% · ${signalSample(s)}</span></div>`).join('')||'<p class="muted small">Waiting for enough live ticks.</p>';
   $('scanInfo').textContent=`${sigs.length} recent markets with enough ticks · ${new Date().toLocaleTimeString()}`;
 }
 function scanSignals(manual){ renderSignals(); if(manual) toast('Updated observed frequencies for markets with enough ticks.'); }
@@ -2449,7 +2453,7 @@ function renderAI(pred){
     drawBars($('aiDistChart'), ['0','1','2','3','4','5','6','7','8','9'], pred.dist, null);
     if($('aiDistLegend')) $('aiDistLegend').textContent=pred.dist.map((v,i)=>`${i}: ${v.toFixed(1)}%`).join(' · ');
     const st=digitStats(S.selected), ticks=S.ticks[S.selected]||[], r=rsi(ticks);
-    $('aiFeatures').innerHTML=`<div class="big-stat"><span>Last digit</span><b>${st.digits.at(-1)??'—'}</b></div><div class="big-stat"><span>Sample size</span><b>${st.n} ticks</b></div><div class="big-stat"><span>Even / Odd</span><b>${st.evenPct.toFixed(0)}% / ${st.oddPct.toFixed(0)}%</b></div><div class="big-stat"><span>Rise / Fall</span><b>${st.risePct.toFixed(0)}% / ${st.fallPct.toFixed(0)}%</b></div><div class="big-stat"><span>RSI(14)</span><b>${r==null?'—':r.toFixed(1)}</b></div>`;
+    $('aiFeatures').innerHTML=`<div class="big-stat"><span>Last digit</span><b>${st.digits.at(-1)??'—'}</b></div><div class="big-stat"><span>Sample size</span><b>${st.n} ticks</b></div><div class="big-stat"><span>Even / Odd</span><b>${st.evenPct.toFixed(0)}% / ${st.oddPct.toFixed(0)}%</b></div><div class="big-stat"><span>Rise / Fall (non-flat)</span><b>${st.movements?st.risePct.toFixed(0)+'% / '+st.fallPct.toFixed(0)+'%':'—'}</b></div><div class="big-stat"><span>RSI(14)</span><b>${r==null?'—':r.toFixed(1)}</b></div>`;
   } else {
     $('aiPrediction').textContent=REAL_DATA_ONLY && S.feed==='deriv' && !marketHasRecentTick(S.selected)?'No recent tick; waiting for the feed.':'Waiting for a current prediction with at least 20 ticks.';
     $('aiFeatures').textContent='No model data available.';

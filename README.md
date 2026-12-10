@@ -246,3 +246,5 @@ Real-data tick messages must match an active subscription request; later updates
 Connect Deriv shows in-memory tick diagnostic counts for the current connection. The counts categorize ignored messages without displaying account, request or subscription IDs or tokens; they reset on disconnect and do not establish feed completeness.
 
 Market indicators are approximate in-browser calculations on observed ticks; RSI uses simple-window averages, while ATR and stochastic use tick-grouped candles rather than time candles. They are not broker-published indicators or forecasts. Values remain historical when the selected tick feed is stale.
+
+The observed-frequency scanner selects the highest historical condition for each market; comparisons across contract types can use different denominators. Rise/fall cards show non-flat movements and the number of unchanged moves excluded. They are not win probabilities. Digit transition rows show their own sample counts and display a dash when no transition was observed.

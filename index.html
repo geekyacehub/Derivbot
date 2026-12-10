@@ -160,7 +160,7 @@
         <div class="card"><div class="card-head"><h4>Even / Odd · Matches / Differs · Rise / Fall</h4></div><div id="parityPanel"></div></div>
       </div>
       <div class="grid-2">
-        <div class="card"><div class="card-head"><h4>🔀 Transition Matrix — What follows what?</h4><span class="muted">Observed transitions; not a forecast</span></div><div id="transitionMatrix" class="matrix-wrap"></div></div>
+        <div class="card"><div class="card-head"><h4>🔀 Transition Matrix — What follows what?</h4><span class="muted">Observed transitions; each row shows its count. — means no transitions; not a forecast</span></div><div id="transitionMatrix" class="matrix-wrap"></div></div>
         <div class="card"><div class="card-head"><h4>🔥 Hot / Cold · Streaks & Gaps</h4></div><div id="streakPanel"></div>
           <div class="card-head" style="margin-top:16px"><h4>⭕ D-Circles</h4></div><canvas id="dcircles" height="160"></canvas>
         </div>
@@ -170,7 +170,7 @@
 
     <!-- ============ SIGNALS ============ -->
     <section class="view" id="view-signals">
-      <p class="muted small market-hint">These describe past ticks, not contract win rates. Rise/fall excludes unchanged prices; payouts are not considered.</p><div class="toolbar">
+      <p class="muted small market-hint">These describe past ticks, not contract win rates. Rise/fall excludes unchanged prices; different conditions use different denominators. Payouts are not considered.</p><div class="toolbar">
         <button class="btn btn-red btn-sm" onclick="scanSignals(true)">⚡ Scan loaded markets</button>
         <label class="check"><input type="checkbox" id="onlyEdge" onchange="renderSignals()"> Only observed frequency above 55%</label>
         <span class="muted" id="scanInfo">Scanning live ticks…</span>
