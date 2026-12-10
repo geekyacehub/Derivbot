@@ -672,3 +672,47 @@ for(const failure of ['low','error','invalid','timeout','account','expired']){
  h.run('Date.now=()=>130001; refreshMarketFreshness()');
  assert.match(h.el('connBalance').textContent,/stale/); assert.match(h.el('sessionStats').innerHTML,/stale/);
 }
+// Pair comparison requests actual quotes only; scenarios are never purchased.
+function pairHarness(kind='new'){
+ const h=harness();h.run('Date.now=()=>100000');
+ if(kind==='new')h.run("openNewDerivWS('wss://api.derivws.com/ws?otp=demo',{account_id:'VRTC1',account_type:'demo',currency:'USD',balance:1000})");else h.run("tryConnect('token')");
+ const ws=h.sockets[0];ws.open();if(kind==='legacy')ws.message({req_id:3,authorize:{loginid:'VRTC1',is_virtual:1,currency:'USD',balance:1000}});
+ const req=ws.sent.filter(x=>x.active_symbols && x.req_id!==2).at(-1);ws.message({req_id:req.req_id,active_symbols:[{underlying_symbol:'R_75'}]});
+ for(const [k,v] of Object.entries({pairOver:'6',pairUnder:'3',pairStake:'1',pairDuration:'5'}))h.el(k).value=v;
+ h.run("S.tickTimes.R_75=Date.now(); S.precisionKnown.R_75=2"); return {h,ws};
+}
+for(const kind of ['new','legacy']){
+ const {h,ws}=pairHarness(kind);h.run('requestPairQuotes()');
+ const quotes=ws.sent.filter(x=>x.proposal===1);assert.equal(quotes.length,2);
+ assert.deepEqual(quotes.map(x=>x.contract_type),['DIGITOVER','DIGITUNDER']);assert.deepEqual(quotes.map(x=>x.barrier),['6','3']);
+ assert.ok(quotes.every(x=>x.underlying_symbol==='R_75' && x.amount===1 && x.duration===5 && x.duration_unit==='t'));
+ ws.message({req_id:quotes[1].req_id,proposal:{id:'under',ask_price:1,payout:3.13}});
+ assert.equal(h.el('pairResult').textContent,'','wait for both correlated responses');
+ ws.message({req_id:quotes[0].req_id,proposal:{id:'over',ask_price:1,payout:3.13}});
+ assert.match(h.el('pairResult').textContent,/Conditional net if both legs settled on the same digit/);
+ assert.match(h.el('pairResult').textContent,/Digit 0: USD 1\.13/);assert.match(h.el('pairResult').textContent,/Digit 4: USD -2/);
+ assert.equal(ws.sent.some(x=>x.buy),false); assert.equal(h.run('S.manualOrder'),null);
+ h.run('Date.now=()=>110001; refreshPairQuote()');assert.equal(h.el('pairResult').textContent,'');assert.match(h.el('pairStatus').textContent,/expired/);
+}
+{
+ const {h,ws}=pairHarness();h.run('requestPairQuotes()');const req=ws.sent.filter(x=>x.proposal===1);
+ ws.message({req_id:req[0].req_id,proposal:{id:'x',ask_price:1,payout:3}});
+ h.el('pairUnder').value='4';ws.message({req_id:req[1].req_id,proposal:{id:'x',ask_price:1,payout:3}});
+ assert.match(h.el('pairStatus').textContent,/context changed/);assert.equal(h.el('pairResult').textContent,'');assert.equal(ws.sent.some(x=>x.buy),false);
+}
+{
+ const {h,ws}=pairHarness();h.run('requestPairQuotes()');const req=ws.sent.filter(x=>x.proposal===1);
+ ws.message({req_id:req[0].req_id,proposal:{id:'x',ask_price:null,payout:3}});assert.match(h.el('pairStatus').textContent,/Invalid pair quote/);
+ ws.message({req_id:req[1].req_id,error:{message:'sensitive'}});assert.doesNotMatch(h.el('toast').textContent||'',/sensitive/);assert.equal(ws.sent.some(x=>x.buy),false);
+}
+{
+ const {h,ws}=pairHarness();h.run('S.tickTimes.R_75=89999; requestPairQuotes()');assert.equal(ws.sent.some(x=>x.proposal),false);
+ h.run('S.tickTimes.R_75=Date.now(); S.auto.running=true; requestPairQuotes()');assert.equal(ws.sent.some(x=>x.proposal),false);
+ h.run('S.auto.running=false; requestPairQuotes(); S.accountId="different"');const req=ws.sent.filter(x=>x.proposal===1);ws.message({req_id:req[0].req_id,proposal:{id:'x',ask_price:1,payout:3}});assert.match(h.el('pairStatus').textContent,/context changed/);assert.equal(ws.sent.some(x=>x.buy),false);
+}
+{
+ const {h,ws}=pairHarness();h.run('requestPairQuotes()');const req=ws.sent.filter(x=>x.proposal===1);
+ h.run("S.tickTimes.R_75=89999; receiveDerivTick({symbol:'R_75',quote:100.01,pip_size:2,epoch:1},S.ws)");
+ assert.match(h.el('pairStatus').textContent,/interrupted/);
+ ws.message({req_id:req[0].req_id,proposal:{id:'late',ask_price:1,payout:3}});assert.equal(h.el('pairResult').textContent,'');assert.equal(ws.sent.some(x=>x.buy),false);
+}
