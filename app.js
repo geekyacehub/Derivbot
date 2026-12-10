@@ -1571,16 +1571,17 @@ function settleMock(){
 function renderOpenContracts(){
   if(REAL_DATA_ONLY){
     const list=$('openContracts'), snapshot=S.accountPortfolio;
-    $('openCount').textContent=snapshot && snapshot.accountId===S.accountId?`${snapshot.contracts.length} open`:'';
+    const usable=S.connected && S.portfolioStatus==='loaded' && snapshot && snapshot.accountId===S.accountId && snapshot.currency===S.currency;
+    $('openCount').textContent=usable?`${snapshot.contracts.length} in snapshot`:'';
     if(!S.connected) list.textContent='Connect to Deriv to view open positions.';
     else if(S.portfolioStatus==='loading') list.textContent='Loading open positions from Deriv…';
-    else if(!snapshot || snapshot.accountId!==S.accountId) list.textContent='Open positions unavailable or out of date. '+(S.portfolioDiagnostic?S.portfolioDiagnostic+' ':'')+'Refresh or check Deriv.';
+    else if(!usable) list.textContent='Open positions unavailable or out of date. '+(S.portfolioDiagnostic?S.portfolioDiagnostic+' ':'')+'Refresh or check Deriv.';
     else if(!snapshot.contracts.length) list.textContent='No open positions in the last Deriv snapshot.';
     else{
       list.textContent='';
       snapshot.contracts.forEach(c=>{
         const row=document.createElement('div'); row.className='contract';
-        const price=c.buyPrice===null?'':` · Paid ${c.currency||S.currency} ${fmtAccountAmount(c.buyPrice)}`;
+        const price=c.buyPrice===null?'':` · Paid ${c.currencyInvalid?'currency invalid':c.currency||'currency not supplied'} ${fmtAccountAmount(c.buyPrice)}`;
         row.textContent=`${c.type||'Contract'}${c.symbol?' · '+c.symbol:''}${c.id?' · ID '+c.id:''}${price}${c.description?' · '+c.description:''}`;
         list.appendChild(row);
       });
@@ -1593,7 +1594,7 @@ function renderOpenContracts(){
 }
 function renderPortfolio(){
   if(REAL_DATA_ONLY && !S.connected){ $('portfolioBox').textContent='Connect to Deriv to view account balance. Check Deriv for your portfolio.'; return; }
-  if(S.connected){ const snapshot=S.accountPortfolio; const detail=snapshot && snapshot.accountId===S.accountId?` Open positions snapshot: ${new Date(snapshot.receivedAt).toLocaleTimeString()}.`:' Open positions snapshot unavailable.'; const time=S.balanceReceivedAt!==null?`Last balance received at ${new Date(S.balanceReceivedAt).toLocaleTimeString()}; it may be stale.`:'Balance has not been received.'; const status=S.balanceStatus==='loading'?' Refreshing balance…':S.balanceDiagnostic?' '+S.balanceDiagnostic:''; $('portfolioBox').textContent=`Account balance: ${S.currency||'currency unavailable'} ${Number.isFinite(S.balance)?fmtAccountAmount(S.balance):'unavailable'}. ${time}${status}${detail} Check Deriv for account history and P/L.`; return; }
+  if(S.connected){ const snapshot=S.accountPortfolio; const detail=S.portfolioStatus==='loaded' && snapshot && snapshot.accountId===S.accountId && snapshot.currency===S.currency?` Open positions snapshot: ${new Date(snapshot.receivedAt).toLocaleTimeString()}.`:' Open positions snapshot unavailable.'; const time=S.balanceReceivedAt!==null?`Last balance received at ${new Date(S.balanceReceivedAt).toLocaleTimeString()}; it may be stale.`:'Balance has not been received.'; const status=S.balanceStatus==='loading'?' Refreshing balance…':S.balanceDiagnostic?' '+S.balanceDiagnostic:''; $('portfolioBox').textContent=`Account balance: ${S.currency||'currency unavailable'} ${Number.isFinite(S.balance)?fmtAccountAmount(S.balance):'unavailable'}. ${time}${status}${detail} Check Deriv for account history and P/L.`; return; }
   const openStake=S.openContracts.reduce((a,c)=>a+c.stake,0);
   $('portfolioBox').innerHTML=`<div class="big-stat"><span>Balance</span><b>$${fmtAccountAmount(S.balance)}</b></div><div class="big-stat"><span>Open stake</span><b>$${fmt(openStake)}</b></div><div class="big-stat"><span>Session P/L</span><b style="color:${S.balance-10000>=0?'var(--green)':'var(--red)'}">${S.balance-10000>=0?'+':''}$${fmt(S.balance-10000)}</b></div>`;
 }

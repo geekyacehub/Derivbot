@@ -204,7 +204,7 @@ for(const kind of ['new','legacy']){
  assert.equal(h.run('S.accountPortfolio'),null,'unrelated responses ignored');
  ws.message({req_id:req.req_id,portfolio:{contracts:[{contract_id:55,underlying_symbol:'R_75',contract_type:'DIGITEVEN',buy_price:1,currency:'USD',longcode:'<img src=x onerror=alert(1)>'}]}});
  assert.equal(h.run('S.accountPortfolio.contracts.length'),1);
- assert.equal(h.el('openCount').textContent,'1 open');
+ assert.equal(h.el('openCount').textContent,'1 in snapshot');
  assert.equal(h.el('openContracts').children.at(-1).textContent.includes('<img'),true,'external descriptions are text nodes, not HTML');
  assert.equal(h.run('S.accountContracts.length'),0,'portfolio data must not fabricate local tracking');
  h.run("S.uncertainOrder={accountId:'VRTC1'}; fetchPortfolio()");
@@ -1129,4 +1129,15 @@ for(const mode of ['manual','auto']){
  ws.message({req_id:buy.req_id,buy:{contract_id:123}});
  assert.equal(h.ctx.localStorage.getItem('dbx_account_contracts'),before);assert.ok(h.run('S.uncertainOrder'));assert.ok(h.ctx.localStorage.getItem('dbx_uncertain_order'));
  assert.equal(h.run('S.manualOrder'),null);if(mode==='auto')assert.equal(h.run('S.auto.running'),false);assert.equal(ws.sent.filter(x=>x.buy).length,1);
+}
+
+// Portfolio rows do not infer a missing or malformed currency, and stale contexts cannot display counts.
+{
+ const h=harness();h.run("openNewDerivWS('wss://api.derivws.com/ws?otp=demo',{account_id:'VRTC1',account_type:'demo',currency:'USD',balance:1000})");const ws=h.sockets[0];ws.open();const req=ws.sent.find(x=>x.portfolio===1);
+ ws.message({req_id:req.req_id,portfolio:{contracts:[{contract_id:1,buy_price:1},{contract_id:2,buy_price:2,currency:123},{contract_id:3,buy_price:3,currency:'EUR'}]}});
+ const rows=h.el('openContracts').children.slice(-3).map(r=>r.textContent);
+ assert.match(rows[0],/Paid currency not supplied 1\.00/);assert.match(rows[1],/Paid currency invalid 2\.00/);assert.match(rows[2],/Paid EUR 3\.00/);
+ assert.equal(h.el('openCount').textContent,'3 in snapshot');
+ h.run("S.currency='EUR'; renderOpenContracts()");assert.equal(h.el('openCount').textContent,'');assert.match(h.el('openContracts').textContent,/unavailable or out of date/);assert.match(h.el('portfolioBox').textContent,/snapshot unavailable/);
+ h.run("S.currency='USD'; S.portfolioStatus='unavailable'; renderOpenContracts()");assert.equal(h.el('openCount').textContent,'');assert.match(h.el('openContracts').textContent,/unavailable or out of date/);
 }
