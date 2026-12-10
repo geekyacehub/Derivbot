@@ -1529,10 +1529,8 @@ function renderBuilder(){
   $('builderCode').textContent = S.builderBlocks.length? `// ${name}\nON EVERY TICK:\n${S.builderBlocks.map(k=>'  '+BLOCKS[k].label).join('\n')}\n\n// Risk: stake = base × recovery\n// Symbol: ${$('builderSymbol')?.value||S.selected} · Base stake: $${$('builderStake')?.value||1}` : '// Add blocks to generate your strategy…';
 }
 function saveBuilderBot(){
-  if(!S.builderBlocks.length) return toast('Add at least one block first');
-  const name=($('builderName').value.trim()||'Custom Bot').slice(0,80);
-  const bot={id:'custom-'+Date.now(),icon:'🧩',name,desc:'Custom bot built with the visual builder: '+S.builderBlocks.map(k=>BLOCKS[k].label).join(' → '),tags:['Custom','Builder'],strategy:'custom',blocks:[...S.builderBlocks],symbol:$('builderSymbol').value,stake:+$('builderStake').value,installed:true};
-  const bots=[bot,...(S.bots||defaultBots())]; try{localStorage.setItem('dbx_bots',JSON.stringify(bots));}catch(e){return toast('Could not save bot settings.');} S.bots=bots; renderBots(); toast(`💾 Saved "${name}" to Bot Library`);
+  const report=message=>{ if($('builderSaveStatus')) $('builderSaveStatus').textContent=message; };
+  saveCustomFlow($('builderName')?.value,$('builderStake')?.value,$('builderSymbol')?.value,S.builderBlocks,report);
 }
 function runBuilderBot(){ if(!S.builderBlocks.length) return toast('Build a flow first'); $('autoStrategy').value='custom'; $('autoSymbol').value=$('builderSymbol').value; $('autoStake').value=$('builderStake').value; showView('autotrader'); toast('▶ Builder bot loaded — press START'); }
 
@@ -2520,10 +2518,9 @@ function workspaceBotStorageError(existing){
   if(!Array.isArray(shared) || JSON.stringify(normalizeBots(shared))!==JSON.stringify(existing)) return 'Saved bot settings differ from this tab; reload and review before saving.';
   return null;
 }
-// Save a local draft without enabling automation or changing account state.
-function saveWorkspaceBot(){
-  const status=$('bwSaveStatus'), report=message=>{if(status) status.textContent=message;};
-  const name=String($('bwName')?.value||'').trim().slice(0,80), stake=Number($('bwStake')?.value), symbol=S.selected, blocks=S.builderBlocks;
+// Both editors save through the same validation and persistence path. Saving is not execution.
+function saveCustomFlow(rawName,rawStake,symbol,blocks,report){
+  const name=String(rawName||'').trim().slice(0,80), stake=Number(rawStake);
   if(!name) return report('Enter a flow name.');
   if(!Array.isArray(blocks) || !blocks.length || blocks.length>50 || blocks.some(k=>typeof k!=='string' || !Object.hasOwn(BLOCKS,k))) return report('Add 1–50 supported blocks before saving.');
   if(!Number.isFinite(stake) || stake<=0 || stake>1000000) return report('Enter a stake greater than zero and at most 1,000,000.');
@@ -2537,6 +2534,10 @@ function saveWorkspaceBot(){
   const bots=normalizeBots([bot,...existing]);
   try{localStorage.setItem('dbx_bots',JSON.stringify(bots));}catch(e){return report('Browser storage is unavailable; flow was not saved.');}
   S.bots=bots; renderBots(); report(`Saved “${name}” to Bot Library. No bot was started.`);
+}
+function saveWorkspaceBot(){
+  const report=message=>{if($('bwSaveStatus')) $('bwSaveStatus').textContent=message;};
+  saveCustomFlow($('bwName')?.value,$('bwStake')?.value,S.selected,S.builderBlocks,report);
 }
 function editWorkspaceBot(id){
   if(S.auto.running || readDemoAutoStart()) return toast('Stop the bot and cancel armed auto-start before editing a saved flow.');

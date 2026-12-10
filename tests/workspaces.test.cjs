@@ -94,3 +94,15 @@ run("S.connected=false; renderBots()");assert.match(el('botGrid').innerHTML,/Mar
 assert.match(run("savedFlowPreview({strategy:'custom',symbol:'<bad>',stake:1,blocks:['<img>']})"),/Unsupported block/);
 assert.doesNotMatch(run("savedFlowPreview({strategy:'custom',symbol:'<bad>',stake:1,blocks:['<img>']})"),/<img>/);
 assert.equal(sent.length,0,'preview must not send requests');assert.equal(run('S.auto.running'),false);
+// The original builder shares the safe save path with Bot Workspace.
+store.clear();run("S.bots=normalizeBots([]); S.builderBlocks=['even','buy_even']; S.auto.running=false; Date.now=()=>100001");
+el('builderName').value='Builder draft';el('builderStake').value='3';el('builderSymbol').value='R_50';run('saveBuilderBot()');
+assert.match(el('builderSaveStatus').textContent,/No bot was started/);let builderSaved=JSON.parse(store.get('dbx_bots'));assert.equal(builderSaved[0].symbol,'R_50');assert.equal(builderSaved[0].stake,3);assert.deepEqual(builderSaved[0].blocks,['even','buy_even']);
+run('saveBuilderBot()');assert.equal(run("S.bots.filter(b=>b.strategy==='custom').length"),2);assert.equal(run("S.bots.some(b=>b.id==='custom-100002')"),true);
+let unchanged=store.get('dbx_bots');el('builderStake').value='-2';run('saveBuilderBot()');assert.match(el('builderSaveStatus').textContent,/stake/);assert.equal(store.get('dbx_bots'),unchanged);
+el('builderStake').value='1';el('builderSymbol').value='unknown';run('saveBuilderBot()');assert.match(el('builderSaveStatus').textContent,/valid market/);assert.equal(store.get('dbx_bots'),unchanged);
+el('builderSymbol').value='R_75';run("S.builderBlocks=Array(51).fill('even'); saveBuilderBot()");assert.match(el('builderSaveStatus').textContent,/1–50/);assert.equal(store.get('dbx_bots'),unchanged);
+run("S.builderBlocks=['bad']; saveBuilderBot()");assert.match(el('builderSaveStatus').textContent,/supported blocks/);assert.equal(store.get('dbx_bots'),unchanged);
+run("S.builderBlocks=['even'];");store.set('dbx_bots','[]');run('saveBuilderBot()');assert.match(el('builderSaveStatus').textContent,/differ from this tab/);assert.equal(store.get('dbx_bots'),'[]');store.set('dbx_bots',unchanged);
+storage.setItem=()=>{throw Error('blocked')};run('saveBuilderBot()');assert.match(el('builderSaveStatus').textContent,/storage is unavailable/);assert.equal(store.get('dbx_bots'),unchanged);storage.setItem=originalSet;
+assert.equal(sent.length,0);assert.equal(run('S.auto.running'),false);
