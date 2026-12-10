@@ -2149,15 +2149,25 @@ function selectedLocalAutoHistory(){
   if(!data.error && !data.records.length) return {error:'Local session records are no longer available. List sessions again.'};
   return data;
 }
+// Describes only locally retained settled profits; it is not an account P/L or forecast.
+function localSettlementSummary(data){
+  const settled=data.records.filter(c=>c.status==='SETTLED'), open=data.records.length-settled.length;
+  if(!settled.length) return `No local settlements to summarize. ${open} open record(s) excluded.${data.uncertain?' An order may be uncertain.':''}`;
+  let net=0, positive=0, negative=0, zero=0;
+  for(const c of settled){ net+=c.profit; if(c.profit>0) positive++; else if(c.profit<0) negative++; else zero++; }
+  const total=Number.isFinite(net)?`${settled[0].currency} ${fmtApproxAmount(net)}`:'unavailable (numeric limit)';
+  return `${settled.length} local settlement(s): ${positive} positive P/L · ${negative} negative · ${zero} zero. ${open} open record(s) excluded. Approximate sum of reported P/L: ${total}.${data.uncertain?' An order may be uncertain.':''} Partial local data, not complete account P/L or a forecast.`;
+}
 function renderLocalAutoHistory(){
-  const out=$('autoHistoryRecords'); if(!out) return;
+  const out=$('autoHistoryRecords'), summary=$('autoHistorySummary'); if(!out) return;
   if(localAutoHistory && (!S.connected || !S.isDemo || S.accountId!==localAutoHistory.accountId || S.currency!==localAutoHistory.currency)){
     localAutoHistory=null;
     if($('autoHistorySelect')){ $('autoHistorySelect').innerHTML='<option value="">Choose a local session</option>'; $('autoHistorySelect').value=''; }
     if($('autoHistoryStatus')) $('autoHistoryStatus').textContent='Account or currency changed. List sessions again for the connected demo account.';
   }
   const data=selectedLocalAutoHistory();
-  if(data.error){out.textContent=data.error; return;}
+  if(data.error){out.textContent=data.error; if(summary){summary.textContent=''; summary.hidden=true;} return;}
+  if(summary){summary.textContent=localSettlementSummary(data); summary.hidden=false;}
   out.textContent=`${data.records.length} local record(s)${data.uncertain?' · an order may be uncertain':''}. Not complete account history.\n`+data.records.map(c=>`${c.status} · ${c.type} ${c.symbol} · ID ${c.id} · Stake ${c.currency} ${fmtAccountAmount(c.stake)}${c.status==='SETTLED'?` · P/L ${c.currency} ${fmtAccountAmount(c.profit)}`:''}`).join('\n');
 }
 function exportLocalAutoHistory(){ exportAutoSessionData(selectedLocalAutoHistory(),'derivbot-local-demo-session.csv'); }
