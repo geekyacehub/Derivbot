@@ -1176,3 +1176,19 @@ for(const mode of ['stream','recovery']){
  send(r75,'R_75',21,100.03);send(r75,'R_75',21,100.03);assert.equal(h.run('S.ticks.R_75.length'),2,'equal timestamps are not assumed to be duplicates');
  assert.equal(h.run('S.auto.running'),false);assert.equal(h.run('S.monitor.running'),false);
 }
+// A correlated contract response cannot settle a tracked order with conflicting broker details.
+for(const mode of ['stream','recovery']) for(const extra of [
+ {currency:'EUR'},{currency:null},{currency:123},{contract_type:'DIGITODD'},
+ {contract_type:''},{underlying_symbol:'R_50'},{underlying_symbol:['R_75']}
+]){
+ const h=harness();h.run("S.accountContracts=[{id:'123',accountId:'VRTC1',status:'OPEN',symbol:'R_75',type:'DIGITEVEN',currency:'USD',stake:1,createdAt:1000}]; localStorage.setItem('dbx_account_contracts',JSON.stringify(S.accountContracts)); openNewDerivWS('wss://api.derivws.com/ws?otp=demo',{account_id:'VRTC1',account_type:'demo',currency:'USD',balance:1000})");
+ const ws=h.sockets[0];ws.open();const req=ws.sent.find(x=>x.proposal_open_contract===1 && x.req_id);const before=h.ctx.localStorage.getItem('dbx_account_contracts');
+ const data={proposal_open_contract:{contract_id:123,is_sold:1,profit:'0.5',...extra}};if(mode==='recovery')data.req_id=req.req_id;ws.message(data);
+ assert.equal(h.run('S.accountContracts[0].status'),'OPEN',`${mode} ${JSON.stringify(extra)}`);assert.equal(h.ctx.localStorage.getItem('dbx_account_contracts'),before);
+ assert.equal(h.run('S.auto.wins'),0);assert.match(h.el('recoveryStatus').textContent,/do not match/);
+}
+for(const mode of ['stream','recovery']){
+ const h=harness();h.run("S.accountContracts=[{id:'123',accountId:'VRTC1',status:'OPEN',symbol:'R_75',type:'DIGITEVEN',currency:'USD',stake:1,createdAt:1000}]; openNewDerivWS('wss://api.derivws.com/ws?otp=demo',{account_id:'VRTC1',account_type:'demo',currency:'USD',balance:1000})");
+ const ws=h.sockets[0];ws.open();const req=ws.sent.find(x=>x.proposal_open_contract===1 && x.req_id);const data={proposal_open_contract:{contract_id:123,is_sold:1,profit:'0.5',currency:'USD',contract_type:'DIGITEVEN',underlying_symbol:'R_75',account_id:1234}};if(mode==='recovery')data.req_id=req.req_id;ws.message(data);
+ assert.equal(h.run('S.accountContracts[0].status'),'SETTLED');assert.equal(h.run('S.accountContracts[0].profit'),0.5);
+}
