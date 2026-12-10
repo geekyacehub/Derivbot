@@ -224,7 +224,7 @@
     <!-- Separate original workspaces inspired by external platforms; no third-party connection. -->
     <section class="view" id="view-digit-workspace">
       <div class="workspace-intro"><div><div class="overline">LIVE ANALYSIS</div><h2>Digit Workspace</h2><p>Explore the selected market across three observation windows.</p></div><span class="workspace-status" id="dwStatus" role="status">Waiting for Deriv ticks</span></div>
-      <p class="muted small">Browser-observed ticks only. Historical frequency and agreement are not forecasts or trade signals. No orders are placed here.</p>
+      <p class="muted small">Browser-observed ticks only. Historical frequency and agreement are not forecasts or trade signals. No orders are placed here.</p><div class="btn-row"><button class="btn btn-outline btn-sm" onclick="exportDigitWorkspace()">Export current snapshot CSV</button><span class="muted small">Counts only, not tick history or contract results.</span></div>
       <div class="workspace-window-controls" aria-label="Observation windows">
         <label>Window 1 <select class="select" id="dwSize1" onchange="renderDigitWorkspace()"><option value="25" selected>25 ticks</option><option value="50">50 ticks</option><option value="100">100 ticks</option><option value="250">250 ticks</option><option value="500">500 ticks</option></select></label>
         <label>Window 2 <select class="select" id="dwSize2" onchange="renderDigitWorkspace()"><option value="25">25 ticks</option><option value="50" selected>50 ticks</option><option value="100">100 ticks</option><option value="250">250 ticks</option><option value="500">500 ticks</option></select></label>

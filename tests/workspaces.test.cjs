@@ -52,3 +52,16 @@ run("S.builderBlocks=['digit_over','even','buy_under','streak','martingale']; re
 assert.match(el('bwFlowCheck').textContent,/6, 8/);assert.match(el('bwFlowCheck').textContent,/additional filters/);assert.match(el('bwFlowCheck').textContent,/amplify losses/);
 run("S.builderBlocks=['buy_even']; renderBotFlowCheck()");assert.match(el('bwFlowCheck').textContent,/No conditions/);
 run("S.builderBlocks=['even','buy_even','buy_odd']; renderBotFlowCheck()");assert.match(el('bwFlowCheck').textContent,/exactly one buy action/);assert.equal(sent.length,0);
+// Export only current verified browser observations, clearly separating frequencies and transitions.
+el('dwSize1').value='25';el('dwSize2').value='50';el('dwSize3').value='100';
+run("Date.now=()=>100000; S.selected='R_75'; S.connected=true; S.feed='deriv'; S.activeMarkets=['R_75']; S.precisionKnown.R_75=2; S.tickTimes.R_75=99000; S.ticks.R_75=Array.from({length:50},(_,i)=>100+(i%2+1)/100); S.token='secret'; S.accountId='PRIVATE'; var snapshotRows=digitWorkspaceSnapshotRows()");
+const rows=run('snapshotRows');assert.equal(rows.length,131);
+assert.equal(rows[0][0],'record_type');assert.equal(rows[1][2],new Date(100000).toISOString());assert.equal(rows[1][3],new Date(99000).toISOString());
+const freq=rows.find(r=>r[0]==='frequency' && r[4]===3 && r[8]===1);assert.deepEqual(Array.from(freq.slice(5)),[100,50,'',1,25,50]);
+const trans=rows.find(r=>r[0]==='transition' && r[7]===1 && r[8]===2);assert.equal(trans[9],25);assert.equal(trans[10],'');
+assert.equal(JSON.stringify(rows).includes('secret'),false);assert.equal(JSON.stringify(rows).includes('PRIVATE'),false);assert.equal(sent.length,0);
+let capturedCsv='',clicked=false;ctx.Blob=class{constructor(parts){capturedCsv=parts.join('')}};ctx.URL={createObjectURL(){return 'blob:local'},revokeObjectURL(){}};ctx.document.createElement=()=>({click(){clicked=true}});
+run('exportDigitWorkspace()');assert.equal(clicked,true);assert.match(capturedCsv,/"last_tick_browser_receipt_utc"/);assert.match(capturedCsv,/"transition"/);assert.equal(sent.length,0);
+clicked=false;run('S.tickTimes.R_75=89999; exportDigitWorkspace()');assert.equal(clicked,false);assert.match(el('toast').textContent,/recent Deriv tick/);
+run("S.tickTimes.R_75=Date.now(); delete S.precisionKnown.R_75; exportDigitWorkspace()");assert.equal(clicked,false);
+run("S.precisionKnown.R_75=2; S.ticks.R_75=[]; exportDigitWorkspace()");assert.equal(clicked,false);

@@ -2169,6 +2169,37 @@ function digitWorkspaceData(sym){
     return {size,stats,winner:stats.n===size && winners.length===1?winners[0]:null,tied:stats.n===size && winners.length>1};
   });
 }
+function digitTransitionCounts(digits){
+  const counts=Array.from({length:10},()=>Array(10).fill(0));
+  for(let i=1;i<digits.length;i++) counts[digits[i-1]][digits[i]]++;
+  return counts;
+}
+// A snapshot is derived only from the current browser buffer, not broker history or settlements.
+function digitWorkspaceSnapshotRows(){
+  const sym=S.selected, data=digitWorkspaceData(sym), receipt=S.tickTimes[sym], now=Date.now();
+  if(!data || !data[2].stats.n || !Number.isFinite(receipt) || !Number.isFinite(now)) return null;
+  const snapshotDate=new Date(now), receiptDate=new Date(receipt);
+  if(!Number.isFinite(snapshotDate.getTime()) || !Number.isFinite(receiptDate.getTime())) return null;
+  const snapshot=snapshotDate.toISOString(), lastReceipt=receiptDate.toISOString();
+  const rows=[['record_type','symbol','snapshot_time_utc','last_tick_browser_receipt_utc','window','requested_ticks','observed_ticks','digit_from','digit_to','count','percent_of_observed_ticks']];
+  data.forEach(({size,stats},index)=>stats.freq.forEach((count,digit)=>{
+    rows.push(['frequency',sym,snapshot,lastReceipt,index+1,size,stats.n,'',digit,count,stats.n?Number((100*count/stats.n).toFixed(8)):'']);
+  }));
+  const stats=data[2].stats, transitions=digitTransitionCounts(stats.digits);
+  transitions.forEach((row,from)=>row.forEach((count,to)=>rows.push(['transition',sym,snapshot,lastReceipt,3,data[2].size,stats.n,from,to,count,''])));
+  return rows;
+}
+function exportDigitWorkspace(){
+  const rows=digitWorkspaceSnapshotRows();
+  if(!rows) return toast('A recent Deriv tick with verified precision is required to export a snapshot.');
+  let url;
+  try{
+    const csv=rows.map(row=>row.map(csvCell).join(',')).join('\r\n');
+    const a=document.createElement('a'); url=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));
+    a.href=url; a.download='derivbot-digit-snapshot.csv'; a.click();
+    setTimeout(()=>URL.revokeObjectURL(url),1000); toast('Digit snapshot exported. Browser observations only.');
+  }catch(e){ if(url) URL.revokeObjectURL(url); toast('Could not export the digit snapshot in this browser.'); }
+}
 function renderDigitWorkspace(){
   if(!$('dwStatus')) return;
   const sym=S.selected, data=digitWorkspaceData(sym);
@@ -2185,8 +2216,7 @@ function renderDigitWorkspace(){
   if($('dwFrequencySample')) $('dwFrequencySample').textContent=`Window 3 · ${stats.n} of ${data[2].size} ticks`;
   if($('dwTransitionSample')) $('dwTransitionSample').textContent=`Window 3 · ${Math.max(0,stats.n-1)} observed transitions`;
   $('dwBubbles').innerHTML=stats.n?stats.freq.map((count,d)=>`<div class="workspace-bubble"><b>${d}</b><span>${(count/stats.n*100).toFixed(1)}%</span></div>`).join(''):'Waiting for observations.';
-  const counts=Array.from({length:10},()=>Array(10).fill(0));
-  for(let i=1;i<stats.digits.length;i++) counts[stats.digits[i-1]][stats.digits[i]]++;
+  const counts=digitTransitionCounts(stats.digits);
   $('dwMesh').innerHTML=stats.n>1?'<table><caption>Previous digit by next digit</caption><thead><tr><th scope="col">→</th>'+Array.from({length:10},(_,i)=>`<th scope="col">${i}</th>`).join('')+'</tr></thead><tbody>'+counts.map((row,i)=>`<tr><th scope="row">${i}</th>${row.map(n=>`<td class="${n?'active':''}">${n}</td>`).join('')}</tr>`).join('')+'</tbody></table>':'Waiting for transitions.';
   const winners=data.map(x=>x.winner);
   $('dwAgreement').textContent=winners.every(x=>x!==null) && winners.every(x=>x===winners[0])?`All three windows: digit ${winners[0]} (observed frequency only)`:'No agreement: windows incomplete, tied, or different.';
