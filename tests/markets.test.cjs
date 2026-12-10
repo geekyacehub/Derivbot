@@ -114,6 +114,18 @@ for(const kind of ['new','legacy']){
  ws.message({req_id:r50,tick:tick('R_50')});assert.equal(h.run('S.ticks.R_50.length'),1);
  assert.equal(ws.sent.some(x=>x.buy||x.proposal),false);
 }
+// Privacy-safe connection diagnostics summarize checks without exposing identifiers.
+{
+ const h=harness();h.run("openNewDerivWS('wss://api.derivws.com/ws?otp=private-secret',{account_id:'VRTC_PRIVATE',account_type:'demo',currency:'USD',balance:1000})");
+ const ws=h.sockets[0];ws.open();const req=ws.sent.find(x=>x.active_symbols).req_id;ws.message({req_id:req,active_symbols:[{symbol:'R_75'},{symbol:'R_50'}]});
+ const r75=ws.sent.find(x=>x.ticks==='R_75').req_id,r50=ws.sent.find(x=>x.ticks==='R_50').req_id;const tick={symbol:'R_75',quote:100.01,pip_size:2};
+ ws.message({tick});ws.message({req_id:r50,tick});ws.message({req_id:r75,echo_req:{ticks:'R_50'},tick});ws.message({req_id:r75,subscription:{id:'private-sub'},tick});
+ ws.message({req_id:r75,subscription:{id:'different-sub'},tick});ws.message({req_id:r75,subscription:{id:'private-sub'},tick:{...tick,quote:100.015}});
+ h.run('renderTickDiagnostics()');const output=h.el('tickDiagnostics').textContent;
+ assert.match(output,/correlated messages \(before quote checks\): 2/);assert.match(output,/request mismatch 1/);assert.match(output,/echo mismatch 1/);assert.match(output,/invalid or conflicting subscription 1/);assert.match(output,/missing correlation 1/);assert.match(output,/invalid quote or precision 1/);
+ assert.doesNotMatch(output,/VRTC_PRIVATE|private-secret|private-sub|different-sub|token|wss:/);assert.equal(ws.sent.some(x=>x.buy||x.proposal),false);
+ ws.close();assert.match(h.el('tickDiagnostics').textContent,/Connect to Deriv/);assert.equal(h.run('S.tickDiagnostics'),null);
+}
 // Current Deriv API schema returns underlying_symbol rather than symbol.
 {
  const h=harness(); h.run("openNewDerivWS('wss://api.derivws.com/ws?otp=demo',{account_id:'VRTC1',account_type:'demo',currency:'USD',balance:1000})");
