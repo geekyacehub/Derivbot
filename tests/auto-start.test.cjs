@@ -139,3 +139,25 @@ for(const mutation of ["S.risk.maxStakePct=4", "S.currency='EUR'", "S.balance=0.
  assert.match(h.el('autoStartStatus').textContent,/^Armed:/);
  assert.match(h.el('toast').textContent,/Already armed/);
 }
+// Duplicate starts cannot reset session counters, and nested confirmation cannot start twice.
+{
+ const h=harness();h.run('startAutoTrader(); S.auto.trades=2; S.auto.pnl=-3; S.auto.lossStreak=2');
+ const session=h.run('S.auto.sessionId');h.run('startAutoTrader()');
+ assert.equal(h.run('S.auto.sessionId'),session);assert.equal(h.run('S.auto.trades'),2);assert.equal(h.run('S.auto.pnl'),-3);assert.equal(h.run('S.auto.lossStreak'),2);
+ assert.match(h.el('toast').textContent,/already running/);assert.equal(h.socket.sent.length,0);
+}
+{
+ const h=harness();let prompts=0;h.ctx.window.confirm=()=>{prompts++;h.run('startAutoTrader(); armDemoAutoStart()');return true};h.run('startAutoTrader()');
+ assert.equal(prompts,1);assert.equal(h.run('S.auto.running'),true);assert.equal(h.tab.size,0);assert.equal(h.socket.sent.length,0);
+}
+// Explicit stop or cancel during either confirmation invalidates the pending consent.
+for(const action of ['stopAutoTrader()', 'disarmDemoAutoStart()']){
+ for(const command of ['startAutoTrader()', 'armDemoAutoStart()']){
+  const h=harness();h.ctx.window.confirm=()=>{h.run(action);return true};h.run(command);
+  assert.equal(h.run('S.auto.running'),false,`${command}: ${action}`);assert.equal(h.tab.size,0);assert.equal(h.socket.sent.length,0);
+ }
+}
+for(const mutation of ["S.risk.maxStakePct=4", "S.currency='EUR'", "S.balance=0.5", "S.accountContracts.push({accountId:'VRTC1',status:'OPEN'})", "S.activeMarkets=[]", "S.monitor.running=true"]){
+ const h=harness();h.ctx.window.confirm=()=>{h.run(mutation);return true};h.run('armDemoAutoStart()');
+ assert.equal(h.tab.size,0,mutation);assert.equal(h.run('S.auto.running'),false);assert.equal(h.socket.sent.length,0);
+}
