@@ -1491,7 +1491,7 @@ function normalizeBots(saved){
 function htmlEscape(value){ return String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
 function renderBots(){
   const bots=S.bots||defaultBots();
-  $('botGrid').innerHTML=bots.map(b=>`<div class="bot-card"><div class="ic">${htmlEscape(b.icon)}</div><h4>${htmlEscape(b.name)}</h4><p>${htmlEscape(b.unavailable?'Not implemented yet; this card cannot run an unrelated fallback strategy.':b.desc)}${REAL_DATA_ONLY && (b.strategy==='multi_market' || b.recovery==='kelly')?' Not available in real-data mode.':''}</p><div class="bot-meta">${(b.tags||[]).map(t=>`<span>${htmlEscape(t)}</span>`).join('')}</div><div class="btn-row">${b.unavailable?'<span class="muted">Not implemented</span>':`<button class="btn ${b.installed?'btn-outline':'btn-red'} btn-sm" onclick="installBot('${b.id}')">${b.installed?'✓ Installed':'Install Bot'}</button><button class="btn btn-ghost btn-sm" onclick="runBot('${b.id}')">▶ Run</button>${REAL_DATA_ONLY?'':`<button class="btn btn-ghost btn-sm" onclick="backtestBot('${b.id}')">◐ Backtest</button>`}`}</div></div>`).join('');
+  $('botGrid').innerHTML=bots.map(b=>`<div class="bot-card"><div class="ic">${htmlEscape(b.icon)}</div><h4>${htmlEscape(b.name)}</h4><p>${htmlEscape(b.unavailable?'Not implemented yet; this card cannot run an unrelated fallback strategy.':b.desc)}${REAL_DATA_ONLY && (b.strategy==='multi_market' || b.recovery==='kelly')?' Not available in real-data mode.':''}</p><div class="bot-meta">${(b.tags||[]).map(t=>`<span>${htmlEscape(t)}</span>`).join('')}</div><div class="btn-row">${b.unavailable?'<span class="muted">Not implemented</span>':`<button class="btn ${b.installed?'btn-outline':'btn-red'} btn-sm" onclick="installBot('${b.id}')">${b.installed?'✓ Installed':'Install Bot'}</button><button class="btn btn-ghost btn-sm" onclick="runBot('${b.id}')">▶ Run</button>${b.strategy==='custom' && /^custom-\d+$/.test(b.id)?`<button class="btn btn-ghost btn-sm" onclick="editWorkspaceBot('${b.id}')">✎ Edit flow</button><button class="btn btn-ghost btn-sm" onclick="deleteWorkspaceBot('${b.id}')">Delete flow</button>`:''}${REAL_DATA_ONLY?'':`<button class="btn btn-ghost btn-sm" onclick="backtestBot('${b.id}')">◐ Backtest</button>`}`}</div></div>`).join('');
 }
 function installBot(id){ S.bots=S.bots||defaultBots(); const b=S.bots.find(x=>x.id===id); if(!b||b.unavailable) return; b.installed=!b.installed; try{localStorage.setItem('dbx_bots',JSON.stringify(S.bots));}catch(e){b.installed=!b.installed; return toast('Could not save bot settings.');} renderBots(); toast(b.installed?`✅ ${b.name} installed`:`${b.name} removed`); }
 function loadBot(id){
@@ -2499,6 +2499,56 @@ function renderBotWorkspace(){
     messages.length?'Check: '+messages.join(' '):'Basic checks passed; review the full settings before confirmation.'];
   out.textContent=lines.join('\n');
 }
+// Detect common stale-tab conflicts before saving; this check is not an atomic cross-tab lock.
+function workspaceBotStorageError(existing){
+  let raw;
+  try{raw=localStorage.getItem('dbx_bots');}catch(e){return 'Browser storage is unavailable; no settings were saved.';}
+  if(raw===null) return existing.some(b=>b.strategy==='custom' || b.installed)?'Saved bot settings differ from this tab; reload and review before saving.':null;
+  let shared; try{shared=JSON.parse(raw);}catch(e){return 'Saved bot settings are unreadable; no settings were saved.';}
+  if(!Array.isArray(shared) || JSON.stringify(normalizeBots(shared))!==JSON.stringify(existing)) return 'Saved bot settings differ from this tab; reload and review before saving.';
+  return null;
+}
+// Save a local draft without enabling automation or changing account state.
+function saveWorkspaceBot(){
+  const status=$('bwSaveStatus'), report=message=>{if(status) status.textContent=message;};
+  const name=String($('bwName')?.value||'').trim().slice(0,80), stake=Number($('bwStake')?.value), symbol=S.selected, blocks=S.builderBlocks;
+  if(!name) return report('Enter a flow name.');
+  if(!Array.isArray(blocks) || !blocks.length || blocks.length>50 || blocks.some(k=>typeof k!=='string' || !Object.hasOwn(BLOCKS,k))) return report('Add 1–50 supported blocks before saving.');
+  if(!Number.isFinite(stake) || stake<=0 || stake>1000000) return report('Enter a stake greater than zero and at most 1,000,000.');
+  if(!SYMBOLS.some(s=>s.sym===symbol)) return report('Choose a valid market.');
+  const existing=normalizeBots(S.bots||[]);
+  if(existing.filter(b=>b.strategy==='custom').length>=200) return report('Bot Library is full. Delete a custom flow before saving another.');
+  const storageError=workspaceBotStorageError(existing); if(storageError) return report(storageError);
+  let n=Date.now(); if(!Number.isSafeInteger(n) || n<0 || n>Number.MAX_SAFE_INTEGER-201) return report('Browser clock is invalid; flow was not saved.');
+  const ids=new Set(existing.map(b=>b.id)); while(ids.has('custom-'+n)) n++;
+  const bot={id:'custom-'+n,strategy:'custom',name,installed:true,symbol,stake,blocks:[...blocks]};
+  const bots=normalizeBots([bot,...existing]);
+  try{localStorage.setItem('dbx_bots',JSON.stringify(bots));}catch(e){return report('Browser storage is unavailable; flow was not saved.');}
+  S.bots=bots; renderBots(); report(`Saved “${name}” to Bot Library. No bot was started.`);
+}
+function editWorkspaceBot(id){
+  if(S.auto.running || readDemoAutoStart()) return toast('Stop the bot and cancel armed auto-start before editing a saved flow.');
+  const bot=(S.bots||[]).find(b=>b && b.id===id && b.strategy==='custom' && /^custom-\d+$/.test(b.id));
+  if(!bot || typeof bot.name!=='string' || !Number.isFinite(bot.stake) || bot.stake<=0 || !Array.isArray(bot.blocks) || bot.blocks.length>50 || bot.blocks.some(k=>!Object.hasOwn(BLOCKS,k))) return toast('Saved flow is unavailable or invalid.');
+  if(S.builderBlocks?.length && !window.confirm('Replace the current visual flow with this saved flow? Unsaved changes will be lost.')) return;
+  const available=SYMBOLS.some(s=>s.sym===bot.symbol) && (!REAL_DATA_ONLY || S.feed!=='deriv' || S.activeMarkets?.includes(bot.symbol));
+  if(!available && !window.confirm(`Saved market ${bot.symbol} is unavailable. Load this flow using the currently selected market ${S.selected} instead?`)) return;
+  S.builderBlocks=[...bot.blocks]; $('bwName').value=bot.name; $('bwStake').value=String(bot.stake); $('bwStrategy').value='custom';
+  if(available) selectSymbol(bot.symbol);
+  showView('bot-workspace');
+  if($('bwStatus')) $('bwStatus').textContent=available?'Saved flow loaded. Review it before preparing a demo session.':`Saved market was unavailable; ${S.selected} is selected instead. Review before preparing.`;
+}
+function deleteWorkspaceBot(id){
+  if(S.auto.running || readDemoAutoStart()) return toast('Stop the bot and cancel armed auto-start before deleting a saved flow.');
+  const existing=normalizeBots(S.bots||[]), bot=existing.find(b=>b.id===id && b.strategy==='custom');
+  if(!bot) return toast('Saved flow not found.');
+  if(!window.confirm(`Delete “${bot.name}” from this browser? This cannot be undone unless you exported your settings.`)) return;
+  const error=workspaceBotStorageError(existing); if(error) return toast(error);
+  const bots=existing.filter(b=>b.id!==id);
+  try{localStorage.setItem('dbx_bots',JSON.stringify(bots));}catch(e){return toast('Browser storage is unavailable; flow was not deleted.');}
+  S.bots=bots; renderBots(); toast('Saved flow deleted. No active order was changed.');
+}
+
 function prepareBotWorkspace(){
   const status=$('bwStatus'), strategy=$('bwStrategy').value, stake=Number($('bwStake').value);
   const error=message=>{if(status) status.textContent=message;};

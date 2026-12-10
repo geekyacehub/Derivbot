@@ -65,3 +65,22 @@ run('exportDigitWorkspace()');assert.equal(clicked,true);assert.match(capturedCs
 clicked=false;run('S.tickTimes.R_75=89999; exportDigitWorkspace()');assert.equal(clicked,false);assert.match(el('toast').textContent,/recent Deriv tick/);
 run("S.tickTimes.R_75=Date.now(); delete S.precisionKnown.R_75; exportDigitWorkspace()");assert.equal(clicked,false);
 run("S.precisionKnown.R_75=2; S.ticks.R_75=[]; exportDigitWorkspace()");assert.equal(clicked,false);
+// Named drafts are local, reloadable and cannot start trading as a side effect.
+ctx.window.confirm=()=>true;
+run("Date.now=()=>100000; S.bots=normalizeBots([]); S.auto.running=false; S.selected='R_75'; S.connected=true; S.feed='deriv'; S.activeMarkets=['R_75']; S.builderBlocks=['even','buy_even']; S.token='private-token'; readDemoAutoStart=()=>null; selectSymbol=sym=>{S.selected=sym}; showView=view=>{globalThis.opened=view}");
+el('bwName').value='<My flow>';el('bwStake').value='1.25';run('saveWorkspaceBot()');
+assert.match(el('bwSaveStatus').textContent,/No bot was started/);assert.equal(run('S.auto.running'),false);assert.equal(sent.length,0);
+let saved=JSON.parse(store.get('dbx_bots'));let custom=saved.find(b=>b.id==='custom-100000');
+assert.equal(custom.name,'<My flow>');assert.deepEqual(custom.blocks,['even','buy_even']);assert.equal(custom.symbol,'R_75');assert.equal(custom.stake,1.25);
+assert.equal(store.get('dbx_bots').includes('private-token'),false);assert.match(el('botGrid').innerHTML,/&lt;My flow&gt;/);assert.match(el('botGrid').innerHTML,/Edit flow/);
+run('saveWorkspaceBot()');assert.equal(run("S.bots.filter(b=>b.strategy==='custom').length"),2);assert.equal(run("S.bots.some(b=>b.id==='custom-100001')"),true,'same-millisecond IDs remain unique');
+run("S.builderBlocks=['odd']; editWorkspaceBot('custom-100000')");assert.equal(ctx.opened,'bot-workspace');assert.equal(run('S.builderBlocks.join(",")'),'even,buy_even');assert.equal(el('bwStrategy').value,'custom');assert.equal(el('bwStake').value,'1.25');assert.equal(sent.length,0);
+ctx.window.confirm=()=>false;run("S.builderBlocks=['odd']; editWorkspaceBot('custom-100000')");assert.equal(run('S.builderBlocks.join(",")'),'odd','declining replacement preserves current flow');
+ctx.window.confirm=()=>true;run("S.builderBlocks=['odd']; readDemoAutoStart=()=>({}); editWorkspaceBot('custom-100000')");assert.equal(run('S.builderBlocks.join(",")'),'odd','armed session cannot be changed by editing');
+run("readDemoAutoStart=()=>null; S.activeMarkets=[]");let confirms=0;ctx.window.confirm=()=>++confirms===1;run("editWorkspaceBot('custom-100000')");assert.equal(run('S.builderBlocks.join(",")'),'odd','declining unavailable-market substitution preserves flow');
+ctx.window.confirm=()=>true;run("editWorkspaceBot('custom-100000')");assert.match(el('bwStatus').textContent,/Saved market was unavailable/);assert.equal(run('S.builderBlocks.join(",")'),'even,buy_even');
+const savedBefore=store.get('dbx_bots');store.set('dbx_bots','[]');run('saveWorkspaceBot()');assert.match(el('bwSaveStatus').textContent,/differ from this tab/);assert.equal(run("S.bots.filter(b=>b.strategy==='custom').length"),2);store.set('dbx_bots',savedBefore);
+const originalSet=storage.setItem;storage.setItem=()=>{throw Error('blocked')};run('saveWorkspaceBot()');assert.match(el('bwSaveStatus').textContent,/storage is unavailable/);assert.equal(store.get('dbx_bots'),savedBefore);storage.setItem=originalSet;
+ctx.window.confirm=()=>false;run("deleteWorkspaceBot('custom-100000')");assert.equal(run("S.bots.some(b=>b.id==='custom-100000')"),true);
+ctx.window.confirm=()=>true;run("deleteWorkspaceBot('custom-100000')");assert.equal(run("S.bots.some(b=>b.id==='custom-100000')"),false);assert.equal(JSON.parse(store.get('dbx_bots')).some(b=>b.id==='custom-100000'),false);assert.equal(sent.length,0);
+el('bwName').value='';run('saveWorkspaceBot()');assert.match(el('bwSaveStatus').textContent,/flow name/);
