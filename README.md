@@ -141,7 +141,7 @@ When connected, the app requests Deriv’s active-symbol list and lists supporte
 
 The next-digit model uses a smoothed recent-frequency prior and past observed transitions. Its score is an uncalibrated model estimate, not a Deriv quote or reliable probability. The evaluation separates model versions and compares Brier score with a uniform baseline; small samples are unreliable and past results do not establish future performance.
 
-Manual account orders recheck the current local balance, stake cap, account and market after quote confirmation; quotes held longer than 30 seconds require a new request. These browser-side checks do not account for activity on other devices and cannot guarantee loss protection.
+Manual account orders recheck the current local balance, stake cap, account, account mode and market after quote confirmation; quotes held longer than 30 seconds or affected by a backward clock change require a new request. Duplicate quote responses cannot create a second confirmation for the same order. These browser-side checks do not account for activity on other devices and cannot guarantee loss protection.
 
 The manual trade page can request a read-only snapshot of Deriv open positions. It is not a live subscription, complete account history or settlement reconciliation; refresh it and verify in Deriv. An empty snapshot never clears an uncertain-buy warning.
 
