@@ -1267,7 +1267,7 @@ function failManualOrder(message,definitive=false){
   if(isBot && S.auto.running && S.auto.mode==='account'){ autoLog(message,'warn'); stopAutoTrader(); }
   renderAccountTracking(); logConn(message); toast(message);
 }
-function safeContractId(id){ return /^\d+$/.test(String(id)) && Number.isSafeInteger(Number(id)) && Number(id)>0; }
+function safeContractId(id){ return (typeof id==='string' || typeof id==='number') && /^\d+$/.test(String(id)) && Number.isSafeInteger(Number(id)) && Number(id)>0; }
 function subscribeAccountContract(ws,id){
   if(!safeContractId(id)){ logConn('Invalid contract ID; check Deriv for settlement.'); return; }
   try{ ws.send(JSON.stringify({proposal_open_contract:1,contract_id:Number(id),subscribe:1})); }
@@ -1310,7 +1310,7 @@ function handleRecoveryMessage(d,ws){
   const record=(S.accountContracts||[]).find(c=>c.accountId===pending.accountId && String(c.id)===pending.id);
   if(!record || record.status!=='OPEN'){renderAccountTracking(); return true;}
   if(poc.is_sold===1 || poc.is_sold===true){
-    if(poc.profit==null || (typeof poc.profit!=='number' && (typeof poc.profit!=='string' || !poc.profit.trim())) || !Number.isFinite(Number(poc.profit))){S.recoveryStatus='Settlement profit missing or invalid; verify in Deriv.'; renderAccountTracking(); return true;}
+    if(!Number.isFinite(parseAccountBalance(poc.profit))){S.recoveryStatus='Settlement profit missing or invalid; verify in Deriv.'; renderAccountTracking(); return true;}
     handleAccountContractMessage(d,ws,true);
   }else if(poc.is_sold===0 || poc.is_sold===false){S.recoveryStatus='Tracked contract reported open; verify complete account history in Deriv.';}
   else S.recoveryStatus='Contract status missing or invalid; verify in Deriv.';
@@ -1327,11 +1327,12 @@ function resumeAccountTracking(ws){
 // With Web Locks, settlement writes share the buy lock and merge from persisted state.
 function handleAccountContractMessage(d,ws,fromRecovery=false){
   if(ws!==S.ws || !d.proposal_open_contract || !Array.isArray(S.accountContracts)) return;
-  const poc=d.proposal_open_contract, id=String(poc.contract_id||''), accountId=S.accountId;
+  const poc=d.proposal_open_contract; if(!safeContractId(poc.contract_id)) return;
+  const id=String(poc.contract_id), accountId=S.accountId;
   const record=S.accountContracts.find(c=>c.accountId===accountId && String(c.id)===id);
   if(!record || record.status!=='OPEN' || (poc.is_sold!==1 && poc.is_sold!==true)) return;
-  const profit=Number(poc.profit), sub=d.subscription && d.subscription.id;
-  if(poc.profit==null || (typeof poc.profit!=='number' && (typeof poc.profit!=='string' || !poc.profit.trim())) || !Number.isFinite(profit)){ logConn('Settlement for '+id+' has no valid profit; check Deriv.'); return; }
+  const profit=parseAccountBalance(poc.profit), sub=d.subscription && d.subscription.id;
+  if(!Number.isFinite(profit)){ logConn('Settlement for '+id+' has no valid profit; check Deriv.'); return; }
   const report=(text)=>{ if(fromRecovery && ws===S.ws && S.accountId===accountId){S.recoveryStatus=text; renderAccountTracking();} };
   const apply=()=>{
     if(ws!==S.ws || !S.connected || S.accountId!==accountId) return;
