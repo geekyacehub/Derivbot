@@ -2274,6 +2274,31 @@ function digitWorkspaceData(sym){
 const digitRecorder={running:false,symbol:'',ws:null,accountId:'',generation:null,precision:null,records:[],status:'Not recording.'};
 function renderDigitRecorder(){
   if($('digitRecorderStatus')) $('digitRecorderStatus').textContent=digitRecorder.status+(digitRecorder.records.length?` · ${digitRecorder.records.length} ticks retained in this tab`: '');
+  renderDigitRecordingSplit();
+}
+// Describes two non-overlapping chronological halves, not an out-of-sample trading test.
+function analyzeDigitRecording(records){
+  if(!Array.isArray(records) || records.length<40 || records.length>1000 || records.some(r=>!r || !Number.isInteger(r.digit) || r.digit<0 || r.digit>9)) return null;
+  const split=Math.floor(records.length/2), first=Array(10).fill(0), second=Array(10).fill(0);
+  records.forEach((r,i)=>{(i<split?first:second)[r.digit]++;});
+  const firstN=split, secondN=records.length-split;
+  const firstPct=first.map(n=>100*n/firstN), secondPct=second.map(n=>100*n/secondN);
+  const distance=Math.min(100,firstPct.reduce((sum,p,i)=>sum+Math.abs(p-secondPct[i]),0)/2);
+  const winners=counts=>{const max=Math.max(...counts); return counts.map((n,d)=>n===max?d:-1).filter(d=>d>=0);};
+  return {first,second,firstN,secondN,firstPct,secondPct,distance,firstWinners:winners(first),secondWinners:winners(second)};
+}
+function renderDigitRecordingSplit(){
+  const status=$('digitSplitStatus'), table=$('digitSplitTable'); if(!status || !table) return;
+  table.innerHTML='';
+  if(digitRecorder.running){status.textContent='Stop the recording before comparing its halves.'; return;}
+  const records=digitRecorder.records, result=analyzeDigitRecording(records);
+  if(!result){status.textContent=records.length<40?`At least 40 valid recorded ticks are needed; ${records.length} retained.`:'Recording contains invalid data; comparison unavailable.'; return;}
+  const leaders=digits=>digits.length===1?`digit ${digits[0]}`:`tie: ${digits.join(', ')}`;
+  status.textContent=`${digitRecorder.symbol} · first ${result.firstN} ticks: ${leaders(result.firstWinners)} most frequent; next ${result.secondN}: ${leaders(result.secondWinners)}. Distribution difference: ${result.distance.toFixed(1)}% (half the sum of absolute frequency differences).`;
+  table.innerHTML='<table class="table"><thead><tr><th scope="col">Digit</th><th scope="col">First half · count (%)</th><th scope="col">Second half · count (%)</th><th scope="col">Change · percentage points</th></tr></thead><tbody>'+result.first.map((n,d)=>{
+    const delta=result.secondPct[d]-result.firstPct[d];
+    return `<tr><th scope="row">${d}</th><td>${n} (${result.firstPct[d].toFixed(1)}%)</td><td>${result.second[d]} (${result.secondPct[d].toFixed(1)}%)</td><td>${delta>=0?'+':''}${delta.toFixed(1)}</td></tr>`;
+  }).join('')+'</tbody></table>';
 }
 function startDigitRecorder(){
   const r=digitRecorder, sym=S.selected;
@@ -2346,6 +2371,7 @@ function exportDigitWorkspace(){
 }
 function renderDigitWorkspace(){
   if(!$('dwStatus')) return;
+  renderDigitRecorder();
   const sym=S.selected, data=digitWorkspaceData(sym);
   if(!data){
     $('dwStatus').textContent='Waiting for a recent tick and verified precision';

@@ -849,3 +849,22 @@ for(const kind of ['new','legacy']){
  h.run("S.token='private-token'; S.accountId='PRIVATE'; S.monitor.records=[{quoteTime:100000,observedTime:105000,symbol:'R_75',type:'DIGITOVER',barrier:1,score:70,currency:'USD',ask:1,payout:1.63,exitPrice:100.01,digit:1,matched:false}]; exportQuoteMonitor()");
  assert.equal(clicked,true);assert.match(csv,/Quoted break-even % \(full-loss model\)/);assert.match(csv,/61\.349/);assert.doesNotMatch(csv,/private-token|PRIVATE/);
 }
+// Chronological digit comparison uses only the completed, accepted recording.
+{
+ const {h,ws}=pairHarness();h.run("S.ticks.R_75=[]; S.candles.R_75=[]; S.tickCounts.R_75=0; startDigitRecorder(); for(let i=0;i<40;i++) receiveDerivTick({symbol:'R_75',quote:i<20?100:100.01,pip_size:2,epoch:i+1},S.ws)");
+ assert.match(h.el('digitSplitStatus').textContent,/Stop the recording/);
+ h.run("stopDigitRecorder('Stopped by user.')");
+ assert.match(h.el('digitSplitStatus').textContent,/first 20 ticks: digit 0 most frequent; next 20: digit 1/);
+ assert.match(h.el('digitSplitStatus').textContent,/Distribution difference: 100\.0%/);
+ assert.match(h.el('digitSplitTable').innerHTML,/20 \(100\.0%\)/);assert.match(h.el('digitSplitTable').innerHTML,/-100\.0/);
+ assert.equal(ws.sent.some(x=>x.proposal || x.buy),false);
+ h.run('clearDigitRecorder()');assert.match(h.el('digitSplitStatus').textContent,/0 retained/);assert.equal(h.el('digitSplitTable').innerHTML,'');
+}
+{
+ const h=harness();h.run("var rec=Array.from({length:41},(_,i)=>({digit:i<20?i%2:2})); var split=analyzeDigitRecording(rec)");
+ assert.equal(h.run('split.firstN'),20);assert.equal(h.run('split.secondN'),21);assert.equal(h.run('split.firstWinners.join(",")'),'0,1');
+ assert.equal(h.run('split.secondWinners.join(",")'),'2');assert.equal(h.run('split.distance'),100);
+ h.run("digitRecorder.records=rec; digitRecorder.symbol='R_75'; digitRecorder.running=false; renderDigitRecordingSplit()");assert.match(h.el('digitSplitStatus').textContent,/tie: 0, 1/);
+ h.run("rec[0].digit=10; renderDigitRecordingSplit()");assert.match(h.el('digitSplitStatus').textContent,/invalid data/);assert.equal(h.el('digitSplitTable').innerHTML,'');
+ assert.equal(h.run('analyzeDigitRecording(Array(39).fill({digit:1}))'),null);
+}
