@@ -60,6 +60,18 @@ for(const kind of ['new','legacy']){
  h.run("renderMainChart=renderDigits=renderDigitWorkspace=renderBotWorkspace=updateProposal=updatePriceChip=drawLineChart=()=>{}; selectSymbol('frxEURUSD'); selectSymbol('frxEURUSD')");
  assert.equal(ws.sent.filter(x=>x.ticks==='frxEURUSD').length,1);assert.equal(ws.sent.some(x=>x.buy||x.proposal),false);
 }
+// Market changes require 11 observed prices and describe ten tick intervals, not a daily return.
+{
+ const h=harness();h.el('watchlistGrid').querySelectorAll=()=>[];
+ h.run("S.connected=true; S.feed='deriv'; S.activeMarkets=['R_75']; S.selected='R_75'; S.tickTimes.R_75=Date.now(); S.precisionKnown.R_75=2; S.ticks.R_75=Array(10).fill(100); renderWatchlist(); renderSnapshot(); renderTicker(); updatePriceChip()");
+ for(const id of ['watchlistGrid','snapshotGrid','tickerTrack','priceChip']){assert.match(h.el(id).innerHTML,/10-tick change unavailable/);assert.doesNotMatch(h.el(id).innerHTML,/0\.00%/);}
+ h.run("S.ticks.R_75=[100,...Array(9).fill(100),101]; renderWatchlist(); renderSnapshot(); renderTicker(); updatePriceChip()");
+ for(const id of ['watchlistGrid','snapshotGrid','tickerTrack','priceChip'])assert.match(h.el(id).innerHTML,/\+1\.00%.*\/ 10 ticks/);
+ h.run("S.ticks.R_75[10]=99; renderWatchlist()");assert.match(h.el('watchlistGrid').innerHTML,/−1\.00%/);
+ h.run("S.ticks.R_75[10]=100.001; renderWatchlist()");assert.match(h.el('watchlistGrid').innerHTML,/\+&lt;0\.01%/);
+ h.run("S.ticks.R_75[10]=100; renderWatchlist()");assert.match(h.el('watchlistGrid').innerHTML,/>0\.00%/);
+ assert.equal(h.run('observedTenTickChange([0,...Array(10).fill(1)])'),null);
+}
 // Current Deriv API schema returns underlying_symbol rather than symbol.
 {
  const h=harness(); h.run("openNewDerivWS('wss://api.derivws.com/ws?otp=demo',{account_id:'VRTC1',account_type:'demo',currency:'USD',balance:1000})");

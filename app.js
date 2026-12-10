@@ -2966,13 +2966,27 @@ function changeTF(tf){ S.tf=+tf; buildCandles(S.selected,S.tf); renderMainChart(
 function changeChartType(t){ S.chartType=t; renderMainChart(); }
 
 /* ================= RENDER: MARKET ================= */
+// Change is measured over ten accepted browser ticks, not a daily change.
+function observedTenTickChange(ticks){
+  if(!Array.isArray(ticks) || ticks.length<11) return null;
+  const from=ticks[ticks.length-11], to=ticks[ticks.length-1];
+  if(!Number.isFinite(from) || from<=0 || !Number.isFinite(to) || to<=0) return null;
+  const change=(to-from)/from*100;
+  return Number.isFinite(change)?change:null;
+}
+function formatTenTickChange(ticks){
+  const change=observedTenTickChange(ticks);
+  if(change===null) return '<span class="muted">10-tick change unavailable</span>';
+  const rounded=Math.abs(change)<0.005 && change!==0?'&lt;0.01':Math.abs(change).toFixed(2);
+  return `<span class="${change>=0?'up':'down'}">${change>0?'+':change<0?'−':''}${rounded}%</span> <span class="muted">/ 10 ticks</span>`;
+}
 function renderWatchlist(filter=''){
   const grid=$('watchlistGrid'); if(!grid) return;
   const visible=REAL_DATA_ONLY && S.feed==='deriv' && Array.isArray(S.activeMarkets)?SYMBOLS.filter(s=>S.activeMarkets.includes(s.sym)):SYMBOLS;
   const list=visible.filter(s=>!filter||s.name.toLowerCase().includes(filter.toLowerCase())||s.sym.toLowerCase().includes(filter.toLowerCase()));
   grid.innerHTML=list.map(s=>{
-    const ticks=S.ticks[s.sym]||[]; const last=ticks[ticks.length-1]; if(last==null) return REAL_DATA_ONLY && S.feed==='deriv' && S.activeMarkets?.includes(s.sym) ? `<button class="sym-card" onclick="selectSymbol('${s.sym}')"><div class="name">${htmlEscape(s.name)}</div><div class="muted">Select to load ticks</div></button>` : `<div class="sym-card"><div class="name">${htmlEscape(s.name)}</div><div class="muted">Waiting for tick</div></div>`; const prev=ticks[ticks.length-11]||last; const chg=(last-prev)/prev*100;
-    return `<button class="sym-card ${S.selected===s.sym?'sel':''}" onclick="selectSymbol('${s.sym}')"><div style="display:flex;justify-content:space-between"><span class="name">${s.name}</span><span class="sym">${s.sym}</span></div><div class="price">${displayMarketPrice(last,s.sym)}</div><div class="chg ${chg>=0?'up':'down'}">${chg>=0?'▲':'▼'} ${Math.abs(chg).toFixed(2)}%${REAL_DATA_ONLY && !marketHasRecentTick(s.sym)?' · stale':''} · Digit ${REAL_DATA_ONLY && S.feed==='deriv' && S.precisionKnown[s.sym]===undefined?'unavailable':lastDigit(last,s.sym)}</div><canvas data-spark="${s.sym}" height="36"></canvas></button>`;
+    const ticks=S.ticks[s.sym]||[]; const last=ticks[ticks.length-1]; if(last==null) return REAL_DATA_ONLY && S.feed==='deriv' && S.activeMarkets?.includes(s.sym) ? `<button class="sym-card" onclick="selectSymbol('${s.sym}')"><div class="name">${htmlEscape(s.name)}</div><div class="muted">Select to load ticks</div></button>` : `<div class="sym-card"><div class="name">${htmlEscape(s.name)}</div><div class="muted">Waiting for tick</div></div>`;
+    return `<button class="sym-card ${S.selected===s.sym?'sel':''}" onclick="selectSymbol('${s.sym}')"><div style="display:flex;justify-content:space-between"><span class="name">${s.name}</span><span class="sym">${s.sym}</span></div><div class="price">${displayMarketPrice(last,s.sym)}</div><div class="chg">${formatTenTickChange(ticks)}${REAL_DATA_ONLY && !marketHasRecentTick(s.sym)?' · stale':''} · Digit ${REAL_DATA_ONLY && S.feed==='deriv' && S.precisionKnown[s.sym]===undefined?'unavailable':lastDigit(last,s.sym)}</div><canvas data-spark="${s.sym}" height="36"></canvas></button>`;
   }).join('');
   grid.querySelectorAll('canvas[data-spark]').forEach(cv=> drawSpark(cv,(S.ticks[cv.dataset.spark]||[]).slice(-40)));
 }
@@ -2980,8 +2994,8 @@ function renderSnapshot(){
   const grid=$('snapshotGrid'); if(!grid) return;
   const visible=REAL_DATA_ONLY && S.feed==='deriv' && Array.isArray(S.activeMarkets)?SYMBOLS.filter(s=>S.activeMarkets.includes(s.sym)):SYMBOLS;
   grid.innerHTML=visible.slice(0,8).map(s=>{
-    const ticks=S.ticks[s.sym]||[]; const last=ticks[ticks.length-1]; if(last==null) return REAL_DATA_ONLY && S.feed==='deriv' && S.activeMarkets?.includes(s.sym) ? `<button class="sym-card" onclick="selectSymbol('${s.sym}');showView('markets')"><div class="name">${htmlEscape(s.name)}</div><div class="muted">Select to load ticks</div></button>` : `<div class="sym-card"><div class="name">${htmlEscape(s.name)}</div><div class="muted">Waiting for tick</div></div>`; const prev=ticks[ticks.length-11]||last; const chg=(last-prev)/prev*100;
-    return `<button class="sym-card ${S.selected===s.sym?'sel':''}" onclick="selectSymbol('${s.sym}');showView('markets')"><div class="name">${s.name}</div><div class="price">${displayMarketPrice(last,s.sym)}</div><div class="chg ${chg>=0?'up':'down'}">${chg>=0?'▲':'▼'} ${Math.abs(chg).toFixed(2)}%${REAL_DATA_ONLY && !marketHasRecentTick(s.sym)?' · stale':''}</div></button>`;
+    const ticks=S.ticks[s.sym]||[]; const last=ticks[ticks.length-1]; if(last==null) return REAL_DATA_ONLY && S.feed==='deriv' && S.activeMarkets?.includes(s.sym) ? `<button class="sym-card" onclick="selectSymbol('${s.sym}');showView('markets')"><div class="name">${htmlEscape(s.name)}</div><div class="muted">Select to load ticks</div></button>` : `<div class="sym-card"><div class="name">${htmlEscape(s.name)}</div><div class="muted">Waiting for tick</div></div>`;
+    return `<button class="sym-card ${S.selected===s.sym?'sel':''}" onclick="selectSymbol('${s.sym}');showView('markets')"><div class="name">${s.name}</div><div class="price">${displayMarketPrice(last,s.sym)}</div><div class="chg">${formatTenTickChange(ticks)}${REAL_DATA_ONLY && !marketHasRecentTick(s.sym)?' · stale':''}</div></button>`;
   }).join('');
 }
 function renderMainChart(){
@@ -3000,8 +3014,7 @@ function renderIndicators(){
 }
 function updatePriceChip(){
   const ticks=S.ticks[S.selected]||[]; const last=ticks[ticks.length-1]; if($('marketEmpty')) $('marketEmpty').hidden=last!=null; if($('marketIndicator')){ const fresh=last!=null && marketHasRecentTick(S.selected); $('marketIndicator').classList.toggle('has-ticks',fresh); $('marketIndicator').innerHTML=last==null?'<i></i> Awaiting feed':fresh?'<i></i> Tick received':'<i></i> Last tick stale'; } if(last==null){ $('priceChip').textContent='Waiting for price…'; return; }
-  const prev=ticks[ticks.length-11]||last; const chg=(last-prev)/prev*100;
-  $('priceChip').innerHTML=`${S.selected}${REAL_DATA_ONLY && !marketHasRecentTick(S.selected)?' · stale':''} ${S.feed==='deriv' && S.precisionKnown[S.selected]===undefined?htmlEscape(String(last)):fmtPrice(last,symByCode(S.selected).pip)} <span style="color:${chg>=0?'var(--green)':'var(--red)'}">${chg>=0?'+':''}${chg.toFixed(2)}%</span>`;
+  $('priceChip').innerHTML=`${S.selected}${REAL_DATA_ONLY && !marketHasRecentTick(S.selected)?' · stale':''} ${S.feed==='deriv' && S.precisionKnown[S.selected]===undefined?htmlEscape(String(last)):fmtPrice(last,symByCode(S.selected).pip)} ${formatTenTickChange(ticks)}`;
   $('heroSymbol').textContent=symByCode(S.selected).name;
 }
 function renderSession(){
@@ -3013,7 +3026,7 @@ function renderSession(){
   $('statTicks').textContent=S.tickCount.toLocaleString();
 }
 function renderTicker(){
-  const items=SYMBOLS.map(s=>{ const t=S.ticks[s.sym]||[]; const last=t[t.length-1]; if(last==null) return `<span><b>${s.short}</b> waiting for tick</span>`; const prev=t[t.length-11]||last; const chg=(last-prev)/prev*100; return `<span><b>${s.short}</b> ${displayMarketPrice(last,s.sym)}${REAL_DATA_ONLY && !marketHasRecentTick(s.sym)?' (stale)':''} <span class="${chg>=0?'g':'r'}">${chg>=0?'+':''}${chg.toFixed(2)}%</span></span>`; }).join('');
+  const items=SYMBOLS.map(s=>{ const t=S.ticks[s.sym]||[]; const last=t[t.length-1]; if(last==null) return `<span><b>${s.short}</b> waiting for tick</span>`; return `<span><b>${s.short}</b> ${displayMarketPrice(last,s.sym)}${REAL_DATA_ONLY && !marketHasRecentTick(s.sym)?' (stale)':''} ${formatTenTickChange(t)}</span>`; }).join('');
   $('tickerTrack').innerHTML=items+items;
 }
 
