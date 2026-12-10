@@ -244,3 +244,5 @@ For digit-based views and demo automation, incoming tick quotes are checked agai
 Real-data tick messages must match an active subscription request; later updates can also use a previously bound subscription ID. Conflicting request IDs, symbols, echoed requests or subscription IDs are ignored. A connection warning is logged when a tick cannot be correlated. This is a conservative client check, not proof of stream completeness; compatibility with all live Deriv response variants remains to be verified.
 
 Connect Deriv shows in-memory tick diagnostic counts for the current connection. The counts categorize ignored messages without displaying account, request or subscription IDs or tokens; they reset on disconnect and do not establish feed completeness.
+
+Market indicators are approximate in-browser calculations on observed ticks; RSI uses simple-window averages, while ATR and stochastic use tick-grouped candles rather than time candles. They are not broker-published indicators or forecasts. Values remain historical when the selected tick feed is stale.

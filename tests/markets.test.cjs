@@ -126,6 +126,25 @@ for(const kind of ['new','legacy']){
  assert.doesNotMatch(output,/VRTC_PRIVATE|private-secret|private-sub|different-sub|token|wss:/);assert.equal(ws.sent.some(x=>x.buy||x.proposal),false);
  ws.close();assert.match(h.el('tickDiagnostics').textContent,/Connect to Deriv/);assert.equal(h.run('S.tickDiagnostics'),null);
 }
+// Indicator displays retain small calculated values and identify tick-grouped calculations.
+{
+ const h=harness();h.ctx.document.querySelector=()=>({id:'view-markets'});
+ h.el('watchlistGrid').querySelectorAll=()=>[];
+ h.run(`Date.now=()=>100000; S.connected=true; S.feed='deriv'; S.activeMarkets=['R_75']; S.selected='R_75'; S.precisionKnown.R_75=5; symByCode('R_75').pip=5; S.tickTimes.R_75=Date.now(); S.ticks.R_75=Array.from({length:40},(_,i)=>1+i/100000); buildCandles('R_75',60); var indicators=Object.fromEntries(computeIndicators('R_75')); renderIndicators()`);
+ assert.notEqual(h.run("indicators['SMA 20']"),'1.00');assert.notEqual(h.run("indicators['MACD']"),'0.00');
+ assert.notEqual(h.run("indicators['Momentum 10']"),'0.00');assert.notEqual(h.run("indicators['Volatility σ (20 ticks)']"),'0.00');
+ assert.match(h.el('indicatorFreshness').textContent,/Recent browser tick/);
+ assert.equal(h.run("S.candles.R_75.some(c=>Object.hasOwn(c,'t'))"),false,'tick-grouped candles have no invented timestamps');
+ h.run("S.ticks.R_75=Array(20).fill(1.25); indicators=Object.fromEntries(computeIndicators('R_75'))");assert.equal(h.run("indicators['Volatility σ (20 ticks)']"),'0.00');
+ h.run("S.ticks.R_75=Array(19).fill(1.25); indicators=Object.fromEntries(computeIndicators('R_75'))");assert.equal(h.run("indicators['Volatility σ (20 ticks)']"),'—');
+ h.run('Date.now=()=>110001; renderIndicators()');assert.match(h.el('indicatorFreshness').textContent,/stale/);
+ h.run("S.feed='simulation'; renderIndicators()");assert.match(h.el('indicatorFreshness').textContent,/Waiting for Deriv/);
+ h.run(`Date.now=()=>120000; S.feed='deriv'; S.tickTimes.R_75=120000; S.ticks.R_75=Array.from({length:50},(_,i)=>1+i/100000); drawLineChart=renderTicker=renderSession=renderWatchlist=renderMainChart=settleMock=autoTick=()=>{}; aiPredict=()=>null; actualOnTick('R_50')`);
+ const previous=h.el('indicatorTable').innerHTML;
+ h.run(`Date.now=()=>121500; S.tickTimes.R_75=121500; S.ticks.R_75.push(1.01); actualOnTick('R_50')`);
+ assert.notEqual(h.el('indicatorTable').innerHTML,previous,'indicator table refreshes while Market Monitor is active');
+
+}
 // Current Deriv API schema returns underlying_symbol rather than symbol.
 {
  const h=harness(); h.run("openNewDerivWS('wss://api.derivws.com/ws?otp=demo',{account_id:'VRTC1',account_type:'demo',currency:'USD',balance:1000})");

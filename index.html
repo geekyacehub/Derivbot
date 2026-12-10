@@ -144,7 +144,8 @@
         <div class="indicator-strip" id="indicatorStrip"></div>
       </div>
       <div class="card">
-        <div class="card-head"><h4>📊 Available Indicators — Experimental</h4><span class="muted">Computed in-browser from live ticks</span></div>
+        <div class="card-head"><h4>📊 Available Indicators — Experimental</h4><span id="indicatorFreshness" class="muted" role="status">Waiting for Deriv data.</span></div>
+        <p class="muted small">Approximate browser calculations on observed ticks; RSI uses simple averages. Stochastic and ATR use tick-grouped candles, not time candles. Not broker indicators or forecasts.</p>
         <div class="ind-table" id="indicatorTable"></div>
       </div>
     </section>
