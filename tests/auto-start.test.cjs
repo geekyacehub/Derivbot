@@ -187,3 +187,22 @@ for(const mutation of ["S.risk.maxStakePct=4", "S.currency='EUR'", "S.balance=0.
  h.run("S.precisionKnown.R_75=2; S.ticks.R_75=Array(60).fill(100.02)");
  assert.equal(h.run("autoDecision('R_75','custom',S.ticks.R_75,['even','unsupported','buy_even'])"),null);
 }
+// Running or armed sessions cannot silently change their approved risk limits.
+for(const mode of ['running','armed']){
+ const h=harness();for(const [k,v] of Object.entries({riskDailyLoss:'100',riskMaxStakePct:'20',riskMaxLossStreak:'10',riskTimer:'0'}))h.el(k).value=v;
+ h.run(mode==='running'?'startAutoTrader()':'armDemoAutoStart()');const before=h.run('JSON.stringify(S.risk)'),stored=h.ctx.localStorage.getItem('dbx_risk');
+ h.run('saveRisk()');assert.equal(h.run('JSON.stringify(S.risk)'),before);assert.equal(h.ctx.localStorage.getItem('dbx_risk'),stored);assert.match(h.el('toast').textContent,/Stop the demo bot and cancel armed auto-start/);assert.equal(h.socket.sent.length,0);
+ h.run(mode==='running'?'stopAutoTrader()':'disarmDemoAutoStart()');h.run('saveRisk()');assert.equal(h.run('S.risk.dailyLoss'),100);assert.equal(JSON.parse(h.ctx.localStorage.getItem('dbx_risk')).maxStakePct,20);
+}
+// Consent persists its approved risk snapshot; changes across reload cancel instead of starting.
+for(const change of ["S.risk.dailyLoss=21","S.risk.maxStakePct=6","S.risk.maxLossStreak=4","S.risk.timer=1"]){
+ const tab=new Map(),h=harness(tab);let text='';h.ctx.window.confirm=x=>{text=x;return true};h.run('armDemoAutoStart()');assert.match(text,/Risk settings: session loss 20, max stake 5%/);
+ const saved=JSON.parse([...tab.values()][0]);assert.equal(saved.version,3);assert.deepEqual(saved.risk,{dailyLoss:20,maxStakePct:5,maxLossStreak:3,timer:0});
+ const restored=harness(tab);restored.run(`S.ticks.R_75=Array(50).fill(100.01); S.precisionKnown.R_75=2; S.tickTimes.R_75=Date.now(); ${change}; maybeStartArmedDemo('R_75')`);
+ assert.equal(restored.run('S.auto.running'),false,change);assert.equal(tab.size,0,'changed risk cancels consent');assert.equal(restored.socket.sent.length,0);
+}
+// Legacy consent omitted risk limits and must be armed again after the upgrade.
+{
+ const tab=new Map(),h=harness(tab);h.run('armDemoAutoStart()');const key=[...tab.keys()][0],old=JSON.parse(tab.get(key));old.version=2;delete old.risk;tab.set(key,JSON.stringify(old));
+ h.run("S.ticks.R_75=Array(50).fill(100.01); S.precisionKnown.R_75=2; S.tickTimes.R_75=Date.now(); maybeStartArmedDemo('R_75')");assert.equal(h.run('S.auto.running'),false);assert.equal(h.socket.sent.length,0);
+}

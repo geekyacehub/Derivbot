@@ -384,7 +384,7 @@
           <label class="lbl" for="riskMaxStakePct">Max Stake % of Balance</label><input class="input full" type="number" id="riskMaxStakePct" value="5">
           <label class="lbl" for="riskMaxLossStreak">Max Consecutive Losses</label><input class="input full" type="number" id="riskMaxLossStreak" value="5">
           <label class="lbl" for="riskTimer">Session Timer (minutes, 0 = off)</label><input class="input full" type="number" id="riskTimer" value="0">
-          <button class="btn btn-green btn-block" onclick="saveRisk()">💾 Save Risk Settings</button>
+          <button class="btn btn-green btn-block" onclick="saveRisk()">💾 Save Risk Settings</button><p class="muted small">Stop the bot and cancel armed auto-start before changing these settings. Open contracts can still settle.</p>
           <div id="riskStatus" style="margin-top:12px"></div>
         </div>
         <div class="card" hidden style="display:none"><div class="card-head"><h4>🧮 Position Size Calculator</h4></div>
