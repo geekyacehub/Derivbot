@@ -868,3 +868,20 @@ for(const kind of ['new','legacy']){
  h.run("rec[0].digit=10; renderDigitRecordingSplit()");assert.match(h.el('digitSplitStatus').textContent,/invalid data/);assert.equal(h.el('digitSplitTable').innerHTML,'');
  assert.equal(h.run('analyzeDigitRecording(Array(39).fill({digit:1}))'),null);
 }
+// Demo quotes and scan budgets reject backwards clock movement and invalid receipt times.
+for(const change of ["Date.now=()=>99999; S.balanceReceivedAt=99999; S.tickTimes.R_75=99999", "S.tickTimes.R_75=100001", "S.manualOrder.createdAt=NaN", "S.manualOrder.scanStartedAt=100001", "S.manualOrder.scanStartedAt=0", "Date.now=()=>110001; S.balanceReceivedAt=110001; S.tickTimes.R_75=110001"]){
+ const {h,ws}=searchHarness(),q=ws.sent.filter(x=>x.proposal).at(-1);h.run(change);ws.message({req_id:q.req_id,proposal:{id:'qualified',ask_price:1,payout:1.5}});
+ assert.equal(ws.sent.some(x=>x.buy),false,change);assert.equal(h.run('S.auto.running'),false,change);
+}
+// A clock change after the quote but before the buy lock must also block the buy.
+{
+ const {h,ws}=searchHarness();let grant;h.ctx.navigator={locks:{request(name,options,callback){grant=()=>callback({name});return new Promise(()=>{});}}};
+ const q=ws.sent.filter(x=>x.proposal).at(-1);ws.message({req_id:q.req_id,proposal:{id:'qualified',ask_price:1,payout:1.5}});assert.equal(h.run('S.manualOrder.phase'),'locking');
+ h.run("Date.now=()=>99999; S.balanceReceivedAt=99999; S.tickTimes.R_75=99999");grant();
+ assert.equal(ws.sent.some(x=>x.buy),false);assert.equal(h.run('S.auto.running'),false);
+}
+{
+ const {h,ws}=searchHarness(),q=ws.sent.filter(x=>x.proposal).at(-1);
+ h.run("Date.now=()=>110000; S.balanceReceivedAt=110000; S.tickTimes.R_75=110000");ws.message({req_id:q.req_id,proposal:{id:'boundary',ask_price:1,payout:1.5}});
+ assert.equal(ws.sent.filter(x=>x.buy).length,1,'exact 10-second boundary remains valid');
+}
