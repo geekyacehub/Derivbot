@@ -706,11 +706,11 @@ function compareStatementPage(snapshot,records){
   return results;
 }
 // Bounded, explicitly loaded pages are compared without mutating the local ledger.
-function loadedStatementComparison(cache,records,trackingDamaged=false){
+function loadedStatementComparison(cache,records,trackingDamaged=false,minPages=2){
   if(!cache || typeof cache.accountId!=='string' || !cache.accountId || !validAccountCurrency(cache.currency) || trackingDamaged || !Array.isArray(records) || !cache.pages) return {error:'Local tracking or loaded pages are unavailable.'};
   const pages=Object.values(cache.pages).sort((a,b)=>a.offset-b.offset);
-  if(pages.length<2) return {error:'Load an adjacent page to compare across pages.'};
-  if(pages.length>5 || pages.some((page,i)=>page.accountId!==cache.accountId || page.currency!==cache.currency || page.dateTo!==cache.dateTo || !Array.isArray(page.transactions) || page.transactions.length>100 || (i && page.offset!==pages[i-1].offset+100) || (i<pages.length-1 && page.transactions.length!==100))) return {error:'Loaded pages are not contiguous or complete enough to compare.'};
+  if(pages.length<minPages) return {error:minPages===1?'Load a statement page first.':'Load an adjacent page to compare across pages.'};
+  if(pages.length>5 || pages.some((page,i)=>page.accountId!==cache.accountId || page.currency!==cache.currency || page.dateTo!==cache.dateTo || !Number.isSafeInteger(page.offset) || page.offset<0 || page.offset%100!==0 || !Array.isArray(page.transactions) || page.transactions.length>100 || (i && page.offset!==pages[i-1].offset+100) || (i<pages.length-1 && page.transactions.length!==100))) return {error:'Loaded pages are not contiguous or complete enough to compare.'};
   const transactions=pages.flatMap(page=>page.transactions), seen=new Set();
   for(const row of transactions){
     if(!row || !row.transactionId || (['buy','sell'].includes(row.action) && !row.contractId)) return {error:'A transaction is missing an ID; comparison is incomplete.'};
@@ -720,6 +720,7 @@ function loadedStatementComparison(cache,records,trackingDamaged=false){
   return {pages,results:compareStatementPage(snapshot,records)};
 }
 function renderStatement(){
+  renderLocalAutoHistory();
   const target=$('accountStatement'); if(!target) return;
   const snapshot=S.accountStatement;
   if(S.statementStatus==='loading'){target.textContent='Loading recent transactions…'; return;}
@@ -2246,6 +2247,28 @@ function localSettlementSummary(data){
   const total=Number.isFinite(net)?`${settled[0].currency} ${fmtApproxAmount(net)}`:'unavailable (numeric limit)';
   return `${settled.length} local settlement(s): ${positive} positive P/L · ${negative} negative · ${zero} zero. ${open} open record(s) excluded. Approximate sum of reported P/L: ${total}.${data.uncertain?' An order may be uncertain.':''} Partial local data, not complete account P/L or a forecast.`;
 }
+// Read-only comparison of the selected local group with explicitly loaded statement pages.
+function localSessionStatementComparison(data){
+  const cache=S.statementPages, snapshot=S.accountStatement;
+  if(!snapshot || S.statementStatus!=='loaded' || !cache || cache.accountId!==S.accountId || cache.currency!==S.currency || snapshot.accountId!==S.accountId || snapshot.currency!==S.currency || snapshot.dateTo!==cache.dateTo || !cache.pages || cache.pages[snapshot.offset]!==snapshot) return {error:'Load account statement pages in Manual Trade to compare.'};
+  if(data.records.length>200) return {error:'Too many local records to compare safely; verify in Deriv.'};
+  const combined=loadedStatementComparison(cache,S.accountContracts,!!S.uncertainOrder?.trackingDamaged,1);
+  if(combined.error) return {error:combined.error};
+  const times=combined.pages.map(p=>p.receivedAt);
+  if(times.some(t=>!Number.isFinite(t) || t<0 || t>8640000000000000)) return {error:'Statement receipt times are invalid; reload pages.'};
+  const byId=new Map(combined.results.map(r=>[r.id,r.status]));
+  const items=data.records.map(c=>({id:String(Number(c.id)),status:byId.get(String(Number(c.id)))||'no buy/sell entries seen in loaded pages'}));
+  return {items,pages:combined.pages.length,first:Math.min(...times),last:Math.max(...times)};
+}
+function renderLocalSessionStatement(data){
+  const out=$('autoHistoryStatement'); if(!out) return;
+  if(!data || data.error){out.textContent=''; out.hidden=true; return;}
+  out.hidden=false;
+  const comparison=localSessionStatementComparison(data);
+  if(comparison.error){out.textContent='Statement comparison unavailable: '+comparison.error; return;}
+  const shown=comparison.items.slice(0,50);
+  out.textContent=`${comparison.pages} loaded statement page(s), received ${new Date(comparison.first).toISOString()} to ${new Date(comparison.last).toISOString()} (browser time). Amount comparison only; pages may shift or omit entries, and missing sell references do not prove linkage. No records or warnings are changed. Not complete history or settlement verification.${data.uncertain?' An order may be uncertain; check Deriv.':''}\n`+shown.map(r=>`Contract ${r.id} · ${r.status}`).join('\n')+(comparison.items.length>50?`\n${comparison.items.length-50} more local records not shown.`:'');
+}
 function renderLocalAutoHistory(){
   const out=$('autoHistoryRecords'), summary=$('autoHistorySummary'); if(!out) return;
   if(localAutoHistory && (!S.connected || !S.isDemo || S.accountId!==localAutoHistory.accountId || S.currency!==localAutoHistory.currency)){
@@ -2254,8 +2277,9 @@ function renderLocalAutoHistory(){
     if($('autoHistoryStatus')) $('autoHistoryStatus').textContent='Account or currency changed. List sessions again for the connected demo account.';
   }
   const data=selectedLocalAutoHistory();
-  if(data.error){out.textContent=data.error; if(summary){summary.textContent=''; summary.hidden=true;} return;}
+  if(data.error){out.textContent=data.error; if(summary){summary.textContent=''; summary.hidden=true;} renderLocalSessionStatement(null); return;}
   if(summary){summary.textContent=localSettlementSummary(data); summary.hidden=false;}
+  renderLocalSessionStatement(data);
   out.textContent=`${data.records.length} local record(s)${data.uncertain?' · an order may be uncertain':''}. Not complete account history.\n`+data.records.map(c=>`${c.status} · ${c.type} ${c.symbol} · ID ${c.id} · Stake ${c.currency} ${fmtAccountAmount(c.stake)}${c.status==='SETTLED'?` · P/L ${c.currency} ${fmtAccountAmount(c.profit)}`:''}`).join('\n');
 }
 function exportLocalAutoHistory(){ exportAutoSessionData(selectedLocalAutoHistory(),'derivbot-local-demo-session.csv'); }
