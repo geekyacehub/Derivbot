@@ -44,3 +44,11 @@ el('bwStake').value='10';run("S.balanceReceivedAt=Date.now()-31000; S.uncertainO
 assert.match(el('bwPreflight').textContent,/Balance is stale/);assert.match(el('bwPreflight').textContent,/uncertain/);assert.match(el('bwPreflight').textContent,/Stake exceeds/);assert.equal(sent.length,0);
 el('bwStrategy').value='custom';el('bwStake').value='1';run("S.builderBlocks=['even','buy_even','martingale']; renderBotWorkspace()");
 assert.match(el('bwPreflight').textContent,/Recovery: martingale \(builder block\)/);
+// Static flow checks reflect actual builder conditions, never inferred outcomes.
+run("S.builderBlocks=['even','odd','buy_even']; renderBotFlowCheck()");
+assert.match(el('bwFlowCheck').textContent,/contradict/);assert.doesNotMatch(el('bwFlowCheck').textContent,/satisfying the digit conditions/);
+run("S.builderBlocks=['digit_over','digit_under','buy_odd']; renderBotFlowCheck()");assert.match(el('bwFlowCheck').textContent,/contradict/);
+run("S.builderBlocks=['digit_over','even','buy_under','streak','martingale']; renderBotFlowCheck()");
+assert.match(el('bwFlowCheck').textContent,/6, 8/);assert.match(el('bwFlowCheck').textContent,/additional filters/);assert.match(el('bwFlowCheck').textContent,/amplify losses/);
+run("S.builderBlocks=['buy_even']; renderBotFlowCheck()");assert.match(el('bwFlowCheck').textContent,/No conditions/);
+run("S.builderBlocks=['even','buy_even','buy_odd']; renderBotFlowCheck()");assert.match(el('bwFlowCheck').textContent,/exactly one buy action/);assert.equal(sent.length,0);

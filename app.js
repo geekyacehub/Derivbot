@@ -1433,7 +1433,7 @@ function removeBlock(i){ S.builderBlocks.splice(i,1); renderBuilder(); }
 function clearBuilder(){ S.builderBlocks=[]; renderBuilder(); }
 function renderBuilder(){
   $('builderCount').textContent=S.builderBlocks.length+' blocks';
-  renderBotWorkspace();
+  renderBotWorkspace(); renderBotFlowCheck();
   if($('bwFlow')) $('bwFlow').innerHTML=S.builderBlocks.length?S.builderBlocks.map((k,i)=>`<div class="flow-item"><span>${i+1}. ${BLOCKS[k].label}</span><button aria-label="Remove block ${i+1}" onclick="removeBlock(${i})">✕</button></div>`).join(''):'<p class="muted">Add a condition and an action to begin.</p>';
   $('builderFlow').innerHTML=S.builderBlocks.length? S.builderBlocks.map((k,i)=>`<div class="flow-item"><span>${i+1}. ${BLOCKS[k].label}</span><button onclick="removeBlock(${i})">✕</button></div>`).join('') : '<p class="muted">Your flow is empty — click blocks on the left to build a strategy.</p>';
   const name=$('builderName')?.value||'My Bot';
@@ -2190,6 +2190,28 @@ function renderDigitWorkspace(){
   $('dwMesh').innerHTML=stats.n>1?'<table><caption>Previous digit by next digit</caption><thead><tr><th scope="col">→</th>'+Array.from({length:10},(_,i)=>`<th scope="col">${i}</th>`).join('')+'</tr></thead><tbody>'+counts.map((row,i)=>`<tr><th scope="row">${i}</th>${row.map(n=>`<td class="${n?'active':''}">${n}</td>`).join('')}</tr>`).join('')+'</tbody></table>':'Waiting for transitions.';
   const winners=data.map(x=>x.winner);
   $('dwAgreement').textContent=winners.every(x=>x!==null) && winners.every(x=>x===winners[0])?`All three windows: digit ${winners[0]} (observed frequency only)`:'No agreement: windows incomplete, tied, or different.';
+}
+function builderFlowDiagnostics(blocks){
+  const actions=blocks.filter(k=>BLOCKS[k]?.type==='act');
+  const conditions=blocks.filter(k=>BLOCKS[k]?.type==='cond');
+  const possible=Array.from({length:10},(_,d)=>d).filter(d=>
+    (!blocks.includes('even') || d%2===0) && (!blocks.includes('odd') || d%2===1) &&
+    (!blocks.includes('digit_over') || d>5) && (!blocks.includes('digit_under') || d<5));
+  const notes=[];
+  if(actions.length!==1) notes.push(`Choose exactly one buy action (currently ${actions.length}).`);
+  if(!conditions.length && actions.length===1) notes.push('No conditions: the action can qualify on every evaluated tick.');
+  if(!possible.length) notes.push('Digit conditions contradict each other; no digit can satisfy them.');
+  else if(conditions.some(k=>['even','odd','digit_over','digit_under'].includes(k))) notes.push('Digits satisfying the digit conditions: '+possible.join(', ')+'.');
+  if(blocks.includes('streak') || blocks.includes('rsi')) notes.push('Streak and RSI conditions are additional filters; they are not evaluated in this check.');
+  if(blocks.includes('martingale')) notes.push('Martingale increases the next stake after losses and can amplify losses; session limits still apply.');
+  if(blocks.includes('stop')) notes.push('The builder stop rule stops after three consecutive losses.');
+  if(actions.length===1 && conditions.length && possible.length) notes.push('This check does not validate performance, quotes or profitability.');
+  return notes;
+}
+function renderBotFlowCheck(){
+  const el=$('bwFlowCheck'); if(!el) return;
+  const notes=builderFlowDiagnostics(S.builderBlocks);
+  el.textContent=notes.length?notes.join('\n'):'Add blocks to inspect the flow.';
 }
 function renderBotWorkspace(){
   const out=$('bwPreflight'); if(!out || !$('bwStrategy') || !$('bwStake')) return;
