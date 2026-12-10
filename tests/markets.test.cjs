@@ -97,6 +97,23 @@ for(const kind of ['new','legacy']){
  h.run("receiveDerivTick({symbol:'R_75',quote:'100.20',pip_size:2},S.ws)");assert.equal(h.run('S.ticks.R_75.length'),1);assert.equal(h.run("lastDigit(S.ticks.R_75[0],'R_75')"),0);
  assert.equal(h.run('reliableDigitQuote(0.000001,6)'),true);assert.equal(h.run('reliableDigitQuote(100.015,2)'),false);
 }
+// Actual WebSocket tick handlers require an active subscription correlation.
+for(const kind of ['new','legacy']){
+ const h=harness();
+ if(kind==='new') h.run("openNewDerivWS('wss://api.derivws.com/ws?otp=demo',{account_id:'VRTC1',account_type:'demo',currency:'USD',balance:1000})"); else h.run("tryConnect('token')");
+ const ws=h.sockets[0];ws.open();if(kind==='legacy')ws.message({req_id:3,authorize:{loginid:'VRTC1',is_virtual:1,currency:'USD',balance:1000}});
+ const discovery=ws.sent.filter(x=>x.active_symbols && x.req_id!==2).at(-1);ws.message({req_id:discovery.req_id,active_symbols:[{symbol:'R_75'},{symbol:'R_50'},{symbol:'EXTRA'}]});
+ const r75=ws.sent.find(x=>x.ticks==='R_75').req_id, r50=ws.sent.find(x=>x.ticks==='R_50').req_id;
+ const tick=(symbol,quote=100.01)=>({symbol,quote,pip_size:2});
+ ws.message({tick:tick('R_75')});ws.message({req_id:r50,tick:tick('R_75')});ws.message({req_id:r75,echo_req:{ticks:'R_50'},tick:tick('R_75')});
+ ws.message({req_id:r75,tick:tick('EXTRA')});assert.equal(h.run('S.ticks.R_75.length'),0);assert.equal(h.run('S.ticks.EXTRA.length'),0);
+ ws.message({req_id:r75,subscription:{id:'s75'},echo_req:{ticks:'R_75'},tick:tick('R_75')});
+ ws.message({subscription:{id:'s75'},tick:tick('R_75',100.02)});assert.equal(h.run('S.ticks.R_75.length'),2);
+ ws.message({req_id:r75,subscription:{id:'different'},tick:tick('R_75')});ws.message({subscription:{id:'s75'},tick:tick('R_50')});ws.message({req_id:r50,subscription:{id:'s75'},tick:tick('R_50')});
+ assert.equal(h.run('S.ticks.R_75.length'),2);assert.equal(h.run('S.ticks.R_50.length'),0);
+ ws.message({req_id:r50,tick:tick('R_50')});assert.equal(h.run('S.ticks.R_50.length'),1);
+ assert.equal(ws.sent.some(x=>x.buy||x.proposal),false);
+}
 // Current Deriv API schema returns underlying_symbol rather than symbol.
 {
  const h=harness(); h.run("openNewDerivWS('wss://api.derivws.com/ws?otp=demo',{account_id:'VRTC1',account_type:'demo',currency:'USD',balance:1000})");
@@ -676,7 +693,7 @@ for(const failure of ['low','error','invalid','timeout','account','expired']){
  assert.match(h.el('digitFreshness').textContent,/historical/);assert.match(h.el('aiPrediction').textContent,/No recent tick/);
  assert.equal(h.run('S.aiLog[0].expired'),'Tick feed stale');assert.equal(h.run('aiPredict(true)'),null);
  assert.match(h.el('marketIndicator').innerHTML,/stale/);assert.equal(h.el('heroAI').textContent,'—');
- ws.message({tick:{symbol:'R_75',quote:100.03,pip_size:2,epoch:10}});
+ ws.message({req_id:ws.sent.find(x=>x.ticks==='R_75').req_id,tick:{symbol:'R_75',quote:100.03,pip_size:2,epoch:10}});
  assert.equal(h.run('S.ticks.R_75.length'),1,'ticks across a gap must not be mixed');
  assert.equal(h.run('S.aiLog[0].resolved'),null,'first tick after gap must not score an old prediction');
  assert.equal(h.run('computeSignals().length'),0,'market must warm up again after gap');
