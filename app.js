@@ -1798,16 +1798,39 @@ function overUnderQuoteCandidates(sym,ticks,minScore){
 }
 // Read-only research: quotes are real, but observed ticks are not contract settlements.
 // This path sends proposals only; it never sends buy requests or records hypothetical P/L.
+function monitorQuoteBreakEven(record){
+  if(!record || typeof record.ask!=='number' || !Number.isFinite(record.ask) || record.ask<=0 || typeof record.payout!=='number' || !Number.isFinite(record.payout) || record.payout<=0) return null;
+  const rate=record.ask/record.payout*100;
+  return Number.isFinite(rate)?rate:null;
+}
+function monitorObservationSummary(records){
+  if(!Array.isArray(records) || records.some(r=>!r || typeof r.matched!=='boolean')) return null;
+  const n=records.length, hits=records.filter(r=>r.matched).length, rates=records.map(monitorQuoteBreakEven);
+  return {n,hits,rate:n?100*hits/n:null,minBreakEven:n && rates.every(v=>v!==null)?Math.min(...rates):null,maxBreakEven:n && rates.every(v=>v!==null)?Math.max(...rates):null};
+}
+function recentBrowserTime(time,maxAge){
+  const age=Date.now()-time;
+  return Number.isFinite(time) && Number.isFinite(age) && age>=0 && age<=maxAge;
+}
 function renderQuoteMonitor(){
   const m=S.monitor, badge=$('monitorBadge'), status=$('monitorStatus'), summary=$('monitorSummary'), list=$('monitorRows');
   if(badge) badge.textContent=m.running?'MONITORING':'STOPPED';
   if(status) status.textContent=m.status;
-  if(summary){const n=m.records.length, hits=m.records.filter(r=>r.matched).length; summary.textContent=n?`${n} browser-observed outcomes; ${hits} matched the contract condition. Not contract results, P/L, or a forecast.`:'No observations.';}
+  if(summary){
+    const stats=monitorObservationSummary(m.records);
+    if(!stats) summary.textContent='Observation summary unavailable; verify the records.';
+    else if(!stats.n) summary.textContent='No observations.';
+    else{
+      const quoteRange=stats.minBreakEven===null?'Quote break-even unavailable.':`Individual quoted break-even range ${stats.minBreakEven.toFixed(1)}%–${stats.maxBreakEven.toFixed(1)}% (not a pooled threshold).`;
+      summary.textContent=`${stats.n} browser observations; ${stats.hits} conditions met (${stats.rate.toFixed(1)}%). ${quoteRange} Assumes full loss or quoted payout, excluding refunds and adjustments. Skipped quotes excluded. Not contract results, P/L, or a forecast.`;
+    }
+  }
   if(!list) return;
   list.textContent='';
   for(const r of [...m.records].reverse()){
     const row=document.createElement('div');
-    row.textContent=`${new Date(r.quoteTime).toLocaleTimeString()} · ${r.symbol} ${r.type}${r.barrier===null?'':' '+r.barrier} · historical score ${r.score.toFixed(1)}% · quote ${r.currency} ${fmtAccountAmount(r.ask)} / payout ${fmtAccountAmount(r.payout)} · fifth observed digit ${r.digit} · ${r.matched?'condition met':'condition not met'} (not a trade)`;
+    const breakeven=monitorQuoteBreakEven(r);
+    row.textContent=`${new Date(r.quoteTime).toLocaleTimeString()} · ${r.symbol} ${r.type}${r.barrier===null?'':' '+r.barrier} · historical score ${r.score.toFixed(1)}% · quote ${r.currency} ${fmtAccountAmount(r.ask)} / payout ${fmtAccountAmount(r.payout)} · quoted break-even ${breakeven===null?'unavailable':breakeven.toFixed(1)+'%'} · fifth observed digit ${r.digit} · ${r.matched?'condition met':'condition not met'} (not a trade)`;
     list.appendChild(row);
   }
 }
@@ -1837,7 +1860,7 @@ function clearQuoteMonitor(){
 function requestQuoteMonitorCandidate(candidate,remaining,scanStarted){
   const m=S.monitor, ws=m.ws;
   if(!m.running || S.ws!==ws || ws.readyState!==1 || !S.connected || S.accountId!==m.accountId || S.currency!==m.currency || S.feed!=='deriv') return stopQuoteMonitor('Connection or account changed; monitoring stopped.');
-  if(Date.now()-scanStarted>10000 || !S.tickTimes[m.symbol] || Date.now()-S.tickTimes[m.symbol]>10000 || S.precisionKnown[m.symbol]===undefined || !S.activeMarkets?.includes(m.symbol)) return stopQuoteMonitor('Market data or quote search became stale; monitoring stopped.');
+  if(!recentBrowserTime(scanStarted,10000) || !marketHasRecentTick(m.symbol) || S.precisionKnown[m.symbol]===undefined) return stopQuoteMonitor('Market data or quote search became stale; monitoring stopped.');
   const req=++S.orderSeq;
   m.pending={req,sessionId:m.sessionId,candidate,remaining,scanStarted,requestedAt:Date.now()};
   try{ws.send(JSON.stringify({proposal:1,amount:m.stake,basis:'stake',contract_type:candidate.type,currency:m.currency,duration:5,duration_unit:'t',underlying_symbol:m.symbol,...(['DIGITOVER','DIGITUNDER'].includes(candidate.type)?{barrier:String(candidate.barrier)}:{}),req_id:req}));}
@@ -1854,7 +1877,7 @@ function handleQuoteMonitorMessage(d,ws){
   if(d.error){stopQuoteMonitor('Deriv quote error: '+String(d.error.message||'unknown error').slice(0,200)); return true;}
   const p=d.proposal, ask=Number(p.ask_price), payout=Number(p.payout);
   if(!p.id || !Number.isFinite(ask) || ask<=0 || ask>m.stake || !Number.isFinite(payout) || payout<=0) {stopQuoteMonitor('Invalid quote; monitoring stopped.'); return true;}
-  if(Date.now()-pending.requestedAt>10000 || Date.now()-pending.scanStarted>10000 || !S.tickTimes[m.symbol] || Date.now()-S.tickTimes[m.symbol]>10000 || S.precisionKnown[m.symbol]===undefined || !S.activeMarkets?.includes(m.symbol)){stopQuoteMonitor('Market data or quote expired; monitoring stopped.'); return true;}
+  if(!recentBrowserTime(pending.requestedAt,10000) || !recentBrowserTime(pending.scanStarted,10000) || !marketHasRecentTick(m.symbol) || S.precisionKnown[m.symbol]===undefined){stopQuoteMonitor('Market data or quote expired; monitoring stopped.'); return true;}
   if(payout-ask+amountTolerance(payout,ask,m.minProfit)<m.minProfit){
     if(pending.remaining.length){const [next,...rest]=pending.remaining; m.pending=null; requestQuoteMonitorCandidate(next,rest,pending.scanStarted); return true;}
     stopQuoteMonitor('No checked quote met the minimum profit; no order was placed.'); return true;
@@ -1871,6 +1894,7 @@ function monitorObservedTick(sym,price){
   if(S.ws!==m.ws || !S.connected || S.accountId!==m.accountId || S.currency!==m.currency) return stopQuoteMonitor('Connection or account changed; monitoring stopped.');
   if(m.observation){
     const o=m.observation;
+    if(!recentBrowserTime(o.quoteTime,30000)) return stopQuoteMonitor('Tick observation timed out or clock changed; no result recorded.');
     if(S.precisionKnown[sym]!==o.precision) return stopQuoteMonitor('Market precision changed; no result recorded.');
     o.ticks++;
     if(o.ticks===5){
@@ -1891,7 +1915,7 @@ function monitorObservedTick(sym,price){
 }
 function exportQuoteMonitor(){
   if(!S.monitor.records.length) return toast('No observations to export.');
-  const rows=[['Quote time UTC','Observed time UTC','Symbol','Contract type','Barrier','Historical score percent','Currency','Quoted ask','Quoted payout','Fifth observed price','Fifth observed digit','Condition met (not settlement)'],...S.monitor.records.map(r=>[new Date(r.quoteTime).toISOString(),new Date(r.observedTime).toISOString(),r.symbol,r.type,r.barrier,r.score,r.currency,r.ask,r.payout,r.exitPrice,r.digit,r.matched?'yes':'no'])];
+  const rows=[['Quote time UTC','Observed time UTC','Symbol','Contract type','Barrier','Historical score percent','Currency','Quoted ask','Quoted payout','Fifth observed price','Fifth observed digit','Condition met (not settlement)','Quoted break-even % (full-loss model)'],...S.monitor.records.map(r=>[new Date(r.quoteTime).toISOString(),new Date(r.observedTime).toISOString(),r.symbol,r.type,r.barrier,r.score,r.currency,r.ask,r.payout,r.exitPrice,r.digit,r.matched?'yes':'no',monitorQuoteBreakEven(r)??''])];
   const csv=rows.map(row=>row.map(csvCell).join(',')).join('\r\n'), a=document.createElement('a');
   const url=URL.createObjectURL(new Blob([csv],{type:'text/csv'})); a.href=url; a.download='derivbot-observations.csv'; a.click(); setTimeout(()=>URL.revokeObjectURL(url),1000);
 }

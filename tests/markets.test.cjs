@@ -823,3 +823,29 @@ for(const kind of ['new','legacy']){
  const h=harness();h.run("var snap={accountId:'VRTC1',currency:'USD',transactions:[{contractId:'1',action:'buy',amount:-1,time:10,transactionId:'10'},{contractId:'1',action:'sell',amount:1.5,time:11,transactionId:'11'}]}; var rec=[{id:'001',accountId:'VRTC1',status:'SETTLED',currency:'USD',stake:1,profit:.5}]");
  assert.equal(h.run('compareStatementPage(snap,rec)[0].status'),'matches local stake and P/L','local IDs normalized');
 }
+// Monitor summary reports browser observations and per-quote thresholds, not pooled profitability.
+{
+ const h=harness();h.run("S.monitor.records=[{matched:true,ask:1,payout:1.63,quoteTime:100000,symbol:'R_75',type:'DIGITOVER',barrier:1,score:70,currency:'USD',digit:5},{matched:false,ask:1,payout:2,quoteTime:100001,symbol:'R_75',type:'DIGITOVER',barrier:1,score:70,currency:'USD',digit:1},{matched:true,ask:1,payout:2,quoteTime:100002,symbol:'R_75',type:'DIGITOVER',barrier:1,score:70,currency:'USD',digit:9}]; renderQuoteMonitor()");
+ assert.match(h.el('monitorSummary').textContent,/3 browser observations; 2 conditions met \(66\.7%\)/);
+ assert.match(h.el('monitorSummary').textContent,/50\.0%–61\.3% \(not a pooled threshold\)/);
+ assert.match(h.el('monitorSummary').textContent,/Skipped quotes excluded/);
+ assert.match(h.el('monitorSummary').textContent,/Not contract results, P\/L, or a forecast/);
+ assert.match(h.el('monitorRows').children.at(-1).textContent,/quoted break-even 61\.3%/);
+ h.run("S.monitor.records[0].payout=0; renderQuoteMonitor()");assert.match(h.el('monitorSummary').textContent,/Quote break-even unavailable/);
+ h.run("S.monitor.records[0].matched='yes'; renderQuoteMonitor()");assert.match(h.el('monitorSummary').textContent,/summary unavailable/);
+}
+{
+ const {h,ws}=monitorHarness();const q=ws.sent.filter(x=>x.proposal).at(-1);h.run('Date.now=()=>99999');
+ ws.message({req_id:q.req_id,proposal:{id:'x',ask_price:1,payout:1.63}});
+ assert.equal(h.run('S.monitor.running'),false,'backwards clock invalidates quote and market receipt');assert.equal(h.run('S.monitor.records.length'),0);assert.equal(ws.sent.some(x=>x.buy),false);
+}
+{
+ const {h,ws}=monitorHarness();const q=ws.sent.filter(x=>x.proposal).at(-1);ws.message({req_id:q.req_id,proposal:{id:'x',ask_price:1,payout:1.63}});
+ h.run("Date.now=()=>130001; S.tickTimes.R_75=Date.now(); monitorObservedTick('R_75',100.01)");
+ assert.equal(h.run('S.monitor.running'),false,'elapsed observation deadline enforced even if timer was delayed');assert.equal(h.run('S.monitor.records.length'),0);assert.equal(ws.sent.some(x=>x.buy),false);
+}
+{
+ const h=harness();let csv='',clicked=false;h.ctx.Blob=class{constructor(parts){csv=parts.join('')}};h.ctx.URL={createObjectURL(){return 'blob:test'},revokeObjectURL(){}};h.ctx.document.createElement=()=>({click(){clicked=true}});
+ h.run("S.token='private-token'; S.accountId='PRIVATE'; S.monitor.records=[{quoteTime:100000,observedTime:105000,symbol:'R_75',type:'DIGITOVER',barrier:1,score:70,currency:'USD',ask:1,payout:1.63,exitPrice:100.01,digit:1,matched:false}]; exportQuoteMonitor()");
+ assert.equal(clicked,true);assert.match(csv,/Quoted break-even % \(full-loss model\)/);assert.match(csv,/61\.349/);assert.doesNotMatch(csv,/private-token|PRIVATE/);
+}

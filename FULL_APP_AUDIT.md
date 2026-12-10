@@ -115,3 +115,6 @@ A read-only comparison now identifies IDs common to the last correlated portfoli
 
 ### Bounded loaded-page statement comparison
 The statement view can compare transactions across up to five explicitly loaded adjacent pages in memory. It retains the same account, currency and cutoff, rejects duplicate or missing transaction IDs and noncontiguous/incomplete page sets, and does not mutate the ledger or clear unknown-order warnings. Paging may shift between requests; absent references, missing history, adjustments and unknown or cross-device activity remain unresolved. Mocked tests do not verify live Deriv statement behavior.
+
+### Monitor interpretation and timing
+The read-only monitor now reports observed-condition frequency and the range of individual quote-based break-even rates, explicitly noting that selected, varying quotes have no single pooled threshold and observed ticks are not settlements. Its CSV adds each quote's calculated threshold. Quote and observation deadlines reject backwards clock changes or late events even when a timer fires late. Mocked coverage only; missing ticks, selection bias, broker behavior, actual contract settlements and profitability remain unresolved.
