@@ -1505,7 +1505,16 @@ function renderBots(){
   const bots=S.bots||defaultBots();
   $('botGrid').innerHTML=bots.map(b=>`<div class="bot-card"><div class="ic">${htmlEscape(b.icon)}</div><h4>${htmlEscape(b.name)}</h4><p>${htmlEscape(b.unavailable?'Not implemented yet; this card cannot run an unrelated fallback strategy.':b.desc)}${REAL_DATA_ONLY && (b.strategy==='multi_market' || b.recovery==='kelly')?' Not available in real-data mode.':''}</p><div class="bot-meta">${(b.tags||[]).map(t=>`<span>${htmlEscape(t)}</span>`).join('')}</div>${savedFlowPreview(b)}<div class="btn-row">${b.unavailable?'<span class="muted">Not implemented</span>':`<button class="btn ${b.installed?'btn-outline':'btn-red'} btn-sm" onclick="installBot('${b.id}')">${b.installed?'✓ Installed':'Install Bot'}</button><button class="btn btn-ghost btn-sm" onclick="runBot('${b.id}')">Review in Auto-Trader</button>${b.strategy==='custom' && /^custom-\d+$/.test(b.id)?`<button class="btn btn-ghost btn-sm" onclick="editWorkspaceBot('${b.id}')">✎ Edit flow</button><button class="btn btn-ghost btn-sm" onclick="deleteWorkspaceBot('${b.id}')">Delete flow</button>`:''}${REAL_DATA_ONLY?'':`<button class="btn btn-ghost btn-sm" onclick="backtestBot('${b.id}')">◐ Backtest</button>`}`}</div></div>`).join('');
 }
-function installBot(id){ S.bots=S.bots||defaultBots(); const b=S.bots.find(x=>x.id===id); if(!b||b.unavailable) return; b.installed=!b.installed; try{localStorage.setItem('dbx_bots',JSON.stringify(S.bots));}catch(e){b.installed=!b.installed; return toast('Could not save bot settings.');} renderBots(); toast(b.installed?`✅ ${b.name} installed`:`${b.name} removed`); }
+function installBot(id){
+  withBotSettingsLock(()=>{
+    const existing=normalizeBots(S.bots||[]), b=existing.find(x=>x.id===id);
+    if(!b || b.unavailable) return;
+    const error=workspaceBotStorageError(existing); if(error) return toast(error);
+    b.installed=!b.installed;
+    try{localStorage.setItem('dbx_bots',JSON.stringify(existing));}catch(e){return toast('Could not save bot settings.');}
+    S.bots=existing; renderBots(); toast(b.installed?`✅ ${b.name} installed`:`${b.name} removed`);
+  },toast);
+}
 function loadBot(id){
   const b=(S.bots||defaultBots()).find(x=>x.id===id); if(!b || b.unavailable) return null;
   if(b.strategy==='custom'){ S.builderBlocks=Array.isArray(b.blocks)?b.blocks.filter(k=>Object.hasOwn(BLOCKS,k)):[]; renderBuilder(); }
@@ -2569,13 +2578,26 @@ function renderBotWorkspace(){
     messages.length?'Check: '+messages.join(' '):'Basic checks passed; review the full settings before confirmation.'];
   out.textContent=lines.join('\n');
 }
-// Detect common stale-tab conflicts before saving; this check is not an atomic cross-tab lock.
+// All built-in bot-settings writes share one same-origin lock where supported.
+// Unsupported browsers retain stale-data checks but cannot prevent simultaneous writes.
+function withBotSettingsLock(work,report){
+  if(typeof navigator==='undefined' || !navigator.locks || typeof navigator.locks.request!=='function'){ work(); return; }
+  try{
+    const request=navigator.locks.request('dbx-bot-settings-v1',{mode:'exclusive',ifAvailable:true},lock=>{
+      if(!lock) return report('Another tab is changing bot settings. Try again after reviewing.');
+      work();
+    });
+    Promise.resolve(request).catch(()=>report('Could not coordinate bot settings; check settings before retrying.'));
+  }catch(e){ report('Could not coordinate bot settings; check settings before retrying.'); }
+}
+// Recheck browser storage while holding the bot-settings lock when available.
 function workspaceBotStorageError(existing){
   let raw;
   try{raw=localStorage.getItem('dbx_bots');}catch(e){return 'Browser storage is unavailable; no settings were saved.';}
   if(raw===null) return existing.some(b=>b.strategy==='custom' || b.installed)?'Saved bot settings differ from this tab; reload and review before saving.':null;
   let shared; try{shared=JSON.parse(raw);}catch(e){return 'Saved bot settings are unreadable; no settings were saved.';}
-  if(!Array.isArray(shared) || JSON.stringify(normalizeBots(shared))!==JSON.stringify(existing)) return 'Saved bot settings differ from this tab; reload and review before saving.';
+  if(!Array.isArray(shared)) return 'Saved bot settings are unreadable; no settings were saved.';
+  if(JSON.stringify(normalizeBots(shared))!==JSON.stringify(existing)) return 'Saved bot settings differ from this tab; reload and review before saving.';
   return null;
 }
 // Both editors save through the same validation and persistence path. Saving is not execution.
@@ -2585,15 +2607,18 @@ function saveCustomFlow(rawName,rawStake,symbol,blocks,report){
   if(!Array.isArray(blocks) || !blocks.length || blocks.length>50 || blocks.some(k=>typeof k!=='string' || !Object.hasOwn(BLOCKS,k))) return report('Add 1–50 supported blocks before saving.');
   if(!Number.isFinite(stake) || stake<=0 || stake>1000000) return report('Enter a stake greater than zero and at most 1,000,000.');
   if(!SYMBOLS.some(s=>s.sym===symbol)) return report('Choose a valid market.');
-  const existing=normalizeBots(S.bots||[]);
-  if(existing.filter(b=>b.strategy==='custom').length>=200) return report('Bot Library is full. Delete a custom flow before saving another.');
-  const storageError=workspaceBotStorageError(existing); if(storageError) return report(storageError);
-  let n=Date.now(); if(!Number.isSafeInteger(n) || n<0 || n>Number.MAX_SAFE_INTEGER-201) return report('Browser clock is invalid; flow was not saved.');
-  const ids=new Set(existing.map(b=>b.id)); while(ids.has('custom-'+n)) n++;
-  const bot={id:'custom-'+n,strategy:'custom',name,installed:true,symbol,stake,blocks:[...blocks]};
-  const bots=normalizeBots([bot,...existing]);
-  try{localStorage.setItem('dbx_bots',JSON.stringify(bots));}catch(e){return report('Browser storage is unavailable; flow was not saved.');}
-  S.bots=bots; renderBots(); report(`Saved “${name}” to Bot Library. No bot was started.`);
+  const snapshot=[...blocks];
+  withBotSettingsLock(()=>{
+    const existing=normalizeBots(S.bots||[]);
+    if(existing.filter(b=>b.strategy==='custom').length>=200) return report('Bot Library is full. Delete a custom flow before saving another.');
+    const storageError=workspaceBotStorageError(existing); if(storageError) return report(storageError);
+    let n=Date.now(); if(!Number.isSafeInteger(n) || n<0 || n>Number.MAX_SAFE_INTEGER-201) return report('Browser clock is invalid; flow was not saved.');
+    const ids=new Set(existing.map(b=>b.id)); while(ids.has('custom-'+n)) n++;
+    const bot={id:'custom-'+n,strategy:'custom',name,installed:true,symbol,stake,blocks:snapshot};
+    const bots=normalizeBots([bot,...existing]);
+    try{localStorage.setItem('dbx_bots',JSON.stringify(bots));}catch(e){return report('Browser storage is unavailable; flow was not saved.');}
+    S.bots=bots; renderBots(); report(`Saved “${name}” to Bot Library. No bot was started.`);
+  },report);
 }
 function saveWorkspaceBot(){
   const report=message=>{if($('bwSaveStatus')) $('bwSaveStatus').textContent=message;};
@@ -2613,13 +2638,18 @@ function editWorkspaceBot(id){
 }
 function deleteWorkspaceBot(id){
   if(S.auto.running || readDemoAutoStart()) return toast('Stop the bot and cancel armed auto-start before deleting a saved flow.');
-  const existing=normalizeBots(S.bots||[]), bot=existing.find(b=>b.id===id && b.strategy==='custom');
+  const bot=normalizeBots(S.bots||[]).find(b=>b.id===id && b.strategy==='custom');
   if(!bot) return toast('Saved flow not found.');
   if(!window.confirm(`Delete “${bot.name}” from this browser? This cannot be undone unless you exported your settings.`)) return;
-  const error=workspaceBotStorageError(existing); if(error) return toast(error);
-  const bots=existing.filter(b=>b.id!==id);
-  try{localStorage.setItem('dbx_bots',JSON.stringify(bots));}catch(e){return toast('Browser storage is unavailable; flow was not deleted.');}
-  S.bots=bots; renderBots(); toast('Saved flow deleted. No active order was changed.');
+  withBotSettingsLock(()=>{
+    if(S.auto.running || readDemoAutoStart()) return toast('Stop the bot and cancel armed auto-start before deleting a saved flow.');
+    const existing=normalizeBots(S.bots||[]), current=existing.find(b=>b.id===id && b.strategy==='custom');
+    if(!current || JSON.stringify(current)!==JSON.stringify(bot)) return toast('Saved flow changed; reload and review before deleting.');
+    const error=workspaceBotStorageError(existing); if(error) return toast(error);
+    const bots=existing.filter(b=>b.id!==id);
+    try{localStorage.setItem('dbx_bots',JSON.stringify(bots));}catch(e){return toast('Browser storage is unavailable; flow was not deleted.');}
+    S.bots=bots; renderBots(); toast('Saved flow deleted. No active order was changed.');
+  },toast);
 }
 
 function prepareBotWorkspace(){
@@ -2866,11 +2896,22 @@ function importBotSettings(){
   if(!raw || raw.length>200000) return toast('Paste bot settings JSON under 200 KB.');
   let data; try{data=JSON.parse(raw);}catch(e){return toast('Invalid JSON.');}
   if(!data || data.version!==1 || !Array.isArray(data.bots) || data.bots.length>250) return toast('Unsupported bot settings format.');
-  if(S.auto.running) return toast('Stop the bot before importing settings.');
+  if(S.auto.running || readDemoAutoStart()) return toast('Stop the bot and cancel armed auto-start before importing settings.');
   if(!window.confirm('Replace local bot settings with this file? Existing custom bots will be replaced.')) return;
   const bots=normalizeBots(data.bots);
-  try{localStorage.setItem('dbx_bots',JSON.stringify(bots));}catch(e){return toast('Could not save imported settings.');}
-  S.bots=bots; renderBots(); toast('Bot settings imported. Account credentials were not imported.');
+  let priorRaw; try{priorRaw=localStorage.getItem('dbx_bots');}catch(e){return toast('Browser storage is unavailable; no settings were saved.');}
+  const stateError=workspaceBotStorageError(normalizeBots(S.bots||[]));
+  const damaged=stateError==='Saved bot settings are unreadable; no settings were saved.';
+  if(stateError && !damaged) return toast(stateError);
+  if(damaged && !window.confirm('Saved bot settings are unreadable. Replace the damaged settings with this import?')) return;
+  withBotSettingsLock(()=>{
+    if(S.auto.running || readDemoAutoStart()) return toast('Stop the bot and cancel armed auto-start before importing settings.');
+    let current; try{current=localStorage.getItem('dbx_bots');}catch(e){return toast('Browser storage is unavailable; no settings were saved.');}
+    if(current!==priorRaw) return toast('Saved bot settings changed; reload and review before importing.');
+    if(!damaged){const error=workspaceBotStorageError(normalizeBots(S.bots||[])); if(error) return toast(error);}
+    try{localStorage.setItem('dbx_bots',JSON.stringify(bots));}catch(e){return toast('Could not save imported settings.');}
+    S.bots=bots; renderBots(); toast('Bot settings imported. Account credentials were not imported.');
+  },toast);
 }
 function enterDemoMode(){
   try{localStorage.setItem('dbx_entered','1');}catch(e){/* entry remains available for this page */}

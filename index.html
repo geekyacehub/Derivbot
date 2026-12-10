@@ -442,6 +442,7 @@
           </div>
           <div class="card" style="margin-top:16px"><div class="card-head"><h4>Bot settings</h4></div>
             <p class="muted small">Export or import bot configurations only. Account tokens and orders are not included. Review the JSON before sharing; importing replaces local bot settings.</p>
+            <p class="muted small">Bot settings are local to this browser. Supported browsers coordinate participating tabs; without Web Locks, simultaneous changes can overwrite each other. Avoid editing in multiple tabs.</p>
             <textarea class="input full mono" id="botConfigText" rows="7" placeholder="Export settings here or paste settings JSON…"></textarea>
             <div class="btn-row" style="margin-top:10px">
               <button class="btn btn-outline btn-sm" onclick="exportBotSettings()">Export bot settings</button>
