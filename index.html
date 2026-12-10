@@ -203,6 +203,7 @@
             <div><label class="lbl">Duration unit</label><span class="muted">Ticks only</span></div>
           </div>
           <div class="proposal-box" id="proposalBox">Connect to Deriv and request a quote for actual contract pricing.</div>
+          <button class="btn btn-outline btn-sm" onclick="requestManualQuotePreview()">Preview quote without buying</button><p id="manualPreviewStatus" class="muted small" role="status">No read-only quote requested.</p><div id="manualPreviewResult" class="workspace-preflight" hidden></div>
           <button class="btn btn-red btn-lg btn-block" id="buyBtn" onclick="buyContract()">CONNECT TO REQUEST QUOTE</button>
           <p class="muted small">Orders require a Deriv quote and confirmation. If the last balance is over 30 seconds old, the app refreshes it before buying. Quotes may expire; local limits are not account-wide.</p>
         </div>
