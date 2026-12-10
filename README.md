@@ -151,7 +151,7 @@ Manual account orders recheck the current local balance, stake cap, account, acc
 
 The manual trade page can request a read-only snapshot of Deriv open positions. It is not a live subscription, complete account history or settlement reconciliation; refresh it and verify in Deriv. An empty snapshot never clears an uncertain-buy warning.
 
-Demo bot sessions show win rate and profit factor from their locally tracked settlements. A minimum quoted win profit can reject small-payout quotes; it does not establish an edge or cap losses. Some presets share strategies; the simulator-only Kelly and multi-market presets cannot run in real-data mode. All bot execution and profitability remain unverified against Deriv.
+Demo bot session statistics use settlements received in the tab and may be incomplete. Win rate includes zero-P/L settlements, which are counted separately; implied return sums stake plus reported profit, floored at zero per contract, not authoritative broker-reported payouts. Profit factor uses reported positive and negative P/L. A minimum quoted win profit can reject small-payout quotes; it does not establish an edge or cap losses. Some presets share strategies; the simulator-only Kelly and multi-market presets cannot run in real-data mode. All bot execution and profitability remain unverified against Deriv.
 
 Bot strategy fixtures test preset wiring and deterministic signal behavior; they do not establish profitability. Direction scores include flat observed ticks and are not five-tick win-rate estimates. Builder flows require exactly one buy action.
 
