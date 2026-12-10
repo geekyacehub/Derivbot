@@ -118,3 +118,6 @@ The statement view can compare transactions across up to five explicitly loaded 
 
 ### Monitor interpretation and timing
 The read-only monitor now reports observed-condition frequency and the range of individual quote-based break-even rates, explicitly noting that selected, varying quotes have no single pooled threshold and observed ticks are not settlements. Its CSV adds each quote's calculated threshold. Quote and observation deadlines reject backwards clock changes or late events even when a timer fires late. Mocked coverage only; missing ticks, selection bias, broker behavior, actual contract settlements and profitability remain unresolved.
+
+### Recorded digit split
+The browser tick recorder now shows a descriptive, tie-aware first-half versus second-half digit distribution after a recording stops. It uses only the retained observations and makes no trade or profit calculation. This is not independent out-of-sample strategy validation; missing ticks, sampling bias, precision, broker settlement and live integration remain unverified. Tests use mocked ticks.
