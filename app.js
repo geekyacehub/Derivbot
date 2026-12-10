@@ -1793,7 +1793,7 @@ const STRATEGIES={multi_market:'Multi-Market Frequency Scanner',digit_ensemble:'
 const DEMO_AUTO_KEY='dbx_demo_auto_once_v1', DEMO_AUTO_PERMIT={};
 let autoIntentInProgress=false, autoIntentRevision=0;
 function validDemoAutoStart(c){
-    if(!c || c.version!==2 || typeof c.accountId!=='string' || !c.accountId || typeof c.currency!=='string' || !c.currency || !Number.isFinite(c.expiresAt) || c.expiresAt<=Date.now() || c.expiresAt>Date.now()+8*3600000 || typeof c.strategy!=='string' || !Object.hasOwn(STRATEGIES,c.strategy) || ['custom','multi_market'].includes(c.strategy) || typeof c.symbol!=='string' || !/^[A-Za-z0-9_.-]{1,64}$/.test(c.symbol) || !['none','dalembert','ai','martingale','fibonacci','oscar','paroli'].includes(c.recovery) || !Number.isFinite(c.stake) || c.stake<=0 || !Number.isInteger(c.maxTrades) || c.maxTrades<1 || c.maxTrades>100 || !Number.isFinite(c.tp) || c.tp<=0 || !Number.isFinite(c.sl) || c.sl<=0 || !Number.isFinite(c.conf) || c.conf<0 || c.conf>100 || !Number.isFinite(c.minProfit) || c.minProfit<0 || typeof c.quoteSearch!=='boolean' || (c.quoteSearch && (c.strategy!=='over_under' || c.minProfit<=0)) || typeof c.guard!=='boolean') return false;
+    if(!c || c.version!==3 || !validRiskSettings(c.risk) || typeof c.accountId!=='string' || !c.accountId || typeof c.currency!=='string' || !c.currency || !Number.isFinite(c.expiresAt) || c.expiresAt<=Date.now() || c.expiresAt>Date.now()+8*3600000 || typeof c.strategy!=='string' || !Object.hasOwn(STRATEGIES,c.strategy) || ['custom','multi_market'].includes(c.strategy) || typeof c.symbol!=='string' || !/^[A-Za-z0-9_.-]{1,64}$/.test(c.symbol) || !['none','dalembert','ai','martingale','fibonacci','oscar','paroli'].includes(c.recovery) || !Number.isFinite(c.stake) || c.stake<=0 || !Number.isInteger(c.maxTrades) || c.maxTrades<1 || c.maxTrades>100 || !Number.isFinite(c.tp) || c.tp<=0 || !Number.isFinite(c.sl) || c.sl<=0 || !Number.isFinite(c.conf) || c.conf<0 || c.conf>100 || !Number.isFinite(c.minProfit) || c.minProfit<0 || typeof c.quoteSearch!=='boolean' || (c.quoteSearch && (c.strategy!=='over_under' || c.minProfit<=0)) || typeof c.guard!=='boolean') return false;
     return true;
 }
 function readDemoAutoStart(){
@@ -1844,6 +1844,9 @@ function reportDemoAutoStartError(message){
   const status=$('autoStartStatus'); if(status) status.textContent='Not armed: '+message;
   toast(message);
 }
+function sameBotRisk(a,b){
+  return validRiskSettings(a) && validRiskSettings(b) && ['dailyLoss','maxStakePct','maxLossStreak','timer'].every(key=>a[key]===b[key]);
+}
 function armDemoAutoStart(){
   if(autoIntentInProgress) return toast('An automation confirmation is already in progress.');
   autoIntentInProgress=true; const revision=autoIntentRevision;
@@ -1855,7 +1858,7 @@ function armDemoAutoStartAttempt(revision){
   if(S.monitor.running) return reportDemoAutoStartError('Stop the read-only monitor before arming demo automation.');
   if(!S.connected || !S.isDemo || S.feed!=='deriv' || !S.ws || S.ws.readyState!==1 || !S.accountId) return reportDemoAutoStartError('Connect a demo account before arming auto-start.');
   if(S.auto.running || S.manualOrder || S.uncertainOrder || (S.accountContracts||[]).some(c=>c.accountId===S.accountId && c.status==='OPEN')) return reportDemoAutoStartError('Stop the bot and resolve pending or locally tracked open orders first.');
-  const c={version:2,accountId:S.accountId,currency:S.currency,expiresAt:Date.now()+8*3600000,strategy:$('autoStrategy').value,symbol:$('autoSymbol').value,stake:Number($('autoStake').value),maxTrades:Number($('autoMaxTrades').value),tp:Number($('autoTP').value),sl:Number($('autoSL').value),conf:Number($('autoConf').value),minProfit:Number($('autoMinProfit').value),recovery:$('autoRecovery').value,quoteSearch:!!$('autoQuoteSearch').checked,guard:!!$('autoGuard').checked};
+  const c={version:3,risk:{dailyLoss:S.risk.dailyLoss,maxStakePct:S.risk.maxStakePct,maxLossStreak:S.risk.maxLossStreak,timer:S.risk.timer},accountId:S.accountId,currency:S.currency,expiresAt:Date.now()+8*3600000,strategy:$('autoStrategy').value,symbol:$('autoSymbol').value,stake:Number($('autoStake').value),maxTrades:Number($('autoMaxTrades').value),tp:Number($('autoTP').value),sl:Number($('autoSL').value),conf:Number($('autoConf').value),minProfit:Number($('autoMinProfit').value),recovery:$('autoRecovery').value,quoteSearch:!!$('autoQuoteSearch').checked,guard:!!$('autoGuard').checked};
   const settingsError=demoAutoStartSettingsError(c);
   if(settingsError) return reportDemoAutoStartError(settingsError);
   if(!Array.isArray(S.activeMarkets) || !S.activeMarkets.includes(c.symbol)) return reportDemoAutoStartError('Wait for the selected Deriv market to become available.');
@@ -1866,7 +1869,7 @@ function armDemoAutoStartAttempt(revision){
   if(c.stake>S.risk.dailyLoss) return reportDemoAutoStartError('Base stake exceeds the Risk Manager loss limit.');
   if(!validDemoAutoStart(c)) return reportDemoAutoStartError('Could not validate the demo account or auto-start authorization.');
   const account=S.accountId, ws=S.ws, riskAtConfirm=JSON.stringify(S.risk);
-  if(!window.confirm(`ARM ONE AUTOMATIC DEMO SESSION?\n${c.strategy} on ${c.symbol}; stake ${c.stake} ${c.currency}; maximum ${c.maxTrades} trades; take profit ${c.tp}; stop loss ${c.sl}; score ${c.conf}%; recovery ${c.recovery}; minimum quoted win profit ${c.minProfit}; quote search ${c.quoteSearch?'up to 18 quotes':'off'}; drawdown guard ${c.guard?'on':'off'}.\n\n${hasBuyLock()?'':'Cross-tab coordination is unavailable in this browser; avoid other tabs.\n'}This tab may start and buy automatically when data is ready, including after a refresh. Consent expires in 8 hours and is used once. Closing, duplicating, or restoring tabs may affect tab storage; copies may start separate sessions. Limits are local and cannot guarantee protection. Continue?`)) return;
+  if(!window.confirm(`ARM ONE AUTOMATIC DEMO SESSION?\n${c.strategy} on ${c.symbol}; stake ${c.stake} ${c.currency}; maximum ${c.maxTrades} trades; take profit ${c.tp}; stop loss ${c.sl}; score ${c.conf}%; recovery ${c.recovery}; minimum quoted win profit ${c.minProfit}; quote search ${c.quoteSearch?'up to 18 quotes':'off'}; drawdown guard ${c.guard?'on':'off'}.\nRisk settings: session loss ${c.risk.dailyLoss}, max stake ${c.risk.maxStakePct}% of balance, max loss streak ${c.risk.maxLossStreak}, timer ${c.risk.timer} minutes.\n\n${hasBuyLock()?'':'Cross-tab coordination is unavailable in this browser; avoid other tabs.\n'}This tab may start and buy automatically when data is ready, including after a refresh. Consent expires in 8 hours and is used once. Closing, duplicating, or restoring tabs may affect tab storage; copies may start separate sessions. Limits are local and cannot guarantee protection. Continue?`)) return;
   if(revision!==autoIntentRevision || !S.connected || !S.isDemo || S.feed!=='deriv' || S.accountId!==account || S.currency!==c.currency || S.ws!==ws || ws.readyState!==1 || S.auto.running || S.monitor.running || S.manualOrder || S.uncertainOrder || (S.accountContracts||[]).some(x=>x.accountId===account && x.status==='OPEN') || !S.activeMarkets?.includes(c.symbol) || JSON.stringify(S.risk)!==riskAtConfirm || !Number.isFinite(S.balance) || c.stake>S.balance || c.stake>S.balance*S.risk.maxStakePct/100 || readDemoAutoStart()) return reportDemoAutoStartError('Session, account, market or risk settings changed; auto-start not armed.');
   try{sessionStorage.setItem(DEMO_AUTO_KEY,JSON.stringify(c)); if(!readDemoAutoStart()) throw Error('not saved');}
   catch(e){return reportDemoAutoStartError('Could not save auto-start consent.');}
@@ -1879,7 +1882,7 @@ function prepareDemoAutoStartMarket(){
 function maybeStartArmedDemo(sym){
   const c=readDemoAutoStart();
   if(_autoStartBlocked || !c || sym!==c.symbol || !S.connected || !S.isDemo || S.feed!=='deriv' || S.accountId!==c.accountId || S.currency!==c.currency || !S.ws || S.ws.readyState!==1 || S.auto.running || S.manualOrder || S.uncertainOrder || (S.accountContracts||[]).some(x=>x.accountId===c.accountId && x.status==='OPEN') || !S.activeMarkets?.includes(sym) || S.precisionKnown[sym]===undefined || (S.ticks[sym]||[]).length<50 || !marketHasRecentTick(sym)) return;
-  if(!validRiskSettings(S.risk) || !Number.isFinite(S.balance) || c.stake>S.balance || c.stake>S.balance*S.risk.maxStakePct/100 || c.stake>c.sl || c.stake>S.risk.dailyLoss){ if(!disarmDemoAutoStart(false)){ if($('autoStartStatus')) $('autoStartStatus').textContent='Automatic start blocked; could not clear consent. Close this tab or clear site data.'; return; } reportDemoAutoStartError('Account or risk limits changed; automatic start cancelled.'); logConn('Automatic demo start cancelled: account or risk limits changed.'); return; }
+  if(!sameBotRisk(c.risk,S.risk) || !Number.isFinite(S.balance) || c.stake>S.balance || c.stake>S.balance*S.risk.maxStakePct/100 || c.stake>c.sl || c.stake>S.risk.dailyLoss){ if(!disarmDemoAutoStart(false)){ if($('autoStartStatus')) $('autoStartStatus').textContent='Automatic start blocked; could not clear consent. Close this tab or clear site data.'; return; } reportDemoAutoStartError('Account or risk limits changed; automatic start cancelled.'); logConn('Automatic demo start cancelled: account or risk limits changed.'); return; }
   // Consume before starting; a reload, storage failure or disconnect cannot restart it.
   if(!disarmDemoAutoStart(false)){ if($('autoStartStatus')) $('autoStartStatus').textContent='Automatic start blocked; could not clear consent. Close this tab or clear site data.'; logConn('Automatic demo start blocked: tab storage unavailable.'); return; }
   for(const [id,value] of Object.entries({autoStrategy:c.strategy,autoSymbol:c.symbol,autoStake:c.stake,autoMaxTrades:c.maxTrades,autoTP:c.tp,autoSL:c.sl,autoConf:c.conf,autoMinProfit:c.minProfit,autoRecovery:c.recovery})) $(id).value=String(value);
@@ -2611,6 +2614,7 @@ function checkSimulationRisk(stake){
   return null;
 }
 function saveRisk(){
+  if(S.auto.running || readDemoAutoStart()) return toast('Stop the demo bot and cancel armed auto-start before changing risk settings. Open contracts may still settle.');
   const risk={dailyLoss:+$('riskDailyLoss').value,maxStakePct:+$('riskMaxStakePct').value,maxLossStreak:+$('riskMaxLossStreak').value,timer:+$('riskTimer').value};
   if(!validRiskSettings(risk)) return toast('Use a positive daily loss and streak limit, stake percentage from 0 to 100, and non-negative timer.');
   try{localStorage.setItem('dbx_risk',JSON.stringify(risk));}catch(e){return toast('Could not save risk settings.');}
