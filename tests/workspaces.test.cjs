@@ -84,3 +84,13 @@ const originalSet=storage.setItem;storage.setItem=()=>{throw Error('blocked')};r
 ctx.window.confirm=()=>false;run("deleteWorkspaceBot('custom-100000')");assert.equal(run("S.bots.some(b=>b.id==='custom-100000')"),true);
 ctx.window.confirm=()=>true;run("deleteWorkspaceBot('custom-100000')");assert.equal(run("S.bots.some(b=>b.id==='custom-100000')"),false);assert.equal(JSON.parse(store.get('dbx_bots')).some(b=>b.id==='custom-100000'),false);assert.equal(sent.length,0);
 el('bwName').value='';run('saveWorkspaceBot()');assert.match(el('bwSaveStatus').textContent,/flow name/);
+// Library previews inspect saved configuration, not the mutable builder or market outcomes.
+run("S.bots=normalizeBots([{id:'custom-55',strategy:'custom',name:'Draft',symbol:'R_75',stake:2.5,blocks:['even','odd','buy_even','martingale']}]); S.builderBlocks=['buy_odd']; S.connected=true; S.feed='deriv'; S.activeMarkets=['R_75']; renderBots()");
+let preview=el('botGrid').innerHTML;
+assert.match(preview,/Review saved flow/);assert.match(preview,/R_75/);assert.match(preview,/2\.5/);assert.match(preview,/IF Digit is Even/);assert.match(preview,/IF Digit is Odd/);assert.match(preview,/contradict each other/);assert.match(preview,/Martingale increases/);assert.doesNotMatch(preview,/THEN Buy ODD/);
+assert.match(preview,/Available in current market list/);assert.match(preview,/Session limits and recovery settings are configured separately/);
+run("S.activeMarkets=[]; renderBots()");assert.match(el('botGrid').innerHTML,/Not in current market list/);
+run("S.connected=false; renderBots()");assert.match(el('botGrid').innerHTML,/Market availability not checked/);
+assert.match(run("savedFlowPreview({strategy:'custom',symbol:'<bad>',stake:1,blocks:['<img>']})"),/Unsupported block/);
+assert.doesNotMatch(run("savedFlowPreview({strategy:'custom',symbol:'<bad>',stake:1,blocks:['<img>']})"),/<img>/);
+assert.equal(sent.length,0,'preview must not send requests');assert.equal(run('S.auto.running'),false);

@@ -195,6 +195,8 @@ Two independent pages are available from the workspace navigation. Digit Workspa
 
 Bot Workspace includes a read-only preparation check showing the current Auto-Trader limits, recovery and guard that will carry over, and common blockers such as stale balance, missing ticks or locally tracked contracts. Preparing a strategy turns quote search off; review all controls in Auto-Trader before starting. This check does not obtain a quote, prove that an order can be placed, verify account-wide exposure, or establish profitability. Checks and status may change before confirmation.
 
+Bot Library’s read-only saved-flow review shows each draft’s market, base stake, ordered blocks and static flow warnings; it does not request quotes or assess performance. Market availability is checked only when a current market list is available.
+
 Named custom flows can be saved locally to Bot Library and reopened with **Edit flow**, or deleted after confirmation. Saving creates a new copy rather than overwriting a flow; market, stake and blocks are saved, but Auto-Trader limits are not. Export bot settings to back up drafts. Loading replaces the shared builder flow only after confirmation and does not start a bot or place an order. Storage is browser-local; concurrent tabs can still race, so avoid editing settings in multiple tabs.
 
 The Bot Workspace flow check lists digits satisfying the simple digit conditions, flags contradictory conditions and missing/multiple actions, and warns about unconditional entries and Martingale. RSI and streak remain additional runtime conditions; the check does not simulate execution, validate quotes or measure profitability. The same visual flow is shared with Bot Builder.
