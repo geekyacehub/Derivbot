@@ -245,6 +245,10 @@ assert.equal(run('stats.count'),1);
 assert.equal(run('stats.hitRate'),100);
 assert.ok(Math.abs(run('stats.brier')-.9)<1e-12);
 assert.equal(run("aiCalibration([{...uniform,actual:4}], 'R_75','simulation').count"),0,'inconsistent outcomes must be excluded');
+assert.equal(run("aiCalibration([{...uniform,dist:[20,10,10,10,10,10,10,10,5,5]}], 'R_75','simulation').count"),0,'hit rate excludes a stored selected digit inconsistent with the top score');
+run("S.aiLog=[{...uniform,modelVersion:AI_MODEL_VERSION,feedGeneration:S.feedGeneration,source:'deriv',sym:'R_75',createdTick:13,resolved:null,actual:null}]; S.tickCounts.R_75=14; resolveAI('R_75',100.03)");
+assert.equal(run('S.aiLog[0].resolved'),null,'a different feed must not resolve an old prediction');
+
 console.log('Prediction timing and calibration checks passed');
 // Multi-market scanner selects using only data available at entry.
 run("var marketFixtures=Object.fromEntries(SYMBOLS.map((m,k)=>[m.sym,Array.from({length:120},(_,i)=>i<100?100+((i+k)%10)/100:100+(k===1?.09:.00))])); var counts=Object.fromEntries(SYMBOLS.map(m=>[m.sym,20])); var noFuture=scanMarkets(marketFixtures,99); var originalChoice=JSON.stringify(noFuture)");
