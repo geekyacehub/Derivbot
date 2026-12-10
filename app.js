@@ -39,7 +39,7 @@ function readAccountState(){
     const validText=v=>typeof v==='string' && v.length>0 && v.length<=200;
     const validOrder=o=>o && typeof o==='object' && !Array.isArray(o) && validText(o.accountId) && validText(o.symbol) && validText(o.type) && validText(o.currency) && typeof o.stake==='number' && Number.isFinite(o.stake) && o.stake>0 && Number.isFinite(o.createdAt);
     const validContract=c=>c && typeof c==='object' && !Array.isArray(c) && safeContractId(c.id) && validText(c.accountId) && validText(c.symbol) && validText(c.type) && validText(c.currency) && typeof c.stake==='number' && Number.isFinite(c.stake) && c.stake>0 && Number.isFinite(c.createdAt) && (c.status==='OPEN' || (c.status==='SETTLED' && typeof c.profit==='number' && Number.isFinite(c.profit)));
-    if ((order!==null && !validOrder(order)) || !Array.isArray(contracts) || contracts.some(c=>!validContract(c)) || new Set(contracts.map(c=>c.accountId+':'+c.id)).size!==contracts.length) throw Error('invalid account tracking');
+    if ((order!==null && !validOrder(order)) || !Array.isArray(contracts) || contracts.some(c=>!validContract(c)) || new Set(contracts.map(c=>JSON.stringify([c.accountId,Number(c.id)]))).size!==contracts.length) throw Error('invalid account tracking');
     return {order,contracts};
   }catch(e){ return {order:{trackingDamaged:true},contracts:[]}; }
 }
@@ -810,7 +810,7 @@ function renderStatement(){
     }
   }
   for(const t of snapshot.transactions){
-    const local=t.contractId && (S.accountContracts||[]).find(c=>c.accountId===snapshot.accountId && String(c.id)===t.contractId);
+    const local=t.contractId && (S.accountContracts||[]).find(c=>c.accountId===snapshot.accountId && safeContractId(c.id) && String(Number(c.id))===t.contractId);
     const row=document.createElement('div'); row.className='contract';
     const when=t.time===null?'Time unavailable':new Date(t.time*1000).toLocaleString();
     const amount=t.amount===null?'amount unavailable':`${S.currency} ${fmtAccountAmount(t.amount)}`;
@@ -1289,7 +1289,7 @@ function refreshTrackedContracts(manual=true){
   // A finite batch avoids flooding the socket on damaged or unusually large state.
   const batch=records.slice(0,25); let sent=0;
   for(const c of batch){
-    const req=++S.orderSeq, pending={req,id:String(c.id),accountId:S.accountId,ws};
+    const req=++S.orderSeq, pending={req,id:String(Number(c.id)),accountId:S.accountId,ws};
     S.recoveryRequests[req]=pending; S.recoverySeen.add(req);
     try{ws.send(JSON.stringify({proposal_open_contract:1,contract_id:Number(c.id),req_id:req})); sent++;}
     catch(e){delete S.recoveryRequests[req]; S.recoveryStatus='Some checks could not be sent; verify in Deriv.';}
@@ -1306,8 +1306,8 @@ function handleRecoveryMessage(d,ws){
   delete S.recoveryRequests[d.req_id];
   if(!S.connected || S.accountId!==pending.accountId){S.recoveryStatus='Account changed; check contracts in Deriv.'; renderAccountTracking(); return true;}
   const poc=d.proposal_open_contract;
-  if(d.error || !poc || !safeContractId(poc.contract_id) || String(poc.contract_id)!==pending.id){S.recoveryStatus='A contract check failed or returned a mismatched ID; verify in Deriv.'; renderAccountTracking(); return true;}
-  const record=(S.accountContracts||[]).find(c=>c.accountId===pending.accountId && String(c.id)===pending.id);
+  if(d.error || !poc || !safeContractId(poc.contract_id) || String(Number(poc.contract_id))!==pending.id){S.recoveryStatus='A contract check failed or returned a mismatched ID; verify in Deriv.'; renderAccountTracking(); return true;}
+  const record=(S.accountContracts||[]).find(c=>c.accountId===pending.accountId && safeContractId(c.id) && String(Number(c.id))===pending.id);
   if(!record || record.status!=='OPEN'){renderAccountTracking(); return true;}
   if(poc.is_sold===1 || poc.is_sold===true){
     if(!Number.isFinite(parseAccountBalance(poc.profit))){S.recoveryStatus='Settlement profit missing or invalid; verify in Deriv.'; renderAccountTracking(); return true;}
@@ -1328,21 +1328,21 @@ function resumeAccountTracking(ws){
 function handleAccountContractMessage(d,ws,fromRecovery=false){
   if(ws!==S.ws || !d.proposal_open_contract || !Array.isArray(S.accountContracts)) return;
   const poc=d.proposal_open_contract; if(!safeContractId(poc.contract_id)) return;
-  const id=String(poc.contract_id), accountId=S.accountId;
-  const record=S.accountContracts.find(c=>c.accountId===accountId && String(c.id)===id);
+  const id=String(Number(poc.contract_id)), accountId=S.accountId;
+  const record=S.accountContracts.find(c=>c.accountId===accountId && safeContractId(c.id) && String(Number(c.id))===id);
   if(!record || record.status!=='OPEN' || (poc.is_sold!==1 && poc.is_sold!==true)) return;
   const profit=parseAccountBalance(poc.profit), sub=d.subscription && d.subscription.id;
   if(!Number.isFinite(profit)){ logConn('Settlement for '+id+' has no valid profit; check Deriv.'); return; }
   const report=(text)=>{ if(fromRecovery && ws===S.ws && S.accountId===accountId){S.recoveryStatus=text; renderAccountTracking();} };
   const apply=()=>{
     if(ws!==S.ws || !S.connected || S.accountId!==accountId) return;
-    const local=(S.accountContracts||[]).find(c=>c.accountId===accountId && String(c.id)===id);
+    const local=(S.accountContracts||[]).find(c=>c.accountId===accountId && safeContractId(c.id) && String(Number(c.id))===id);
     if(!local || local.status!=='OPEN') return;
     let records=S.accountContracts, authoritative=local;
     if(hasBuyLock()){
       const shared=readAccountState();
       if(shared.order?.trackingDamaged){logConn('Local tracking unavailable; check Deriv for contract '+id+'.'); report('Local tracking unavailable; verify in Deriv.'); return;}
-      records=shared.contracts; authoritative=records.find(c=>c.accountId===accountId && String(c.id)===id);
+      records=shared.contracts; authoritative=records.find(c=>c.accountId===accountId && safeContractId(c.id) && String(Number(c.id))===id);
       if(!authoritative || authoritative.symbol!==local.symbol || authoritative.type!==local.type || authoritative.currency!==local.currency || authoritative.stake!==local.stake || authoritative.botSessionId!==local.botSessionId){logConn('Local contract records differ; check Deriv for contract '+id+'.'); report('Local contract records differ; verify in Deriv.'); return;}
       if(authoritative.status==='SETTLED' && Math.abs(authoritative.profit-profit)>amountTolerance(authoritative.profit,profit)){logConn('Conflicting settlement profit; check Deriv for contract '+id+'.'); report('Conflicting settlement profit; verify in Deriv.'); return;}
     }
@@ -1489,7 +1489,7 @@ function handleManualOrderMessage(d, ws){
     return coordinateAccountBuy(order,ws,quote,ask,quoteReceivedAt);
   } else if(order.phase==='buy' && d.req_id===order.req && d.buy){
     if(!safeContractId(d.buy.contract_id)) return failManualOrder('Buy response did not include a safely representable contract ID.');
-    const id=String(d.buy.contract_id), records=Array.isArray(S.accountContracts)?S.accountContracts:[];
+    const id=String(Number(d.buy.contract_id)), records=Array.isArray(S.accountContracts)?S.accountContracts:[];
     // A reused ID cannot prove which purchase the broker acknowledged; never overwrite history.
     if(records.some(c=>c.accountId===order.accountId && safeContractId(c.id) && Number(c.id)===Number(id))) return failManualOrder('Buy response reused a locally tracked contract ID.');
     const contract={id,accountId:order.accountId,symbol:order.symbol,type:order.type,stake:order.ask,currency:order.currency,status:'OPEN',createdAt:Date.now(),botSessionId:order.kind==='auto'?order.botSessionId:null};
