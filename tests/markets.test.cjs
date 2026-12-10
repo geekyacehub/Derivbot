@@ -1110,3 +1110,23 @@ for(const profit of ['0','-1.00','1e-3']){
  const ws=h.sockets[0];ws.open();ws.message({proposal_open_contract:{contract_id:123,is_sold:1,profit}});
  assert.equal(h.run('S.accountContracts[0].status'),'SETTLED');assert.equal(h.run('S.accountContracts[0].profit'),Number(profit));
 }
+// Ambiguous buy acknowledgements retain the write-ahead warning and never overwrite history.
+for(const mode of ['manual','auto']) for(const id of [[123],{value:123},true,0,'9007199254740992']){
+ const {h,ws}=mode==='auto'?searchHarness():staleBalanceHarness();
+ if(mode==='manual')h.run('S.balanceReceivedAt=Date.now(); buyContract()');
+ const q=ws.sent.filter(x=>x.proposal).at(-1);ws.message({req_id:q.req_id,proposal:{id:'quote',ask_price:1,payout:1.95}});
+ const buy=ws.sent.filter(x=>x.buy).at(-1);assert.ok(buy);ws.message({req_id:buy.req_id,buy:{contract_id:id}});
+ assert.ok(h.run('S.uncertainOrder'),`${mode} ${JSON.stringify(id)}`);assert.ok(h.ctx.localStorage.getItem('dbx_uncertain_order'));
+ assert.equal(h.run('S.accountContracts.length'),0);assert.equal(h.run('S.manualOrder'),null);if(mode==='auto')assert.equal(h.run('S.auto.running'),false);
+ assert.equal(ws.sent.filter(x=>x.buy).length,1);
+}
+for(const mode of ['manual','auto']){
+ const {h,ws}=mode==='auto'?searchHarness():staleBalanceHarness();
+ h.run("S.accountContracts=[{id:'00123',accountId:'VRTC1',status:'SETTLED',symbol:'R_75',type:'DIGITEVEN',currency:'USD',stake:1,profit:0.5,createdAt:1000}]; localStorage.setItem('dbx_account_contracts',JSON.stringify(S.accountContracts))");
+ if(mode==='manual')h.run('S.balanceReceivedAt=Date.now(); buyContract()');
+ const q=ws.sent.filter(x=>x.proposal).at(-1);ws.message({req_id:q.req_id,proposal:{id:'quote',ask_price:1,payout:1.95}});
+ const buy=ws.sent.filter(x=>x.buy).at(-1);assert.ok(buy);const before=h.ctx.localStorage.getItem('dbx_account_contracts');
+ ws.message({req_id:buy.req_id,buy:{contract_id:123}});
+ assert.equal(h.ctx.localStorage.getItem('dbx_account_contracts'),before);assert.ok(h.run('S.uncertainOrder'));assert.ok(h.ctx.localStorage.getItem('dbx_uncertain_order'));
+ assert.equal(h.run('S.manualOrder'),null);if(mode==='auto')assert.equal(h.run('S.auto.running'),false);assert.equal(ws.sent.filter(x=>x.buy).length,1);
+}
