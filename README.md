@@ -252,3 +252,5 @@ The observed-frequency scanner selects the highest historical condition for each
 Saved custom flows retain a syntactically valid market code even before that market is discovered. Handoffs require the market to be available; invalid stakes or unsupported block lists are not replaced with runnable defaults. Damaged flows may need to be recreated. A market that was already overwritten by an older version cannot be recovered automatically; review saved flows and backups before running them.
 
 The original Bot Builder's pseudocode is a draft summary: conditions are combined, custom Over/Under actions use barrier 5, and custom demo proposals use five ticks. Evaluation occurs only when the bot's eligibility, score and risk checks allow it, not on every tick. The builder checks describe the flow; they do not start trading or establish an edge.
+
+Loading a saved flow after a confirmation rechecks the in-tab draft, saved flow, account, selected market and relevant handoff controls. If they change while the confirmation is open, the handoff is cancelled. This does not lock settings in other tabs or devices; review the final Auto-Trader settings before starting.

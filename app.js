@@ -1700,6 +1700,18 @@ function validHandoffMarket(symbol){
 function validHandoffBlocks(blocks){
   return Array.isArray(blocks) && blocks.length>0 && blocks.length<=50 && blocks.every(k=>typeof k==='string' && Object.hasOwn(BLOCKS,k)) && blocks.filter(k=>BLOCKS[k].type==='act').length===1;
 }
+// Confirmations authorize a particular draft and account context, not later edits.
+function snapshotBotHandoff(bot){
+  const controls=['autoRecovery','autoStrategy','autoSymbol','autoStake','autoQuoteSearch','bwName','bwStake','bwStrategy'];
+  return {bot:JSON.stringify(bot),draft:JSON.stringify(S.builderBlocks),connected:S.connected,ws:S.ws,accountId:S.accountId,currency:S.currency,feed:S.feed,selected:S.selected,available:validHandoffMarket(bot.symbol),controls:controls.map(id=>({id,value:$(id)?.value,checked:$(id)?.checked}))};
+}
+function botHandoffChanged(id,snapshot){
+  if(botHandoffBlocked()) return true;
+  const current=(S.bots||defaultBots()).find(b=>b && b.id===id);
+  const changed=!current || JSON.stringify(current)!==snapshot.bot || JSON.stringify(S.builderBlocks)!==snapshot.draft || S.connected!==snapshot.connected || S.ws!==snapshot.ws || S.accountId!==snapshot.accountId || S.currency!==snapshot.currency || S.feed!==snapshot.feed || S.selected!==snapshot.selected || validHandoffMarket(current.symbol)!==snapshot.available || snapshot.controls.some(c=>$(c.id)?.value!==c.value || $(c.id)?.checked!==c.checked);
+  if(changed) toast('The flow, account, market or controls changed. Review and try again.');
+  return changed;
+}
 function runBot(id){
   if(botHandoffBlocked()) return;
   const b=(S.bots||defaultBots()).find(x=>x.id===id);
@@ -1709,7 +1721,11 @@ function runBot(id){
   if(!validHandoffMarket(symbol)) return toast('Saved market is unavailable. Choose an available market before continuing.');
   if(b.strategy==='custom'){
     if(!validHandoffBlocks(b.blocks) || !Number.isFinite(b.stake) || b.stake<=0 || b.stake>1000000) return toast('Saved flow needs valid blocks, exactly one buy action and a valid stake. Edit it before continuing.');
-    if(S.builderBlocks.length && JSON.stringify(S.builderBlocks)!==JSON.stringify(b.blocks) && !window.confirm('Replace the current visual flow with this saved flow? Unsaved changes will be lost.')) return;
+    if(S.builderBlocks.length && JSON.stringify(S.builderBlocks)!==JSON.stringify(b.blocks)){
+      const snapshot=snapshotBotHandoff(b);
+      if(!window.confirm('Replace the current visual flow with this saved flow? Unsaved changes will be lost.')) return;
+      if(botHandoffChanged(id,snapshot) || !validHandoffMarket(symbol)) return;
+    }
     S.builderBlocks=[...b.blocks]; renderBuilder();
   }
   $('autoRecovery').value=b.recovery||'none';
@@ -2958,9 +2974,15 @@ function editWorkspaceBot(id){
   if(S.auto.running || readDemoAutoStart()) return toast('Stop the bot and cancel armed auto-start before editing a saved flow.');
   const bot=(S.bots||[]).find(b=>b && b.id===id && b.strategy==='custom' && /^custom-\d+$/.test(b.id));
   if(!bot || typeof bot.name!=='string' || !Number.isFinite(bot.stake) || bot.stake<=0 || !Array.isArray(bot.blocks) || bot.blocks.length>50 || bot.blocks.some(k=>!Object.hasOwn(BLOCKS,k))) return toast('Saved flow is unavailable or invalid.');
-  if(S.builderBlocks?.length && !window.confirm('Replace the current visual flow with this saved flow? Unsaved changes will be lost.')) return;
-  const available=SYMBOLS.some(s=>s.sym===bot.symbol) && (!REAL_DATA_ONLY || S.feed!=='deriv' || S.activeMarkets?.includes(bot.symbol));
-  if(!available && !window.confirm(`Saved market ${bot.symbol} is unavailable. Load this flow using the currently selected market ${S.selected} instead?`)) return;
+  const snapshot=snapshotBotHandoff(bot), available=snapshot.available;
+  if(S.builderBlocks?.length){
+    if(!window.confirm('Replace the current visual flow with this saved flow? Unsaved changes will be lost.')) return;
+    if(botHandoffChanged(id,snapshot)) return;
+  }
+  if(!available){
+    if(!window.confirm(`Saved market ${bot.symbol} is unavailable. Load this flow using the currently selected market ${S.selected} instead?`)) return;
+    if(botHandoffChanged(id,snapshot)) return;
+  }
   S.builderBlocks=[...bot.blocks]; $('bwName').value=bot.name; $('bwStake').value=String(bot.stake); $('bwStrategy').value='custom';
   if(available) selectSymbol(bot.symbol);
   showView('bot-workspace');
