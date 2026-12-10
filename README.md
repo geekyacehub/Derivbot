@@ -197,6 +197,8 @@ Bot Workspace includes a read-only preparation check showing the current Auto-Tr
 
 Bot Library’s read-only saved-flow review shows each draft’s market, base stake, ordered blocks and static flow warnings; it does not request quotes or assess performance. Market availability is checked only when a current market list is available.
 
+Bot Library and Bot Builder prepare configurations for review in Auto-Trader; they do not start trading. Preparation is blocked while a bot is running or demo auto-start is armed, and replacing a different builder flow requires confirmation. Custom flows need exactly one action and a valid stake and market. Quote search is turned off during preparation; review the remaining session settings before starting.
+
 The original visual builder uses the same validation and storage checks as Bot Workspace when saving a flow. Saving incomplete flows is allowed for later editing; the flow checks are not a trading guarantee.
 
 Named custom flows can be saved locally to Bot Library and reopened with **Edit flow**, or deleted after confirmation. Saving creates a new copy rather than overwriting a flow; market, stake and blocks are saved, but Auto-Trader limits are not. Export bot settings to back up drafts. Loading replaces the shared builder flow only after confirmation and does not start a bot or place an order. Storage is browser-local; concurrent tabs can still race, so avoid editing settings in multiple tabs.

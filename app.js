@@ -1503,7 +1503,7 @@ function savedFlowPreview(bot){
 }
 function renderBots(){
   const bots=S.bots||defaultBots();
-  $('botGrid').innerHTML=bots.map(b=>`<div class="bot-card"><div class="ic">${htmlEscape(b.icon)}</div><h4>${htmlEscape(b.name)}</h4><p>${htmlEscape(b.unavailable?'Not implemented yet; this card cannot run an unrelated fallback strategy.':b.desc)}${REAL_DATA_ONLY && (b.strategy==='multi_market' || b.recovery==='kelly')?' Not available in real-data mode.':''}</p><div class="bot-meta">${(b.tags||[]).map(t=>`<span>${htmlEscape(t)}</span>`).join('')}</div>${savedFlowPreview(b)}<div class="btn-row">${b.unavailable?'<span class="muted">Not implemented</span>':`<button class="btn ${b.installed?'btn-outline':'btn-red'} btn-sm" onclick="installBot('${b.id}')">${b.installed?'✓ Installed':'Install Bot'}</button><button class="btn btn-ghost btn-sm" onclick="runBot('${b.id}')">▶ Run</button>${b.strategy==='custom' && /^custom-\d+$/.test(b.id)?`<button class="btn btn-ghost btn-sm" onclick="editWorkspaceBot('${b.id}')">✎ Edit flow</button><button class="btn btn-ghost btn-sm" onclick="deleteWorkspaceBot('${b.id}')">Delete flow</button>`:''}${REAL_DATA_ONLY?'':`<button class="btn btn-ghost btn-sm" onclick="backtestBot('${b.id}')">◐ Backtest</button>`}`}</div></div>`).join('');
+  $('botGrid').innerHTML=bots.map(b=>`<div class="bot-card"><div class="ic">${htmlEscape(b.icon)}</div><h4>${htmlEscape(b.name)}</h4><p>${htmlEscape(b.unavailable?'Not implemented yet; this card cannot run an unrelated fallback strategy.':b.desc)}${REAL_DATA_ONLY && (b.strategy==='multi_market' || b.recovery==='kelly')?' Not available in real-data mode.':''}</p><div class="bot-meta">${(b.tags||[]).map(t=>`<span>${htmlEscape(t)}</span>`).join('')}</div>${savedFlowPreview(b)}<div class="btn-row">${b.unavailable?'<span class="muted">Not implemented</span>':`<button class="btn ${b.installed?'btn-outline':'btn-red'} btn-sm" onclick="installBot('${b.id}')">${b.installed?'✓ Installed':'Install Bot'}</button><button class="btn btn-ghost btn-sm" onclick="runBot('${b.id}')">Review in Auto-Trader</button>${b.strategy==='custom' && /^custom-\d+$/.test(b.id)?`<button class="btn btn-ghost btn-sm" onclick="editWorkspaceBot('${b.id}')">✎ Edit flow</button><button class="btn btn-ghost btn-sm" onclick="deleteWorkspaceBot('${b.id}')">Delete flow</button>`:''}${REAL_DATA_ONLY?'':`<button class="btn btn-ghost btn-sm" onclick="backtestBot('${b.id}')">◐ Backtest</button>`}`}</div></div>`).join('');
 }
 function installBot(id){ S.bots=S.bots||defaultBots(); const b=S.bots.find(x=>x.id===id); if(!b||b.unavailable) return; b.installed=!b.installed; try{localStorage.setItem('dbx_bots',JSON.stringify(S.bots));}catch(e){b.installed=!b.installed; return toast('Could not save bot settings.');} renderBots(); toast(b.installed?`✅ ${b.name} installed`:`${b.name} removed`); }
 function loadBot(id){
@@ -1512,8 +1512,43 @@ function loadBot(id){
   $('autoRecovery').value=b.recovery||'none';
   return b;
 }
-function runBot(id){ const preset=(S.bots||defaultBots()).find(x=>x.id===id); if(REAL_DATA_ONLY && preset && (preset.strategy==='multi_market' || preset.recovery==='kelly')) return toast('This preset is simulator-only and is not available in real-data mode.'); const b=loadBot(id); if(!b) return toast('This bot is not implemented.'); $('autoStrategy').value=b.strategy; $('autoSymbol').value=b.symbol||S.selected; if(b.stake>0) $('autoStake').value=b.stake; showView('autotrader'); toast(`▶ ${b.name} loaded into Auto-Trader — press START`); }
-function backtestBot(id){ const b=loadBot(id); if(!b) return toast('This bot is not implemented.'); $('btBot').value=b.strategy; $('btSymbol').value=b.symbol||S.selected; if(b.stake>0) $('btStake').value=b.stake; showView('backtest'); runBacktest(); }
+function botHandoffBlocked(){
+  if(S.auto.running){ toast('Stop the running bot before changing Auto-Trader settings.'); return true; }
+  if(readDemoAutoStart()){ toast('Cancel armed auto-start before changing Auto-Trader settings.'); return true; }
+  return false;
+}
+function validHandoffMarket(symbol){
+  return SYMBOLS.some(s=>s.sym===symbol) && (!REAL_DATA_ONLY || S.feed!=='deriv' || (Array.isArray(S.activeMarkets) && S.activeMarkets.includes(symbol)));
+}
+function validHandoffBlocks(blocks){
+  return Array.isArray(blocks) && blocks.length>0 && blocks.length<=50 && blocks.every(k=>typeof k==='string' && Object.hasOwn(BLOCKS,k)) && blocks.filter(k=>BLOCKS[k].type==='act').length===1;
+}
+function runBot(id){
+  if(botHandoffBlocked()) return;
+  const b=(S.bots||defaultBots()).find(x=>x.id===id);
+  if(!b || b.unavailable || !Object.hasOwn(STRATEGIES,b.strategy)) return toast('This bot is not implemented.');
+  if(REAL_DATA_ONLY && (b.strategy==='multi_market' || b.recovery==='kelly')) return toast('This preset is simulator-only and is not available in real-data mode.');
+  const symbol=b.symbol||S.selected;
+  if(!validHandoffMarket(symbol)) return toast('Saved market is unavailable. Choose an available market before continuing.');
+  if(b.strategy==='custom'){
+    if(!validHandoffBlocks(b.blocks) || !Number.isFinite(b.stake) || b.stake<=0 || b.stake>1000000) return toast('Saved flow needs valid blocks, exactly one buy action and a valid stake. Edit it before continuing.');
+    if(S.builderBlocks.length && JSON.stringify(S.builderBlocks)!==JSON.stringify(b.blocks) && !window.confirm('Replace the current visual flow with this saved flow? Unsaved changes will be lost.')) return;
+    S.builderBlocks=[...b.blocks]; renderBuilder();
+  }
+  $('autoRecovery').value=b.recovery||'none';
+  $('autoStrategy').value=b.strategy; $('autoSymbol').value=symbol;
+  if(b.stake>0) $('autoStake').value=String(b.stake);
+  $('autoQuoteSearch').checked=false;
+  showView('autotrader'); setAutoRunStatus('Prepared from Bot Library. Quote search is off. Review all settings before starting or arming.');
+  toast('Loaded for review. No bot was started.');
+}
+function backtestBot(id){
+  if(REAL_DATA_ONLY) return toast('Backtesting is unavailable in real-data mode.');
+  if(botHandoffBlocked()) return;
+  const b=(S.bots||defaultBots()).find(x=>x.id===id);
+  if(b?.strategy==='custom' && S.builderBlocks.length && JSON.stringify(S.builderBlocks)!==JSON.stringify(b.blocks) && !window.confirm('Replace the current visual flow? Unsaved changes will be lost.')) return;
+  const loaded=loadBot(id); if(!loaded) return toast('This bot is not implemented.'); $('btBot').value=loaded.strategy; $('btSymbol').value=loaded.symbol||S.selected; if(loaded.stake>0) $('btStake').value=loaded.stake; showView('backtest'); runBacktest();
+}
 
 /* ================= BUILDER ================= */
 const BLOCKS={digit_over:{label:'IF Last Digit > 5',type:'cond'},digit_under:{label:'IF Last Digit < 5',type:'cond'},even:{label:'IF Digit is Even',type:'cond'},odd:{label:'IF Digit is Odd',type:'cond'},streak:{label:'IF Streak ≥ 3',type:'cond'},rsi:{label:'IF RSI < 30 or > 70',type:'cond'},buy_over:{label:'THEN Buy OVER',type:'act'},buy_under:{label:'THEN Buy UNDER',type:'act'},buy_even:{label:'THEN Buy EVEN',type:'act'},buy_odd:{label:'THEN Buy ODD',type:'act'},martingale:{label:'Martingale ×2 on loss',type:'risk'},stop:{label:'Stop after 3 losses',type:'risk'}};
@@ -1532,7 +1567,16 @@ function saveBuilderBot(){
   const report=message=>{ if($('builderSaveStatus')) $('builderSaveStatus').textContent=message; };
   saveCustomFlow($('builderName')?.value,$('builderStake')?.value,$('builderSymbol')?.value,S.builderBlocks,report);
 }
-function runBuilderBot(){ if(!S.builderBlocks.length) return toast('Build a flow first'); $('autoStrategy').value='custom'; $('autoSymbol').value=$('builderSymbol').value; $('autoStake').value=$('builderStake').value; showView('autotrader'); toast('▶ Builder bot loaded — press START'); }
+function runBuilderBot(){
+  if(botHandoffBlocked()) return;
+  const symbol=$('builderSymbol').value, stake=Number($('builderStake').value);
+  if(!validHandoffBlocks(S.builderBlocks)) return toast('Build a flow with supported blocks and exactly one buy action.');
+  if(!validHandoffMarket(symbol)) return toast('Choose an available market before continuing.');
+  if(!Number.isFinite(stake) || stake<=0 || stake>1000000) return toast('Enter a valid base stake.');
+  $('autoStrategy').value='custom'; $('autoSymbol').value=symbol; $('autoStake').value=String(stake); $('autoQuoteSearch').checked=false;
+  showView('autotrader'); setAutoRunStatus('Prepared from Bot Builder. Quote search is off. Review all settings before starting.');
+  toast('Loaded for review. No bot was started.');
+}
 
 /* ================= AUTO-TRADER ================= */
 const STRATEGIES={multi_market:'Multi-Market Frequency Scanner',digit_ensemble:'Digit Transition Ensemble',one_tick_momentum:'One-Tick Momentum',macd_cross:'MACD Crossover',bb_squeeze:'Bollinger Squeeze',diff_cold:'Cold Digit Differs',over1_under8:'Over 1 / Under 8',parity_reversal:'Parity Streak Reversal',titan_ai:'Titan AI Multi-Market Pro',over_under:'Over/Under Sniper',even_odd:'Even/Odd Hunter',matches:'Matches/Differs Pro',martingale:'Martingale Classic',dalembert:"D'Alembert Bot",boom_crash:'Boom/Crash Spike',step:'Step Index Walker',rsi:'RSI Mean-Reversion',dcircles:'D-Circles Bot',rise_fall:'Rise/Fall Momentum',ai_recovery:'Apex Bot 2026 (AI Recovery)',speedbot:'Speedbot',custom:'Custom Builder Bot'};
