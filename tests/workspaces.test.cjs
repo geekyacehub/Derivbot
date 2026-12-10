@@ -1,0 +1,25 @@
+'use strict';
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+const els=new Map(),sent=[];
+function el(id){if(!els.has(id))els.set(id,{value:'',textContent:'',innerHTML:'',checked:false,style:{},classList:{add(){},remove(){},toggle(){}}});return els.get(id)}
+const store=new Map(),storage={getItem:k=>store.get(k)??null,setItem:(k,v)=>store.set(k,String(v)),removeItem:k=>store.delete(k)};
+const ctx=vm.createContext({console,localStorage:storage,sessionStorage:storage,document:{getElementById:el,addEventListener(){}},window:{},setTimeout(){},clearTimeout(){}});
+vm.runInContext(fs.readFileSync('app.js','utf8'),ctx);const run=s=>vm.runInContext(s,ctx);
+run("Date.now=()=>100000; S.selected='R_75'; S.connected=true; S.feed='deriv'; S.activeMarkets=['R_75']; S.ticks.R_75=Array(100).fill(100.01); S.precisionKnown.R_75=2; S.tickTimes.R_75=Date.now(); renderDigitWorkspace()");
+assert.match(el('dwAgreement').textContent,/digit 1/);assert.match(el('dwBubbles').innerHTML,/100\.0%/);
+assert.match(el('dwMesh').innerHTML,/>99<\/td>/,'99 observed same-digit transitions');
+run("S.ticks.R_75=Array.from({length:100},(_,i)=>100+(i%2+1)/100); renderDigitWorkspace()");
+assert.match(el('dwAgreement').textContent,/No agreement/,'ties do not claim agreement');
+run("S.ticks.R_75=Array(24).fill(100.01); renderDigitWorkspace()");
+assert.match(el('dwWindows').innerHTML,/24\/25/);assert.match(el('dwAgreement').textContent,/No agreement/);
+run("S.tickTimes.R_75=89999; renderDigitWorkspace()");
+assert.equal(el('dwBubbles').innerHTML,'');assert.equal(el('dwMesh').innerHTML,'');assert.match(el('dwStatus').textContent,/Waiting/);
+run("S.tickTimes.R_75=Date.now(); delete S.precisionKnown.R_75; renderDigitWorkspace()");assert.equal(el('dwBubbles').innerHTML,'');
+run("S.precisionKnown.R_75=2; S.feed='simulation'; renderDigitWorkspace()");assert.equal(el('dwBubbles').innerHTML,'','no simulated data');
+run("showView=(v)=>{globalThis.opened=v}; S.feed='deriv'; S.ws={readyState:1,send:x=>globalThis.sent.push(x)}");ctx.sent=sent;
+el('bwStrategy').value='custom';el('bwStake').value='1';run("S.builderBlocks=['even']; prepareBotWorkspace()");assert.match(el('bwStatus').textContent,/exactly one/);
+run("S.builderBlocks=['even','buy_even']; prepareBotWorkspace()");assert.equal(ctx.opened,'autotrader');assert.equal(el('autoStrategy').value,'custom');assert.equal(el('autoSymbol').value,'R_75');assert.equal(el('autoStake').value,'1');assert.equal(sent.length,0,'preparing must never send an order or quote');
+run("S.auto.running=true; globalThis.opened=''; prepareBotWorkspace()");assert.equal(ctx.opened,'');assert.match(el('bwStatus').textContent,/Stop/);
+run("S.auto.running=false; readDemoAutoStart=()=>({}); prepareBotWorkspace()");assert.match(el('bwStatus').textContent,/Cancel the armed session/);
+const html=fs.readFileSync('index.html','utf8');assert.match(html,/id="view-digit-workspace"/);assert.match(html,/id="view-bot-workspace"/);
+console.log('Separate workspaces: observed digits and safe demo strategy preparation passed');

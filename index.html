@@ -55,6 +55,10 @@
       <button class="nav-item" data-view="digits" onclick="showView('digits')"><span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3"/></svg></span> Digit Analysis</button>
       <button class="nav-item" data-view="signals" onclick="showView('signals')"><span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12h4l3-7 4 14 3-7h4"/></svg></span> Observed Frequencies <em class="pill red" id="signalPill">0</em></button>
 
+      <div class="nav-label">WORKSPACES</div>
+      <button class="nav-item" data-view="digit-workspace" onclick="showView('digit-workspace')"><span class="nav-icon" aria-hidden="true">◉</span> Digit Workspace</button>
+      <button class="nav-item" data-view="bot-workspace" onclick="showView('bot-workspace')"><span class="nav-icon" aria-hidden="true">◇</span> Bot Workspace</button>
+
       <div class="nav-label">TRADING</div>
       <button class="nav-item" data-view="trade" onclick="showView('trade')"><span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h15m-4-4 4 4-4 4M20 16H5m4-4-4 4 4 4"/></svg></span> Manual Trade</button>
       <button class="nav-item" data-view="bots" onclick="showView('bots')"><span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="7" width="16" height="12" rx="3"/><path d="M12 3v4M8 13h.01M16 13h.01M9 16h6"/></svg></span> Bot Library </button>
@@ -215,6 +219,35 @@
     <section class="view" id="view-bots">
       <div class="alert-banner">🤖 <b>Bot Library</b> — Experimental strategies; some presets share logic and unfinished bots are marked. No strategy or win rate is guaranteed.</div>
       <div class="cards-grid" id="botGrid"></div>
+    </section>
+
+    <!-- Separate original workspaces inspired by external platforms; no third-party connection. -->
+    <section class="view" id="view-digit-workspace">
+      <div class="workspace-intro"><div><div class="overline">LIVE ANALYSIS</div><h2>Digit Workspace</h2><p>Explore the selected market across three observation windows.</p></div><span class="workspace-status" id="dwStatus" role="status">Waiting for Deriv ticks</span></div>
+      <p class="muted small">Browser-observed ticks only. Historical frequency and agreement are not forecasts or trade signals. No orders are placed here.</p>
+      <div class="workspace-windows" id="dwWindows"></div>
+      <div class="grid-2 workspace-panels">
+        <div class="card"><div class="card-head"><div><h4>Frequency field</h4><span class="muted small">Last 100 observed ticks</span></div></div><div id="dwBubbles" class="workspace-bubbles"></div></div>
+        <div class="card"><div class="card-head"><div><h4>Transition mesh</h4><span class="muted small">Last 100 observed ticks · counts</span></div></div><div id="dwMesh" class="workspace-mesh"></div></div>
+      </div>
+      <div class="card workspace-agreement"><div class="overline">WINDOW AGREEMENT</div><div id="dwAgreement">Waiting for three complete windows.</div><p class="muted small">A tie pauses agreement; this is descriptive only.</p></div>
+    </section>
+
+    <section class="view" id="view-bot-workspace">
+      <div class="workspace-intro"><div><div class="overline">STRATEGY STUDIO</div><h2>Bot Workspace</h2><p>Prepare an existing demo strategy, then review it before starting.</p></div><span class="workspace-status">DEMO AUTOMATION</span></div>
+      <div class="grid-2 workspace-panels">
+        <div class="card"><div class="card-head"><h4>Prepare strategy</h4></div>
+          <label class="lbl" for="bwStrategy">Strategy</label><select id="bwStrategy" class="select full"><option value="over_under">Over/Under Sniper</option><option value="even_odd">Even/Odd Hunter</option><option value="rise_fall">Rise/Fall Momentum</option><option value="ai_recovery">Apex Bot</option><option value="custom">Custom block flow</option></select>
+          <label class="lbl" for="bwStake">Initial stake (account currency)</label><input class="input full" id="bwStake" type="number" min="0" step="any" value="1">
+          <p class="muted small">Uses the market selected at the top. This prepares controls only; it does not start a bot or place an order.</p>
+          <div class="btn-row"><button class="btn btn-red" onclick="prepareBotWorkspace()">Review in Auto-Trader →</button><button class="btn btn-outline" onclick="showView('builder')">Open visual builder</button></div><p id="bwStatus" class="muted small" role="status"></p>
+        </div>
+        <div class="card"><div class="card-head"><h4>Before you run</h4></div><div class="workspace-steps"><div><b>01</b><span>Choose a strategy and market</span></div><div><b>02</b><span>Review stake, limits and quote filters</span></div><div><b>03</b><span>Explicitly start or arm a demo session</span></div></div><p class="muted small">Strategy scores are not win probabilities. Stops cannot cancel an open contract. Local controls do not cover other devices.</p><button class="btn btn-outline btn-sm" onclick="showView('bots')">Explore bot library</button></div>
+      </div>
+      <div class="card"><div class="card-head"><div><h4>Visual flow</h4><span class="muted small">Shared with the Bot Builder · choose Custom block flow above</span></div><button class="btn btn-ghost btn-sm" onclick="clearBuilder()">Clear flow</button></div>
+        <div class="block-palette"><button class="block cond" onclick="addBlock('even')">IF even</button><button class="block cond" onclick="addBlock('odd')">IF odd</button><button class="block cond" onclick="addBlock('digit_over')">IF digit &gt; 5</button><button class="block cond" onclick="addBlock('digit_under')">IF digit &lt; 5</button><button class="block cond" onclick="addBlock('streak')">IF streak ≥ 3</button><button class="block act" onclick="addBlock('buy_even')">THEN buy even</button><button class="block act" onclick="addBlock('buy_odd')">THEN buy odd</button><button class="block act" onclick="addBlock('buy_over')">THEN buy over 5</button><button class="block act" onclick="addBlock('buy_under')">THEN buy under 5</button></div>
+        <div id="bwFlow" class="flow"></div><p class="muted small">All conditions must match; choose exactly one buy action. Over/Under uses barrier 5. Custom flows require manual demo start and confirmation; armed auto-start does not support them.</p>
+      </div>
     </section>
 
     <!-- ============ BUILDER ============ -->
