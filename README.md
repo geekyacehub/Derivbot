@@ -203,6 +203,8 @@ The original visual builder uses the same validation and storage checks as Bot W
 
 Named custom flows can be saved locally to Bot Library and reopened with **Edit flow**, or deleted after confirmation. Saving creates a new copy rather than overwriting a flow; market, stake and blocks are saved, but Auto-Trader limits are not. Export bot settings to back up drafts. Loading replaces the shared builder flow only after confirmation and does not start a bot or place an order. Storage is browser-local; concurrent tabs can still race, so avoid editing settings in multiple tabs.
 
+Bot Workspace also counts how many recent browser-observed ticks match the flow’s simple digit conditions, using a selectable 25–500 tick window and reporting partial windows. It requires a fresh Deriv feed and verified precision. RSI and streak filters, action timing, quotes and settlement are not evaluated; counts are not signals, win rates or predictions.
+
 The Bot Workspace flow check lists digits satisfying the simple digit conditions, flags contradictory conditions and missing/multiple actions, and warns about unconditional entries and Martingale. RSI and streak remain additional runtime conditions; the check does not simulate execution, validate quotes or measure profitability. The same visual flow is shared with Bot Builder.
 
 Digit Workspace can export a CSV snapshot of frequency counts for all three windows and transition counts for window 3. Each row identifies the requested and observed sample sizes, snapshot time and last tick's browser receipt time. The windows overlap; the file is not raw tick history, broker settlement, trade P/L or evidence of an edge. Export requires a recent Deriv tick and verified digit precision and contains no account or token fields.

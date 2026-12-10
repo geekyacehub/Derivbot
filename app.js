@@ -237,7 +237,7 @@ function updateFeedUI(){
   if($('marketEmpty')) $('marketEmpty').hidden=false;
   if($('marketIndicator')){ $('marketIndicator').classList.remove('has-ticks'); $('marketIndicator').innerHTML='<i></i> Awaiting feed'; }
   ['snapshotGrid','watchlistGrid','tickerTrack','indicatorStrip','indicatorTable','lastDigits','dashSignals','signalCards','signalTable','btResults'].forEach(id=>{ if($(id)) $(id).innerHTML=''; });
-  renderDigitWorkspace();
+  renderDigitWorkspace(); renderBotObservedConditions();
   ['mainChart','heroChart','distChart','aiDistChart','btChart'].forEach(id=>{ const cv=$(id); if(cv && cv.getContext){ const ctx=cv.getContext('2d'); if(ctx) ctx.clearRect(0,0,cv.width,cv.height); } });
 }
 const MARKET_FRESH_MS=10000;
@@ -2526,7 +2526,23 @@ function renderBotFlowCheck(){
   const notes=builderFlowDiagnostics(S.builderBlocks);
   el.textContent=notes.length?notes.join('\n'):'Add blocks to inspect the flow.';
 }
+// Descriptive digit-condition counts only; this is not a strategy replay or settlement.
+function renderBotObservedConditions(){
+  const out=$('bwObservedConditions'); if(!out) return;
+  const blocks=S.builderBlocks, sym=S.selected;
+  if(!Array.isArray(blocks) || blocks.some(k=>typeof k!=='string' || !Object.hasOwn(BLOCKS,k))){out.textContent='Flow contains unsupported blocks; no observation count is available.'; return;}
+  const conditions=blocks.filter(k=>['even','odd','digit_over','digit_under'].includes(k));
+  if(!conditions.length){out.textContent='Add a digit condition to compare it with observed ticks.'; return;}
+  if(!S.connected || S.feed!=='deriv' || !marketHasRecentTick(sym) || S.precisionKnown[sym]===undefined){out.textContent='Waiting for a recent Deriv tick with verified precision.'; return;}
+  const wanted=Number($('bwObservedSize')?.value), size=[25,50,100,250,500].includes(wanted)?wanted:100;
+  const ticks=(S.ticks[sym]||[]).slice(-size);
+  if(!ticks.length || ticks.some(t=>!Number.isFinite(t) || t<=0)){out.textContent='No valid recent tick sample is available.'; return;}
+  const matches=ticks.reduce((n,t)=>{const d=lastDigit(t,sym);return n+Number(conditions.every(k=>k==='even'?d%2===0:k==='odd'?d%2===1:k==='digit_over'?d>5:d<5));},0);
+  const extra=blocks.includes('rsi') || blocks.includes('streak')?' Streak and RSI filters are not evaluated.':'';
+  out.textContent=`${sym} · ${matches} of ${ticks.length} observed ticks (${(matches/ticks.length*100).toFixed(1)}%) matched all digit conditions${ticks.length<size?` · partial ${ticks.length}/${size} window`:''}.${extra} This is not a signal count, trade result, win rate or forecast.`;
+}
 function renderBotWorkspace(){
+  renderBotObservedConditions();
   const out=$('bwPreflight'); if(!out || !$('bwStrategy') || !$('bwStake')) return;
   const strategy=$('bwStrategy').value, stake=Number($('bwStake').value);
   const value=id=>$(id)?.value??'';

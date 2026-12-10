@@ -117,3 +117,13 @@ run("S.activeMarkets=['R_75']; runBot('custom-900')");assert.equal(run('S.builde
 run("S.builderBlocks=['even']; globalThis.opened=''");el('autoStrategy').value='rise_fall';el('builderSymbol').value='R_75';el('builderStake').value='2';run('runBuilderBot()');assert.equal(el('autoStrategy').value,'rise_fall');assert.equal(ctx.opened,'');
 run("S.builderBlocks=['even','buy_even']");el('builderStake').value='0';run('runBuilderBot()');assert.equal(el('autoStrategy').value,'rise_fall');
 el('builderStake').value='2';el('autoQuoteSearch').checked=true;run('runBuilderBot()');assert.equal(el('autoStrategy').value,'custom');assert.equal(el('autoQuoteSearch').checked,false);assert.equal(ctx.opened,'autotrader');assert.equal(run('S.auto.running'),false);assert.equal(sent.length,0);
+// Digit-condition counts are descriptive, fresh-feed-only and never strategy outcomes.
+run("S.connected=true; S.feed='deriv'; S.selected='R_75'; S.activeMarkets=['R_75']; S.precisionKnown.R_75=2; S.tickTimes.R_75=Date.now(); S.ticks.R_75=[100.01,100.02,100.06,100.08]; S.builderBlocks=['even','digit_over','buy_odd'];");el('bwObservedSize').value='25';run('renderBotObservedConditions()');
+assert.match(el('bwObservedConditions').textContent,/2 of 4 observed ticks \(50\.0%\)/);assert.match(el('bwObservedConditions').textContent,/partial 4\/25/);assert.match(el('bwObservedConditions').textContent,/not a signal count, trade result, win rate or forecast/);
+run("S.builderBlocks=['odd','even','buy_even','rsi','streak']; renderBotObservedConditions()");assert.match(el('bwObservedConditions').textContent,/0 of 4/);assert.match(el('bwObservedConditions').textContent,/Streak and RSI filters are not evaluated/);
+run("S.builderBlocks=['rsi','buy_even']; renderBotObservedConditions()");assert.match(el('bwObservedConditions').textContent,/Add a digit condition/);
+run("S.builderBlocks=['even']; S.tickTimes.R_75=Date.now()-10001; renderBotObservedConditions()");assert.match(el('bwObservedConditions').textContent,/Waiting for a recent/);
+run("S.tickTimes.R_75=Date.now(); delete S.precisionKnown.R_75; renderBotObservedConditions()");assert.match(el('bwObservedConditions').textContent,/Waiting for a recent/);
+run("S.precisionKnown.R_75=2; S.feed='simulation'; renderBotObservedConditions()");assert.match(el('bwObservedConditions').textContent,/Waiting for a recent/);
+run("S.feed='deriv'; S.ticks.R_75=Array.from({length:30},(_,i)=>100+(i<5?1:2)/100); renderBotObservedConditions()");assert.match(el('bwObservedConditions').textContent,/25 of 25 observed ticks \(100\.0%\)/);
+run("S.connected=false; renderBotObservedConditions()");assert.match(el('bwObservedConditions').textContent,/Waiting for a recent/);assert.equal(sent.length,0);
