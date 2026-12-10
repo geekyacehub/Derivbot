@@ -31,9 +31,9 @@ const malicious={version:1,token:'do-not-import',bots:[{id:'custom-777',strategy
 el('botConfigText').value=JSON.stringify(malicious);
 run('importBotSettings()');
 assert.equal(run("S.bots.filter(b=>b.id==='custom-777').length"),1);
-assert.equal(run("S.bots.find(b=>b.id==='custom-777').symbol"),'R_75');
-assert.equal(run("S.bots.find(b=>b.id==='custom-777').stake"),1);
-assert.equal(run("S.bots.find(b=>b.id==='custom-777').blocks.length"),2);
+assert.equal(run("S.bots.find(b=>b.id==='custom-777').symbol"),'bad');
+assert.equal(run("S.bots.find(b=>b.id==='custom-777').stake"),null);
+assert.equal(run("S.bots.find(b=>b.id==='custom-777').blocks"),null);
 assert.equal(store.get('dbx_bots').includes('do-not-import'),false);
 assert.equal(run('S.token'),'oauth-secret');
 const before=store.get('dbx_bots');

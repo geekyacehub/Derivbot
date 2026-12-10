@@ -1653,7 +1653,7 @@ function normalizeBots(saved){
   const savedList=Array.isArray(saved)?saved:[];
   const templates=defaultBots().map(b=>({...b,installed:!!savedList.find(old=>old && old.id===b.id && old.installed)}));
   const seen=new Set();
-  const custom=savedList.filter(b=>b && typeof b.id==='string' && /^custom-\d+$/.test(b.id) && b.strategy==='custom' && !seen.has(b.id) && seen.add(b.id)).slice(0,200).map(b=>({id:b.id,strategy:'custom',icon:'🧩',name:String(b.name||'Custom Bot').slice(0,80),desc:'Saved custom flow',tags:['Custom','Builder'],installed:!!b.installed,symbol:SYMBOLS.some(s=>s.sym===b.symbol)?b.symbol:'R_75',stake:Number.isFinite(b.stake)&&b.stake>0&&b.stake<=1000000?b.stake:1,blocks:Array.isArray(b.blocks)?b.blocks.filter(k=>typeof k==='string' && Object.hasOwn(BLOCKS,k)).slice(0,50):[]}));
+  const custom=savedList.filter(b=>b && typeof b.id==='string' && /^custom-\d+$/.test(b.id) && b.strategy==='custom' && !seen.has(b.id) && seen.add(b.id)).slice(0,200).map(b=>({id:b.id,strategy:'custom',icon:'🧩',name:String(b.name||'Custom Bot').slice(0,80),desc:'Saved custom flow',tags:['Custom','Builder'],installed:!!b.installed,symbol:typeof b.symbol==='string' && /^[A-Za-z0-9_.-]{1,64}$/.test(b.symbol)?b.symbol:'',stake:Number.isFinite(b.stake)&&b.stake>0&&b.stake<=1000000?b.stake:null,blocks:Array.isArray(b.blocks) && b.blocks.length<=50 && b.blocks.every(k=>typeof k==='string' && Object.hasOwn(BLOCKS,k))?[...b.blocks]:null}));
   return [...custom,...templates];
 }
 function htmlEscape(value){ return String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
@@ -1661,11 +1661,11 @@ function htmlEscape(value){ return String(value??'').replace(/[&<>"']/g,c=>({'&'
 function savedFlowPreview(bot){
   if(bot.strategy!=='custom') return '';
   const blocks=Array.isArray(bot.blocks)?bot.blocks:[];
-  const valid=blocks.every(k=>typeof k==='string' && Object.hasOwn(BLOCKS,k));
-  const market=typeof bot.symbol==='string' && SYMBOLS.some(s=>s.sym===bot.symbol)?bot.symbol:'Unknown market';
+  const valid=Array.isArray(bot.blocks) && blocks.every(k=>typeof k==='string' && Object.hasOwn(BLOCKS,k));
+  const market=typeof bot.symbol==='string' && /^[A-Za-z0-9_.-]{1,64}$/.test(bot.symbol)?bot.symbol:'Invalid market';
   const stake=Number.isFinite(bot.stake) && bot.stake>0?String(bot.stake):'Invalid';
-  const availability=S.feed==='deriv' && S.connected && Array.isArray(S.activeMarkets)?(S.activeMarkets.includes(market)?'Available in current market list':'Not in current market list'):'Market availability not checked';
-  const list=blocks.length?blocks.map(k=>`<li>${htmlEscape(typeof k==='string' && Object.hasOwn(BLOCKS,k)?BLOCKS[k].label:'Unsupported block')}</li>`).join(''):'<li>No blocks saved</li>';
+  const availability=market==='Invalid market'?'Market invalid; replace this flow':S.feed==='deriv' && S.connected && Array.isArray(S.activeMarkets)?(S.activeMarkets.includes(market)?'Available in current market list':'Not in current market list'):'Market availability not checked';
+  const list=!Array.isArray(bot.blocks)?'<li>Invalid block list; recreate the flow</li>':blocks.length?blocks.map(k=>`<li>${htmlEscape(typeof k==='string' && Object.hasOwn(BLOCKS,k)?BLOCKS[k].label:'Unsupported block')}</li>`).join(''):'<li>No blocks saved</li>';
   const notes=valid?builderFlowDiagnostics(blocks):['Unsupported block detected; review this flow before use.'];
   return `<details class="saved-flow-preview"><summary>Review saved flow</summary><div class="saved-flow-body"><div><strong>Market:</strong> ${htmlEscape(market)} · ${htmlEscape(availability)}</div><div><strong>Base stake:</strong> ${htmlEscape(stake)} (account currency)</div><ol>${list}</ol><div class="saved-flow-notes">${htmlEscape(notes.length?notes.join(' '):'Add blocks to inspect the flow.')}</div><div>Session limits and recovery settings are configured separately. This check does not predict results.</div></div></details>`;
 }
@@ -1685,7 +1685,7 @@ function installBot(id){
 }
 function loadBot(id){
   const b=(S.bots||defaultBots()).find(x=>x.id===id); if(!b || b.unavailable) return null;
-  if(b.strategy==='custom'){ S.builderBlocks=Array.isArray(b.blocks)?b.blocks.filter(k=>Object.hasOwn(BLOCKS,k)):[]; renderBuilder(); }
+  if(b.strategy==='custom'){ if(!validHandoffBlocks(b.blocks)) return null; S.builderBlocks=[...b.blocks]; renderBuilder(); }
   $('autoRecovery').value=b.recovery||'none';
   return b;
 }
@@ -1705,7 +1705,7 @@ function runBot(id){
   const b=(S.bots||defaultBots()).find(x=>x.id===id);
   if(!b || b.unavailable || !Object.hasOwn(STRATEGIES,b.strategy)) return toast('This bot is not implemented.');
   if(REAL_DATA_ONLY && (b.strategy==='multi_market' || b.recovery==='kelly')) return toast('This preset is simulator-only and is not available in real-data mode.');
-  const symbol=b.symbol||S.selected;
+  const symbol=b.strategy==='custom'?b.symbol:(b.symbol||S.selected);
   if(!validHandoffMarket(symbol)) return toast('Saved market is unavailable. Choose an available market before continuing.');
   if(b.strategy==='custom'){
     if(!validHandoffBlocks(b.blocks) || !Number.isFinite(b.stake) || b.stake<=0 || b.stake>1000000) return toast('Saved flow needs valid blocks, exactly one buy action and a valid stake. Edit it before continuing.');
@@ -1876,7 +1876,7 @@ function startAutoTraderAttempt(permit,revision){
   if(c.strategy==='custom' && c.blocks.includes('martingale')) c.recovery='martingale';
   const settingsError=demoAutoStartSettingsError(c,true);
   if(settingsError) return autoStartError(settingsError);
-  if(c.strategy==='custom' && c.blocks.filter(k=>BLOCKS[k] && BLOCKS[k].type==='act').length!==1) return autoStartError('Builder needs exactly one buy action.');
+  if(c.strategy==='custom' && !validHandoffBlocks(c.blocks)) return autoStartError('Builder needs supported blocks and exactly one buy action.');
   if(!validRiskSettings(S.risk)) return autoStartError('Save valid risk settings before starting.');
   const accountMode=S.connected;
   if(accountMode){
@@ -2011,7 +2011,7 @@ function alignedSimulationMarkets(markets,counts){
   return SYMBOLS.every(m=>Array.isArray(markets[m.sym]) && markets[m.sym].length===first.length && (counts[m.sym]||0)===count);
 }
 function evalBuilder(st, blocks=S.builderBlocks, ticks=S.ticks[S.selected]||[]){
-  if(blocks.filter(k=>BLOCKS[k] && BLOCKS[k].type==='act').length!==1) return null;
+  if(!validHandoffBlocks(blocks)) return null;
   const d=st.digits[st.digits.length-1]; let cond=true, action=null;
   for(const k of blocks){
     if(k==='digit_over'&&!(d>5)) cond=false; if(k==='digit_under'&&!(d<5)) cond=false;
@@ -2878,7 +2878,7 @@ function renderBotWorkspace(){
   if(S.feed==='deriv' && !S.activeMarkets?.includes(S.selected)) messages.push('Selected market is unavailable.');
   else if(!marketHasRecentTick(S.selected) || S.precisionKnown[S.selected]===undefined) messages.push('Waiting for a recent tick and verified precision.');
   else if((S.ticks[S.selected]||[]).length<50) messages.push(`Collecting ticks: ${(S.ticks[S.selected]||[]).length}/50.`);
-  if(strategy==='custom' && S.builderBlocks.filter(k=>BLOCKS[k]?.type==='act').length!==1) messages.push('Custom flow requires exactly one buy action.');
+  if(strategy==='custom' && !validHandoffBlocks(S.builderBlocks)) messages.push('Custom flow requires supported blocks and exactly one buy action.');
   const settingsError=demoAutoStartSettingsError(c,true); if(settingsError) messages.push(settingsError);
   if(!validRiskSettings(S.risk)) messages.push('Save valid Risk Manager settings.');
   else if(Number.isFinite(stake) && Number.isFinite(S.balance) && (stake>S.balance || stake>S.balance*S.risk.maxStakePct/100 || stake>c.sl || stake>S.risk.dailyLoss)) messages.push('Stake exceeds a balance, maximum stake or loss limit.');
@@ -2984,7 +2984,7 @@ function prepareBotWorkspace(){
   if(readDemoAutoStart()) return error('Cancel the armed session before changing settings.');
   if(!['over_under','even_odd','rise_fall','ai_recovery','custom'].includes(strategy)) return error('Choose a supported strategy.');
   if(!Number.isFinite(stake) || stake<=0) return error('Enter a positive stake.');
-  if(strategy==='custom' && S.builderBlocks.filter(k=>BLOCKS[k]?.type==='act').length!==1) return error('Custom flow needs exactly one buy action.');
+  if(strategy==='custom' && !validHandoffBlocks(S.builderBlocks)) return error('Custom flow needs supported blocks and exactly one buy action.');
   if(REAL_DATA_ONLY && S.feed==='deriv' && !S.activeMarkets?.includes(S.selected)) return error('Choose an available market.');
   $('autoStrategy').value=strategy; $('autoSymbol').value=S.selected; $('autoStake').value=String(stake);
   $('autoQuoteSearch').checked=false;

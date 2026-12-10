@@ -133,3 +133,14 @@ run("S.tickTimes.R_75=Date.now(); delete S.precisionKnown.R_75; renderBotObserve
 run("S.precisionKnown.R_75=2; S.feed='simulation'; renderBotObservedConditions()");assert.match(el('bwObservedConditions').textContent,/Waiting for a recent/);
 run("S.feed='deriv'; S.ticks.R_75=Array.from({length:30},(_,i)=>100+(i<5?1:2)/100); renderBotObservedConditions()");assert.match(el('bwObservedConditions').textContent,/25 of 25 observed ticks \(100\.0%\)/);
 run("S.connected=false; renderBotObservedConditions()");assert.match(el('bwObservedConditions').textContent,/Waiting for a recent/);assert.equal(sent.length,0);
+
+// Saved markets survive startup before Deriv discovers dynamic symbols; no fallback is chosen.
+store.clear();ctx.window.confirm=()=>true;
+run(`S.auto.running=false; readDemoAutoStart=()=>null; S.connected=false; S.feed='simulation'; S.builderBlocks=[]; S.bots=normalizeBots([{id:'custom-400',strategy:'custom',name:'Dynamic',symbol:'frxEURUSD',stake:2,blocks:['even','buy_even']}]);`);
+assert.equal(run("S.bots[0].symbol"),'frxEURUSD');assert.equal(run("normalizeBots(S.bots)[0].symbol"),'frxEURUSD');
+store.set('dbx_bots',run('JSON.stringify(S.bots)'));const original=store.get('dbx_bots');run('refreshSavedBots()');assert.equal(store.get('dbx_bots'),original);assert.equal(run('S.bots[0].symbol'),'frxEURUSD');
+run("S.connected=true; S.feed='deriv'; S.activeMarkets=['R_75']; S.selected='R_75'; globalThis.opened=''; runBot('custom-400')");assert.notEqual(el('autoSymbol').value,'frxEURUSD');assert.equal(ctx.opened,'');
+run("SYMBOLS.push({sym:'frxEURUSD',name:'frxEURUSD',short:'frxEURUSD',pip:2,liveOnly:true}); S.activeMarkets.push('frxEURUSD'); runBot('custom-400')");assert.equal(el('autoSymbol').value,'frxEURUSD');assert.equal(ctx.opened,'autotrader');assert.equal(sent.length,0);
+// Malformed stored inputs are never turned into a valid default market, stake or flow.
+run(`S.bots=normalizeBots([{id:'custom-401',strategy:'custom',name:'Damaged',symbol:'<invalid>',stake:-1,blocks:['even','unknown','buy_even']}]); globalThis.opened=''; renderBots(); runBot('custom-401')`);
+assert.equal(run('S.bots[0].symbol'),'');assert.equal(run('S.bots[0].stake'),null);assert.equal(run('S.bots[0].blocks'),null);assert.match(el('botGrid').innerHTML,/Invalid block list/);assert.equal(ctx.opened,'');assert.equal(sent.length,0);
