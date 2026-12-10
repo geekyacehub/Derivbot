@@ -23,3 +23,13 @@ run("S.auto.running=true; globalThis.opened=''; prepareBotWorkspace()");assert.e
 run("S.auto.running=false; readDemoAutoStart=()=>({}); prepareBotWorkspace()");assert.match(el('bwStatus').textContent,/Cancel the armed session/);
 const html=fs.readFileSync('index.html','utf8');assert.match(html,/id="view-digit-workspace"/);assert.match(html,/id="view-bot-workspace"/);
 console.log('Separate workspaces: observed digits and safe demo strategy preparation passed');
+// Configurable windows use bounded options and report actual partial sample sizes.
+run("S.feed='deriv'; S.tickTimes.R_75=Date.now(); S.precisionKnown.R_75=2; S.ticks.R_75=Array(100).fill(100.01)");
+el('dwSize1').value='50';el('dwSize2').value='250';el('dwSize3').value='500';run('renderDigitWorkspace()');
+assert.match(el('dwWindows').innerHTML,/100\/250 observations/);assert.match(el('dwWindows').innerHTML,/100\/500 observations/);
+assert.equal(el('dwFrequencySample').textContent,'Window 3 · 100 of 500 ticks');
+assert.equal(el('dwTransitionSample').textContent,'Window 3 · 99 observed transitions');
+assert.match(el('dwAgreement').textContent,/No agreement/);
+el('dwSize1').value='-200';el('dwSize2').value='999999';el('dwSize3').value='0';run('renderDigitWorkspace()');
+assert.match(el('dwWindows').innerHTML,/LAST 25 TICKS/);assert.match(el('dwFrequencySample').textContent,/100 of 100/);
+run('S.tickTimes.R_75=89999; renderDigitWorkspace()');assert.equal(el('dwFrequencySample').textContent,'Window 3 observations');assert.equal(el('dwMesh').innerHTML,'');

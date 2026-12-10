@@ -2159,7 +2159,9 @@ function toggleAlerts(){ $('alertsDrawer').classList.toggle('open'); }
 function digitWorkspaceData(sym){
   if(!marketHasRecentTick(sym) || S.feed!=='deriv' || S.precisionKnown[sym]===undefined) return null;
   const ticks=S.ticks[sym]||[];
-  return [25,50,100].map(size=>{
+  const allowed=[25,50,100,250,500];
+  const sizes=[25,50,100].map((fallback,i)=>{const selected=Number($('dwSize'+(i+1))?.value); return allowed.includes(selected)?selected:fallback;});
+  return sizes.map(size=>{
     const stats=digitStats(sym,ticks.slice(-size));
     const max=Math.max(...stats.freq), winners=stats.freq.map((n,d)=>n===max?d:-1).filter(d=>d>=0);
     return {size,stats,winner:stats.n===size && winners.length===1?winners[0]:null,tied:stats.n===size && winners.length>1};
@@ -2171,11 +2173,15 @@ function renderDigitWorkspace(){
   if(!data){
     $('dwStatus').textContent='Waiting for a recent tick and verified precision';
     $('dwWindows').innerHTML=''; $('dwBubbles').innerHTML=''; $('dwMesh').innerHTML='';
+    if($('dwFrequencySample')) $('dwFrequencySample').textContent='Window 3 observations';
+    if($('dwTransitionSample')) $('dwTransitionSample').textContent='Window 3 observations · counts';
     $('dwAgreement').textContent='Waiting for three complete windows.'; return;
   }
   $('dwStatus').textContent=sym+' · recent browser tick';
   $('dwWindows').innerHTML=data.map(({size,stats,winner,tied})=>`<div class="workspace-window"><span class="muted">LAST ${size} TICKS</span><strong>${winner===null?'—':'Digit '+winner}</strong><span class="muted">${stats.n<size?`${stats.n}/${size} observations`:tied?'Frequency tie':`${stats.freq[winner]} of ${size} observations`}</span></div>`).join('');
   const stats=data[2].stats;
+  if($('dwFrequencySample')) $('dwFrequencySample').textContent=`Window 3 · ${stats.n} of ${data[2].size} ticks`;
+  if($('dwTransitionSample')) $('dwTransitionSample').textContent=`Window 3 · ${Math.max(0,stats.n-1)} observed transitions`;
   $('dwBubbles').innerHTML=stats.n?stats.freq.map((count,d)=>`<div class="workspace-bubble"><b>${d}</b><span>${(count/stats.n*100).toFixed(1)}%</span></div>`).join(''):'Waiting for observations.';
   const counts=Array.from({length:10},()=>Array(10).fill(0));
   for(let i=1;i<stats.digits.length;i++) counts[stats.digits[i-1]][stats.digits[i]]++;
