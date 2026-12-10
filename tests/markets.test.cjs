@@ -1192,3 +1192,36 @@ for(const mode of ['stream','recovery']){
  const ws=h.sockets[0];ws.open();const req=ws.sent.find(x=>x.proposal_open_contract===1 && x.req_id);const data={proposal_open_contract:{contract_id:123,is_sold:1,profit:'0.5',currency:'USD',contract_type:'DIGITEVEN',underlying_symbol:'R_75',account_id:1234}};if(mode==='recovery')data.req_id=req.req_id;ws.message(data);
  assert.equal(h.run('S.accountContracts[0].status'),'SETTLED');assert.equal(h.run('S.accountContracts[0].profit'),0.5);
 }
+// Correlated quotes with conflicting echoed terms cannot become a preview, observation or purchase.
+function echoedQuoteHarness(mode){
+ let h,ws;
+ if(mode==='bot')({h,ws}=searchHarness());
+ else if(mode==='monitor')({h,ws}=monitorHarness());
+ else if(mode==='pair'){({h,ws}=pairHarness());h.run('requestPairQuotes()');}
+ else {({h,ws}=staleBalanceHarness());h.run('S.balanceReceivedAt=Date.now()');h.run(mode==='manual'?'buyContract()':'requestManualQuotePreview()');}
+ const q=ws.sent.filter(x=>x.proposal===1).at(-1);assert.ok(q);return {h,ws,q};
+}
+for(const mode of ['manual','bot','monitor','pair','preview']) for(const mutate of [
+ e=>({...e,contract_type:'WRONG'}),e=>({...e,underlying_symbol:'WRONG'}),e=>({...e,symbol:'WRONG'}),
+ e=>({...e,currency:'EUR'}),e=>({...e,duration:99}),e=>({...e,duration_unit:'m'}),
+ e=>({...e,amount:999}),e=>({...e,basis:'payout'}),e=>({...e,req_id:e.req_id+1}),e=>({...e,barrier:'99'}),
+ ()=>null,()=>['bad']
+]){
+ const {h,ws,q}=echoedQuoteHarness(mode);let confirmed=0;h.ctx.window.confirm=()=>{confirmed++;return true;};
+ ws.message({req_id:q.req_id,echo_req:mutate(q),proposal:{id:'conflict',ask_price:1,payout:1.95}});
+ assert.equal(ws.sent.some(x=>x.buy),false,mode);assert.equal(confirmed,0,mode);
+ if(mode==='manual'||mode==='bot'){assert.equal(h.run('S.manualOrder'),null);assert.equal(h.run('S.uncertainOrder'),null);}
+ if(mode==='bot')assert.equal(h.run('S.auto.running'),false);
+ if(mode==='monitor'){assert.equal(h.run('S.monitor.running'),false);assert.equal(h.run('S.monitor.records.length'),0);}
+ if(mode==='pair')assert.match(h.el('pairStatus').textContent,/mismatch/);
+ if(mode==='preview')assert.match(h.el('manualPreviewStatus').textContent,/mismatch/);
+}
+// Matching echoed requests, including numeric strings, remain usable in all paths.
+for(const mode of ['manual','bot','monitor','pair','preview']){
+ const {h,ws,q}=echoedQuoteHarness(mode);const echo={...q,amount:String(q.amount),duration:String(q.duration)};
+ ws.message({req_id:q.req_id,echo_req:echo,proposal:{id:'valid-echo',ask_price:1,payout:1.95}});
+ if(mode==='manual'||mode==='bot')assert.equal(ws.sent.filter(x=>x.buy).at(-1).buy,'valid-echo',mode);
+ if(mode==='preview')assert.match(h.el('manualPreviewResult').textContent,/payout USD/);
+ if(mode==='monitor')assert.ok(h.run('S.monitor.observation'));
+ if(mode==='pair')assert.doesNotMatch(h.el('pairStatus').textContent,/mismatch/);
+}
