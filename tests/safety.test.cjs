@@ -171,7 +171,8 @@ run("var refreshed=normalizeBots([{id:'macd',strategy:'rise_fall',installed:true
 assert.equal(run("refreshed.find(b=>b.id==='macd').strategy"),'macd_cross');
 assert.equal(run("refreshed.find(b=>b.id==='macd').installed"),true);
 assert.equal(run("refreshed.find(b=>b.id==='kelly').recovery"),'kelly');
-assert.equal(run("refreshed[0].blocks.length"),1);
+assert.equal(run("refreshed[0].blocks"),null);
+assert.equal(run("validHandoffBlocks(refreshed[0].blocks)"),false,'unsupported saved blocks must not be silently removed');
 assert.match(run("htmlEscape(refreshed[0].name)"),/&lt;img/);
 console.log('Bot strategy checks passed');
 run("var crossTicks=[...Array.from({length:80},(_,i)=>200-i),...Array.from({length:50},(_,i)=>121+i*2)]; var crosses=crossTicks.map((_,i)=>autoDecision('R_75','macd_cross',crossTicks.slice(0,i+1))).filter(Boolean)");

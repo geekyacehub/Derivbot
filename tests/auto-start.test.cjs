@@ -179,3 +179,11 @@ for(const mutation of ["S.risk.maxStakePct=4", "S.currency='EUR'", "S.balance=0.
 {
  const h=harness();h.run('S.risk.timer=1; startAutoTrader(); Date.now=()=>159999; checkAutoTimer()');assert.equal(h.run('S.auto.running'),true);h.run('Date.now=()=>160000; checkAutoTimer()');assert.equal(h.run('S.auto.running'),false);assert.match(h.el('autoRunStatus').textContent,/Session timer reached/);
 }
+
+// An unsupported custom block must not be ignored at execution time.
+{
+ const h=harness();h.el('autoStrategy').value='custom';h.run("S.builderBlocks=['even','unsupported','buy_even']; startAutoTrader()");
+ assert.equal(h.run('S.auto.running'),false);assert.match(h.el('autoRunStatus').textContent,/supported blocks/);assert.equal(h.socket.sent.length,0);
+ h.run("S.precisionKnown.R_75=2; S.ticks.R_75=Array(60).fill(100.02)");
+ assert.equal(h.run("autoDecision('R_75','custom',S.ticks.R_75,['even','unsupported','buy_even'])"),null);
+}
