@@ -1151,6 +1151,17 @@ function requestManualQuotePreview(){
   $('manualPreviewStatus').textContent='Requesting a read-only quote. No order will be placed.';
   setTimeout(()=>{if(manualQuotePreview===q) invalidateManualQuotePreview('Quote timed out or expired; request another.');},15000);
 }
+// Correlation alone does not validate echoed terms. Missing echoes are tolerated for
+// compatibility, but any supplied request fields must agree with what we sent.
+function proposalEchoMatches(message,expected){
+  const echo=message.echo_req;
+  if(echo===undefined) return true;
+  if(!echo || typeof echo!=='object' || Array.isArray(echo)) return false;
+  const sameText=(key,value)=>echo[key]===undefined || (typeof echo[key]==='string' && echo[key]===value);
+  const sameNumber=(key,value)=>echo[key]===undefined || (Number.isFinite(parseAccountBalance(echo[key])) && parseAccountBalance(echo[key])===value);
+  const usesBarrier=['DIGITOVER','DIGITUNDER','DIGITMATCH','DIGITDIFF'].includes(expected.type);
+  return sameNumber('proposal',1) && sameNumber('req_id',message.req_id) && sameNumber('amount',expected.stake) && sameText('basis','stake') && sameText('contract_type',expected.type) && sameText('currency',expected.currency) && sameNumber('duration',expected.dur) && sameText('duration_unit','t') && sameText('symbol',expected.symbol) && sameText('underlying_symbol',expected.symbol) && (usesBarrier?sameNumber('barrier',expected.barrier):echo.barrier===undefined);
+}
 function handleManualQuotePreviewMessage(d,ws){
   if(!manualQuotePreviewRequests.has(d.req_id)) return false;
   const q=manualQuotePreview;
@@ -1159,6 +1170,7 @@ function handleManualQuotePreviewMessage(d,ws){
   if(d.error){invalidateManualQuotePreview('Deriv rejected the read-only quote. No order was placed.');return true;}
   if(!d.proposal) return true;
   if(q.received) return true;
+  if(!proposalEchoMatches(d,q)){invalidateManualQuotePreview('Quote request details mismatch. No order was placed.');return true;}
   const p=d.proposal, numeric=v=>(typeof v==='number' || (typeof v==='string' && v.trim()!=='')) && Number.isFinite(Number(v));
   if(typeof p.id!=='string' || !p.id.trim() || !numeric(p.ask_price) || !numeric(p.payout) || Number(p.ask_price)<=0 || Number(p.ask_price)>q.stake || Number(p.payout)<=0){invalidateManualQuotePreview('Invalid quote response. No order was placed.');return true;}
   q.received=true;
@@ -1459,6 +1471,7 @@ function handleManualOrderMessage(d, ws){
   // A buy error is not proof of non-execution; retain the persisted marker.
   if(d.error && d.req_id===order.req){ failManualOrder('Deriv order error: '+d.error.message,order.phase!=='buy'); return; }
   if(order.phase==='proposal' && d.req_id===order.req && d.proposal){
+    if(!proposalEchoMatches(d,order)) return failManualOrder('Quote request details mismatch; no purchase sent.');
     const quote=d.proposal, numeric=v=>(typeof v==='number' || (typeof v==='string' && v.trim()!=='')) && Number.isFinite(Number(v));
     if(typeof quote.id!=='string' || !quote.id.trim() || !numeric(quote.ask_price) || !numeric(quote.payout) || Number(quote.ask_price)<=0 || Number(quote.ask_price)>order.stake || Number(quote.payout)<=0) return failManualOrder('Invalid or higher-than-requested quote; no purchase sent.');
     const ask=Number(quote.ask_price), payout=Number(quote.payout), quoteReceivedAt=Date.now();
@@ -2163,6 +2176,7 @@ function handleQuoteMonitorMessage(d,ws){
   if(!d.error && !d.proposal) return false;
   if(!S.connected || S.accountId!==m.accountId || S.currency!==m.currency || S.feed!=='deriv') {stopQuoteMonitor('Connection or account changed; monitoring stopped.'); return true;}
   if(d.error){stopQuoteMonitor('Deriv quote error: '+String(d.error.message||'unknown error').slice(0,200)); return true;}
+  if(!proposalEchoMatches(d,{type:pending.candidate.type,barrier:pending.candidate.barrier,stake:m.stake,currency:m.currency,symbol:m.symbol,dur:5})){stopQuoteMonitor('Quote request details mismatch; monitoring stopped.'); return true;}
   const p=d.proposal, numeric=v=>(typeof v==='number' || (typeof v==='string' && v.trim()!=='')) && Number.isFinite(Number(v));
   if(typeof p.id!=='string' || !p.id.trim() || !numeric(p.ask_price) || !numeric(p.payout) || Number(p.ask_price)<=0 || Number(p.ask_price)>m.stake || Number(p.payout)<=0) {stopQuoteMonitor('Invalid quote; monitoring stopped.'); return true;}
   const ask=Number(p.ask_price), payout=Number(p.payout);
@@ -2846,6 +2860,7 @@ function handlePairQuoteMessage(d,ws){
   if(!pairQuoteValid(q)){invalidatePairQuote('Quotes expired or context changed; request new quotes.'); return true;}
   if(d.error){invalidatePairQuote('Deriv rejected a pair quote; no order was placed. Request another or check the contract settings.'); return true;}
   if(!d.proposal) return true;
+  if(!proposalEchoMatches(d,{type:leg==='over'?'DIGITOVER':'DIGITUNDER',barrier:q[leg],stake:q.stake,currency:q.currency,symbol:q.symbol,dur:q.duration})){invalidatePairQuote('Quote request details mismatch; no order was placed.');return true;}
   const p=d.proposal, validNumber=x=>(typeof x==='number' || (typeof x==='string' && x.trim()!=='')) && Number.isFinite(Number(x));
   if(!p || typeof p.id!=='string' || !p.id || !validNumber(p.ask_price) || !validNumber(p.payout) || Number(p.ask_price)<=0 || Number(p.ask_price)>q.stake || Number(p.payout)<=0){invalidatePairQuote('Invalid pair quote; no order was placed.'); return true;}
   q.quotes[leg]={ask:Number(p.ask_price),payout:Number(p.payout)}; delete q.reqs[d.req_id];
