@@ -620,7 +620,7 @@ function fetchPortfolio(manual=true){
   if(!S.connected || !S.accountId || !ws || ws.readyState!==1){ if(manual) toast('Connect to Deriv before refreshing open positions.'); return; }
   if(S.portfolioRequest){ if(manual) toast('Portfolio request already in progress.'); return; }
   const req=++S.orderSeq, accountId=S.accountId;
-  S.portfolioRequest={req,accountId,ws}; S.accountPortfolio=null; S.portfolioStatus='loading'; S.portfolioDiagnostic=''; renderOpenContracts();
+  S.portfolioRequest={req,accountId,currency:S.currency,ws}; S.accountPortfolio=null; S.portfolioStatus='loading'; S.portfolioDiagnostic=''; renderOpenContracts();
   try{ws.send(JSON.stringify({portfolio:1,req_id:req}));}
   catch(e){ S.portfolioRequest=null; S.accountPortfolio=null; S.portfolioStatus='unavailable'; S.portfolioDiagnostic=`Request ${req}: could not send.`; renderOpenContracts(); logConn('Could not request open positions.'); return; }
   setTimeout(()=>{
@@ -634,6 +634,7 @@ function handlePortfolioMessage(d,ws){
   if(!pending || pending.ws!==ws || ws!==S.ws || d.req_id!==pending.req || !S.connected || S.accountId!==pending.accountId) return false;
   if(!d.error && !d.portfolio) return false;
   S.portfolioRequest=null;
+  if(S.currency!==pending.currency){S.accountPortfolio=null; S.portfolioStatus='unavailable'; S.portfolioDiagnostic=`Request ${pending.req}: account currency changed.`; renderOpenContracts(); return true;}
   if(d.error || !d.portfolio || !Array.isArray(d.portfolio.contracts) || d.portfolio.contracts.length>1000 || d.portfolio.contracts.some(c=>!c || typeof c!=='object' || Array.isArray(c))){
     S.accountPortfolio=null; S.portfolioStatus='unavailable'; S.portfolioDiagnostic=d.error?snapshotError(d.error,pending.req):`Request ${pending.req}: invalid response.`; renderOpenContracts(); logConn('Could not read open positions from Deriv; check Deriv.'); return true;
   }
@@ -644,10 +645,36 @@ function handlePortfolioMessage(d,ws){
     symbol:typeof c.underlying_symbol==='string'?c.underlying_symbol.slice(0,80):'',
     description:typeof c.longcode==='string'?c.longcode.slice(0,300):'',
     currency:typeof c.currency==='string'?c.currency.slice(0,20):'',
+    currencyInvalid:c.currency!=null && !validAccountCurrency(c.currency),
     buyPrice:typeof c.buy_price==='number' && Number.isFinite(c.buy_price) && c.buy_price>=0?c.buy_price:null
   }));
-  S.accountPortfolio={accountId:pending.accountId,contracts,receivedAt:Date.now()}; S.portfolioStatus='loaded'; renderOpenContracts();
+  S.accountPortfolio={accountId:pending.accountId,currency:pending.currency,contracts,receivedAt:Date.now()}; S.portfolioStatus='loaded'; renderOpenContracts();
   return true;
+}
+// Compare IDs only. A portfolio snapshot is neither a ledger nor proof of settlement.
+function compareOpenPositionIds(snapshot,records,accountId,currency,trackingDamaged=false){
+  if(!snapshot || snapshot.accountId!==accountId || !validAccountCurrency(currency) || snapshot.currency!==currency || !Array.isArray(snapshot.contracts) || !Array.isArray(records) || trackingDamaged) return null;
+  if(records.some(r=>!r || typeof r!=='object' || typeof r.accountId!=='string' || !r.accountId)) return null;
+  const local=records.filter(r=>r.accountId===accountId);
+  if(local.some(r=>!['OPEN','SETTLED'].includes(r.status) || !safeContractId(r.id) || r.currency!==currency)) return null;
+  if(snapshot.contracts.some(c=>!c || !safeContractId(c.id) || c.currencyInvalid || (c.currency && c.currency!==currency))) return null;
+  const normalize=id=>String(Number(id));
+  const brokerIds=snapshot.contracts.map(c=>normalize(c.id));
+  const localIds=local.filter(r=>r.status==='OPEN').map(r=>normalize(r.id));
+  if(new Set(brokerIds).size!==brokerIds.length || new Set(local.map(r=>normalize(r.id))).size!==local.length) return null;
+  const broker=new Set(brokerIds), tracked=new Set(localIds);
+  return {both:brokerIds.filter(id=>tracked.has(id)),snapshotOnly:brokerIds.filter(id=>!tracked.has(id)),localOnly:localIds.filter(id=>!broker.has(id)),missingCurrency:snapshot.contracts.filter(c=>!c.currency).length};
+}
+function renderPortfolioComparison(){
+  const out=$('portfolioComparison'); if(!out) return;
+  const snapshot=S.accountPortfolio;
+  if(!S.connected || !S.accountId){out.textContent='Connect and refresh open positions to compare.'; return;}
+  if(!snapshot || S.portfolioStatus!=='loaded' || snapshot.accountId!==S.accountId){out.textContent='Comparison unavailable. Refresh open positions; an unavailable snapshot is not zero positions.'; return;}
+  const result=compareOpenPositionIds(snapshot,S.accountContracts,S.accountId,S.currency,!!S.uncertainOrder?.trackingDamaged);
+  const time=new Date(snapshot.receivedAt);
+  if(!result || !Number.isFinite(time.getTime())){out.textContent='Comparison incomplete: account, currency, contract IDs or local tracking cannot be verified. Check Deriv.'; return;}
+  const ids=list=>list.length?list.slice(0,20).join(', ')+(list.length>20?` and ${list.length-20} more`:''):'none';
+  out.textContent=`Snapshot received ${time.toLocaleString()} (browser time). Matched IDs: ${result.both.length}. In snapshot, not locally open: ${result.snapshotOnly.length} (${ids(result.snapshotOnly)}). Locally open, not in snapshot: ${result.localOnly.length} (${ids(result.localOnly)}).${result.missingCurrency?` Currency not supplied for ${result.missingCurrency} snapshot record(s).`:''} This is an ID comparison only; it does not prove settlement, completeness or resolve unknown purchases. Verify in Deriv.`;
 }
 // Statement snapshots are read-only evidence, never automatic settlement or order acknowledgement.
 function compareStatementPage(snapshot,records){
@@ -984,6 +1011,7 @@ function saveAccountData(key,value){
   catch(e){ return false; }
 }
 function renderAccountTracking(){
+  renderPortfolioComparison();
   const status=$('accountOrderStatus');
   if(status){
     const uncertain=!!S.uncertainOrder;
@@ -1349,7 +1377,7 @@ function renderOpenContracts(){
         list.appendChild(row);
       });
     }
-    renderPortfolio(); return;
+    renderPortfolio(); renderPortfolioComparison(); return;
   }
   $('openCount').textContent=S.openContracts.length+' open';
   $('openContracts').innerHTML=S.openContracts.length? S.openContracts.map(c=>`<div class="contract"><div class="row"><b>${c.type}</b><span>${c.symbol}</span><span class="pill-win">OPEN</span></div><div class="row"><span>Stake</span><b>$${fmt(c.stake)}</b></div><div class="row"><span>Barrier</span><b>${c.barrier}</b></div><div class="row"><span>Entry</span><b>${fmtPrice(c.entryPrice)}</b></div></div>`).join('') : '<p class="muted">No open contracts. Place a trade to see it here.</p>';

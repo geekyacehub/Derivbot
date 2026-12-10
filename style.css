@@ -281,3 +281,4 @@ body{background:var(--bg);font-family:Inter,system-ui,sans-serif;color:var(--txt
 .workspace-preflight{white-space:pre-line;color:#c2d1df;font-size:12px;line-height:1.7;padding:12px;border:1px solid #24364e;border-radius:10px;background:#0d1624}
 .workspace-pair-results{white-space:pre-line;line-height:1.7;font-size:12px;color:#cad7e5}
 .workspace-recorder{margin-top:18px}.workspace-recorder .card-head{margin-bottom:8px}
+.portfolio-compare{border-top:1px solid #26384d;margin-top:16px;padding-top:14px}.portfolio-compare b{font-size:12px}.portfolio-compare #portfolioComparison{line-height:1.6;overflow-wrap:anywhere}
