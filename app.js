@@ -1738,7 +1738,9 @@ function startAutoTraderAttempt(permit,revision){
   }else if(c.recovery!=='kelly'){
     const riskError=checkSimulationRisk(c.stake); if(riskError) return autoStartError(riskError);
   }
-  S.auto={...S.auto,running:true,mode:accountMode?'account':'simulation',accountId:accountMode?S.accountId:'',currency:accountMode?S.currency:'USD',sessionId:`${Date.now()}-${Math.random().toString(36).slice(2)}`,lastDecisionTick:-1,startedAt:Date.now(),startBalance:S.balance,strategy:c.strategy,symbol:c.symbol,stake:c.stake,minProfit:c.minProfit,quoteSearch:c.quoteSearch,guard:c.guard,blocks:c.blocks,maxTrades:c.maxTrades,tp:c.tp,sl:c.sl,conf:c.conf,recovery:c.recovery,trades:0,wins:0,losses:0,breakEven:0,grossWins:0,grossLosses:0,pnl:0,totalStake:0,totalPayout:0,recoveryState:{},curStake:c.stake,lossStreak:0};
+  const startedAt=Date.now();
+  if(!Number.isFinite(startedAt) || startedAt<0) return autoStartError('Browser clock is invalid; bot was not started.');
+  S.auto={...S.auto,running:true,mode:accountMode?'account':'simulation',accountId:accountMode?S.accountId:'',currency:accountMode?S.currency:'USD',sessionId:`${startedAt}-${Math.random().toString(36).slice(2)}`,lastDecisionTick:-1,startedAt,lastClockAt:startedAt,startBalance:S.balance,strategy:c.strategy,symbol:c.symbol,stake:c.stake,minProfit:c.minProfit,quoteSearch:c.quoteSearch,guard:c.guard,blocks:c.blocks,maxTrades:c.maxTrades,tp:c.tp,sl:c.sl,conf:c.conf,recovery:c.recovery,trades:0,wins:0,losses:0,breakEven:0,grossWins:0,grossLosses:0,pnl:0,totalStake:0,totalPayout:0,recoveryState:{},curStake:c.stake,lossStreak:0};
   $('autoBadge').textContent=accountMode?'DEMO ACCOUNT RUNNING':'SIMULATOR RUNNING'; $('autoBadge').style.background='rgba(0,208,156,.2)';
   $('autoPill').textContent='ON'; $('autoStartBtn').textContent='■ RUNNING…';
   autoLog(`▶ ${accountMode?'DERIV DEMO':'SIMULATOR'} Auto-Trader started — ${STRATEGIES[S.auto.strategy]} on ${S.auto.symbol}, stake ${S.auto.stake}, recovery ${S.auto.recovery}`,'warn');
@@ -1746,7 +1748,13 @@ function startAutoTraderAttempt(permit,revision){
   toast(accountMode?'▶ Deriv demo Auto-Trader running':'▶ Simulated Auto-Trader running');
 }
 function checkAutoTimer(){
-  if(S.auto.running && S.risk.timer>0 && Date.now()-S.auto.startedAt>=S.risk.timer*60000){ autoLog('Session timer reached — stopping after any open contract settles','warn'); stopAutoTrader(); }
+  if(!S.auto.running) return;
+  const now=Date.now(), started=S.auto.startedAt, previous=S.auto.lastClockAt ?? started;
+  if(!Number.isFinite(now) || !Number.isFinite(started) || !Number.isFinite(previous) || now<started || now<previous){
+    autoLog('Browser clock changed or is invalid; stopping the bot. Check any open contract in Deriv.','warn'); stopAutoTrader(); return;
+  }
+  S.auto.lastClockAt=now;
+  if(S.risk.timer>0 && now-started>=S.risk.timer*60000){ autoLog('Session timer reached — stopping; any open contract may still settle','warn'); stopAutoTrader(); }
 }
 function stopAutoTrader(){ autoIntentRevision++; const wasRunning=S.auto.running, lastEvent=S.auto.latestMessage; const disarmed=disarmDemoAutoStart(false); if(!disarmed) toast('Could not clear auto-start consent; close this tab or clear site data.'); S.auto.running=false; if(S.manualOrder && S.manualOrder.kind==='auto' && ['proposal','balance','locking'].includes(S.manualOrder.phase)){ releaseBuyLock(S.manualOrder); S.manualOrder=null; renderAccountTracking(); } const outstanding=(S.manualOrder && S.manualOrder.kind==='auto' && S.manualOrder.phase==='buy') || (Array.isArray(S.accountContracts) && S.accountContracts.some(c=>c.botSessionId && c.botSessionId===S.auto.sessionId && c.status==='OPEN')); $('autoBadge').textContent='STOPPED'; $('autoBadge').style.background=''; $('autoPill').textContent='OFF'; $('autoStartBtn').textContent='▶ START AUTO-TRADER'; autoLog(outstanding?'■ Bot stopped. A submitted or open account contract may still settle.':'■ Auto-Trader stopped','warn'); setAutoRunStatus((outstanding?'Stopped. A submitted or open contract may still settle. ':'Stopped. ')+(wasRunning && lastEvent?'Last event: '+lastEvent:'')); }
 function autoDecision(sym, strat=S.auto.strategy, ticks=S.ticks[sym]||[], blocks=S.builderBlocks){

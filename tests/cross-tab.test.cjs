@@ -52,7 +52,7 @@ function harness(shared,lockManager){
  {
   const shared=new Map(),manager=locks(),a=harness(shared,manager),b=harness(shared,manager);
   a.quote('first');a.run("handleManualOrderMessage({req_id:S.manualOrder.req,buy:{contract_id:123}},socket)");await new Promise(setImmediate);
-  b.run("S.auto={running:true,mode:'account',accountId:'VRTC1',sessionId:'session',trades:0,maxTrades:3,pnl:0,tp:10,sl:10,lossStreak:0,startBalance:1000,log:[]}; S.precisionKnown.R_75=2; S.tickTimes.R_75=Date.now(); S.manualOrder={kind:'auto',phase:'proposal',symbol:'R_75',accountId:'VRTC1',currency:'USD',type:'DIGITEVEN',stake:1,barrier:0,dur:5,botSessionId:'session',createdAt:Date.now()}; coordinateAccountBuy(S.manualOrder,socket,{id:'bot'},1,Date.now())");
+  b.run("S.auto={running:true,mode:'account',accountId:'VRTC1',sessionId:'session',startedAt:Date.now(),trades:0,maxTrades:3,pnl:0,tp:10,sl:10,lossStreak:0,startBalance:1000,log:[]}; S.precisionKnown.R_75=2; S.tickTimes.R_75=Date.now(); S.manualOrder={kind:'auto',phase:'proposal',symbol:'R_75',accountId:'VRTC1',currency:'USD',type:'DIGITEVEN',stake:1,barrier:0,dur:5,botSessionId:'session',createdAt:Date.now()}; coordinateAccountBuy(S.manualOrder,socket,{id:'bot'},1,Date.now())");
   assert.equal(b.sent.some(x=>x.buy),false,'bot must observe a contract bought in another participating tab');
   assert.equal(b.run('S.auto.running'),false);
  }

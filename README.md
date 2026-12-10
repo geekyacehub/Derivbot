@@ -157,6 +157,8 @@ Demo Over/Under Sniper has an opt-in quote search for a user-set positive minimu
 
 An opt-in automatic demo start can arm the current settings for one session in the current tab, for up to eight hours. It waits for the matching demo account and verified live ticks; consent is consumed before starting. It does not automatically start a second session after a stop or disconnect. Tab duplication/session restoration can copy sessionStorage, so avoid duplicating an armed tab. The tab must remain open, controls are local and broker integration remains experimental.
 
+The demo session timer stops automation when an observed browser clock value moves backwards or is invalid, or when the configured timer expires. It cannot detect a clock change that reverses between checks, and browser suspension may delay checks. Stopping cannot cancel an already submitted or open contract.
+
 Duplicate start requests are rejected while a session is running, preserving its counters and limits. Stop or cancel invalidates a pending start/arm confirmation in this tab; account, market and risk conditions are checked again after confirmation. These are browser-local safeguards and cannot control other tabs or devices.
 
 Auto-Trader lists locally tracked contracts for the most recent demo session in this tab and can export them as CSV. It requires the same connected account and currency, includes contract IDs (sensitive when sharing), and shows P/L only after a valid received settlement update. Records can be incomplete, pruned or uncertain and are not a broker statement; reset counters may differ. The view cannot recover a session ID after a reload and does not place orders. Verify account history in Deriv.
