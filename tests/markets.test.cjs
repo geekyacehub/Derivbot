@@ -1045,3 +1045,19 @@ for(const kind of ['new','legacy']){
  h.el('stake').value='1';h.run('requestManualQuotePreview()');const q=ws.sent.filter(x=>x.proposal).at(-1);ws.message({req_id:q.req_id,proposal:{id:'after-clear',ask_price:1,payout:1.63}});assert.match(h.el('manualQuoteHistoryRows').textContent,/1\.63/);
  h.run("S.currency='EUR'; refreshManualQuotePreview()");assert.equal(h.el('manualQuoteHistoryRows').textContent,'');assert.equal(ws.sent.some(x=>x.buy),false);
 }
+
+// Malformed quote types cannot become read-only observation records via Number coercion.
+for(const proposal of [
+ {id:'x',ask_price:true,payout:2}, {id:'x',ask_price:[1],payout:2},
+ {id:'x',ask_price:1,payout:true}, {id:'x',ask_price:1,payout:[2]},
+ {id:{value:'x'},ask_price:1,payout:2}, {id:'  ',ask_price:1,payout:2}
+]){
+ const {h,ws}=monitorHarness();const q=ws.sent.filter(x=>x.proposal).at(-1);
+ ws.message({req_id:q.req_id,proposal});
+ assert.equal(h.run('S.monitor.running'),false);assert.equal(h.run('S.monitor.observation'),null);assert.equal(h.run('S.monitor.records.length'),0);assert.equal(ws.sent.some(x=>x.buy),false);
+}
+{
+ const {h,ws}=monitorHarness();const q=ws.sent.filter(x=>x.proposal).at(-1);
+ ws.message({req_id:q.req_id,proposal:{id:'valid',ask_price:'1.00',payout:'1.63'}});
+ assert.ok(h.run('S.monitor.observation'));assert.equal(ws.sent.some(x=>x.buy),false);
+}

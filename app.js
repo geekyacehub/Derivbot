@@ -2149,8 +2149,9 @@ function handleQuoteMonitorMessage(d,ws){
   if(!d.error && !d.proposal) return false;
   if(!S.connected || S.accountId!==m.accountId || S.currency!==m.currency || S.feed!=='deriv') {stopQuoteMonitor('Connection or account changed; monitoring stopped.'); return true;}
   if(d.error){stopQuoteMonitor('Deriv quote error: '+String(d.error.message||'unknown error').slice(0,200)); return true;}
-  const p=d.proposal, ask=Number(p.ask_price), payout=Number(p.payout);
-  if(!p.id || !Number.isFinite(ask) || ask<=0 || ask>m.stake || !Number.isFinite(payout) || payout<=0) {stopQuoteMonitor('Invalid quote; monitoring stopped.'); return true;}
+  const p=d.proposal, numeric=v=>(typeof v==='number' || (typeof v==='string' && v.trim()!=='')) && Number.isFinite(Number(v));
+  if(typeof p.id!=='string' || !p.id.trim() || !numeric(p.ask_price) || !numeric(p.payout) || Number(p.ask_price)<=0 || Number(p.ask_price)>m.stake || Number(p.payout)<=0) {stopQuoteMonitor('Invalid quote; monitoring stopped.'); return true;}
+  const ask=Number(p.ask_price), payout=Number(p.payout);
   if(!recentBrowserTime(pending.requestedAt,10000) || !recentBrowserTime(pending.scanStarted,10000) || !marketHasRecentTick(m.symbol) || S.precisionKnown[m.symbol]===undefined){stopQuoteMonitor('Market data or quote expired; monitoring stopped.'); return true;}
   if(payout-ask+amountTolerance(payout,ask,m.minProfit)<m.minProfit){
     if(pending.remaining.length){const [next,...rest]=pending.remaining; m.pending=null; requestQuoteMonitorCandidate(next,rest,pending.scanStarted); return true;}
