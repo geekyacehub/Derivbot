@@ -1451,8 +1451,9 @@ function handleManualOrderMessage(d, ws){
   // A buy error is not proof of non-execution; retain the persisted marker.
   if(d.error && d.req_id===order.req){ failManualOrder('Deriv order error: '+d.error.message,order.phase!=='buy'); return; }
   if(order.phase==='proposal' && d.req_id===order.req && d.proposal){
-    const quote=d.proposal, ask=Number(quote.ask_price), payout=Number(quote.payout), quoteReceivedAt=Date.now();
-    if(typeof quote.id!=='string' || !quote.id.trim() || !Number.isFinite(ask) || ask<=0 || ask>order.stake || !Number.isFinite(payout) || payout<=0) return failManualOrder('Invalid or higher-than-requested quote; no purchase sent.');
+    const quote=d.proposal, numeric=v=>(typeof v==='number' || (typeof v==='string' && v.trim()!=='')) && Number.isFinite(Number(v));
+    if(typeof quote.id!=='string' || !quote.id.trim() || !numeric(quote.ask_price) || !numeric(quote.payout) || Number(quote.ask_price)<=0 || Number(quote.ask_price)>order.stake || Number(quote.payout)<=0) return failManualOrder('Invalid or higher-than-requested quote; no purchase sent.');
+    const ask=Number(quote.ask_price), payout=Number(quote.payout), quoteReceivedAt=Date.now();
     if(order.kind!=='auto') renderProposal(quote,order);
     if(order.kind==='auto'){
       checkAutoTimer();

@@ -1061,3 +1061,32 @@ for(const proposal of [
  ws.message({req_id:q.req_id,proposal:{id:'valid',ask_price:'1.00',payout:'1.63'}});
  assert.ok(h.run('S.monitor.observation'));assert.equal(ws.sent.some(x=>x.buy),false);
 }
+
+// Order proposals reject coercible nonnumeric JSON before confirmation or purchase.
+for(const mode of ['manual','auto']) for(const proposal of [
+ {id:'q',ask_price:true,payout:1.95}, {id:'q',ask_price:[1],payout:1.95},
+ {id:'q',ask_price:1,payout:true}, {id:'q',ask_price:1,payout:[1.95]},
+ {id:'q',ask_price:' ',payout:1.95}, {id:'q',ask_price:1,payout:null}
+]){
+ const {h,ws}=mode==='auto'?searchHarness():staleBalanceHarness();
+ if(mode==='manual')h.run('buyContract()');
+ const q=ws.sent.filter(x=>x.proposal).at(-1);assert.ok(q);let confirms=0;h.ctx.window.confirm=()=>{confirms++;return true;};
+ ws.message({req_id:q.req_id,proposal});
+ assert.equal(ws.sent.some(x=>x.buy),false,mode);assert.equal(confirms,0,mode);assert.equal(h.run('S.manualOrder'),null,mode);
+ if(mode==='auto')assert.equal(h.run('S.auto.running'),false);
+ assert.equal(h.run('S.uncertainOrder'),null);
+}
+// Numeric string quotes remain usable for explicit manual approval.
+{
+ const {h,ws}=staleBalanceHarness();h.run('S.balanceReceivedAt=Date.now(); buyContract()');const q=ws.sent.filter(x=>x.proposal).at(-1);
+ ws.message({req_id:q.req_id,proposal:{id:'valid-string',ask_price:'1.00',payout:'1.95'}});
+ assert.equal(ws.sent.filter(x=>x.buy).at(-1).buy,'valid-string');
+}
+// Real-account manual flow remains available with a valid quote and explicit confirmation.
+{
+ const h=harness();h.run("Date.now=()=>100000; openNewDerivWS('wss://api.derivws.com/ws?otp=mock',{account_id:'CRTEST',account_type:'real',currency:'USD',balance:1000})");
+ const ws=h.sockets[0];ws.open();const discovery=ws.sent.find(x=>x.active_symbols);ws.message({req_id:discovery.req_id,active_symbols:[{underlying_symbol:'R_75'}]});
+ h.run('buyContract()');const q=ws.sent.filter(x=>x.proposal).at(-1);let confirmed=0;h.ctx.window.confirm=()=>{confirmed++;return true;};
+ ws.message({req_id:q.req_id,proposal:{id:'real-mock',ask_price:'1',payout:'1.95'}});
+ assert.equal(confirmed,1);assert.equal(ws.sent.filter(x=>x.buy).at(-1).buy,'real-mock');
+}
