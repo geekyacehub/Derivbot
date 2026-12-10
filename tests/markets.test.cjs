@@ -885,3 +885,38 @@ for(const change of ["Date.now=()=>99999; S.balanceReceivedAt=99999; S.tickTimes
  h.run("Date.now=()=>110000; S.balanceReceivedAt=110000; S.tickTimes.R_75=110000");ws.message({req_id:q.req_id,proposal:{id:'boundary',ask_price:1,payout:1.5}});
  assert.equal(ws.sent.filter(x=>x.buy).length,1,'exact 10-second boundary remains valid');
 }
+// Manual quote preview is correlated, account-bound and never buys or grants consent.
+for(const kind of ['new','legacy']){
+ const h=harness();h.run('Date.now=()=>100000');
+ if(kind==='new') h.run("openNewDerivWS('wss://api.derivws.com/ws?otp=demo',{account_id:'VRTC1',account_type:'demo',currency:'USD',balance:1000})");else h.run("tryConnect('token')");
+ const ws=h.sockets[0];ws.open();if(kind==='legacy')ws.message({req_id:3,authorize:{loginid:'VRTC1',is_virtual:1,currency:'USD',balance:1000}});
+ const discovery=ws.sent.find(x=>x.active_symbols && x.req_id!==2);ws.message({req_id:discovery.req_id,active_symbols:[{symbol:'R_75'}]});
+ h.run('requestManualQuotePreview()');const q=ws.sent.filter(x=>x.proposal).at(-1);assert.ok(q);assert.equal(q.underlying_symbol,'R_75');assert.equal(q.duration_unit,'t');assert.equal(ws.sent.some(x=>x.buy),false);
+ ws.message({req_id:q.req_id,proposal:{id:'preview',ask_price:1,payout:1.63}});
+ assert.match(h.el('manualPreviewResult').textContent,/payout USD 1\.63/);assert.match(h.el('manualPreviewResult').textContent,/61\.35%/);assert.match(h.el('manualPreviewStatus').textContent,/No order was placed/);assert.equal(h.run('S.manualOrder'),null);assert.equal(ws.sent.some(x=>x.buy),false);
+ h.ctx.window.confirm=()=>false;h.run('buyContract()');const purchase=ws.sent.filter(x=>x.proposal).at(-1);assert.notEqual(q.req_id,purchase.req_id);assert.equal(h.el('manualPreviewResult').textContent,'');
+ ws.message({req_id:purchase.req_id,proposal:{id:'separate',ask_price:1,payout:1.7}});assert.equal(ws.sent.some(x=>x.buy),false,'purchase quote still requires approval');
+}
+{
+ const h=harness();h.run("Date.now=()=>100000; openNewDerivWS('wss://api.derivws.com/ws?otp=demo',{account_id:'VRTC1',account_type:'demo',currency:'USD',balance:1000})");const ws=h.sockets[0];ws.open();const discovery=ws.sent.find(x=>x.active_symbols && x.req_id!==2);ws.message({req_id:discovery.req_id,active_symbols:[{symbol:'R_75'}]});
+ h.run('requestManualQuotePreview(); requestManualQuotePreview()');const qs=ws.sent.filter(x=>x.proposal);ws.message({req_id:qs[0].req_id,proposal:{id:'late',ask_price:1,payout:2}});assert.equal(h.el('manualPreviewResult').textContent,'');
+ ws.message({req_id:qs[1].req_id,proposal:{id:'latest',ask_price:1,payout:1.5}});assert.match(h.el('manualPreviewResult').textContent,/1\.50/);
+ h.el('barrier').value='';h.run('updateProposal()');assert.equal(h.el('manualPreviewResult').textContent,'');assert.match(h.el('manualPreviewStatus').textContent,/settings changed/);
+ h.el('barrier').value='5';h.run('requestManualQuotePreview()');const last=ws.sent.filter(x=>x.proposal).at(-1);h.run('Date.now=()=>116000');ws.message({req_id:last.req_id,proposal:{id:'expired',ask_price:1,payout:1.5}});assert.equal(h.el('manualPreviewResult').textContent,'');assert.match(h.el('manualPreviewStatus').textContent,/expired/);assert.equal(ws.sent.some(x=>x.buy),false);
+}
+{
+ const h=harness();h.run("Date.now=()=>100000; openNewDerivWS('wss://api.derivws.com/ws?otp=demo',{account_id:'VRTC1',account_type:'demo',currency:'USD',balance:1000})");const ws=h.sockets[0];ws.open();const discovery=ws.sent.find(x=>x.active_symbols && x.req_id!==2);ws.message({req_id:discovery.req_id,active_symbols:[{symbol:'R_75'}]});
+ h.run('requestManualQuotePreview()');let q=ws.sent.filter(x=>x.proposal).at(-1);ws.message({req_id:q.req_id,proposal:{id:'invalid',ask_price:'',payout:1.5}});assert.match(h.el('manualPreviewStatus').textContent,/Invalid quote/);
+ h.run('requestManualQuotePreview()');q=ws.sent.filter(x=>x.proposal).at(-1);h.run("S.currency='EUR'");ws.message({req_id:q.req_id,proposal:{id:'wrong-account',ask_price:1,payout:1.5}});assert.equal(h.el('manualPreviewResult').textContent,'');assert.equal(ws.sent.some(x=>x.buy),false);
+}
+{
+ const h=harness();h.run("Date.now=()=>100000; openNewDerivWS('wss://api.derivws.com/ws?otp=demo',{account_id:'VRTC1',account_type:'demo',currency:'USD',balance:1000})");const ws=h.sockets[0];ws.open();const discovery=ws.sent.find(x=>x.active_symbols && x.req_id!==2);ws.message({req_id:discovery.req_id,active_symbols:[{symbol:'R_75'}]});
+ h.el('barrier').value='';h.run('requestManualQuotePreview()');assert.equal(ws.sent.some(x=>x.proposal),false);assert.match(h.el('manualPreviewStatus').textContent,/barrier/);
+ h.el('barrier').value='5';h.run('S.auto.running=true; requestManualQuotePreview()');assert.equal(ws.sent.some(x=>x.proposal),false);assert.match(h.el('manualPreviewStatus').textContent,/Stop automation/);
+ h.run('S.auto.running=false; requestManualQuotePreview()');const q=ws.sent.filter(x=>x.proposal).at(-1);h.run('S.monitor.running=true');ws.message({req_id:q.req_id,proposal:{id:'not-current',ask_price:1,payout:1.6}});assert.equal(h.el('manualPreviewResult').textContent,'');assert.equal(ws.sent.some(x=>x.buy),false);
+}
+// Quote-only preview also remains available on connected real accounts.
+{
+ const h=harness();h.run("Date.now=()=>100000; openNewDerivWS('wss://api.derivws.com/ws?otp=demo',{account_id:'CR1',account_type:'real',currency:'USD',balance:1000})");const ws=h.sockets[0];ws.open();const discovery=ws.sent.find(x=>x.active_symbols && x.req_id!==2);ws.message({req_id:discovery.req_id,active_symbols:[{symbol:'R_75'}]});
+ h.run('requestManualQuotePreview()');const q=ws.sent.filter(x=>x.proposal).at(-1);assert.ok(q);ws.message({req_id:q.req_id,proposal:{id:'real-preview',ask_price:1,payout:1.63}});assert.match(h.el('manualPreviewResult').textContent,/1\.63/);assert.equal(ws.sent.some(x=>x.buy),false);assert.equal(h.run('S.manualOrder'),null);
+}

@@ -230,6 +230,7 @@ function handleMarketDiscovery(d,ws){
 function updateFeedUI(){
   stopDigitRecorder('Feed changed or disconnected; recording ended.');
   invalidatePairQuote('Feed changed; request new quotes.');
+  invalidateManualQuotePreview('Connection changed; request another quote.');
   if($('feedStatus')) $('feedStatus').textContent=S.feed==='deriv'?'DATA: DERIV LIVE (awaiting subscribed ticks)':(REAL_DATA_ONLY?'DATA: DISCONNECTED':'DATA: SIMULATED');
   if($('priceChip')) $('priceChip').textContent='Waiting for price…';
   if(REAL_DATA_ONLY && S.feed!=='deriv' && $('sessionStats')) $('sessionStats').textContent='Connect to Deriv to see your account balance.';
@@ -253,6 +254,7 @@ function refreshFeedStatus(){
 function refreshMarketFreshness(){
   refreshFeedStatus();
   refreshPairQuote();
+  refreshManualQuotePreview();
   refreshDigitRecorder();
   refreshArmedDemoStatus();
   if(S.connected){ renderBalanceLabel(); renderSession(); }
@@ -474,13 +476,14 @@ function openNewDerivWS(wsUrl, acc){
     const statementHandled=handleStatementMessage(d,ws);
     const monitorHandled=handleQuoteMonitorMessage(d,ws);
     const pairHandled=handlePairQuoteMessage(d,ws);
+    const previewHandled=handleManualQuotePreviewMessage(d,ws);
     const recoveryHandled=handleRecoveryMessage(d,ws);
     const balanceHandled=handleBalanceMessage(d,ws);
     if(d.tick) receiveDerivTick(d.tick,ws);
     handleManualOrderMessage(d, ws);
     if(!recoveryHandled) handleAccountContractMessage(d,ws);
     // Account settlement is not yet reconciled into simulator statistics.
-    if(d.error && !marketHandled && !portfolioHandled && !statementHandled && !monitorHandled && !pairHandled && !recoveryHandled && !balanceHandled){ logConn('⚠️ Deriv error: '+d.error.message); toast('Deriv: '+d.error.message); }
+    if(d.error && !marketHandled && !portfolioHandled && !statementHandled && !monitorHandled && !pairHandled && !previewHandled && !recoveryHandled && !balanceHandled){ logConn('⚠️ Deriv error: '+d.error.message); toast('Deriv: '+d.error.message); }
   };
   ws.onclose=(ev)=>{ if(S.ws!==ws) return; clearTimeout(_connTimer); rememberDisconnect(); if(S.auto.running && S.auto.mode==='account') stopAutoTrader(); stopQuoteMonitor('Connection closed; observation incomplete.'); failManualOrder('Connection closed; check your Deriv account before placing another order.'); logConn(`WebSocket closed (code ${ev.code}).`); S.connected=false; setConnecting(false); S.accountId=''; S.ws=null; clearBalanceRequest(); S.balanceReceivedAt=null; clearRecoveryRequests(); invalidatePortfolio(); restoreSimulationFeed(); updateConnUI(); renderAccountTracking(); scheduleReconnect(); };
   ws.onerror=()=>{ logConn('WebSocket error.'); };
@@ -510,12 +513,13 @@ function tryConnect(token){
     const statementHandled=handleStatementMessage(d,ws);
     const monitorHandled=handleQuoteMonitorMessage(d,ws);
     const pairHandled=handlePairQuoteMessage(d,ws);
+    const previewHandled=handleManualQuotePreviewMessage(d,ws);
     const recoveryHandled=handleRecoveryMessage(d,ws);
     const balanceHandled=handleBalanceMessage(d,ws);
     if(d.tick) receiveDerivTick(d.tick,ws);
     if(d.active_symbols){ logConn(`Received ${d.active_symbols.length} active symbols from Deriv.`); }
     if(d.authorize && d.req_id===3 && !authorized){ if(!reconnectAccountMatches(d.authorize.loginid,d.authorize.currency,isVerifiedDemoAccount(d.authorize))){logConn('Reconnect account changed; reconnect manually.'); cancelReconnect(); _epIdx=DERIV_ENDPOINTS.length-1; ws.close(); return;} clearTimeout(_connTimer); reconnectSucceeded(); authorized=true; activateLiveFeed(ws); setConnecting(false); S.connected=true; S.balance=parseAccountBalance(d.authorize.balance); S.balanceReceivedAt=Number.isFinite(S.balance)?Date.now():null; S.currency=validAccountCurrency(d.authorize.currency)?d.authorize.currency:''; clearBalanceRequest(); S.isDemo=isVerifiedDemoAccount(d.authorize); S.accountId=String(d.authorize.loginid||''); S.accountName=S.accountId||'Deriv'; updateConnUI(); resumeAccountTracking(ws); saveTabConnection(); try{ws.send(JSON.stringify({balance:1,subscribe:1}));}catch(e){} logConn(`✅ Authorized! Balance: ${S.currency} ${fmtAccountAmount(S.balance)} (${S.isDemo?'Demo':'Real'} account)`); toast('Connected to Deriv — balance '+fmtAccountAmount(S.balance)); fetchPortfolio(); }
-    if(d.error && !marketHandled && !portfolioHandled && !statementHandled && !monitorHandled && !pairHandled && !recoveryHandled && !balanceHandled){ logConn('⚠️ Deriv error: '+d.error.message); toast('Deriv: '+d.error.message); if(d.req_id===3 && !authorized){ cancelReconnect(); _epIdx=DERIV_ENDPOINTS.length-1; ws.close(); return; } }
+    if(d.error && !marketHandled && !portfolioHandled && !statementHandled && !monitorHandled && !pairHandled && !previewHandled && !recoveryHandled && !balanceHandled){ logConn('⚠️ Deriv error: '+d.error.message); toast('Deriv: '+d.error.message); if(d.req_id===3 && !authorized){ cancelReconnect(); _epIdx=DERIV_ENDPOINTS.length-1; ws.close(); return; } }
     handleManualOrderMessage(d, ws);
     if(!recoveryHandled) handleAccountContractMessage(d,ws);
     if(d.history){ /* journal sync */ }
@@ -997,6 +1001,7 @@ function scanSignals(manual){ renderSignals(); if(manual) toast('Updated observe
 /* ================= TRADING ================= */
 const MANUAL_TICK_TYPES=new Set(['DIGITOVER','DIGITUNDER','DIGITEVEN','DIGITODD','DIGITMATCH','DIGITDIFF','CALL','PUT']);
 function updateProposal(){
+  refreshManualQuotePreview();
   const type=$('contractType').value, barrier=+$('barrier').value, stake=+$('stake').value, dur=+$('duration').value;
   if(!MANUAL_TICK_TYPES.has(type)){ $('proposalBox').textContent='This contract type is not supported by the tick-contract form. Multipliers require a different contract configuration.'; return {type,barrier,stake,dur}; }
   if(REAL_DATA_ONLY && !S.connected){ $('proposalBox').textContent='Connect to Deriv to request an actual quote.'; return {type,barrier,stake,dur}; }
@@ -1019,7 +1024,54 @@ function quoteEconomics(ask,payout,currency){
 function renderProposal(p,order){
   $('proposalBox').textContent=`Deriv quote for ${order.type} on ${order.symbol} · Barrier: ${order.barrier} · Duration: ${order.dur} ticks · Ask: ${order.currency} ${fmtAccountAmount(p.ask_price)} · Payout: ${order.currency} ${fmtAccountAmount(p.payout)} · Quote ID: ${p.id}. ${quoteEconomics(Number(p.ask_price),Number(p.payout),order.currency)} Quote may expire; request another to trade.`;
 }
+// A separate, short-lived proposal preview never authorizes or submits a purchase.
+let manualQuotePreview=null;
+const manualQuotePreviewRequests=new Set();
+function invalidateManualQuotePreview(reason){
+  manualQuotePreview=null;
+  if($('manualPreviewStatus')) $('manualPreviewStatus').textContent=reason;
+  if($('manualPreviewResult')){ $('manualPreviewResult').textContent=''; $('manualPreviewResult').hidden=true; }
+}
+function manualPreviewContextValid(q){
+  const age=Date.now()-q.startedAt;
+  return S.connected && S.feed==='deriv' && !S.auto.running && !S.monitor.running && !S.manualOrder && !S.uncertainOrder && !readDemoAutoStart() && S.ws===q.ws && q.ws.readyState===1 && S.accountId===q.accountId && S.currency===q.currency && S.selected===q.symbol && Array.isArray(S.activeMarkets) && S.activeMarkets.includes(q.symbol) && $('contractType')?.value===q.type && $('barrier')?.value===q.barrierInput && $('stake')?.value===q.stakeInput && $('duration')?.value===q.durationInput && Number.isFinite(age) && age>=0 && age<=15000;
+}
+function refreshManualQuotePreview(){
+  if(manualQuotePreview && !manualPreviewContextValid(manualQuotePreview)) invalidateManualQuotePreview('Quote expired or settings changed; request another.');
+}
+function requestManualQuotePreview(){
+  invalidateManualQuotePreview('');
+  const type=$('contractType')?.value, barrier=Number($('barrier')?.value), stake=Number($('stake')?.value), dur=Number($('duration')?.value), ws=S.ws;
+  if(!MANUAL_TICK_TYPES.has(type) || !String($('stake')?.value||'').trim() || !String($('duration')?.value||'').trim() || !String($('barrier')?.value||'').trim() || !Number.isFinite(stake) || stake<=0 || !Number.isInteger(dur) || dur<1 || !Number.isInteger(barrier) || barrier<0 || barrier>9) return invalidateManualQuotePreview('Choose a supported contract, positive stake, whole-number duration and barrier 0–9.');
+  if(!S.connected || S.feed!=='deriv' || !ws || ws.readyState!==1 || !S.accountId || !S.currency || !Array.isArray(S.activeMarkets) || !S.activeMarkets.includes(S.selected)) return invalidateManualQuotePreview('Connect an account and select an available market.');
+  if(S.auto.running || S.monitor.running || S.manualOrder || S.uncertainOrder || readDemoAutoStart()) return invalidateManualQuotePreview('Stop automation or monitoring and resolve pending or uncertain orders before previewing.');
+  const req=++S.orderSeq, q={req,ws,accountId:S.accountId,currency:S.currency,symbol:S.selected,type,barrier,stake,dur,barrierInput:$('barrier').value,stakeInput:$('stake').value,durationInput:$('duration').value,startedAt:Date.now()};
+  if(!Number.isFinite(q.startedAt)) return invalidateManualQuotePreview('Browser clock is invalid; no quote requested.');
+  manualQuotePreview=q; manualQuotePreviewRequests.add(req);
+  if(manualQuotePreviewRequests.size>200) manualQuotePreviewRequests.delete(manualQuotePreviewRequests.values().next().value);
+  try{ws.send(JSON.stringify({proposal:1,amount:stake,basis:'stake',contract_type:type,currency:q.currency,duration:dur,duration_unit:'t',underlying_symbol:q.symbol,...(['DIGITOVER','DIGITUNDER','DIGITMATCH','DIGITDIFF'].includes(type)?{barrier:String(barrier)}:{}),req_id:req}));}
+  catch(e){return invalidateManualQuotePreview('Could not request a quote. No order was placed.');}
+  $('manualPreviewStatus').textContent='Requesting a read-only quote. No order will be placed.';
+  setTimeout(()=>{if(manualQuotePreview===q) invalidateManualQuotePreview('Quote timed out or expired; request another.');},15000);
+}
+function handleManualQuotePreviewMessage(d,ws){
+  if(!manualQuotePreviewRequests.has(d.req_id)) return false;
+  const q=manualQuotePreview;
+  if(!q || q.req!==d.req_id || q.ws!==ws) return true;
+  if(!manualPreviewContextValid(q)){invalidateManualQuotePreview('Quote expired or settings changed; request another.');return true;}
+  if(d.error){invalidateManualQuotePreview('Deriv rejected the read-only quote. No order was placed.');return true;}
+  if(!d.proposal) return true;
+  if(q.received) return true;
+  const p=d.proposal, numeric=v=>(typeof v==='number' || (typeof v==='string' && v.trim()!=='')) && Number.isFinite(Number(v));
+  if(typeof p.id!=='string' || !p.id.trim() || !numeric(p.ask_price) || !numeric(p.payout) || Number(p.ask_price)<=0 || Number(p.ask_price)>q.stake || Number(p.payout)<=0){invalidateManualQuotePreview('Invalid quote response. No order was placed.');return true;}
+  q.received=true;
+  $('manualPreviewStatus').textContent='Read-only Deriv quote received. No order was placed. Validity is not guaranteed; purchase requires a separate fresh quote and confirmation.';
+  $('manualPreviewResult').hidden=false;
+  $('manualPreviewResult').textContent=`${q.type} ${q.symbol} · barrier ${q.barrier} · ${q.dur} tick(s) · ask ${q.currency} ${fmtAccountAmount(p.ask_price)} · payout ${q.currency} ${fmtAccountAmount(p.payout)}. ${quoteEconomics(Number(p.ask_price),Number(p.payout),q.currency)}`;
+  return true;
+}
 function buyContract(){
+  invalidateManualQuotePreview('Purchase requires a new quote and confirmation.');
   if(S.monitor.running) return toast('Stop the read-only monitor before placing an order.');
   const p=updateProposal();
   if(!MANUAL_TICK_TYPES.has(p.type)) return toast('This contract type is not supported by the tick-contract form.');
