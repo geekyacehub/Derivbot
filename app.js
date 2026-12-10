@@ -220,7 +220,7 @@ function handleMarketDiscovery(d,ws){
     if(S.manualOrder && ['proposal','balance','locking'].includes(S.manualOrder.phase) && S.manualOrder.symbol===symbol) failManualOrder('Market subscription failed; no purchase sent.');
     if(S.auto.running && S.auto.mode==='account' && S.auto.symbol===symbol){ autoLog(`Market ${symbol} is unavailable; stopping the bot.`, 'warn'); stopAutoTrader(); }
     S.ticks[symbol]=[]; S.candles[symbol]=[]; delete S.precisionKnown[symbol]; delete S.tickTimes[symbol]; delete S.tickEpochs[symbol];
-    renderMarketSelectors(); updatePriceChip();
+    renderMarketSelectors(); updatePriceChip(); renderDigitWorkspace();
     logConn(`Deriv rejected the ${symbol} tick subscription. That market is unavailable in this session.`);
     return true;
   }
@@ -234,6 +234,7 @@ function updateFeedUI(){
   if($('marketEmpty')) $('marketEmpty').hidden=false;
   if($('marketIndicator')){ $('marketIndicator').classList.remove('has-ticks'); $('marketIndicator').innerHTML='<i></i> Awaiting feed'; }
   ['snapshotGrid','watchlistGrid','tickerTrack','indicatorStrip','indicatorTable','lastDigits','dashSignals','signalCards','signalTable','btResults'].forEach(id=>{ if($(id)) $(id).innerHTML=''; });
+  renderDigitWorkspace();
   ['mainChart','heroChart','distChart','aiDistChart','btChart'].forEach(id=>{ const cv=$(id); if(cv && cv.getContext){ const ctx=cv.getContext('2d'); if(ctx) ctx.clearRect(0,0,cv.width,cv.height); } });
 }
 const MARKET_FRESH_MS=10000;
@@ -261,6 +262,7 @@ function refreshMarketFreshness(){
   if(active==='view-dashboard') renderSnapshot();
   if(active==='view-markets'){renderWatchlist($('.search')?.value||''); renderMainChart();}
   if(active==='view-digits') renderDigits();
+  if(active==='view-digit-workspace') renderDigitWorkspace();
   if(active==='view-ai') renderAI();
 }
 function receiveDerivTick(tick,ws){
@@ -1430,6 +1432,7 @@ function removeBlock(i){ S.builderBlocks.splice(i,1); renderBuilder(); }
 function clearBuilder(){ S.builderBlocks=[]; renderBuilder(); }
 function renderBuilder(){
   $('builderCount').textContent=S.builderBlocks.length+' blocks';
+  if($('bwFlow')) $('bwFlow').innerHTML=S.builderBlocks.length?S.builderBlocks.map((k,i)=>`<div class="flow-item"><span>${i+1}. ${BLOCKS[k].label}</span><button aria-label="Remove block ${i+1}" onclick="removeBlock(${i})">✕</button></div>`).join(''):'<p class="muted">Add a condition and an action to begin.</p>';
   $('builderFlow').innerHTML=S.builderBlocks.length? S.builderBlocks.map((k,i)=>`<div class="flow-item"><span>${i+1}. ${BLOCKS[k].label}</span><button onclick="removeBlock(${i})">✕</button></div>`).join('') : '<p class="muted">Your flow is empty — click blocks on the left to build a strategy.</p>';
   const name=$('builderName')?.value||'My Bot';
   $('builderCode').textContent = S.builderBlocks.length? `// ${name}\nON EVERY TICK:\n${S.builderBlocks.map(k=>'  '+BLOCKS[k].label).join('\n')}\n\n// Risk: stake = base × recovery\n// Symbol: ${$('builderSymbol')?.value||S.selected} · Base stake: $${$('builderStake')?.value||1}` : '// Add blocks to generate your strategy…';
@@ -2152,8 +2155,52 @@ function toggleCourse(i){ const idx=S.courseDone.indexOf(i); idx>=0? S.courseDon
 function addAlert(msg){ S.alerts.unshift({msg,time:new Date().toLocaleTimeString()}); if(S.alerts.length>30)S.alerts.pop(); $('alertCount').textContent=S.alerts.length; $('alertsList').innerHTML=S.alerts.map(a=>`<div class="alert-item"><b>${htmlEscape(a.time)}</b> — ${htmlEscape(a.msg)}</div>`).join('')||'<p class="muted">No alerts yet.</p>'; }
 function toggleAlerts(){ $('alertsDrawer').classList.toggle('open'); }
 
+/* ================= DEDICATED WORKSPACES ================= */
+function digitWorkspaceData(sym){
+  if(!marketHasRecentTick(sym) || S.feed!=='deriv' || S.precisionKnown[sym]===undefined) return null;
+  const ticks=S.ticks[sym]||[];
+  return [25,50,100].map(size=>{
+    const stats=digitStats(sym,ticks.slice(-size));
+    const max=Math.max(...stats.freq), winners=stats.freq.map((n,d)=>n===max?d:-1).filter(d=>d>=0);
+    return {size,stats,winner:stats.n===size && winners.length===1?winners[0]:null,tied:stats.n===size && winners.length>1};
+  });
+}
+function renderDigitWorkspace(){
+  if(!$('dwStatus')) return;
+  const sym=S.selected, data=digitWorkspaceData(sym);
+  if(!data){
+    $('dwStatus').textContent='Waiting for a recent tick and verified precision';
+    $('dwWindows').innerHTML=''; $('dwBubbles').innerHTML=''; $('dwMesh').innerHTML='';
+    $('dwAgreement').textContent='Waiting for three complete windows.'; return;
+  }
+  $('dwStatus').textContent=sym+' · recent browser tick';
+  $('dwWindows').innerHTML=data.map(({size,stats,winner,tied})=>`<div class="workspace-window"><span class="muted">LAST ${size} TICKS</span><strong>${winner===null?'—':'Digit '+winner}</strong><span class="muted">${stats.n<size?`${stats.n}/${size} observations`:tied?'Frequency tie':`${stats.freq[winner]} of ${size} observations`}</span></div>`).join('');
+  const stats=data[2].stats;
+  $('dwBubbles').innerHTML=stats.n?stats.freq.map((count,d)=>`<div class="workspace-bubble"><b>${d}</b><span>${(count/stats.n*100).toFixed(1)}%</span></div>`).join(''):'Waiting for observations.';
+  const counts=Array.from({length:10},()=>Array(10).fill(0));
+  for(let i=1;i<stats.digits.length;i++) counts[stats.digits[i-1]][stats.digits[i]]++;
+  $('dwMesh').innerHTML=stats.n>1?'<table><caption>Previous digit by next digit</caption><thead><tr><th scope="col">→</th>'+Array.from({length:10},(_,i)=>`<th scope="col">${i}</th>`).join('')+'</tr></thead><tbody>'+counts.map((row,i)=>`<tr><th scope="row">${i}</th>${row.map(n=>`<td class="${n?'active':''}">${n}</td>`).join('')}</tr>`).join('')+'</tbody></table>':'Waiting for transitions.';
+  const winners=data.map(x=>x.winner);
+  $('dwAgreement').textContent=winners.every(x=>x!==null) && winners.every(x=>x===winners[0])?`All three windows: digit ${winners[0]} (observed frequency only)`:'No agreement: windows incomplete, tied, or different.';
+}
+function prepareBotWorkspace(){
+  const status=$('bwStatus'), strategy=$('bwStrategy').value, stake=Number($('bwStake').value);
+  const error=message=>{if(status) status.textContent=message;};
+  if(S.auto.running) return error('Stop the current bot before preparing another strategy.');
+  if(readDemoAutoStart()) return error('Cancel the armed session before changing settings.');
+  if(!['over_under','even_odd','rise_fall','ai_recovery','custom'].includes(strategy)) return error('Choose a supported strategy.');
+  if(!Number.isFinite(stake) || stake<=0) return error('Enter a positive stake.');
+  if(strategy==='custom' && S.builderBlocks.filter(k=>BLOCKS[k]?.type==='act').length!==1) return error('Custom flow needs exactly one buy action.');
+  if(REAL_DATA_ONLY && S.feed==='deriv' && !S.activeMarkets?.includes(S.selected)) return error('Choose an available market.');
+  $('autoStrategy').value=strategy; $('autoSymbol').value=S.selected; $('autoStake').value=String(stake);
+  $('autoQuoteSearch').checked=false;
+  if(status) status.textContent='Prepared. Review all settings in Auto-Trader; nothing has started.';
+  showView('autotrader');
+  setAutoRunStatus('Prepared from Bot Workspace. Review every setting before starting or arming.');
+}
+
 /* ================= VIEWS / NAV ================= */
-const VIEW_META={dashboard:['Overview','Your trading workspace'],markets:['Market Monitor','Deriv ticks and tick-grouped charts; not time-based candles.'],digits:['Digit Analysis','Frequency, transitions, streaks, D-Circles & distributions.'],signals:['Observed Frequencies','Past tick frequencies, not future win rates.'],trade:['Manual Trade','Place digit & Rise/Fall contracts on your Deriv account.'],bots:['Bot Library','Experimental strategies and simulation presets.'],builder:['Bot Builder','Drag, drop & connect blocks. No coding needed.'],autotrader:['Auto-Trader','Experimental automation with session guards and logging.'],copy:['Copy Trading','Not implemented.'],ai:['AI Prediction','In-browser Markov model with calibration log.'],backtest:['Backtester','Replay supported strategies on available tick history.'],risk:['Risk Manager','Loss limits, Kelly sizing & equity curve.'],journal:['Trading Journal','Locally stored simulated settlements, exportable as CSV.'],academy:['Academy','Introduction to Deriv — 30 free chapters.'],connect:['Connect Deriv','Official Deriv API — your token, your account.']};
+const VIEW_META={'digit-workspace':['Digit Workspace','Observed digit windows and transitions.'],'bot-workspace':['Bot Workspace','Prepare and review a demo strategy.'],dashboard:['Overview','Your trading workspace'],markets:['Market Monitor','Deriv ticks and tick-grouped charts; not time-based candles.'],digits:['Digit Analysis','Frequency, transitions, streaks, D-Circles & distributions.'],signals:['Observed Frequencies','Past tick frequencies, not future win rates.'],trade:['Manual Trade','Place digit & Rise/Fall contracts on your Deriv account.'],bots:['Bot Library','Experimental strategies and simulation presets.'],builder:['Bot Builder','Drag, drop & connect blocks. No coding needed.'],autotrader:['Auto-Trader','Experimental automation with session guards and logging.'],copy:['Copy Trading','Not implemented.'],ai:['AI Prediction','In-browser Markov model with calibration log.'],backtest:['Backtester','Replay supported strategies on available tick history.'],risk:['Risk Manager','Loss limits, Kelly sizing & equity curve.'],journal:['Trading Journal','Locally stored simulated settlements, exportable as CSV.'],academy:['Academy','Introduction to Deriv — 30 free chapters.'],connect:['Connect Deriv','Official Deriv API — your token, your account.']};
 function showView(v){
   if(REAL_DATA_ONLY && ['backtest','journal','academy','copy'].includes(v)) return toast('This feature is unavailable until it uses verified data.');
   document.querySelectorAll('.view').forEach(el=>el.classList.remove('active'));
@@ -2165,6 +2212,8 @@ function showView(v){
   if(v==='dashboard'){ renderSnapshot(); renderSignals(); renderSession(); }
   if(v==='markets'){ renderWatchlist(); renderMainChart(); renderIndicators(); }
   if(v==='digits') renderDigits();
+  if(v==='digit-workspace') renderDigitWorkspace();
+  if(v==='bot-workspace') renderBuilder();
   if(v==='signals') renderSignals();
   if(v==='trade'){ updateProposal(); renderOpenContracts(); }
   if(v==='bots') renderBots();
@@ -2184,7 +2233,7 @@ function selectSymbol(sym){
   $('symbolSelect').value=sym; $('heroSymbol').textContent=symByCode(sym).name;
   ['heroDigit','heroEdge','heroParity','heroAI'].forEach(id=>{ if($(id)) $(id).textContent='—'; });
   drawLineChart($('heroChart'),(S.ticks[sym]||[]).slice(-60));
-  renderMainChart(); renderDigits(); updateProposal(); updatePriceChip();
+  renderMainChart(); renderDigits(); renderDigitWorkspace(); updateProposal(); updatePriceChip();
 }
 function changeTF(tf){ S.tf=+tf; buildCandles(S.selected,S.tf); renderMainChart(); }
 function changeChartType(t){ S.chartType=t; renderMainChart(); }
@@ -2294,6 +2343,7 @@ function onTick(sym){
     const active=document.querySelector('.view.active')?.id;
     if(active==='view-markets'){ renderWatchlist($('.search')?.value||''); renderMainChart(); }
     if(active==='view-digits') renderDigits();
+    if(active==='view-digit-workspace') renderDigitWorkspace();
     if(active==='view-dashboard'){ renderSnapshot(); }
     if(active==='view-ai') renderAI();
     if(active==='view-risk') renderRisk();
