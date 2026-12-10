@@ -111,7 +111,7 @@ function buildCandles(sym, tf){
   const ticks = S.ticks[sym]||[]; const out=[]; const per = tf===60?10: tf===300?30: tf===900?60: tf===3600?120:300;
   for(let i=0;i<ticks.length;i+=per){
     const slice=ticks.slice(i,i+per); if(!slice.length) continue;
-    out.push({o:slice[0],h:Math.max(...slice),l:Math.min(...slice),c:slice[slice.length-1],t:Date.now()-(ticks.length-i)*2000});
+    out.push({o:slice[0],h:Math.max(...slice),l:Math.min(...slice),c:slice[slice.length-1]});
   }
   S.candles[sym]=out;
 }
@@ -306,7 +306,7 @@ function refreshMarketFreshness(){
   updatePriceChip(); if(!marketHasRecentTick(S.selected)) ['heroDigit','heroEdge','heroParity','heroAI'].forEach(id=>{ if($(id)) $(id).textContent='—'; }); renderSignals(); renderTicker();
   const active=document.querySelector('.view.active')?.id;
   if(active==='view-dashboard') renderSnapshot();
-  if(active==='view-markets'){renderWatchlist($('.search')?.value||''); renderMainChart();}
+  if(active==='view-markets'){renderWatchlist($('.search')?.value||''); renderMainChart(); renderIndicators();}
   if(active==='view-digits') renderDigits();
   if(active==='view-digit-workspace') renderDigitWorkspace();
   if(active==='view-bot-workspace') renderBotWorkspace();
@@ -946,24 +946,23 @@ function macd(arr){
 function bollinger(arr,n=20){ const m=sma(arr,n); if(m==null) return null; const v=arr.slice(-n).reduce((a,b)=>a+(b-m)**2,0)/n; const sd=Math.sqrt(v); return {upper:m+2*sd,mid:m,lower:m-2*sd}; }
 function stochastic(candles,n=14){ if(candles.length<n) return null; const s=candles.slice(-n); const hh=Math.max(...s.map(c=>c.h)), ll=Math.min(...s.map(c=>c.l)); return hh===ll?50:(s[s.length-1].c-ll)/(hh-ll)*100; }
 function atr(candles,n=14){ if(candles.length<=n) return null; let sum=0; for(let i=candles.length-n;i<candles.length;i++){ const c=candles[i],p=candles[i-1]; sum+=Math.max(c.h-c.l,Math.abs(c.h-p.c),Math.abs(c.l-p.c)); } return sum/n; }
+// Computed values are approximate, not broker-published indicator values.
 function computeIndicators(sym){
   const ticks=S.ticks[sym]||[], candles=S.candles[sym]||[];
-  const last=ticks[ticks.length-1];
+  const last=ticks[ticks.length-1], mean20=sma(ticks,20), mean50=sma(ticks,50), mean30=sma(ticks,30);
+  const e12=ema(ticks,12), e26=ema(ticks,26), relative=rsi(ticks);
   const bb=bollinger(ticks), m=macd(ticks), st=stochastic(candles), a=atr(candles);
-  const inds=[
-    ['Price',last==null?'—':(S.feed==='deriv' && S.precisionKnown[sym]===undefined?String(last):fmtPrice(last,symByCode(sym).pip))],['SMA 20',sma(ticks,20)?fmtPrice(sma(ticks,20),2):'—'],['SMA 50',sma(ticks,50)?fmtPrice(sma(ticks,50),2):'—'],
-    ['EMA 12',ema(ticks,12)?fmtPrice(ema(ticks,12),2):'—'],['EMA 26',ema(ticks,26)?fmtPrice(ema(ticks,26),2):'—'],
-    ['RSI 14',rsi(ticks)!=null?rsi(ticks).toFixed(1):'—'],['MACD',m?m.macd.toFixed(2):'—'],['MACD Signal',m?m.signal.toFixed(2):'—'],
-    ['Bollinger Upper',bb?fmtPrice(bb.upper,2):'—'],['Bollinger Lower',bb?fmtPrice(bb.lower,2):'—'],
-    ['Stochastic %K',st!=null?st.toFixed(1):'—'],['ATR 14',a!=null?fmtPrice(a,2):'—'],
-    ['SMA 30',sma(ticks,30)?fmtPrice(sma(ticks,30),2):'—'],['Momentum 10',ticks.length>10?(ticks[ticks.length-1]-ticks[ticks.length-11]).toFixed(2):'—'],
-    ['Volatility (σ)',ticks.length>20? (Math.sqrt(ticks.slice(-20).reduce((a,b)=>a+(b-sma(ticks,20))**2,0)/20)).toFixed(3):'—'],
-    ['Trend', sma(ticks,20)==null?'—':last>sma(ticks,20)?'Above SMA 20':last<sma(ticks,20)?'Below SMA 20':'At SMA 20'],
+  const show=value=>value==null?'—':fmtApproxAmount(value);
+  return [
+    ['Price',last==null?'—':(S.feed==='deriv' && S.precisionKnown[sym]===undefined?String(last):fmtPrice(last,symByCode(sym).pip))],
+    ['SMA 20',show(mean20)],['SMA 50',show(mean50)],['EMA 12',show(e12)],['EMA 26',show(e26)],
+    ['RSI 14 (simple)',relative!=null?relative.toFixed(1):'—'],['MACD',show(m?.macd)],['MACD Signal',show(m?.signal)],
+    ['Bollinger Upper',show(bb?.upper)],['Bollinger Lower',show(bb?.lower)],
+    ['Stochastic %K (groups)',st!=null?st.toFixed(1):'—'],['ATR 14 (groups)',show(a)],
+    ['SMA 30',show(mean30)],['Momentum 10',show(ticks.length>10?last-ticks[ticks.length-11]:null)],
+    ['Volatility σ (20 ticks)',show(ticks.length>=20?Math.sqrt(ticks.slice(-20).reduce((sum,value)=>sum+(value-mean20)**2,0)/20):null)],
+    ['Trend', mean20==null?'—':last>mean20?'Above SMA 20':last<mean20?'Below SMA 20':'At SMA 20'],
   ];
-  /* Unimplemented indicators are intentionally not displayed.
-  const extra=['Williams %R','CCI 20','OBV','Ichimoku Tenkan','Ichimoku Kijun','Parabolic SAR','Fibonacci 38.2%','Fibonacci 61.8%','Pivot Point','Resistance','Support','Donchian Upper','Donchian Lower','Keltner Upper','Keltner Lower','Chaikin Money Flow','Force Index','Elliott Wave','Harmonic Pattern','Price Channel','Envelope Upper','Envelope Lower','TRIX','Ultimate Oscillator','Awesome Oscillator','DeMarker','Bull Power','Bear Power','Relative Vigor','Ease of Movement','Mass Index','Pring Special K','QStick','Twiggs Money Flow'];
-  extra.forEach((n,i)=> inds.push([n, (Math.random()*100).toFixed(1)])); */
-  return inds;
 }
 
 /* ================= DIGIT ANALYSIS ================= */
@@ -3026,9 +3025,9 @@ function selectSymbol(sym){
   $('symbolSelect').value=sym; $('heroSymbol').textContent=symByCode(sym).name;
   ['heroDigit','heroEdge','heroParity','heroAI'].forEach(id=>{ if($(id)) $(id).textContent='—'; });
   drawLineChart($('heroChart'),(S.ticks[sym]||[]).slice(-60));
-  renderMainChart(); renderDigits(); renderDigitWorkspace(); renderBotWorkspace(); updateProposal(); updatePriceChip();
+  renderMainChart(); renderIndicators(); renderDigits(); renderDigitWorkspace(); renderBotWorkspace(); updateProposal(); updatePriceChip();
 }
-function changeTF(tf){ S.tf=+tf; buildCandles(S.selected,S.tf); renderMainChart(); }
+function changeTF(tf){ S.tf=+tf; buildCandles(S.selected,S.tf); renderMainChart(); renderIndicators(); }
 function changeChartType(t){ S.chartType=t; renderMainChart(); }
 
 /* ================= RENDER: MARKET ================= */
@@ -3075,8 +3074,9 @@ function renderMainChart(){
   $('indicatorStrip').innerHTML=inds.slice(0,8).map(([n,v])=>`<span class="ind-chip">${n}: <b>${v}</b></span>`).join('');
 }
 function renderIndicators(){
-  const inds=computeIndicators(S.selected);
-  $('indicatorTable').innerHTML=inds.map(([n,v])=>`<div class="ind-cell"><span class="muted">${n}</span><b>${v}</b></div>`).join('');
+  const inds=computeIndicators(S.selected), status=$('indicatorFreshness');
+  if(status) status.textContent=S.feed!=='deriv'?'Waiting for Deriv data.':!(S.ticks[S.selected]||[]).length?'Waiting for observed market ticks.':marketHasRecentTick(S.selected)?'Recent browser tick · approximate local calculations.':'Last observed data is stale; values are historical.';
+  $('indicatorTable').innerHTML=inds.map(([n,v])=>`<div class="ind-cell"><span class="muted">${htmlEscape(n)}</span><b>${htmlEscape(v)}</b></div>`).join('');
 }
 function updatePriceChip(){
   const ticks=S.ticks[S.selected]||[]; const last=ticks[ticks.length-1]; if($('marketEmpty')) $('marketEmpty').hidden=last!=null; if($('marketIndicator')){ const fresh=last!=null && marketHasRecentTick(S.selected); $('marketIndicator').classList.toggle('has-ticks',fresh); $('marketIndicator').innerHTML=last==null?'<i></i> Awaiting feed':fresh?'<i></i> Tick received':'<i></i> Last tick stale'; } if(last==null){ $('priceChip').textContent='Waiting for price…'; return; }
@@ -3150,7 +3150,7 @@ function onTick(sym){
     $('heroAI').textContent=pred?pred.digit+' ('+pred.conf.toFixed(1)+'%)':'—';
     // view-specific refresh
     const active=document.querySelector('.view.active')?.id;
-    if(active==='view-markets'){ renderWatchlist($('.search')?.value||''); renderMainChart(); }
+    if(active==='view-markets'){ renderWatchlist($('.search')?.value||''); renderMainChart(); renderIndicators(); }
     if(active==='view-digits') renderDigits();
     if(active==='view-digit-workspace') renderDigitWorkspace();
     if(active==='view-dashboard'){ renderSnapshot(); }
