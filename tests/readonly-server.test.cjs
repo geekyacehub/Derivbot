@@ -42,6 +42,9 @@ const once=(target,event)=>new Promise((resolve,reject)=>{const timer=setTimeout
   releaseAccounts(new Response(JSON.stringify({data:[{account_id:'DEMO1',account_type:'demo',status:'active',currency:'USD',balance:100}]})));
   const late=await pendingList;assert.equal(late.status,401);assert.doesNotMatch(await late.text(),/DEMO1|100/);
   await closed;assert.equal((await request('/auth/accounts',{headers:{Cookie:cookie}})).status,401);
+  for(let i=0;i<7;i++)assert.equal((await request('/auth/start',{method:'POST',headers:{Origin:origin,'X-Forwarded-For':`192.0.2.${i}`}})).status,303);
+  const limited=await request('/auth/start',{method:'POST',headers:{Origin:origin,'X-Forwarded-For':'198.51.100.1'}});assert.equal(limited.status,429);assert.equal(limited.headers.get('cache-control'),'no-store');assert.doesNotMatch(await limited.text(),/mock-private|mock-auth/);
+  assert.equal((await request('/oauth-preview')).status,200);
  }finally{if(ws && ws.readyState!==WebSocket.CLOSED)ws.terminate();await new Promise(resolve=>server.close(resolve));await new Promise(resolve=>broker.close(resolve));}
  console.log('Composed read-only OAuth server integration checks passed');
 })().catch(error=>{console.error(error);process.exitCode=1});
