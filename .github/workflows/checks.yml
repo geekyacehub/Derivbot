@@ -24,3 +24,14 @@ jobs:
           for f in tests/*.test.cjs; do node "$f"; done
       - run: bash scripts/build-site.sh
       - run: test "$(find dist -type f | wc -l)" -eq 3 && test -f dist/index.html && test -f dist/app.js && test -f dist/style.css
+  browser-preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npx playwright install --with-deps chromium
+      - run: npx playwright test --config playwright.config.cjs

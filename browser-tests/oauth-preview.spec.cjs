@@ -1,0 +1,62 @@
+'use strict';
+const {test,expect}=require('@playwright/test');
+const net=require('node:net');
+const WebSocket=require('ws');
+const {WebSocketServer}=WebSocket;
+const {createOAuthManager}=require('../server/oauth.cjs');
+const {createDerivAccounts}=require('../server/deriv-accounts.cjs');
+const {createReadOnlyServer}=require('../server/readonly-server.cjs');
+async function freePort(){
+ const s=net.createServer();await new Promise(resolve=>s.listen(0,'127.0.0.1',resolve));const port=s.address().port;await new Promise(resolve=>s.close(resolve));return port;
+}
+let server,broker,origin,requests,serverSockets;
+test.beforeEach(async()=>{
+ const port=await freePort();origin=`http://127.0.0.1:${port}`;requests=[];
+ const manager=createOAuthManager({clientId:'browser-test-client',origin,fetchImpl:async(url,opts)=>{
+  expect(url).toBe('https://auth.deriv.com/oauth2/token');expect(opts.body.get('code')).toBe('browser-test-code');expect(opts.body.get('code_verifier')).toBeTruthy();
+  return new Response(JSON.stringify({access_token:'browser-test-private-token',token_type:'Bearer',expires_in:3600}));
+ }});
+ const accounts=createDerivAccounts({manager,fetchImpl:async(url,opts)=>{
+  expect(opts.headers.Authorization).toBe('Bearer browser-test-private-token');
+  if(url.endsWith('/otp'))return new Response(JSON.stringify({data:{url:'wss://api.derivws.com/trading/v1/options/ws/demo?otp=browser-test-private-otp'}}));
+  return new Response(JSON.stringify({data:[{account_id:'TESTDEMO1',account_type:'demo',currency:'USD',balance:100,status:'active'}]}));
+ }});
+ broker=new WebSocketServer({port:0,host:'127.0.0.1'});await new Promise(resolve=>broker.once('listening',resolve));
+ broker.on('connection',ws=>ws.on('message',raw=>{const msg=JSON.parse(raw);requests.push(msg);if(msg.ticks)ws.send(JSON.stringify({req_id:msg.req_id,tick:{symbol:msg.ticks,quote:123.45,pip_size:2},subscription:{id:'browser-test-sub'}}));}));
+ server=createReadOnlyServer({origin,manager,accounts,connectUpstream:()=>new WebSocket(`ws://127.0.0.1:${broker.address().port}`)});
+ serverSockets=new Set();server.on('connection',socket=>{serverSockets.add(socket);socket.on('close',()=>serverSockets.delete(socket));});
+ await new Promise(resolve=>server.listen(port,'127.0.0.1',resolve));
+});
+test.afterEach(async()=>{
+ if(broker)broker.clients.forEach(socket=>socket.terminate());
+ if(server){serverSockets?.forEach(socket=>socket.destroy());await new Promise(resolve=>server.close(resolve));}
+ if(broker)await new Promise(resolve=>broker.close(resolve));
+});
+test('OAuth login, read-only tick and logout work in the browser',async({page,context})=>{
+ const failures=[];page.on('pageerror',error=>failures.push(error.message));
+ const socketUrls=[];page.on('websocket',socket=>socketUrls.push(socket.url()));
+ await page.route('https://auth.deriv.com/oauth2/auth?**',async route=>{
+  const auth=new URL(route.request().url());expect(auth.searchParams.get('scope')).toBe('trade');expect(auth.searchParams.get('code_challenge_method')).toBe('S256');
+  const callback=new URL(auth.searchParams.get('redirect_uri'));callback.searchParams.set('code','browser-test-code');callback.searchParams.set('state',auth.searchParams.get('state'));
+  await route.fulfill({status:302,headers:{location:callback.href}});
+ });
+ await page.goto(origin+'/oauth-preview');
+ await expect(page.getByRole('button',{name:'Sign in with Deriv'})).toBeVisible();
+ await page.getByRole('button',{name:'Sign in with Deriv'}).click();
+ await expect(page.locator('#authStatus')).toContainText('Signed in');
+ await expect(page.locator('#accountPanel')).toBeVisible();
+ const cookies=await context.cookies(origin), session=cookies.find(c=>c.name==='__Host-deriv_session');
+ expect(session).toMatchObject({httpOnly:true,secure:true,sameSite:'Lax'});
+ expect(await page.evaluate(()=>document.cookie)).not.toContain('__Host-deriv_session');
+ await page.locator('#accountSelect').selectOption('0');
+ await page.getByRole('button',{name:'Connect read-only feed'}).click();
+ await expect(page.locator('#lastPrice')).toContainText('123.45');
+ expect(socketUrls).toHaveLength(1);expect(socketUrls[0]).toBe(origin.replace('http:','ws:')+'/auth/stream');
+ expect(requests.some(r=>r.ticks==='R_75')).toBe(true);expect(requests.some(r=>r.buy)).toBe(false);
+ expect(await page.locator('body').innerText()).not.toContain('browser-test-private');
+ await page.getByRole('button',{name:'Sign out'}).click();
+ await expect(page.locator('#authStatus')).toHaveText('Signed out.');
+ await expect(page.getByRole('button',{name:'Sign in with Deriv'})).toBeVisible();
+ expect((await context.cookies(origin)).some(c=>c.name==='__Host-deriv_session')).toBe(false);
+ expect(failures).toEqual([]);
+});

@@ -3,6 +3,13 @@
   "version": "1.0.0",
   "private": true,
   "description": "Unintegrated server-side OAuth and read-only WebSocket components",
-  "engines": { "node": ">=22" },
-  "dependencies": { "ws": "8.23.2" }
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "ws": "8.23.2"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.0"
+  }
 }
