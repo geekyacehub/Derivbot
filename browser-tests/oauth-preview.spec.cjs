@@ -9,9 +9,9 @@ const {createReadOnlyServer}=require('../server/readonly-server.cjs');
 async function freePort(){
  const s=net.createServer();await new Promise(resolve=>s.listen(0,'127.0.0.1',resolve));const port=s.address().port;await new Promise(resolve=>s.close(resolve));return port;
 }
-let server,broker,origin,requests,serverSockets,browserErrors;
+let server,broker,origin,requests,serverSockets,browserErrors,browserRequests;
 test.beforeEach(async()=>{
- const port=await freePort();origin=`http://127.0.0.1:${port}`;requests=[];browserErrors=[];
+ const port=await freePort();origin=`http://127.0.0.1:${port}`;requests=[];browserErrors=[];browserRequests=[];
  const manager=createOAuthManager({clientId:'browser-test-client',origin,fetchImpl:async(url,opts)=>{
   expect(url).toBe('https://auth.deriv.com/oauth2/token');expect(opts.body.get('code')).toBe('browser-test-code');expect(opts.body.get('code_verifier')).toBeTruthy();
   return new Response(JSON.stringify({access_token:'browser-test-private-token',token_type:'Bearer',expires_in:3600}));
@@ -29,7 +29,7 @@ test.beforeEach(async()=>{
 });
 test.afterEach(async({page},info)=>{
  if(info.status!==info.expectedStatus){
-  try{const u=new URL(page.url());console.log('Browser failure location:',u.origin+u.pathname);console.log('Browser failure text:',(await page.locator('body').innerText()).slice(0,400));console.log('Browser console errors:',JSON.stringify(browserErrors));}catch{}
+  try{const u=new URL(page.url());console.log('Browser failure location:',u.origin+u.pathname);console.log('Browser failure text:',(await page.locator('body').innerText()).slice(0,400));console.log('Browser console errors:',JSON.stringify(browserErrors));console.log('Login request details:',JSON.stringify(browserRequests));}catch{}
  }
  if(broker)broker.clients.forEach(socket=>socket.terminate());
  if(server){serverSockets?.forEach(socket=>socket.destroy());await new Promise(resolve=>server.close(resolve));}
@@ -38,6 +38,7 @@ test.afterEach(async({page},info)=>{
 test('OAuth login, read-only tick and logout work in the browser',async({page,context})=>{
  const failures=[];page.on('pageerror',error=>{failures.push(error.message);browserErrors.push(error.message)});page.on('console',msg=>{if(msg.type()==='error')browserErrors.push(msg.text());});
  const socketUrls=[];page.on('websocket',socket=>socketUrls.push(socket.url()));
+ page.on('request',request=>{if(new URL(request.url()).pathname==='/auth/start'){const h=request.headers();browserRequests.push({method:request.method(),origin:h.origin,fetchSite:h['sec-fetch-site'],contentLength:h['content-length'],transfer:h['transfer-encoding'],postData:request.postData()});}});
  await page.route('https://auth.deriv.com/oauth2/auth?**',async route=>{
   const auth=new URL(route.request().url());expect(auth.searchParams.get('scope')).toBe('trade');expect(auth.searchParams.get('code_challenge_method')).toBe('S256');
   const callback=new URL(auth.searchParams.get('redirect_uri'));callback.searchParams.set('code','browser-test-code');callback.searchParams.set('state',auth.searchParams.get('state'));
