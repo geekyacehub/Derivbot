@@ -1321,3 +1321,18 @@ for(const blocker of ["S.auto.running=true","S.monitor.running=true","S.manualOr
  ws.message({req_id:first.req_id,active_symbols:[]});const send=ws.send.bind(ws);ws.send=s=>{if(JSON.parse(s).active_symbols)throw Error('network');send(s)};
  h.run('retryMarketDiscovery()');assert.equal(h.run('S.connected'),true);assert.equal(h.run('S.marketRequest'),null);assert.equal(h.run('S.activeMarkets.length'),0);assert.match(h.el('marketDiscoveryStatus').textContent,/Could not request/);assert.equal(ws.sent.some(x=>x.buy),false);
 }
+// An explicitly invalid broker epoch must not become an apparently current observation.
+for(const epoch of ['null',"'123'",'true','-1','1.5','NaN','Infinity','9007199254740992']){
+ const h=harness();h.run("Date.now=()=>100000; openNewDerivWS('wss://api.derivws.com/ws?otp=mock',{account_id:'VRTC1',account_type:'demo',currency:'USD',balance:1000})");
+ const ws=h.sockets[0];ws.open();const discovery=ws.sent.find(x=>x.active_symbols);ws.message({req_id:discovery.req_id,active_symbols:[{underlying_symbol:'R_75'}]});
+ h.run("receiveDerivTick({symbol:'R_75',quote:100.01,pip_size:2,epoch:10},S.ws); S.auto.running=true; S.auto.mode='account'; S.auto.symbol='R_75'; S.monitor.running=true; S.monitor.symbol='R_75'; digitRecorder.running=true; digitRecorder.symbol='R_75'; globalThis.stops=[]; stopAutoTrader=()=>{stops.push('bot');S.auto.running=false}; stopQuoteMonitor=()=>{stops.push('monitor');S.monitor.running=false}; stopDigitRecorder=()=>{stops.push('recorder');digitRecorder.running=false}");
+ h.run(`receiveDerivTick({symbol:'R_75',quote:100.02,pip_size:2,epoch:${epoch}},S.ws)`);
+ assert.equal(h.run('S.ticks.R_75.length'),0,epoch);assert.equal(h.run('S.tickTimes.R_75'),undefined);assert.equal(h.run('S.tickEpochs.R_75'),undefined);assert.equal(h.run('S.tickDiagnostics.invalidTimestamp'),1);assert.deepEqual(Array.from(h.run('stops')).sort(),['bot','monitor','recorder']);
+ h.run('renderTickDiagnostics()');assert.match(h.el('tickDiagnostics').textContent,/invalid broker timestamp 1/);assert.equal(ws.sent.some(x=>x.buy),false);
+}
+// Missing epochs are still accepted for compatible feeds, and equal epochs may be distinct ticks.
+{
+ const h=harness();h.run("openNewDerivWS('wss://api.derivws.com/ws?otp=mock',{account_id:'VRTC1',account_type:'demo',currency:'USD',balance:1000})");const ws=h.sockets[0];ws.open();const discovery=ws.sent.find(x=>x.active_symbols);ws.message({req_id:discovery.req_id,active_symbols:[{underlying_symbol:'R_75'}]});
+ h.run("receiveDerivTick({symbol:'R_75',quote:100.01,pip_size:2,epoch:10},S.ws); receiveDerivTick({symbol:'R_75',quote:100.02,pip_size:2,epoch:10},S.ws); receiveDerivTick({symbol:'R_75',quote:100.03,pip_size:2},S.ws)");
+ assert.equal(h.run('S.ticks.R_75.length'),3);assert.equal(h.run('S.tickEpochs.R_75'),10);assert.equal(ws.sent.some(x=>x.buy),false);
+}
