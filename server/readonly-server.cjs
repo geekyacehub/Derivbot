@@ -3,12 +3,13 @@
 // Isolated OAuth test composition. It does not integrate the main UI or permit
 // trading. A preview-only mode avoids serving the unrelated legacy app.
 const http=require('node:http');
+const https=require('node:https');
 const fs=require('node:fs/promises');
 const path=require('node:path');
 const {createOAuthRoutes,parseCookie,SESSION_COOKIE}=require('./oauth-routes.cjs');
 const {createReadOnlyUpgrade}=require('./readonly-upgrade.cjs');
 const {createRequestLimiter}=require('./request-limiter.cjs');
-function createReadOnlyServer({origin,manager,accounts,connectUpstream,assetsRoot=path.resolve(__dirname,'..'),previewOnly=false}={}){
+function createReadOnlyServer({origin,manager,accounts,connectUpstream,assetsRoot=path.resolve(__dirname,'..'),previewOnly=false,tls}={}){
   if(typeof previewOnly!=='boolean')throw Error('Invalid preview configuration');
   const oauth=createOAuthRoutes({origin,manager,resultPath:'/oauth-preview'});
   const upgrade=createReadOnlyUpgrade({origin,manager,accounts,connectUpstream});
@@ -18,7 +19,7 @@ function createReadOnlyServer({origin,manager,accounts,connectUpstream,assetsRoo
   const types={'index.html':'text/html; charset=utf-8','app.js':'text/javascript; charset=utf-8','style.css':'text/css; charset=utf-8'};
   const headers={'Cache-Control':'no-store','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff','X-Frame-Options':'SAMEORIGIN'};
   const send=(res,status,body)=>{res.writeHead(status,{...headers,'Content-Type':'application/json; charset=utf-8','Content-Security-Policy':"default-src 'none'; frame-ancestors 'none'"});res.end(JSON.stringify(body));};
-  const server=http.createServer(async(req,res)=>{
+  const handler=async(req,res)=>{
     try{
       if(req.headers.host!==base.host){send(res,403,{error:'Request rejected.'});return;}
       if(req.url==='/auth/start' && req.method==='POST' && !allowRequest(req.socket.remoteAddress,'login')){send(res,429,{error:'Too many requests. Try again later.'});return;}
@@ -47,7 +48,8 @@ function createReadOnlyServer({origin,manager,accounts,connectUpstream,assetsRoo
       const name=files[req.url], content=await fs.readFile(path.join(assetsRoot,name));
       res.writeHead(200,{...headers,'Content-Type':types[name]});res.end(content);
     }catch{if(!res.headersSent)send(res,503,{error:'Service unavailable.'});else res.destroy();}
-  });
+  };
+  const server=tls===undefined?http.createServer(handler):https.createServer(tls,handler);
   server.on('upgrade',upgrade.accept);
   return server;
 }
