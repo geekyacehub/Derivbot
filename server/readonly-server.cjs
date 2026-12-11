@@ -8,7 +8,7 @@ const path=require('node:path');
 const {createOAuthRoutes,parseCookie,SESSION_COOKIE}=require('./oauth-routes.cjs');
 const {createReadOnlyUpgrade}=require('./readonly-upgrade.cjs');
 function createReadOnlyServer({origin,manager,accounts,connectUpstream,assetsRoot=path.resolve(__dirname,'..')}={}){
-  const oauth=createOAuthRoutes({origin,manager});
+  const oauth=createOAuthRoutes({origin,manager,resultPath:'/oauth-preview'});
   const upgrade=createReadOnlyUpgrade({origin,manager,accounts,connectUpstream});
   const base=new URL(origin);
   const files={'/':'index.html','/index.html':'index.html','/app.js':'app.js','/style.css':'style.css'};
@@ -27,6 +27,14 @@ function createReadOnlyServer({origin,manager,accounts,connectUpstream,assetsRoo
         if(!manager.getSession(session)){send(res,401,{error:'Authentication required.'});return;}
         if(!result.ok){send(res,result.error==='session'?401:503,{error:result.error==='session'?'Authentication required.':'Accounts unavailable.'});return;}
         send(res,200,{accounts:result.accounts});return;
+      }
+      // This dedicated preview is deliberately separate from the current UI.
+      if(req.method==='GET' && (req.url==='/oauth-preview' || req.url==='/oauth-preview?status=complete' || req.url==='/oauth-preview?status=failed' || req.url==='/oauth-preview.js' || req.url==='/oauth-preview.css')){
+        const isScript=req.url==='/oauth-preview.js', isStyle=req.url==='/oauth-preview.css';
+        const name=isScript?'oauth-preview.js':isStyle?'oauth-preview.css':'oauth-preview.html';
+        const content=await fs.readFile(path.join(__dirname,name));
+        const socketOrigin=(base.protocol==='https:'?'wss:':'ws:')+'//'+base.host;
+        res.writeHead(200,{...headers,'Content-Type':isScript?'text/javascript; charset=utf-8':isStyle?'text/css; charset=utf-8':'text/html; charset=utf-8','Content-Security-Policy':`default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self' ${socketOrigin}; form-action 'self' https://auth.deriv.com; base-uri 'none'; frame-ancestors 'none'`});res.end(content);return;
       }
       if(req.method!=='GET' || !Object.hasOwn(files,req.url)){send(res,404,{error:'Not found.'});return;}
       const name=files[req.url], content=await fs.readFile(path.join(assetsRoot,name));

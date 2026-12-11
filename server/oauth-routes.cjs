@@ -20,9 +20,10 @@ function parseCookie(header, name) {
   return found.length === 1 && OPAQUE.test(found[0]) ? found[0] : null;
 }
 
-function createOAuthRoutes({ manager, origin, now = Date.now }) {
+function createOAuthRoutes({ manager, origin, now = Date.now, resultPath = '/auth/result' }) {
   let base;
   try { base = new URL(origin); } catch { throw new Error('Invalid public origin'); }
+  if (!['/auth/result','/oauth-preview'].includes(resultPath)) throw new Error('Invalid result path');
   if (base.origin !== origin || (base.protocol !== 'https:' && !(base.protocol === 'http:' && ['localhost','127.0.0.1'].includes(base.hostname))) || manager?.redirectUri !== `${origin}/auth/callback` || typeof now !== 'function') throw new Error('Invalid OAuth routes configuration');
   const sameOriginPost = req => req.headers.origin === origin && (!req.headers['sec-fetch-site'] || req.headers['sec-fetch-site'] === 'same-origin') && !req.headers['transfer-encoding'] && (!req.headers['content-length'] || req.headers['content-length'] === '0');
   const write = (res, status, body, cookies = []) => {
@@ -38,7 +39,7 @@ function createOAuthRoutes({ manager, origin, now = Date.now }) {
     let url; try {url = new URL(req.url, origin);} catch {write(res,400,{error:'Invalid request'});return true;}
     if (!['/auth/start','/auth/callback','/auth/result','/auth/session','/auth/logout'].includes(url.pathname)) return false;
     const callbackRedirect = (success, cookies) => {
-      res.writeHead(303, {Location:success?'/auth/result?status=complete':'/auth/result?status=failed', 'Set-Cookie':cookies, 'Cache-Control':'no-store', 'Referrer-Policy':'no-referrer', 'Content-Security-Policy':"default-src 'none'; frame-ancestors 'none'", 'X-Content-Type-Options':'nosniff'});
+      res.writeHead(303, {Location:resultPath+(success?'?status=complete':'?status=failed'), 'Set-Cookie':cookies, 'Cache-Control':'no-store', 'Referrer-Policy':'no-referrer', 'Content-Security-Policy':"default-src 'none'; frame-ancestors 'none'", 'X-Content-Type-Options':'nosniff'});
       res.end();
     };
     const genericFailure = () => callbackRedirect(false,[clearCookie(PENDING_COOKIE)]);

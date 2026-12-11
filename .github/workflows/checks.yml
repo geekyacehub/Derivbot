@@ -18,6 +18,7 @@ jobs:
       - run: node --check server/readonly-bridge.cjs
       - run: node --check server/readonly-upgrade.cjs
       - run: node --check server/readonly-server.cjs
+      - run: node --check server/oauth-preview.js
       - run: |
           set -eu
           for f in tests/*.test.cjs; do node "$f"; done
