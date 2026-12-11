@@ -19,6 +19,7 @@ jobs:
       - run: node --check server/readonly-upgrade.cjs
       - run: node --check server/readonly-server.cjs
       - run: node --check server/request-limiter.cjs
+      - run: node --check server/preview-entry.cjs
       - run: node --check server/oauth-preview.js
       - run: |
           set -eu

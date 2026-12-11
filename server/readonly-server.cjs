@@ -1,14 +1,15 @@
 'use strict';
 
-// Test-only composition, not a deployment entrypoint. This serves the unchanged
-// static application; it does not integrate OAuth with its UI or permit trading.
+// Isolated OAuth test composition. It does not integrate the main UI or permit
+// trading. A preview-only mode avoids serving the unrelated legacy app.
 const http=require('node:http');
 const fs=require('node:fs/promises');
 const path=require('node:path');
 const {createOAuthRoutes,parseCookie,SESSION_COOKIE}=require('./oauth-routes.cjs');
 const {createReadOnlyUpgrade}=require('./readonly-upgrade.cjs');
 const {createRequestLimiter}=require('./request-limiter.cjs');
-function createReadOnlyServer({origin,manager,accounts,connectUpstream,assetsRoot=path.resolve(__dirname,'..')}={}){
+function createReadOnlyServer({origin,manager,accounts,connectUpstream,assetsRoot=path.resolve(__dirname,'..'),previewOnly=false}={}){
+  if(typeof previewOnly!=='boolean')throw Error('Invalid preview configuration');
   const oauth=createOAuthRoutes({origin,manager,resultPath:'/oauth-preview'});
   const upgrade=createReadOnlyUpgrade({origin,manager,accounts,connectUpstream});
   const allowRequest=createRequestLimiter();
@@ -40,6 +41,8 @@ function createReadOnlyServer({origin,manager,accounts,connectUpstream,assetsRoo
         const socketOrigin=(base.protocol==='https:'?'wss:':'ws:')+'//'+base.host;
         res.writeHead(200,{...headers,'Referrer-Policy':'same-origin','Content-Type':isScript?'text/javascript; charset=utf-8':isStyle?'text/css; charset=utf-8':'text/html; charset=utf-8','Content-Security-Policy':`default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self' ${socketOrigin}; form-action 'self' https://auth.deriv.com; base-uri 'none'; frame-ancestors 'none'`});res.end(content);return;
       }
+      if(previewOnly && req.method==='GET' && req.url==='/'){res.writeHead(303,{...headers,Location:'/oauth-preview','Content-Security-Policy':"default-src 'none'; frame-ancestors 'none'"});res.end();return;}
+      if(previewOnly){send(res,404,{error:'Not found.'});return;}
       if(req.method!=='GET' || !Object.hasOwn(files,req.url)){send(res,404,{error:'Not found.'});return;}
       const name=files[req.url], content=await fs.readFile(path.join(assetsRoot,name));
       res.writeHead(200,{...headers,'Content-Type':types[name]});res.end(content);
