@@ -1296,3 +1296,28 @@ for(const mode of ['manual','bot','monitor']){
  const visible=[h.el('toast').textContent,h.el('autoLog').innerHTML,h.el('monitorStatus').textContent,...h.el('connectLog').children.map(x=>x.textContent)].join('\n');
  assert.doesNotMatch(visible,/secret-token/);assert.match(visible,/PermissionDenied/);assert.equal(ws.sent.some(x=>x.buy),false);
 }
+// Failed or timed-out market discovery can be retried without reconnecting or placing orders.
+for(const kind of ['new','legacy']){
+ const h=harness(),timers=[];h.ctx.setTimeout=(fn,ms)=>{timers.push({fn,ms});return timers.length};
+ if(kind==='new')h.run("openNewDerivWS('wss://api.derivws.com/ws?otp=mock',{account_id:'VRTC1',account_type:'demo',currency:'USD',balance:1000})");else h.run("tryConnect('token')");
+ const ws=h.sockets[0];ws.open();if(kind==='legacy')ws.message({req_id:3,authorize:{loginid:'VRTC1',is_virtual:1,currency:'USD',balance:1000}});
+ const first=ws.sent.filter(x=>x.active_symbols && x.req_id!==2).at(-1), timer=timers.find(x=>x.ms===15000);assert.ok(first);assert.ok(timer);
+ h.run('retryMarketDiscovery(); buyContract()');assert.equal(ws.sent.filter(x=>x.active_symbols && x.req_id!==2).length,1);assert.equal(ws.sent.some(x=>x.proposal||x.buy),false);
+ timer.fn();assert.equal(h.run('S.marketRequest'),null);assert.equal(h.run('S.activeMarkets.length'),0);assert.match(h.el('marketDiscoveryStatus').textContent,/timed out/);
+ ws.message({req_id:first.req_id,active_symbols:[{underlying_symbol:'R_75'}]});assert.equal(h.run('S.activeMarkets.length'),0,'late response cannot restore availability');
+ h.run('retryMarketDiscovery(); retryMarketDiscovery()');const second=ws.sent.filter(x=>x.active_symbols && x.req_id!==2).at(-1);assert.notEqual(second.req_id,first.req_id);assert.equal(ws.sent.filter(x=>x.active_symbols && x.req_id!==2).length,2);
+ ws.message({req_id:second.req_id,active_symbols:[{underlying_symbol:'R_75',exchange_is_open:1,is_trading_suspended:0}]});assert.equal(h.run("S.activeMarkets.includes('R_75')"),true);assert.match(h.el('marketDiscoveryStatus').textContent,/1 markets listed/);
+ timer.fn();assert.equal(h.run("S.activeMarkets.includes('R_75')"),true,'old timers cannot invalidate a successful retry');
+ assert.equal(h.run('S.connected'),true);assert.equal(ws.sent.some(x=>x.proposal||x.buy),false);
+}
+for(const blocker of ["S.auto.running=true","S.monitor.running=true","S.manualOrder={phase:'buy'}","readDemoAutoStart=()=>({})"]){
+ const h=harness();h.run("openNewDerivWS('wss://api.derivws.com/ws?otp=mock',{account_id:'VRTC1',account_type:'demo',currency:'USD',balance:1000})");const ws=h.sockets[0];ws.open();const first=ws.sent.find(x=>x.active_symbols);
+ ws.message({req_id:first.req_id,error:{code:'RateLimit',message:'private'}});const before=ws.sent.length;h.run(`${blocker}; retryMarketDiscovery()`);
+ assert.equal(ws.sent.length,before,blocker);assert.match(h.el('toast').textContent,/Stop the bot/);assert.equal(ws.sent.some(x=>x.buy),false);
+}
+// Sending a retry can fail without changing the connected account or exposing a false market list.
+{
+ const h=harness();h.run("openNewDerivWS('wss://api.derivws.com/ws?otp=mock',{account_id:'VRTC1',account_type:'demo',currency:'USD',balance:1000})");const ws=h.sockets[0];ws.open();const first=ws.sent.find(x=>x.active_symbols);
+ ws.message({req_id:first.req_id,active_symbols:[]});const send=ws.send.bind(ws);ws.send=s=>{if(JSON.parse(s).active_symbols)throw Error('network');send(s)};
+ h.run('retryMarketDiscovery()');assert.equal(h.run('S.connected'),true);assert.equal(h.run('S.marketRequest'),null);assert.equal(h.run('S.activeMarkets.length'),0);assert.match(h.el('marketDiscoveryStatus').textContent,/Could not request/);assert.equal(ws.sent.some(x=>x.buy),false);
+}
