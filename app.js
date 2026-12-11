@@ -1098,13 +1098,30 @@ function renderDigits(){
   $('digitLegend').innerHTML = st.freq.map((f,i)=>`<span>${i}: ${Math.round(f/(st.n||1)*100)}%</span>`).join('');
   // Equals is neither over nor under; show it rather than implying the two
   // displayed percentages must sum to 100%.
-  const barrierReady=marketHasRecentTick(sym) && st.n>=50 && S.ws && S.ws.readyState===1 && !!S.accountId && !!S.currency;
-  $('overUnderTable').innerHTML='<table class="digit-barrier-table"><caption>Counts and percentages of the observed tick sample</caption><thead><tr><th scope="col">Barrier</th><th scope="col">Over</th><th scope="col">Equal</th><th scope="col">Under</th></tr></thead><tbody>'+st.freq.map((equal,b)=>{
-    const below=st.freq.slice(0,b).reduce((sum,n)=>sum+n,0),above=st.n-below-equal;
-    const cell=count=>`${count} <span>(${(count/st.n*100).toFixed(1)}%)</span>`;
-    const action=(direction,count)=>`<button type="button" class="digit-barrier-action" data-sym="${htmlEscape(sym)}" aria-label="Prepare ${direction.toLowerCase()} ${b} read-only quote" onclick="prepareObservedBarrier(this.dataset.sym,'${direction}',${b})" ${barrierReady?'':'disabled'}>${cell(count)}</button>`;
-    return `<tr><th scope="row">${b}</th><td>${action('OVER',above)}</td><td>${cell(equal)}</td><td>${action('UNDER',below)}</td></tr>`;
-  }).join('')+'</tbody></table>';
+  const barrierReady=!!(marketHasRecentTick(sym) && st.n>=50 && S.ws && S.ws.readyState===1 && S.accountId && S.currency);
+  const barrierWrap=$('overUnderTable'),table=barrierWrap.querySelector?.('.digit-barrier-table');
+  // Preserve button and child nodes across ticks so keyboard focus and an
+  // in-progress pointer click are not destroyed by a market-data refresh.
+  if(!table || table.dataset.sym!==sym){
+    barrierWrap.innerHTML='<table class="digit-barrier-table" data-sym="'+htmlEscape(sym)+'"><caption>Counts and percentages of the observed tick sample</caption><thead><tr><th scope="col">Barrier</th><th scope="col">Over</th><th scope="col">Equal</th><th scope="col">Under</th></tr></thead><tbody>'+st.freq.map((equal,b)=>{
+      const below=st.freq.slice(0,b).reduce((sum,n)=>sum+n,0),above=st.n-below-equal;
+      const cell=count=>`<span data-count>${count}</span> <span data-percent>(${(count/st.n*100).toFixed(1)}%)</span>`;
+      const action=(direction,count)=>`<button type="button" class="digit-barrier-action" data-sym="${htmlEscape(sym)}" data-direction="${direction}" data-barrier="${b}" aria-label="Prepare ${direction.toLowerCase()} ${b} read-only quote" onclick="prepareObservedBarrier(this.dataset.sym,'${direction}',${b})" ${barrierReady?'':'disabled'}>${cell(count)}</button>`;
+      return `<tr><th scope="row">${b}</th><td>${action('OVER',above)}</td><td data-equal="${b}">${cell(equal)}</td><td>${action('UNDER',below)}</td></tr>`;
+    }).join('')+'</tbody></table>';
+  }else{
+    const update=(element,count)=>{
+      element.querySelector('[data-count]').textContent=String(count);
+      element.querySelector('[data-percent]').textContent=`(${(count/st.n*100).toFixed(1)}%)`;
+    };
+    let below=0;
+    st.freq.forEach((equal,b)=>{
+      const above=st.n-below-equal;
+      const over=table.querySelector(`[data-direction="OVER"][data-barrier="${b}"]`),under=table.querySelector(`[data-direction="UNDER"][data-barrier="${b}"]`);
+      over.disabled=!barrierReady;under.disabled=!barrierReady;
+      update(over,above);update(table.querySelector(`[data-equal="${b}"]`),equal);update(under,below);below+=equal;
+    });
+  }
   $('parityPanel').innerHTML = `
     <div class="big-stat"><span>Even</span><b class="up">${st.evenPct.toFixed(1)}%</b></div>
     <div class="big-stat"><span>Odd</span><b style="color:var(--amber)">${st.oddPct.toFixed(1)}%</b></div>

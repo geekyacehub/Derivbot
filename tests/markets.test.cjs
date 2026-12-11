@@ -176,7 +176,7 @@ for(const kind of ['new','legacy']){
 {
  const h=harness();h.run(`Date.now=()=>100000; S.connected=true; S.feed='deriv'; S.activeMarkets=['R_75']; S.selected='R_75'; S.precisionKnown.R_75=2; S.tickTimes.R_75=Date.now(); drawBars=()=>{}; setupCanvas=()=>({ctx:{clearRect(){},beginPath(){},arc(){},fill(){},fillText(){}},w:400,h:200}); S.ticks.R_75=[100.00,100.01,100.01,100.05,100.09]; renderDigits()`);
  const rawTable=h.el('overUnderTable').innerHTML;assert.match(rawTable,/aria-label="Prepare over 1 read-only quote"[^>]*disabled/);
- const table=rawTable.replace(/<button[^>]*>/g,'').replace(/<\/button>/g,'');
+ const table=rawTable.replace(/<button[^>]*>/g,'').replace(/<\/button>/g,'').replace(/<span data-count>(.*?)<\/span>/g,'$1').replace(/<span data-percent>/g,'<span>').replace(/<td data-equal="\d+">/g,'<td>');
  assert.match(table,/<th scope="col">Equal<\/th>/);
  assert.match(table,/<th scope="row">1<\/th><td>2 <span>\(40\.0%\)<\/span><\/td><td>2 <span>\(40\.0%\)<\/span><\/td><td>1 <span>\(20\.0%\)<\/span>/);
  assert.match(table,/<th scope="row">0<\/th><td>4 <span>\(80\.0%\)<\/span><\/td><td>1 <span>\(20\.0%\)<\/span><\/td><td>0 <span>\(0\.0%\)<\/span>/);
@@ -1423,7 +1423,7 @@ function liveConfirmHarness(){
 // Barrier buttons only become actionable with a recent account-bound sample.
 {
  const {h}=staleBalanceHarness();h.run(`Date.now=()=>100000; S.tickTimes.R_75=Date.now(); S.precisionKnown.R_75=2; S.ticks.R_75=Array(50).fill(100.05); drawBars=()=>{}; setupCanvas=()=>({ctx:{clearRect(){},beginPath(){},arc(){},fill(){},fillText(){}},w:400,h:200}); renderDigits()`);
- assert.match(h.el('overUnderTable').innerHTML,/aria-label="Prepare over 5 read-only quote"[^>]* >50|aria-label="Prepare over 5 read-only quote"[^>]* >0/);
+ assert.match(h.el('overUnderTable').innerHTML,/aria-label="Prepare over 5 read-only quote"[^>]* ><span data-count>0<\/span>/);
  h.run('Date.now=()=>110001; renderDigits()');assert.match(h.el('overUnderTable').innerHTML,/aria-label="Prepare over 5 read-only quote"[^>]*disabled/);
 }
 // Direct barrier actions revalidate the exact market and request only a preview.
