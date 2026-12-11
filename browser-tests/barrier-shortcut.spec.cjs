@@ -1,0 +1,56 @@
+'use strict';
+// Test-only in-memory observations and fake socket. No broker or credentials.
+const {test,expect}=require('@playwright/test');
+const fs=require('node:fs');
+const path=require('node:path');
+const root=path.resolve(__dirname,'..');
+const assets={'/':['index.html','text/html'], '/app.js':['app.js','text/javascript'], '/style.css':['style.css','text/css']};
+
+test.beforeEach(async({page})=>{
+ await page.route('**/*',async route=>{
+  const url=new URL(route.request().url()),asset=url.origin==='http://127.0.0.1:43199' && assets[url.pathname];
+  if(!asset)return route.abort();
+  await route.fulfill({status:200,contentType:asset[1],body:fs.readFileSync(path.join(root,asset[0]))});
+ });
+ await page.addInitScript(()=>localStorage.setItem('dbx_entered','1'));
+ await page.goto('http://127.0.0.1:43199/');
+ await page.evaluate(()=>{
+  window.testMessages=[];
+  S.connected=true;S.feed='deriv';S.isDemo=true;S.accountId='TEST_DEMO';S.currency='USD';S.balance=100;S.balanceReceivedAt=Date.now();
+  S.ws={readyState:1,send(data){window.testMessages.push(JSON.parse(data));}};
+  S.activeMarkets=['R_75'];S.selected='R_75';S.precisionKnown.R_75=2;S.tickTimes.R_75=Date.now();
+  S.ticks.R_75=Array.from({length:50},(_,i)=>100+(i%10)/100);S.risk.maxStakePct=5;
+  showView('digits');
+ });
+});
+
+test('barrier preview and confirmation follow the chosen observations without a purchase',async({page})=>{
+ const button=page.getByRole('button',{name:'Prepare over 5 read-only quote'});
+ await expect(button).toBeEnabled();await button.focus();await expect(button).toBeFocused();await page.keyboard.press('Enter');
+ await expect(page.locator('#view-trade')).toHaveClass(/active/);
+ await expect(page.locator('#contractType')).toHaveValue('DIGITOVER');await expect(page.locator('#barrier')).toHaveValue('5');await expect(page.locator('#duration')).toHaveValue('1');
+ await expect(page.locator('#observedTradeNotice')).toContainText('20/50 (40.0%)');
+ let sent=await page.evaluate(()=>window.testMessages);let preview=sent.filter(x=>x.proposal).at(-1);
+ expect(preview).toMatchObject({proposal:1,contract_type:'DIGITOVER',barrier:'5',duration:1,underlying_symbol:'R_75'});expect(sent.some(x=>x.buy)).toBe(false);
+ await page.evaluate(req=>handleManualQuotePreviewMessage({req_id:req,proposal:{id:'preview-test',ask_price:1,payout:1.8}},S.ws),preview.req_id);
+ await expect(page.locator('#manualPreviewStatus')).toContainText('No order was placed');
+ await page.locator('#buyBtn').click();
+ sent=await page.evaluate(()=>window.testMessages);const quote=sent.filter(x=>x.proposal).at(-1);expect(quote.req_id).not.toBe(preview.req_id);expect(sent.some(x=>x.buy)).toBe(false);
+ await page.evaluate(req=>handleManualOrderMessage({req_id:req,proposal:{id:'confirm-test',ask_price:1,payout:1.8}},S.ws),quote.req_id);
+ await expect(page.locator('#tradeConfirmDialog')).toBeVisible();
+ await expect(page.locator('#tradeConfirmTerms')).toContainText('Quote cost: USD 1.00');
+ await expect(page.locator('#tradeConfirmMarket')).toContainText('100.09');
+ await expect(page.locator('#tradeConfirmCondition')).toContainText('Current observations: 20/50 (40.0%)');
+ await page.evaluate(()=>{S.ticks.R_75.push(100.08);S.tickTimes.R_75=Date.now();refreshLiveTradeConfirmation();});
+ await expect(page.locator('#tradeConfirmMarket')).toContainText('100.08');
+ await expect(page.locator('#tradeConfirmCondition')).toContainText('Current observations: 21/51 (41.2%)');
+ await page.getByRole('button',{name:'Cancel',exact:true}).click();
+ await expect(page.locator('#tradeConfirmDialog')).toBeHidden();expect((await page.evaluate(()=>window.testMessages)).some(x=>x.buy)).toBe(false);
+});
+
+test('barrier shortcuts are disabled for stale and insufficient observations',async({page})=>{
+ const button=page.getByRole('button',{name:'Prepare under 4 read-only quote'});await expect(button).toBeEnabled();
+ await page.evaluate(()=>{S.tickTimes.R_75=Date.now()-11000;renderDigits();});await expect(button).toBeDisabled();
+ await page.evaluate(()=>{S.tickTimes.R_75=Date.now();S.ticks.R_75.length=49;renderDigits();});await expect(button).toBeDisabled();
+ expect((await page.evaluate(()=>window.testMessages)).some(x=>x.proposal||x.buy)).toBe(false);
+});
