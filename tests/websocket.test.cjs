@@ -184,3 +184,14 @@ console.log('Mock WebSocket integration checks passed');
   assert.equal(sharedTab.has('dbx_tab_connection'),false);
   console.log('Async connection cancellation checks passed');
 })().catch(err=>{console.error(err);process.exitCode=1});
+// Malformed App IDs cannot alter OAuth parameters or trigger a credentialed connection.
+(async()=>{
+ for(const bad of ['123&redirect_uri=https://evil.invalid','1\nX-Foo: a','-1','0','000','1'.repeat(21),'abc']){
+  const h=harness(),ws=authenticateLegacy(h);let calls=0;h.ctx.fetch=async()=>{calls++;return {ok:false}};h.el('appIdInput').value=bad;h.el('tokenInput').value='input-secret';const sent=ws.sent.length;
+  await h.run('connectDeriv()');assert.equal(calls,0,bad);assert.equal(ws.readyState,1,'invalid input must not disconnect an existing account');assert.equal(h.run('S.connected'),true);assert.equal(ws.sent.length,sent);assert.equal(h.el('tokenInput').value,'input-secret');assert.match(h.el('toast').textContent,/valid numeric Deriv App ID/);
+  h.ctx.input=bad;assert.equal(h.run('derivOAuthURL(input,"https://example.test/app")'),null);
+ }
+ const h=harness();const link=new URL(h.run("derivOAuthURL('1089','https://example.test/path?x=1&y=2')"));
+ assert.equal(link.origin,'https://app.deriv.com');assert.equal(link.searchParams.get('app_id'),'1089');assert.equal(link.searchParams.get('redirect_uri'),'https://example.test/path?x=1&y=2');
+ assert.equal(h.run("validDerivAppId('123456')"),true);
+})().catch(err=>{console.error(err);process.exitCode=1});

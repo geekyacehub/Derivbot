@@ -426,7 +426,7 @@
           <div class="card-head"><h4>Connect account</h4><span class="badge">Official Deriv API</span></div>
           <p class="muted small">For automatic reconnect, enable the option below before connecting.</p>
           <label class="lbl" for="appIdInput">Deriv App ID</label>
-          <input class="input full mono" id="appIdInput" value="1089">
+          <input class="input full mono" id="appIdInput" value="1089" inputmode="numeric" maxlength="20" pattern="[0-9]+">
           <label class="lbl" for="tokenInput">Deriv API Token (from app.deriv.com → API Token)</label>
           <input class="input full mono" id="tokenInput" type="password" placeholder="Paste your Deriv API token here…">
           <label class="check reconnect-option"><input type="checkbox" id="rememberTab" onchange="updateTabReconnect()"> Reconnect after refresh or connection loss in this tab</label>
