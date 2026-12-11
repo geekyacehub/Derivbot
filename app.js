@@ -1096,7 +1096,13 @@ function renderDigits(){
   $('lastDigits').innerHTML=last20.map(d=>`<div class="digit-ball ${d%2===0?'even':'odd'}" title="${d%2===0?'Even':'Odd'}">${d}</div>`).join('');
   drawBars($('digitFreqChart'), ['0','1','2','3','4','5','6','7','8','9'], st.freq.map(v=>v/st.n*100), ['#ff444f','#ffb020','#00d09c','#2e9bff','#b388ff','#ff7a45','#00d09c','#ffb020','#2e9bff','#ff444f']);
   $('digitLegend').innerHTML = st.freq.map((f,i)=>`<span>${i}: ${Math.round(f/(st.n||1)*100)}%</span>`).join('');
-  $('overUnderTable').innerHTML = [0,1,2,3,4,5,6,7,8,9].map(b=>`<div class="ou-row"><span>Barrier <b>${b}</b></span><span> OVER <b class="up">${st.over[b].toFixed(1)}%</b></span><div class="bar"><i style="width:${st.over[b]}%"></i></div><span>UNDER <b>${st.under[b].toFixed(1)}%</b></span></div>`).join('');
+  // Equals is neither over nor under; show it rather than implying the two
+  // displayed percentages must sum to 100%.
+  $('overUnderTable').innerHTML='<table class="digit-barrier-table"><caption>Counts and percentages of the observed tick sample</caption><thead><tr><th scope="col">Barrier</th><th scope="col">Over</th><th scope="col">Equal</th><th scope="col">Under</th></tr></thead><tbody>'+st.freq.map((equal,b)=>{
+    const below=st.freq.slice(0,b).reduce((sum,n)=>sum+n,0),above=st.n-below-equal;
+    const cell=count=>`${count} <span>(${(count/st.n*100).toFixed(1)}%)</span>`;
+    return `<tr><th scope="row">${b}</th><td>${cell(above)}</td><td>${cell(equal)}</td><td>${cell(below)}</td></tr>`;
+  }).join('')+'</tbody></table>';
   $('parityPanel').innerHTML = `
     <div class="big-stat"><span>Even</span><b class="up">${st.evenPct.toFixed(1)}%</b></div>
     <div class="big-stat"><span>Odd</span><b style="color:var(--amber)">${st.oddPct.toFixed(1)}%</b></div>
