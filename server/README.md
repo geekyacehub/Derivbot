@@ -1,0 +1,16 @@
+# OAuth server foundation — not deployed or connected
+
+`oauth.cjs` implements the server-only core of Deriv Authorization Code + PKCE. It is **not** an HTTP server, does not create cookies or expose a login, and cannot connect an account or submit trades. The existing static site still uses its previous legacy login and optional browser token entry. Do not treat this module as a production-ready authentication service.
+
+The core creates a random PKCE verifier, state and separate transaction handle; fixes the authorization/token endpoints and registered callback origin; consumes validated transactions before exchange; requests `trade` only; and keeps the bearer token in bounded, expiring process memory. Public session metadata intentionally excludes the token. Tests mock Deriv and do not prove broker compatibility or security.
+
+## Remaining integration requirements
+
+- Create a same-origin HTTPS backend and register its exact `/auth/callback` URL for a Deriv **OAuth** application. The current Render static service cannot host it. Do not overwrite or break the existing static deployment without a migration plan.
+- Implement and test POST login initiation with strict origin/CSRF protection, a host-only Secure HttpOnly SameSite=Lax pending cookie and callback state validation. Never derive redirect destinations, callback origins or upstream URLs from user input. The callback must handle denial safely, remove callback parameters, never log them and rotate to an opaque session cookie. Configure proxy/access logs not to capture codes or OTP URLs.
+- Add Secure HttpOnly host-only session cookies, same-origin CSRF protection for every mutating endpoint and WebSocket Origin verification. Handle login races, logout, expired sessions, process restarts and horizontally scaled storage. This in-memory core is lost on restart and is not multi-instance safe. Rate-limit login and enforce resource/body bounds at the HTTP layer.
+- Implement narrowly scoped, account-bound server-side REST and WebSocket access with fresh one-time URLs, origin checking, session expiry and disconnect handling. Never send an access token or OTP URL to the browser. Validate allowed message types, sizes and account identity, and preserve existing uncertain-buy, duplicate-order, account selection and manual real-account safeguards. Demo automation must remain demo-only. Do not blindly replay or retry buy requests.
+- Integrate the frontend only when the above is complete; ensure legacy paths remain available and clearly differentiated until deliberately migrated. Design session expiry so open orders remain uncertain when needed. Test real browsers and mocked upstream failures, and have an independent security review before production.
+- Verify the exact OAuth registration requirements and live read-only demo connection with user cooperation. Register the client and configure secrets only in the hosting environment; never ask the user to send passwords, tokens or client secrets in chat. A successful mock does not prove live connectivity. No trade should be placed as a connectivity test.
+
+Deriv documentation: https://developers.deriv.com/docs/intro/oauth/ and https://developers.deriv.com/docs/best-practices/.
