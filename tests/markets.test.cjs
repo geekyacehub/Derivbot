@@ -175,14 +175,15 @@ for(const kind of ['new','legacy']){
 // Every barrier partitions actual observed digits into over, equal and under.
 {
  const h=harness();h.run(`Date.now=()=>100000; S.connected=true; S.feed='deriv'; S.activeMarkets=['R_75']; S.selected='R_75'; S.precisionKnown.R_75=2; S.tickTimes.R_75=Date.now(); drawBars=()=>{}; setupCanvas=()=>({ctx:{clearRect(){},beginPath(){},arc(){},fill(){},fillText(){}},w:400,h:200}); S.ticks.R_75=[100.00,100.01,100.01,100.05,100.09]; renderDigits()`);
- const table=h.el('overUnderTable').innerHTML;
+ const rawTable=h.el('overUnderTable').innerHTML;assert.match(rawTable,/aria-label="Prepare over 1 read-only quote"[^>]*disabled/);
+ const table=rawTable.replace(/<button[^>]*>/g,'').replace(/<\/button>/g,'');
  assert.match(table,/<th scope="col">Equal<\/th>/);
  assert.match(table,/<th scope="row">1<\/th><td>2 <span>\(40\.0%\)<\/span><\/td><td>2 <span>\(40\.0%\)<\/span><\/td><td>1 <span>\(20\.0%\)<\/span>/);
  assert.match(table,/<th scope="row">0<\/th><td>4 <span>\(80\.0%\)<\/span><\/td><td>1 <span>\(20\.0%\)<\/span><\/td><td>0 <span>\(0\.0%\)<\/span>/);
  assert.match(table,/<th scope="row">9<\/th><td>0 <span>\(0\.0%\)<\/span><\/td><td>1 <span>\(20\.0%\)<\/span><\/td><td>4 <span>\(80\.0%\)<\/span>/);
  assert.equal((table.match(/scope="row"/g)||[]).length,10);assert.equal(h.sockets.length,0);
  h.run(`S.ticks.R_75=[]; renderDigits()`);assert.match(h.el('overUnderTable').textContent,/Waiting/);
- assert.match(fs.readFileSync('index.html','utf8'),/Equal to the barrier is neither over nor under/);
+ assert.match(fs.readFileSync('index.html','utf8'),/Equal is neither/);
 }
 // Current Deriv API schema returns underlying_symbol rather than symbol.
 {
@@ -1418,4 +1419,33 @@ function liveConfirmHarness(){
  const {h,ws}=staleBalanceHarness();const dialog=h.el('tradeConfirmDialog');dialog.showModal=()=>{dialog.open=true};dialog.close=()=>{dialog.open=false};
  h.run("S.balanceReceivedAt=Date.now(); receiveDerivTick({symbol:'R_75',quote:100.01,pip_size:2,epoch:1},S.ws); globalThis.available=true; computeSignals=()=>available?[{sym:'R_75',signal:'RISE',win:90,sample:50,unit:'non-flat moves',flat:1}]:[]; selectSymbol=sym=>{S.selected=sym}; showView=()=>{}; prepareObservedQuote('R_75','RISE'); buyContract()");
  const q=ws.sent.filter(x=>x.proposal).at(-1);ws.message({req_id:q.req_id,proposal:{id:'stale-condition',ask_price:1,payout:1.95}});h.run('available=false; refreshLiveTradeConfirmation()');assert.match(h.el('tradeConfirmCondition').textContent,/unavailable or stale/);assert.equal(ws.sent.some(x=>x.buy),false);
+}
+// Barrier buttons only become actionable with a recent account-bound sample.
+{
+ const {h}=staleBalanceHarness();h.run(`Date.now=()=>100000; S.tickTimes.R_75=Date.now(); S.precisionKnown.R_75=2; S.ticks.R_75=Array(50).fill(100.05); drawBars=()=>{}; setupCanvas=()=>({ctx:{clearRect(){},beginPath(){},arc(){},fill(){},fillText(){}},w:400,h:200}); renderDigits()`);
+ assert.match(h.el('overUnderTable').innerHTML,/aria-label="Prepare over 5 read-only quote"[^>]* >50|aria-label="Prepare over 5 read-only quote"[^>]* >0/);
+ h.run('Date.now=()=>110001; renderDigits()');assert.match(h.el('overUnderTable').innerHTML,/aria-label="Prepare over 5 read-only quote"[^>]*disabled/);
+}
+// Direct barrier actions revalidate the exact market and request only a preview.
+for(const [direction,barrier,contract] of [['OVER',5,'DIGITOVER'],['UNDER',4,'DIGITUNDER']]){
+ const {h,ws}=staleBalanceHarness();
+ h.run("Date.now=()=>100000; S.tickTimes.R_75=Date.now(); S.precisionKnown.R_75=2; S.ticks.R_75=Array.from({length:50},(_,i)=>100+(i%10)/100); selectSymbol=sym=>{S.selected=sym}; showView=()=>{};");
+ h.ctx.direction=direction;h.ctx.barrier=barrier;h.run("prepareObservedBarrier('R_75',direction,barrier)");
+ const q=ws.sent.filter(x=>x.proposal).at(-1);assert.ok(q);assert.equal(q.contract_type,contract);assert.equal(q.barrier,String(barrier));assert.equal(q.duration,1);assert.equal(ws.sent.some(x=>x.buy),false);
+ assert.match(h.el('observedTradeNotice').textContent,/not a win probability/);
+}
+for(const blocker of ['stale','tooFew','wrongSymbol','badBarrier','badDirection','manual','armed']){
+ const {h,ws}=staleBalanceHarness();h.run("Date.now=()=>100000; S.tickTimes.R_75=Date.now(); S.precisionKnown.R_75=2; S.ticks.R_75=Array(50).fill(100.05); selectSymbol=sym=>{S.selected=sym}; showView=()=>{};");
+ if(blocker==='stale')h.run('Date.now=()=>110001');if(blocker==='tooFew')h.run('S.ticks.R_75.pop()');if(blocker==='wrongSymbol')h.run("S.selected='R_50'");if(blocker==='manual')h.run("S.manualOrder={phase:'buy'}");if(blocker==='armed')h.run('readDemoAutoStart=()=>({})');
+ h.ctx.barrier=blocker==='badBarrier'?10:5;h.ctx.direction=blocker==='badDirection'?'MATCH':'OVER';h.run("prepareObservedBarrier('R_75',direction,barrier)");
+ assert.equal(ws.sent.some(x=>x.proposal||x.buy),false,blocker);
+}
+// Confirmation updates the chosen condition, not the unrelated scanner leader.
+{
+ const {h,ws}=staleBalanceHarness(),dialog=h.el('tradeConfirmDialog');dialog.showModal=()=>{dialog.open=true};dialog.close=()=>{dialog.open=false};
+ h.run("Date.now=()=>100000; S.balanceReceivedAt=Date.now(); S.tickTimes.R_75=Date.now(); S.precisionKnown.R_75=2; S.ticks.R_75=Array.from({length:50},(_,i)=>100+(i%10)/100); selectSymbol=sym=>{S.selected=sym}; showView=()=>{}; prepareObservedBarrier('R_75','OVER',5); buyContract()");
+ const q=ws.sent.filter(x=>x.proposal).at(-1);ws.message({req_id:q.req_id,proposal:{id:'direct-barrier',ask_price:1,payout:1.95}});
+ assert.match(h.el('tradeConfirmCondition').textContent,/Prepared OVER 5: 20\/50 \(40\.0%\).*Current observations: 20\/50/);
+ h.run("S.ticks.R_75.push(100.09); refreshLiveTradeConfirmation()");assert.match(h.el('tradeConfirmCondition').textContent,/Current observations: 21\/51 \(41\.2%\)/);assert.match(h.el('tradeConfirmTerms').textContent,/DIGITOVER on R_75/);assert.equal(ws.sent.some(x=>x.buy),false);
+ h.run('cancelLiveTradeConfirmation()');assert.equal(ws.sent.some(x=>x.buy),false);
 }

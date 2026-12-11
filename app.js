@@ -1098,10 +1098,12 @@ function renderDigits(){
   $('digitLegend').innerHTML = st.freq.map((f,i)=>`<span>${i}: ${Math.round(f/(st.n||1)*100)}%</span>`).join('');
   // Equals is neither over nor under; show it rather than implying the two
   // displayed percentages must sum to 100%.
+  const barrierReady=marketHasRecentTick(sym) && st.n>=50 && S.ws && S.ws.readyState===1 && !!S.accountId && !!S.currency;
   $('overUnderTable').innerHTML='<table class="digit-barrier-table"><caption>Counts and percentages of the observed tick sample</caption><thead><tr><th scope="col">Barrier</th><th scope="col">Over</th><th scope="col">Equal</th><th scope="col">Under</th></tr></thead><tbody>'+st.freq.map((equal,b)=>{
     const below=st.freq.slice(0,b).reduce((sum,n)=>sum+n,0),above=st.n-below-equal;
     const cell=count=>`${count} <span>(${(count/st.n*100).toFixed(1)}%)</span>`;
-    return `<tr><th scope="row">${b}</th><td>${cell(above)}</td><td>${cell(equal)}</td><td>${cell(below)}</td></tr>`;
+    const action=(direction,count)=>`<button type="button" class="digit-barrier-action" data-sym="${htmlEscape(sym)}" aria-label="Prepare ${direction.toLowerCase()} ${b} read-only quote" onclick="prepareObservedBarrier(this.dataset.sym,'${direction}',${b})" ${barrierReady?'':'disabled'}>${cell(count)}</button>`;
+    return `<tr><th scope="row">${b}</th><td>${action('OVER',above)}</td><td>${cell(equal)}</td><td>${action('UNDER',below)}</td></tr>`;
   }).join('')+'</tbody></table>';
   $('parityPanel').innerHTML = `
     <div class="big-stat"><span>Even</span><b class="up">${st.evenPct.toFixed(1)}%</b></div>
@@ -1171,16 +1173,33 @@ function renderSignals(){
   $('scanInfo').textContent=`${sigs.length} recent markets with enough ticks · ${new Date().toLocaleTimeString()}`;
 }
 function scanSignals(manual){ renderSignals(); if(manual) toast('Updated observed frequencies for markets with enough ticks.'); }
+// Recalculate the exact selected barrier from recent, verified browser ticks.
+function observedBarrierStats(sym,direction,barrier){
+  if(!['OVER','UNDER'].includes(direction) || !Number.isInteger(barrier) || barrier<0 || barrier>9 || !marketHasRecentTick(sym) || S.precisionKnown[sym]===undefined) return null;
+  const st=digitStats(sym); if(st.n<50)return null;
+  const count=direction==='OVER'?st.freq.slice(barrier+1).reduce((a,b)=>a+b,0):st.freq.slice(0,barrier).reduce((a,b)=>a+b,0);
+  return {count,sample:st.n,percent:100*count/st.n};
+}
+function prepareObservedBarrier(sym,direction,barrier){
+  if(S.selected!==sym || !observedBarrierStats(sym,direction,barrier))return toast('The market or observations changed or became stale. Review the table.');
+  prepareObservedQuote(sym,`${direction} ${barrier}`,'barrier');
+}
 let observedTradeIntent=null;
 // The click carries only a displayed condition, never consent to trade. Recompute
 // it before preparing terms so a stale card cannot silently select another trade.
-function prepareObservedQuote(sym,displayedSignal){
+function prepareObservedQuote(sym,displayedSignal,source='scanner'){
   const ws=S.ws;
   if(!S.connected || S.feed!=='deriv' || !ws || ws.readyState!==1 || !S.accountId || !S.currency) return toast('Connect an account before preparing a quote.');
   if(S.auto.running || S.monitor.running || S.manualOrder || S.uncertainOrder || readDemoAutoStart()) return toast('Stop automation and monitoring and resolve pending or uncertain orders first.');
-  const current=computeSignals().find(s=>s.sym===sym);
-  if(!current || current.signal!==displayedSignal){renderSignals(); return toast('The observed condition changed or became stale. Review the updated list.');}
   const match=/^(OVER|UNDER|DIFFERS) ([0-9])$/.exec(displayedSignal);
+  let barrierObservation=null;
+  if(source==='barrier'){
+    if(S.selected!==sym || !match || !['OVER','UNDER'].includes(match[1]) || !(barrierObservation=observedBarrierStats(sym,match[1],Number(match[2])))) return toast('The market or observations changed or became stale. Review the table.');
+  }else{
+    if(source!=='scanner')return toast('This condition cannot be prepared as a manual quote.');
+    const current=computeSignals().find(s=>s.sym===sym);
+    if(!current || current.signal!==displayedSignal){renderSignals(); return toast('The observed condition changed or became stale. Review the updated list.');}
+  }
   const types={OVER:'DIGITOVER',UNDER:'DIGITUNDER',DIFFERS:'DIGITDIFF',EVEN:'DIGITEVEN',ODD:'DIGITODD',RISE:'CALL',FALL:'PUT'};
   const type=types[match?match[1]:displayedSignal];
   if(!type) return toast('This condition cannot be prepared as a manual quote.');
@@ -1190,8 +1209,8 @@ function prepareObservedQuote(sym,displayedSignal){
   $('barrier').value=match?match[2]:'5';
   $('duration').value='1';
   showView('trade');
-  observedTradeIntent={symbol:sym,signal:displayedSignal,type,barrier:Number($('barrier').value),duration:1,ws,accountId:S.accountId,currency:S.currency,generation:S.feedGeneration};
-  if($('observedTradeNotice')) $('observedTradeNotice').textContent=`Prepared ${displayedSignal} on ${sym} for 1 tick using your existing stake. Past frequency is not a win probability; rise/fall excludes unchanged prices. Review terms and the quote. A purchase requires a separate fresh quote and confirmation.`;
+  observedTradeIntent={symbol:sym,signal:displayedSignal,type,barrier:Number($('barrier').value),duration:1,ws,accountId:S.accountId,currency:S.currency,generation:S.feedGeneration,barrierObservation};
+  if($('observedTradeNotice')) $('observedTradeNotice').textContent=`Prepared ${displayedSignal} on ${sym} for 1 tick using your existing stake.${barrierObservation?` Observed: ${barrierObservation.count}/${barrierObservation.sample} (${barrierObservation.percent.toFixed(1)}%).`:''} Past frequency is not a win probability; rise/fall excludes unchanged prices. Review terms and the quote. A purchase requires a separate fresh quote and confirmation.`;
   requestManualQuotePreview();
 }
 
@@ -1327,8 +1346,9 @@ function buyContract(){
     if(!Number.isFinite(cap) || cap<=0 || cap>100 || p.stake>S.balance*cap/100) return toast('Stake exceeds your configured maximum stake percentage.');
     const req=++S.orderSeq;
     const intent=observedTradeIntent;
-    const observedSignal=intent && intent.ws===S.ws && intent.accountId===S.accountId && intent.currency===S.currency && intent.generation===S.feedGeneration && intent.symbol===S.selected && intent.type===p.type && intent.barrier===p.barrier && intent.duration===p.dur?intent.signal:null;
-    S.manualOrder={phase:'proposal', req, symbol:S.selected, accountId:S.accountId, currency:S.currency, ...p, observedSignal};
+    const validIntent=intent && intent.ws===S.ws && intent.accountId===S.accountId && intent.currency===S.currency && intent.generation===S.feedGeneration && intent.symbol===S.selected && intent.type===p.type && intent.barrier===p.barrier && intent.duration===p.dur;
+    const observedSignal=validIntent?intent.signal:null, barrierObservation=validIntent?intent.barrierObservation:null;
+    S.manualOrder={phase:'proposal', req, symbol:S.selected, accountId:S.accountId, currency:S.currency, ...p, observedSignal, barrierObservation};
     try { S.ws.send(JSON.stringify({proposal:1, amount:p.stake, basis:'stake', contract_type:p.type, currency:S.currency, duration:p.dur, duration_unit:'t', underlying_symbol:S.selected, ...(['DIGITOVER','DIGITUNDER','DIGITMATCH','DIGITDIFF'].includes(p.type)?{barrier:String(p.barrier)}:{}), req_id:req})); }
     catch(e){ failManualOrder('Could not request a proposal.'); return; }
     setTimeout(()=>{ if(S.manualOrder && S.manualOrder.phase==='proposal' && S.manualOrder.req===req) failManualOrder('Quote request timed out; no purchase sent.'); },15000);
@@ -1616,8 +1636,14 @@ function refreshLiveTradeConfirmation(){
   if(condition){
     condition.hidden=!c.order.observedSignal;
     if(c.order.observedSignal){
-      const now=computeSignals(c.order.symbol).find(s=>s.sym===c.order.symbol);
-      condition.textContent=now?`Prepared condition: ${c.order.observedSignal}. Current observed condition: ${now.signal} · ${now.win.toFixed(1)}% · ${signalSample(now)}. ${now.signal===c.order.observedSignal?'Condition unchanged.':'Condition changed; contract terms above have not changed.'} Past frequency is not a win probability.`:`Prepared condition: ${c.order.observedSignal}. Current observation unavailable or stale; contract terms above have not changed.`;
+      if(c.order.barrierObservation){
+        const direction=c.order.type==='DIGITOVER'?'OVER':'UNDER', initial=c.order.barrierObservation;
+        const now=observedBarrierStats(c.order.symbol,direction,c.order.barrier);
+        condition.textContent=now?`Prepared ${c.order.observedSignal}: ${initial.count}/${initial.sample} (${initial.percent.toFixed(1)}%). Current observations: ${now.count}/${now.sample} (${now.percent.toFixed(1)}%). Contract terms above have not changed. Past frequency is not a win probability.`:`Prepared condition: ${c.order.observedSignal}. Current observation unavailable or stale; contract terms above have not changed.`;
+      }else{
+        const now=computeSignals(c.order.symbol).find(s=>s.sym===c.order.symbol);
+        condition.textContent=now?`Prepared condition: ${c.order.observedSignal}. Current observed condition: ${now.signal} · ${now.win.toFixed(1)}% · ${signalSample(now)}. ${now.signal===c.order.observedSignal?'Condition unchanged.':'Condition changed; contract terms above have not changed.'} Past frequency is not a win probability.`:`Prepared condition: ${c.order.observedSignal}. Current observation unavailable or stale; contract terms above have not changed.`;
+      }
     }else condition.textContent='';
   }
 }
