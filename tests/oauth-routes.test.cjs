@@ -21,6 +21,7 @@ const {createOAuthRoutes}=require('../server/oauth-routes.cjs');
   }
   assert.equal((await request('/auth/start',{method:'POST',headers:{origin:'https://example.test'},body:'x'})).status,403);
   assert.equal((await request('/auth/start?x=1',{method:'POST',headers:{origin:'https://example.test'}})).status,403);
+  const jsonStart=await request('/auth/start',{method:'POST',headers:{origin:'https://example.test',accept:'application/json'}});assert.equal(jsonStart.status,200);assert.ok(cookieValue(jsonStart,'__Host-deriv_oauth'));assert.equal(new URL((await jsonStart.json()).authorizationUrl).origin,'https://auth.deriv.com');
   const a=await start();assert.equal(a.status,303);assert.equal(a.headers.get('cache-control'),'no-store');assert.equal(a.headers.get('referrer-policy'),'no-referrer');
   const aCookie=cookieValue(a,'__Host-deriv_oauth');assert.ok(aCookie);const rawCookie=a.headers.getSetCookie()[0];assert.match(rawCookie,/Secure/);assert.match(rawCookie,/HttpOnly/);assert.match(rawCookie,/SameSite=Lax/);assert.match(rawCookie,/Path=\//);assert.doesNotMatch(rawCookie,/Domain=/);
   const location=new URL(a.headers.get('location'));assert.equal(location.hostname,'auth.deriv.com');const state=location.searchParams.get('state');

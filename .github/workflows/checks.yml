@@ -24,3 +24,24 @@ jobs:
           for f in tests/*.test.cjs; do node "$f"; done
       - run: bash scripts/build-site.sh
       - run: test "$(find dist -type f | wc -l)" -eq 3 && test -f dist/index.html && test -f dist/app.js && test -f dist/style.css
+  browser-preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npx playwright install --with-deps chromium
+      - name: Run browser test
+        shell: bash
+        run: |
+          set +e
+          npx playwright test --config playwright.config.cjs 2>&1 | tee browser-ci.log
+          status=${PIPESTATUS[0]}
+          if [ "$status" -ne 0 ]; then
+            summary=$(tail -35 browser-ci.log | tr '\n' ' ' | sed 's/%/%25/g')
+            printf '::error::%s\n' "$summary"
+          fi
+          exit "$status"

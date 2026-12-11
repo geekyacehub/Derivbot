@@ -34,7 +34,7 @@ function createReadOnlyServer({origin,manager,accounts,connectUpstream,assetsRoo
         const name=isScript?'oauth-preview.js':isStyle?'oauth-preview.css':'oauth-preview.html';
         const content=await fs.readFile(path.join(__dirname,name));
         const socketOrigin=(base.protocol==='https:'?'wss:':'ws:')+'//'+base.host;
-        res.writeHead(200,{...headers,'Content-Type':isScript?'text/javascript; charset=utf-8':isStyle?'text/css; charset=utf-8':'text/html; charset=utf-8','Content-Security-Policy':`default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self' ${socketOrigin}; form-action 'self' https://auth.deriv.com; base-uri 'none'; frame-ancestors 'none'`});res.end(content);return;
+        res.writeHead(200,{...headers,'Referrer-Policy':'same-origin','Content-Type':isScript?'text/javascript; charset=utf-8':isStyle?'text/css; charset=utf-8':'text/html; charset=utf-8','Content-Security-Policy':`default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self' ${socketOrigin}; form-action 'self' https://auth.deriv.com; base-uri 'none'; frame-ancestors 'none'`});res.end(content);return;
       }
       if(req.method!=='GET' || !Object.hasOwn(files,req.url)){send(res,404,{error:'Not found.'});return;}
       const name=files[req.url], content=await fs.readFile(path.join(assetsRoot,name));
