@@ -352,7 +352,7 @@ function searchHarness(){
  const {h,ws}=searchHarness(); const q=ws.sent.filter(x=>x.proposal).at(-1);
  ws.message({req_id:q.req_id,error:{message:'<script>service refused quote</script>'}});
  assert.equal(ws.sent.filter(x=>x.buy).length,0);
- assert.match(h.el('autoLog').innerHTML,/Deriv order error: &lt;script&gt;service refused quote&lt;\/script&gt;/,'error should be visible and escaped');
+ assert.match(h.el('autoLog').innerHTML,/Deriv order error: unclassified broker error/);assert.doesNotMatch(h.el('autoLog').innerHTML,/service refused quote|script/,'raw broker error text must not be shown');
 }
 for(const change of ['stopAutoTrader()', 'S.balance=0.5', 'Date.now=()=>110001', "S.accountId='VRTC2'"]){
  const {h,ws}=searchHarness();const q=ws.sent.filter(x=>x.proposal).at(-1);
@@ -1278,4 +1278,21 @@ for(const reverse of [false,true]){
  const h=harness();h.el('autoSymbol').value='R_50';h.el('builderSymbol').value='R_75';
  h.run("S.feed='deriv'; S.activeMarkets=['R_75','R_50']; S.selected='R_50'; renderMarketSelectors()");
  assert.equal(h.el('symbolSelect').value,'R_50');assert.equal(h.el('autoSymbol').value,'R_50');assert.equal(h.el('builderSymbol').value,'R_75');
+}
+// Broker-controlled diagnostics must not expose credentials echoed in messages or close reasons.
+for(const kind of ['new','legacy']){
+ const h=harness();if(kind==='new')h.run("openNewDerivWS('wss://api.derivws.com/ws?otp=mock',{account_id:'VRTC1',account_type:'demo',currency:'USD',balance:1000})");else h.run("tryConnect('secret-token')");
+ const ws=h.sockets[0];ws.open();if(kind==='legacy')ws.message({req_id:3,authorize:{loginid:'VRTC1',is_virtual:1,currency:'USD',balance:1000}});
+ ws.message({req_id:999999,error:{code:'secret-token',message:'secret-token https://example.invalid/?otp=secret-token'}});
+ assert.match(h.el('toast').textContent,/unclassified broker error/);assert.doesNotMatch(h.el('toast').textContent,/secret-token|example/);
+ ws.message({req_id:999998,error:{code:'PermissionDenied',message:'secret-token'}});assert.match(h.el('toast').textContent,/PermissionDenied/);
+ ws.onclose({code:1000,reason:'secret-token'});
+ assert.doesNotMatch(h.el('connectLog').children.map(x=>x.textContent).join('\n'),/secret-token|example/);
+}
+for(const mode of ['manual','bot','monitor']){
+ const {h,ws}=mode==='bot'?searchHarness():mode==='monitor'?monitorHarness():staleBalanceHarness();
+ if(mode==='manual')h.run('buyContract()');const q=ws.sent.filter(x=>x.proposal).at(-1);
+ ws.message({req_id:q.req_id,error:{code:'PermissionDenied',message:'secret-token'}});
+ const visible=[h.el('toast').textContent,h.el('autoLog').innerHTML,h.el('monitorStatus').textContent,...h.el('connectLog').children.map(x=>x.textContent)].join('\n');
+ assert.doesNotMatch(visible,/secret-token/);assert.match(visible,/PermissionDenied/);assert.equal(ws.sent.some(x=>x.buy),false);
 }
