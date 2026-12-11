@@ -54,3 +54,18 @@ test('barrier shortcuts are disabled for stale and insufficient observations',as
  await page.evaluate(()=>{S.tickTimes.R_75=Date.now();S.ticks.R_75.length=49;renderDigits();});await expect(button).toBeDisabled();
  expect((await page.evaluate(()=>window.testMessages)).some(x=>x.proposal||x.buy)).toBe(false);
 });
+
+test('tick refresh preserves focus and an in-progress barrier click',async({page})=>{
+ const button=page.getByRole('button',{name:'Prepare over 5 read-only quote'});
+ await button.focus();await expect(button).toBeFocused();
+ await page.evaluate(()=>{window.savedBarrierButton=document.activeElement;S.ticks.R_75.push(100.08);S.tickTimes.R_75=Date.now();renderDigits();});
+ expect(await page.evaluate(()=>window.savedBarrierButton===document.activeElement)).toBe(true);
+ await expect(button).toContainText('21');await expect(button).toContainText('41.2%');
+ const count=button.locator('[data-count]');await count.scrollIntoViewIfNeeded();const box=await count.boundingBox();expect(box).not.toBeNull();
+ await page.mouse.move(box.x+box.width/2,box.y+box.height/2);await page.mouse.down();
+ await page.evaluate(()=>{S.ticks.R_75.push(100.09);S.tickTimes.R_75=Date.now();renderDigits();});
+ expect(await page.evaluate(()=>window.savedBarrierButton===document.activeElement)).toBe(true);
+ await page.mouse.up();
+ await expect(page.locator('#view-trade')).toHaveClass(/active/);await expect(page.locator('#observedTradeNotice')).toContainText('22/52 (42.3%)');
+ const sent=await page.evaluate(()=>window.testMessages);expect(sent.filter(x=>x.proposal)).toHaveLength(1);expect(sent.some(x=>x.buy)).toBe(false);
+});
