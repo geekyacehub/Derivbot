@@ -274,3 +274,5 @@ The discovered market list excludes entries explicitly marked closed or suspende
 When discovery or a subscription error removes a selected market, trading and builder selectors no longer substitute the first listed market. Choose a new available market explicitly before preparing or starting a bot; manual quote requests remain blocked until the global selection is available. Existing saved flows are not changed. A market listing still does not guarantee a contract quote.
 
 Connection, order and monitor diagnostics do not display raw broker error messages or WebSocket close reasons, which could contain sensitive values. A small set of recognized error codes may be shown; other codes are reported as unclassified. Check Deriv for details and never share tokens or authorization URLs when reporting a problem.
+
+Deriv App IDs must be nonzero decimal digits (up to 20 characters). Invalid saved IDs are ignored with a warning and the default is shown for review. Invalid typed IDs are rejected before a connection attempt or disconnection of the current account. OAuth redirects still require correct Deriv app registration and have not been live-verified here.

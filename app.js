@@ -411,6 +411,12 @@ function isVerifiedDemoAccount(account){
 function isTrustedDerivSocketURL(value){
   try{ const url=new URL(value); return url.protocol==='wss:' && !url.username && !url.password && !url.port && (url.hostname==='derivws.com' || url.hostname.endsWith('.derivws.com')); }catch(e){ return false; }
 }
+// App IDs are decimal identifiers, not arbitrary query or header text.
+function validDerivAppId(value){ return typeof value==='string' && /^[0-9]{1,20}$/.test(value) && /[1-9]/.test(value); }
+function derivOAuthURL(appId,redirect){
+  if(!validDerivAppId(appId)) return null;
+  return `https://app.deriv.com/oauth2/authorize?app_id=${encodeURIComponent(appId)}&redirect_uri=${encodeURIComponent(redirect)}&scope=trade,accounts_read`;
+}
 function derivURL(ep){ return `${ep||DERIV_ENDPOINTS[0]}?app_id=${encodeURIComponent(S.appId||'1089')}`; }
 // Optional reconnect survives reload in this tab, not an explicit disconnect.
 // Session storage is readable by scripts/extensions with access to this origin.
@@ -486,10 +492,11 @@ async function connectDeriv(isReconnect=false){
   if(!isReconnect) cancelReconnect();
   if(_connecting) return toast('Connection attempt already in progress.');
   if(S.openContracts.length) return toast('Wait for simulated contracts to settle before connecting.');
+  const appId = isReconnect?S.appId:($('appIdInput').value.trim()||'1089');
+  if(!validDerivAppId(appId)) return toast('Enter a valid numeric Deriv App ID before connecting.');
   if(S.ws) disconnectDeriv({preserveToken:true});
   if(S.auto.running) stopAutoTrader();
   const generation=++_connectionGeneration;
-  const appId = isReconnect?S.appId:($('appIdInput').value.trim()||'1089');
   const token = isReconnect?S.token:($('tokenInput').value.trim()||S.token);
   if(!token){ setConnecting(false); return toast('Enter an API token to connect.'); }
   setConnecting(true);
@@ -3293,11 +3300,11 @@ function init(){
   expirePendingPredictions('Page reloaded');
   if(REAL_DATA_ONLY){ SYMBOLS.forEach(s=>{S.ticks[s.sym]=[]; S.candles[s.sym]=[];}); updateFeedUI(); } else initMock();
   // restore
-  const savedApp=readLocalValue('dbx_appid'); if(savedApp){ $('appIdInput').value=savedApp; S.appId=savedApp; }
+  const savedApp=readLocalValue('dbx_appid'); if(savedApp && validDerivAppId(savedApp)){ $('appIdInput').value=savedApp; S.appId=savedApp; } else if(savedApp){ $('appIdInput').value='1089'; toast('Invalid saved App ID ignored; review the default before connecting.'); }
   const savedDemo=readLocalValue('dbx_isdemo'); if(savedDemo!==null) S.isDemo=(savedDemo==='1');
   restoreTabConnection(); renderDemoAutoStart();
   if($('btnDemoAcc')) $('btnDemoAcc').className='btn '+(S.isDemo?'btn-outline':'btn-ghost')+' btn-sm'; if($('btnRealAcc')) $('btnRealAcc').className='btn '+(!S.isDemo?'btn-red':'btn-ghost')+' btn-sm';
-  const oauthURL=`https://app.deriv.com/oauth2/authorize?app_id=${S.appId}&redirect_uri=${encodeURIComponent(location.origin+location.pathname)}&scope=trade,accounts_read`;
+  const oauthURL=derivOAuthURL(S.appId,location.origin+location.pathname);
   if($('oauthLink')) $('oauthLink').href=oauthURL;
   if($('gateOAuthBtn')) $('gateOAuthBtn').href=oauthURL;
   if($('sideLoginBtn')) $('sideLoginBtn').href=oauthURL;
