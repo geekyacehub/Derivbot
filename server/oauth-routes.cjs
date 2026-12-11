@@ -48,7 +48,7 @@ function createOAuthRoutes({ manager, origin, now = Date.now, resultPath = '/aut
         if (req.method !== 'POST' || url.search || !sameOriginPost(req)) {write(res,403,{error:'Request rejected.'}); return true;}
         manager.cancel(parseCookie(req.headers.cookie,PENDING_COOKIE));
         const pending = manager.begin();
-        res.writeHead(303, {Location:pending.authorizationUrl, 'Set-Cookie':cookie(PENDING_COOKIE,pending.handle,300), 'Cache-Control':'no-store', 'Referrer-Policy':'no-referrer', 'Content-Security-Policy':"default-src 'none'; frame-ancestors 'none'", 'X-Content-Type-Options':'nosniff'});
+        res.writeHead(303, {Location:pending.authorizationUrl, 'Set-Cookie':cookie(PENDING_COOKIE,pending.handle,300), 'Cache-Control':'no-store', 'Referrer-Policy':'no-referrer', 'Content-Security-Policy':"default-src 'none'; form-action 'self' https://auth.deriv.com; frame-ancestors 'none'", 'X-Content-Type-Options':'nosniff'});
         res.end(); return true;
       }
       if (url.pathname === '/auth/callback') {
