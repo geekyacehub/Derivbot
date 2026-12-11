@@ -1336,3 +1336,17 @@ for(const epoch of ['null',"'123'",'true','-1','1.5','NaN','Infinity','900719925
  h.run("receiveDerivTick({symbol:'R_75',quote:100.01,pip_size:2,epoch:10},S.ws); receiveDerivTick({symbol:'R_75',quote:100.02,pip_size:2,epoch:10},S.ws); receiveDerivTick({symbol:'R_75',quote:100.03,pip_size:2},S.ws)");
  assert.equal(h.run('S.ticks.R_75.length'),3);assert.equal(h.run('S.tickEpochs.R_75'),10);assert.equal(ws.sent.some(x=>x.buy),false);
 }
+// A displayed observed condition can prepare, but never purchase, a one-tick contract.
+for(const [label,type,barrier] of [['RISE','CALL','5'],['FALL','PUT','5'],['EVEN','DIGITEVEN','5'],['ODD','DIGITODD','5'],['OVER 0','DIGITOVER','0'],['UNDER 9','DIGITUNDER','9'],['DIFFERS 8','DIGITDIFF','8']]){
+ const h=harness();h.run("Date.now=()=>100000; openNewDerivWS('wss://api.derivws.com/ws?otp=mock',{account_id:'VRTC1',account_type:'demo',currency:'USD',balance:1000})");const ws=h.sockets[0];ws.open();const discovery=ws.sent.find(x=>x.active_symbols);ws.message({req_id:discovery.req_id,active_symbols:[{underlying_symbol:'R_75'}]});
+ h.ctx.testSignal=label;h.run("S.tickTimes.R_75=Date.now(); computeSignals=()=>[{sym:'R_75',signal:testSignal}]; selectSymbol=sym=>{S.selected=sym}; showView=v=>{globalThis.view=v}; prepareObservedQuote('R_75',testSignal)");
+ const q=ws.sent.filter(x=>x.proposal).at(-1);assert.ok(q,label);assert.equal(q.contract_type,type);assert.equal(q.underlying_symbol,'R_75');assert.equal(q.duration,1);assert.equal(q.amount,1);assert.equal(q.barrier,['DIGITOVER','DIGITUNDER','DIGITDIFF'].includes(type)?barrier:undefined);assert.equal(h.run('view'),'trade');assert.match(h.el('observedTradeNotice').textContent,/not a win probability/);assert.equal(ws.sent.some(x=>x.buy),false);
+}
+for(const block of ['changed','stale','manual','monitor','armed','invalidStake']){
+ const h=harness();h.run("Date.now=()=>100000; openNewDerivWS('wss://api.derivws.com/ws?otp=mock',{account_id:'VRTC1',account_type:'demo',currency:'USD',balance:1000})");const ws=h.sockets[0];ws.open();const discovery=ws.sent.find(x=>x.active_symbols);ws.message({req_id:discovery.req_id,active_symbols:[{underlying_symbol:'R_75'}]});
+ h.run("S.tickTimes.R_75=Date.now(); computeSignals=()=>[{sym:'R_75',signal:'RISE'}]; selectSymbol=sym=>{S.selected=sym}; showView=()=>{}; renderSignals=()=>{};");
+ if(block==='changed')h.run("computeSignals=()=>[{sym:'R_75',signal:'FALL'}]");if(block==='stale')h.run('computeSignals=()=>[]');if(block==='manual')h.run("S.manualOrder={phase:'buy'}");if(block==='monitor')h.run('S.monitor.running=true');if(block==='armed')h.run('readDemoAutoStart=()=>({})');if(block==='invalidStake')h.el('stake').value='';
+ h.run("prepareObservedQuote('R_75','RISE')");assert.equal(ws.sent.some(x=>x.proposal||x.buy),false,block);
+ if(block==='changed'||block==='stale')assert.match(h.el('toast').textContent,/changed or became stale/);
+ if(block==='invalidStake')assert.match(h.el('manualPreviewStatus').textContent,/positive stake/);
+}

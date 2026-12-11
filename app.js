@@ -1136,17 +1136,41 @@ function renderSignals(){
     <div class="signal-card"><div class="head"><div><b>${s.name}</b><div class="muted small mono">${s.sym}</div></div><div class="conf" style="color:${s.win>55?'var(--green)':'var(--amber)'}">${s.win.toFixed(1)}%</div></div>
     <div style="font-size:20px;font-weight:800">⚡ ${s.signal}</div><div class="edge-bar"><i style="width:${s.win}%"></i></div>
     <div class="muted small">Observed frequency · ${signalSample(s)}</div>
-    <button class="btn btn-red btn-sm btn-block" style="margin-top:10px" onclick="selectSymbol('${s.sym}');showView('digits')">View analysis →</button></div>`).join('')||'<p class="muted">No recent markets with enough verified observations.</p>';
+    <button class="btn btn-red btn-sm btn-block" style="margin-top:10px" onclick="prepareObservedQuote('${s.sym}','${s.signal}')">Prepare 1-tick quote →</button>
+    <button class="btn btn-ghost btn-sm btn-block" onclick="selectSymbol('${s.sym}');showView('digits')">View analysis</button></div>`).join('')||'<p class="muted">No recent markets with enough verified observations.</p>';
   $('signalTable').innerHTML=`<tr><th>Symbol</th><th>Signal</th><th>Observed frequency</th><th>Sample</th><th></th></tr>`+
-    shown.map(s=>`<tr><td>${s.name}</td><td><b>${s.signal}</b></td><td><span class="pill-win">${s.win.toFixed(1)}%</span></td><td>${signalSample(s)}</td><td><button class="btn btn-ghost btn-sm" onclick="selectSymbol('${s.sym}');showView('digits')">Analyse</button></td></tr>`).join('');
+    shown.map(s=>`<tr><td>${s.name}</td><td><b>${s.signal}</b></td><td><span class="pill-win">${s.win.toFixed(1)}%</span></td><td>${signalSample(s)}</td><td><button class="btn btn-ghost btn-sm" onclick="prepareObservedQuote('${s.sym}','${s.signal}')">Prepare quote</button> <button class="btn btn-ghost btn-sm" onclick="selectSymbol('${s.sym}');showView('digits')">Analyse</button></td></tr>`).join('');
   $('dashSignals').innerHTML=sigs.slice(0,5).map(s=>`<div class="ou-row"><span>${s.name} — <b>${s.signal}</b></span><span class="pill-win">${s.win.toFixed(1)}% · ${signalSample(s)}</span></div>`).join('')||'<p class="muted small">Waiting for enough live ticks.</p>';
   $('scanInfo').textContent=`${sigs.length} recent markets with enough ticks · ${new Date().toLocaleTimeString()}`;
 }
 function scanSignals(manual){ renderSignals(); if(manual) toast('Updated observed frequencies for markets with enough ticks.'); }
+// The click carries only a displayed condition, never consent to trade. Recompute
+// it before preparing terms so a stale card cannot silently select another trade.
+function prepareObservedQuote(sym,displayedSignal){
+  const ws=S.ws;
+  if(!S.connected || S.feed!=='deriv' || !ws || ws.readyState!==1 || !S.accountId || !S.currency) return toast('Connect an account before preparing a quote.');
+  if(S.auto.running || S.monitor.running || S.manualOrder || S.uncertainOrder || readDemoAutoStart()) return toast('Stop automation and monitoring and resolve pending or uncertain orders first.');
+  const current=computeSignals().find(s=>s.sym===sym);
+  if(!current || current.signal!==displayedSignal){renderSignals(); return toast('The observed condition changed or became stale. Review the updated list.');}
+  const match=/^(OVER|UNDER|DIFFERS) ([0-9])$/.exec(displayedSignal);
+  const types={OVER:'DIGITOVER',UNDER:'DIGITUNDER',DIFFERS:'DIGITDIFF',EVEN:'DIGITEVEN',ODD:'DIGITODD',RISE:'CALL',FALL:'PUT'};
+  const type=types[match?match[1]:displayedSignal];
+  if(!type) return toast('This condition cannot be prepared as a manual quote.');
+  selectSymbol(sym);
+  if(S.selected!==sym || S.ws!==ws || !marketHasRecentTick(sym)) return toast('Market changed or became stale. Review the updated list.');
+  $('contractType').value=type;
+  $('barrier').value=match?match[2]:'5';
+  $('duration').value='1';
+  showView('trade');
+  if($('observedTradeNotice')) $('observedTradeNotice').textContent=`Prepared ${displayedSignal} on ${sym} for 1 tick using your existing stake. Past frequency is not a win probability; rise/fall excludes unchanged prices. Review terms and the quote. A purchase requires a separate fresh quote and confirmation.`;
+  requestManualQuotePreview();
+}
+
 
 /* ================= TRADING ================= */
 const MANUAL_TICK_TYPES=new Set(['DIGITOVER','DIGITUNDER','DIGITEVEN','DIGITODD','DIGITMATCH','DIGITDIFF','CALL','PUT']);
 function updateProposal(){
+  if($('observedTradeNotice')) $('observedTradeNotice').textContent='Review market, contract, stake and duration before requesting a quote.';
   refreshManualQuotePreview();
   const type=$('contractType').value, barrier=+$('barrier').value, stake=+$('stake').value, dur=+$('duration').value;
   if(!MANUAL_TICK_TYPES.has(type)){ $('proposalBox').textContent='This contract type is not supported by the tick-contract form. Multipliers require a different contract configuration.'; return {type,barrier,stake,dur}; }
