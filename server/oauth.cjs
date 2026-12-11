@@ -8,9 +8,27 @@ const TOKEN_ENDPOINT = 'https://auth.deriv.com/oauth2/token';
 const PENDING_MS = 5 * 60 * 1000;
 const MAX_SESSION_MS = 8 * 60 * 60 * 1000;
 const MAX_RECORDS = 1000;
+const MAX_TOKEN_RESPONSE_BYTES = 16 * 1024;
 const random = () => crypto.randomBytes(32).toString('base64url');
 const challenge = value => crypto.createHash('sha256').update(value, 'ascii').digest('base64url');
 const same = (a, b) => typeof a === 'string' && typeof b === 'string' && Buffer.byteLength(a) === Buffer.byteLength(b) && crypto.timingSafeEqual(Buffer.from(a), Buffer.from(b));
+
+// Enforce the limit while reading rather than buffering an unbounded body first.
+async function readTokenJson(response) {
+  if (!response.body || typeof response.body.getReader !== 'function') throw new Error('Invalid response');
+  const reader = response.body.getReader(), chunks = []; let bytes = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!(value instanceof Uint8Array)) throw new Error('Invalid response chunk');
+      bytes += value.byteLength;
+      if (bytes > MAX_TOKEN_RESPONSE_BYTES) { void reader.cancel().catch(() => {}); throw new Error('Response too large'); }
+      chunks.push(value);
+    }
+  } finally { reader.releaseLock(); }
+  return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks, bytes)));
+}
 
 function createOAuthManager({ clientId, origin, fetchImpl = globalThis.fetch, now = Date.now } = {}) {
   if (typeof clientId !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,255}$/.test(clientId)) throw new Error('Invalid OAuth client ID');
@@ -51,9 +69,7 @@ function createOAuthManager({ clientId, origin, fetchImpl = globalThis.fetch, no
       const body = new URLSearchParams({ grant_type: 'authorization_code', client_id: clientId, code, code_verifier: record.verifier, redirect_uri: redirectUri });
       const response = await fetchImpl(TOKEN_ENDPOINT, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body, redirect: 'error', signal: AbortSignal.timeout(12000) });
       if (!response.ok) return { ok: false };
-      const text = await response.text();
-      if (text.length > 16384) return { ok: false };
-      const data = JSON.parse(text);
+      const data = await readTokenJson(response);
       if (typeof data.access_token !== 'string' || data.access_token.length < 1 || data.access_token.length > 8192 || !/^[\x21-\x7e]+$/.test(data.access_token) || typeof data.token_type !== 'string' || data.token_type.toLowerCase() !== 'bearer' || !Number.isSafeInteger(data.expires_in) || data.expires_in <= 0) return { ok: false };
       const received = time(); prune(received);
       // Do not establish a session after the login transaction expired or capacity filled.
