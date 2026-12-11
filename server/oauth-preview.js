@@ -4,7 +4,7 @@
   const $=id=>document.getElementById(id);
   const SYMBOL=/^[A-Za-z0-9_.-]{1,64}$/;
   const ACCOUNT=/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
-  let accounts=[],socket=null,current=null,requestId=0,subscription=null,lastTickAt=null,revision=0;
+  let accounts=[],socket=null,current=null,requestId=0,subscription=null,lastTickAt=null,revision=0,logoutInProgress=false;
   const notice=text=>{$('authStatus').textContent=text;};
   function stopFeed(message='No feed connected.'){
     const old=socket;socket=null;current=null;subscription=null;lastTickAt=null;
@@ -13,13 +13,15 @@
   }
   function resetAccounts(){accounts=[];$('accountSelect').replaceChildren();$('accountPanel').hidden=true;}
   async function loadSession(){
+    if(logoutInProgress || $('loginForm').querySelector('button').disabled)return;
     const attempt=++revision;
     try{
       const status=await fetch('/auth/session',{credentials:'same-origin',cache:'no-store'});
       if(!status.ok)throw Error();
       const session=await status.json();
       if(attempt!==revision)return;
-      if(!session.authenticated){resetAccounts();$('logout').hidden=true;$('loginForm').hidden=false;notice('Sign in to test a read-only connection.');return;}
+      if(typeof session.authenticated!=='boolean')throw Error();
+      if(!session.authenticated){stopFeed();resetAccounts();$('logout').hidden=true;$('loginForm').hidden=false;notice('Sign in to test a read-only connection.');return;}
       $('logout').hidden=false;$('loginForm').hidden=true;notice('Signed in. Choose an account for read-only data.');
       const response=await fetch('/auth/accounts',{credentials:'same-origin',cache:'no-store'});
       if(!response.ok)throw Error();
@@ -31,10 +33,14 @@
         if(!a || typeof a.accountId!=='string' || !ACCOUNT.test(a.accountId) || seen.has(a.accountId) || !['demo','real'].includes(a.mode) || typeof a.currency!=='string' || !/^[A-Z0-9]{2,12}$/.test(a.currency))throw Error();
         seen.add(a.accountId);
       }
-      accounts=data.accounts.map(a=>({accountId:a.accountId,mode:a.mode,currency:a.currency}));
+      const oldValue=$('accountSelect').value,selected=oldValue?accounts[Number(oldValue)]:null;
+      const nextAccounts=data.accounts.map(a=>({accountId:a.accountId,mode:a.mode,currency:a.currency}));
+      if(current && !nextAccounts.some(a=>a.accountId===current.accountId && a.mode===current.mode && a.currency===current.currency))stopFeed('Account is no longer available.');
+      accounts=nextAccounts;
       $('accountSelect').replaceChildren();
       const placeholder=document.createElement('option');placeholder.value='';placeholder.textContent='Select an account';placeholder.disabled=true;placeholder.selected=true;$('accountSelect').appendChild(placeholder);
       accounts.forEach((a,i)=>{const option=document.createElement('option');option.value=String(i);option.textContent=`${a.mode==='demo'?'Demo':'Real'} · ${a.accountId} · ${a.currency}`;$('accountSelect').appendChild(option);});
+      if(selected){const index=accounts.findIndex(a=>a.accountId===selected.accountId && a.mode===selected.mode && a.currency===selected.currency);if(index>=0)$('accountSelect').value=String(index);}
       $('accountPanel').hidden=false;$('connect').disabled=!accounts.length;
       if(!accounts.length)notice('No active accounts were returned.');
     }catch{if(attempt!==revision)return;stopFeed();resetAccounts();$('loginForm').hidden=false;notice('Session or account list unavailable. Refresh or sign in again.');}
@@ -72,10 +78,12 @@
       lastTickAt=Date.now();$('feedStatus').textContent='Read-only feed connected; updates may be incomplete.';
       $('lastPrice').textContent=`Last browser-received ${current.market} price: ${price}. Not a guaranteed current or entry price.`;
     };
-    ws.onclose=()=>{if(socket===ws)stopFeed('Feed disconnected.');};
-    ws.onerror=()=>{if(socket===ws)stopFeed('Feed connection unavailable.');};
+    ws.onclose=()=>{if(socket===ws){stopFeed('Feed disconnected.');loadSession();}};
+    ws.onerror=()=>{if(socket===ws){stopFeed('Feed connection unavailable.');loadSession();}};
   }
   async function logout(){
+    if(logoutInProgress)return;
+    logoutInProgress=true;
     const attempt=++revision;
     stopFeed();resetAccounts();
     try{
@@ -84,6 +92,7 @@
       if(attempt!==revision)return;
       $('logout').hidden=true;$('loginForm').hidden=false;notice('Signed out.');
     }catch{if(attempt===revision)notice('Sign-out could not be confirmed. Retry or close this browser session.');}
+    finally{logoutInProgress=false;}
   }
   $('loginForm').addEventListener('submit',async event=>{
     event.preventDefault();
@@ -98,6 +107,7 @@
       location.assign(destination.href);
     }catch{button.disabled=false;notice('Could not start sign-in. Please try again.');}
   });
+  document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')loadSession();});
   $('connect').addEventListener('click',connect);
   $('stop').addEventListener('click',()=>stopFeed());
   $('logout').addEventListener('click',logout);

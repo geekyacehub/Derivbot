@@ -85,6 +85,15 @@ test('OAuth login, read-only tick and logout work in the browser',async({page,co
  await expect(attacker.locator('body')).toContainText('Request rejected.');
  expect(await page.evaluate(async()=> (await (await fetch('/auth/session')).json()).authenticated)).toBe(true);
  await attacker.close();
+ // Signing out in another tab must clear the first tab's stale account and feed.
+ const other=await context.newPage();await other.goto(origin+'/oauth-preview');
+ await expect(other.getByRole('button',{name:'Sign out'})).toBeVisible();
+ await other.getByRole('button',{name:'Sign out'}).click();await expect(other.locator('#authStatus')).toHaveText('Signed out.');
+ await other.close();await page.bringToFront();await page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));
+ await expect(page.locator('#accountPanel')).toBeHidden();await expect(page.getByRole('button',{name:'Sign in with Deriv'})).toBeVisible();
+ await expect(page.locator('#lastPrice')).toHaveText('No recent tick received.');
+ // A fresh login and explicit sign-out still work in the original tab.
+ await page.getByRole('button',{name:'Sign in with Deriv'}).click();await expect(page.locator('#authStatus')).toContainText('Signed in');
  await page.getByRole('button',{name:'Sign out'}).click();
  await expect(page.locator('#authStatus')).toHaveText('Signed out.');
  await expect(page.getByRole('button',{name:'Sign in with Deriv'})).toBeVisible();
