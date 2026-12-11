@@ -1350,3 +1350,28 @@ for(const block of ['changed','stale','manual','monitor','armed','invalidStake']
  if(block==='changed'||block==='stale')assert.match(h.el('toast').textContent,/changed or became stale/);
  if(block==='invalidStake')assert.match(h.el('manualPreviewStatus').textContent,/positive stake/);
 }
+// Manual confirmation remains responsive to ticks without automatically purchasing.
+function liveConfirmHarness(){
+ const {h,ws}=staleBalanceHarness(),timers=[];h.ctx.setTimeout=(fn,ms)=>{timers.push({fn,ms});return timers.length};
+ const dialog=h.el('tradeConfirmDialog');dialog.open=false;dialog.showModal=()=>{dialog.open=true};dialog.close=()=>{dialog.open=false};
+ h.run("S.balanceReceivedAt=Date.now(); receiveDerivTick({symbol:'R_75',quote:100.01,pip_size:2,epoch:1},S.ws); buyContract()");
+ const q=ws.sent.filter(x=>x.proposal).at(-1);ws.message({req_id:q.req_id,proposal:{id:'live-confirm',ask_price:1,payout:1.95}});
+ return {h,ws,dialog,timers};
+}
+{
+ const {h,ws,dialog}=liveConfirmHarness();assert.equal(dialog.open,true);assert.equal(h.run('S.manualOrder.phase'),'confirm');assert.match(h.el('tradeConfirmTerms').textContent,/Quote cost: USD 1\.00/);assert.match(h.el('tradeConfirmMarket').textContent,/100\.01/);
+ h.run("receiveDerivTick({symbol:'R_75',quote:100.02,pip_size:2,epoch:2},S.ws)");assert.match(h.el('tradeConfirmMarket').textContent,/100\.02/);assert.equal(ws.sent.some(x=>x.buy),false);
+ h.run('approveLiveTradeConfirmation(); approveLiveTradeConfirmation()');assert.equal(dialog.open,false);assert.equal(ws.sent.filter(x=>x.buy).length,1);assert.equal(ws.sent.filter(x=>x.buy)[0].price,1);
+}
+{
+ const {h,ws,dialog}=liveConfirmHarness();h.run('cancelLiveTradeConfirmation(); approveLiveTradeConfirmation()');assert.equal(dialog.open,false);assert.equal(h.run('S.manualOrder'),null);assert.equal(ws.sent.some(x=>x.buy),false);
+}
+{
+ const {h,ws,dialog}=liveConfirmHarness();h.run("Date.now=()=>111001; refreshLiveTradeConfirmation()");assert.match(h.el('tradeConfirmMarket').textContent,/unavailable or stale/);h.run('Date.now=()=>130001; approveLiveTradeConfirmation()');assert.equal(dialog.open,false);assert.equal(ws.sent.some(x=>x.buy),false);assert.match(h.el('toast').textContent,/expired/);
+}
+{
+ const {h,ws,dialog,timers}=liveConfirmHarness();const expiry=timers.find(x=>x.ms===30000);assert.ok(expiry);expiry.fn();assert.equal(dialog.open,false);assert.equal(h.run('S.manualOrder'),null);h.run('approveLiveTradeConfirmation()');assert.equal(ws.sent.some(x=>x.buy),false);
+}
+{
+ const {h,ws,dialog}=liveConfirmHarness();ws.close();assert.equal(dialog.open,false);h.run('approveLiveTradeConfirmation()');assert.equal(ws.sent.some(x=>x.buy),false);
+}

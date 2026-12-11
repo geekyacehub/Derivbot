@@ -327,6 +327,7 @@ function refreshFeedStatus(){
 }
 function refreshMarketFreshness(){
   refreshFeedStatus();
+  refreshLiveTradeConfirmation();
   refreshPairQuote();
   refreshManualQuotePreview();
   refreshDigitRecorder();
@@ -364,6 +365,7 @@ function invalidateDigitFeed(sym,reason='Tick precision or quote is invalid',cat
   expireSymbolPredictions(sym,reason);
   S.ticks[sym]=[]; S.candles[sym]=[]; S.tickCounts[sym]=0;
   delete S.precisionKnown[sym]; delete S.tickTimes[sym]; delete S.tickEpochs[sym];
+  refreshLiveTradeConfirmation();
   if(sym===S.selected){
     ['heroDigit','heroEdge','heroParity','heroAI'].forEach(id=>{if($(id)) $(id).textContent='—';});
     updatePriceChip(); refreshFeedStatus();
@@ -416,6 +418,7 @@ function receiveDerivTick(tick,ws){
   S.tickCount++; S.tickCounts[sym]=(S.tickCounts[sym]||0)+1; S.tickTimes[sym]=Date.now();
   recordDigitTick(sym,quote,epoch,ws);
   if(sym===S.selected) refreshFeedStatus();
+  refreshLiveTradeConfirmation();
   resolveAI(sym,quote);
   buildCandles(sym,S.tf); monitorObservedTick(sym,quote); maybeStartArmedDemo(sym); onTick(sym);
 }
@@ -1365,6 +1368,7 @@ function acknowledgeUncertainOrder(){
 function failManualOrder(message,definitive=false){
   if(!S.manualOrder) return;
   const isBot=S.manualOrder.kind==='auto';
+  closeLiveTradeConfirmation();
   releaseBuyLock(S.manualOrder);
   if(S.manualOrder.phase==='buy' && !definitive){
     // The persisted marker stays in place; do not automatically retry.
@@ -1565,6 +1569,50 @@ function coordinateAccountBuy(order,ws,quote,ask,quoteReceivedAt){
     Promise.resolve(request).catch(()=>{if(S.manualOrder===order && order.phase==='locking') failManualOrder('Cross-tab coordination failed; no purchase sent.');});
   }catch(e){ if(S.manualOrder===order) failManualOrder('Cross-tab coordination failed; no purchase sent.'); }
 }
+// A non-blocking confirmation lets incoming ticks update the displayed market price.
+// Neither this price nor browser receipt time guarantees broker entry or execution.
+let liveTradeConfirmation=null;
+function closeLiveTradeConfirmation(){
+  liveTradeConfirmation=null;
+  const dialog=$('tradeConfirmDialog');
+  if(dialog?.open && typeof dialog.close==='function') dialog.close();
+}
+function refreshLiveTradeConfirmation(){
+  const c=liveTradeConfirmation, out=$('tradeConfirmMarket');
+  if(!c || !out) return;
+  const ticks=S.ticks[c.order.symbol]||[], price=ticks.at(-1), precision=S.precisionKnown[c.order.symbol];
+  if(!marketHasRecentTick(c.order.symbol) || !Number.isInteger(precision) || !Number.isFinite(price)){
+    out.textContent='Latest market price unavailable or stale. Execution price may differ.'; return;
+  }
+  out.textContent=`Latest received ${c.order.symbol} market price: ${fmtPrice(price,precision)}. Execution price may differ.`;
+}
+function cancelLiveTradeConfirmation(){
+  const c=liveTradeConfirmation; if(!c) return;
+  closeLiveTradeConfirmation();
+  if(S.manualOrder===c.order && c.order.phase==='confirm'){
+    S.manualOrder=null; renderAccountTracking(); toast('Account order cancelled.');
+  }
+}
+function approveLiveTradeConfirmation(){
+  const c=liveTradeConfirmation; if(!c) return;
+  closeLiveTradeConfirmation();
+  if(S.manualOrder!==c.order || c.order.phase!=='confirm') return toast('Order changed; no purchase sent.');
+  if(!timestampWithin(c.receivedAt,30000)) return failManualOrder('Quote expired or the clock changed; request a new quote.');
+  coordinateAccountBuy(c.order,c.ws,c.quote,c.ask,c.receivedAt);
+}
+function openLiveTradeConfirmation(order,ws,quote,ask,payout,receivedAt){
+  const dialog=$('tradeConfirmDialog');
+  if(!dialog || typeof dialog.showModal!=='function') return false;
+  const terms=$('tradeConfirmTerms');
+  if(!terms || !$('tradeConfirmMarket')) return false;
+  const mode=S.isDemo?'DEMO':'REAL';
+  terms.textContent=`${mode} account · ${order.type} on ${order.symbol}\nBarrier: ${order.barrier}; duration: ${order.dur} ticks\nQuote cost: ${order.currency} ${fmtAccountAmount(ask)}; payout: ${order.currency} ${fmtAccountAmount(payout)}\n${quoteEconomics(ask,payout,order.currency)}${hasBuyLock()?'':'\nCross-tab coordination unavailable; avoid other tabs.'}`;
+  liveTradeConfirmation={order,ws,quote,ask,receivedAt};
+  refreshLiveTradeConfirmation();
+  try{dialog.showModal();}catch(e){liveTradeConfirmation=null; return false;}
+  setTimeout(()=>{if(liveTradeConfirmation?.order===order) failManualOrder('Quote expired; request a new quote.');},30000);
+  return true;
+}
 function handleManualOrderMessage(d, ws){
   const order=S.manualOrder;
   if(!order || ws!==S.ws) return;
@@ -1601,7 +1649,8 @@ function handleManualOrderMessage(d, ws){
     }else{
       // A duplicate response must not open another confirmation or submit another buy.
       order.phase='confirm'; order.confirmedDemoMode=S.isDemo;
-      const confirmed=window.confirm(`ACCOUNT TRADE (${S.isDemo?'DEMO':'REAL'})\n${order.type} on ${order.symbol}\nBarrier: ${order.barrier}; duration: ${order.dur} ticks\nCost: ${order.currency} ${fmtAccountAmount(ask)}; payout: ${order.currency} ${fmtAccountAmount(payout)}\n${quoteEconomics(ask,payout,order.currency)}\nYou may lose the full stake.${hasBuyLock()?'':'\nCross-tab coordination is unavailable in this browser; avoid trading in other tabs.'} Buy this contract?`);
+      if(openLiveTradeConfirmation(order,ws,quote,ask,payout,quoteReceivedAt)) return;
+      const confirmed=window.confirm(`ACCOUNT TRADE (${S.isDemo?'DEMO':'REAL'})\n${order.type} on ${order.symbol}\nBarrier: ${order.barrier}; duration: ${order.dur} ticks\nCost: ${order.currency} ${fmtAccountAmount(ask)}; payout: ${order.currency} ${fmtAccountAmount(payout)}\n${quoteEconomics(ask,payout,order.currency)}\nLive market price updates are unavailable in this confirmation. Entry price may differ. You may lose the full stake.${hasBuyLock()?'':'\nCross-tab coordination is unavailable in this browser; avoid trading in other tabs.'} Buy this contract?`);
       if(!confirmed){ if(S.manualOrder===order && order.phase==='confirm') S.manualOrder=null; renderAccountTracking(); toast('Account order cancelled.'); return; }
       if(S.manualOrder!==order || order.phase!=='confirm') return toast('Order changed; no purchase sent.');
     }
