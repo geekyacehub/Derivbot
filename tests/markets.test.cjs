@@ -15,7 +15,7 @@ function harness(){
   return {ctx,run,el,sockets};
 }
 for(const kind of ['new','legacy']){
-  const h=harness();
+  const h=harness();h.el('autoSymbol').value='R_75';
   if(kind==='new') h.run("openNewDerivWS('wss://api.derivws.com/ws?otp=demo',{account_id:'VRTC1',account_type:'demo',currency:'USD',balance:1000})");
   else h.run("tryConnect('token')");
   const ws=h.sockets[0];ws.open();
@@ -40,7 +40,8 @@ for(const kind of ['new','legacy']){
   ws.message({req_id:r75.req_id,error:{message:'Invalid symbol'}});
   assert.equal(h.run("S.activeMarkets.includes('R_75')"),false);
   assert.equal(h.run('S.manualOrder'),null,'failed subscription cancels pending quote');
-  assert.equal(h.run('S.selected'),'R_50');
+  assert.equal(h.run('S.selected'),'R_75','unavailable selection is never replaced silently');
+  assert.equal(h.el('symbolSelect').value,'');assert.equal(h.el('autoSymbol').value,'');
   ws.message({req_id:quote.req_id,proposal:{id:'stale',ask_price:1,payout:1.9}});
   assert.equal(ws.sent.filter(x=>x.buy).length,0,'stale quote cannot cause buy');
 }
@@ -1260,4 +1261,21 @@ for(const reverse of [false,true]){
   assert.equal(h.run(`S.activeMarkets.includes(${JSON.stringify(sym)})`),false,sym);assert.equal(h.run(`subscribeLiveSymbol(${JSON.stringify(sym)})`),false,sym);
  }
  h.run("S.selected='closed'; buyContract()");assert.equal(ws.sent.some(x=>x.buy||x.proposal),false,'closed entry cannot request an account order');
+}
+// Discovery must not silently substitute another market in trading controls.
+{
+ const h=harness();h.el('autoSymbol').value='R_75';h.el('builderSymbol').value='R_75';
+ for(const [id,value] of Object.entries({autoStake:'1',autoMaxTrades:'1',autoTP:'1',autoSL:'1',autoConf:'0',autoMinProfit:'0',autoRecovery:'none',autoStrategy:'even_odd'}))h.el(id).value=value;
+ h.run("openNewDerivWS('wss://api.derivws.com/ws?otp=mock',{account_id:'VRTC1',account_type:'demo',currency:'USD',balance:1000})");const ws=h.sockets[0];ws.open();const discovery=ws.sent.find(x=>x.active_symbols).req_id;
+ ws.message({req_id:discovery,active_symbols:[{underlying_symbol:'R_50',exchange_is_open:1,is_trading_suspended:0}]});
+ assert.equal(h.run('S.selected'),'R_75');assert.equal(h.el('symbolSelect').value,'');assert.equal(h.el('autoSymbol').value,'');assert.equal(h.el('builderSymbol').value,'');
+ assert.match(h.el('autoSymbol').innerHTML,/Select an available market/);assert.match(h.el('autoRunStatus').textContent,/Market unavailable/);assert.match(h.el('builderSaveStatus').textContent,/Market unavailable/);
+ h.run('buyContract(); startAutoTrader()');assert.equal(ws.sent.some(x=>x.proposal||x.buy),false);assert.equal(h.run('S.auto.running'),false);
+ h.el('autoSymbol').value='R_50';h.run('startAutoTrader()');assert.equal(h.run('S.auto.running'),true,'explicitly selected available demo market can start');assert.equal(ws.sent.some(x=>x.proposal||x.buy),false);
+}
+// Existing available selections are retained across a selector rebuild.
+{
+ const h=harness();h.el('autoSymbol').value='R_50';h.el('builderSymbol').value='R_75';
+ h.run("S.feed='deriv'; S.activeMarkets=['R_75','R_50']; S.selected='R_50'; renderMarketSelectors()");
+ assert.equal(h.el('symbolSelect').value,'R_50');assert.equal(h.el('autoSymbol').value,'R_50');assert.equal(h.el('builderSymbol').value,'R_75');
 }
