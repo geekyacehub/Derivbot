@@ -427,7 +427,8 @@
           <div class="card-head"><h4>Connect account</h4><span class="badge">Official Deriv API</span></div>
           <p class="muted small">For automatic reconnect, enable the option below before connecting.</p>
           <label class="lbl" for="appIdInput">Deriv App ID</label>
-          <input class="input full mono" id="appIdInput" value="1089" inputmode="numeric" maxlength="20" pattern="[0-9]+">
+          <input class="input full mono" id="appIdInput" value="1089" maxlength="64" pattern="[A-Za-z0-9][A-Za-z0-9_-]*" autocomplete="off">
+          <p class="muted small">Enter your App ID, not a token or client secret. IDs containing letters use the REST connection only; the login link uses the legacy flow.</p>
           <label class="lbl" for="tokenInput">Deriv API Token (from app.deriv.com → API Token)</label>
           <input class="input full mono" id="tokenInput" type="password" placeholder="Paste your Deriv API token here…">
           <label class="check reconnect-option"><input type="checkbox" id="rememberTab" onchange="updateTabReconnect()"> Reconnect after refresh or connection loss in this tab</label>
