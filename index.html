@@ -134,7 +134,7 @@
         <select class="select" onchange="changeChartType(this.value)" id="chartTypeSel"><option value="candles">Candlestick</option><option value="line">Line</option><option value="area">Area</option></select>
         <button class="btn btn-outline btn-sm" onclick="renderWatchlist()">↻ Refresh</button>
       </div>
-      <p class="muted small market-hint">Markets are supplied by Deriv; select one to subscribe to its ticks. Charts group ticks, not time candles.</p><div class="cards-grid wide" id="watchlistGrid"></div>
+      <p class="muted small market-hint">Markets come from the latest Deriv list; missing status does not prove availability, and contract support requires a quote. Select one to subscribe. Charts group ticks, not time candles.</p><div class="cards-grid wide" id="watchlistGrid"></div>
       <div class="card chart-card">
         <div class="card-head">
           <h4 id="chartTitle">Volatility 75 Index — Live Chart</h4>

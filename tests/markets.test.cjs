@@ -1243,3 +1243,21 @@ for(const kind of ['new','legacy']){
  h.run('refreshAccountBalance()');const refresh=ws.sent.filter(x=>x.balance===1 && !x.subscribe).at(-1);ws.message({req_id:refresh.req_id,balance:balance(75)});assert.equal(h.run('S.balance'),75,'explicit correlated refresh remains available');
  assert.equal(ws.sent.some(x=>x.buy),false);ws.close();assert.equal(h.run('S.balanceStream'),null);
 }
+// Discovery treats explicit closure, suspension and contradictory duplicate rows conservatively.
+for(const reverse of [false,true]){
+ const h=harness();h.run("openNewDerivWS('wss://api.derivws.com/ws?otp=mock',{account_id:'VRTC1',account_type:'demo',currency:'USD',balance:1000})");const ws=h.sockets[0];ws.open();const req=ws.sent.find(x=>x.active_symbols).req_id;
+ const rows=[
+  {underlying_symbol:'R_75',exchange_is_open:1,is_trading_suspended:0},
+  {underlying_symbol:'closed',exchange_is_open:0,is_trading_suspended:0},
+  {underlying_symbol:'suspended',exchange_is_open:1,is_trading_suspended:1},
+  {underlying_symbol:'dupClosed',exchange_is_open:1,is_trading_suspended:0},{underlying_symbol:'dupClosed',exchange_is_open:0},
+  {underlying_symbol:'dupSuspended',is_trading_suspended:0},{underlying_symbol:'dupSuspended',is_trading_suspended:1},
+  {underlying_symbol:'left',symbol:'right'},{underlying_symbol:'badFlag',exchange_is_open:'1'},
+  {underlying_symbol:'invalidAlias',symbol:'<bad>'},{symbol:'legacy'}
+ ];ws.message({req_id:req,active_symbols:reverse?rows.reverse():rows});
+ assert.equal(h.run("S.activeMarkets.includes('R_75')"),true);assert.equal(h.run("S.activeMarkets.includes('legacy')"),true,'missing flags are tolerated, not evidence of availability');
+ for(const sym of ['closed','suspended','dupClosed','dupSuspended','left','right','badFlag','invalidAlias']){
+  assert.equal(h.run(`S.activeMarkets.includes(${JSON.stringify(sym)})`),false,sym);assert.equal(h.run(`subscribeLiveSymbol(${JSON.stringify(sym)})`),false,sym);
+ }
+ h.run("S.selected='closed'; buyContract()");assert.equal(ws.sent.some(x=>x.buy||x.proposal),false,'closed entry cannot request an account order');
+}
