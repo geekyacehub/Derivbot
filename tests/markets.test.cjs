@@ -172,6 +172,18 @@ for(const kind of ['new','legacy']){
  assert.match(h.el('parityPanel').innerHTML,/Most observed match digits<\/span><b>1 · 2\/3 \(66\.7%\)/);
  assert.doesNotMatch(h.el('parityPanel').innerHTML,/1 · 2\/3 each/);
 }
+// Every barrier partitions actual observed digits into over, equal and under.
+{
+ const h=harness();h.run(`Date.now=()=>100000; S.connected=true; S.feed='deriv'; S.activeMarkets=['R_75']; S.selected='R_75'; S.precisionKnown.R_75=2; S.tickTimes.R_75=Date.now(); drawBars=()=>{}; setupCanvas=()=>({ctx:{clearRect(){},beginPath(){},arc(){},fill(){},fillText(){}},w:400,h:200}); S.ticks.R_75=[100.00,100.01,100.01,100.05,100.09]; renderDigits()`);
+ const table=h.el('overUnderTable').innerHTML;
+ assert.match(table,/<th scope="col">Equal<\/th>/);
+ assert.match(table,/<th scope="row">1<\/th><td>2 <span>\(40\.0%\)<\/span><\/td><td>2 <span>\(40\.0%\)<\/span><\/td><td>1 <span>\(20\.0%\)<\/span>/);
+ assert.match(table,/<th scope="row">0<\/th><td>4 <span>\(80\.0%\)<\/span><\/td><td>1 <span>\(20\.0%\)<\/span><\/td><td>0 <span>\(0\.0%\)<\/span>/);
+ assert.match(table,/<th scope="row">9<\/th><td>0 <span>\(0\.0%\)<\/span><\/td><td>1 <span>\(20\.0%\)<\/span><\/td><td>4 <span>\(80\.0%\)<\/span>/);
+ assert.equal((table.match(/scope="row"/g)||[]).length,10);assert.equal(h.sockets.length,0);
+ h.run(`S.ticks.R_75=[]; renderDigits()`);assert.match(h.el('overUnderTable').textContent,/Waiting/);
+ assert.match(fs.readFileSync('index.html','utf8'),/Equal to the barrier is neither over nor under/);
+}
 // Current Deriv API schema returns underlying_symbol rather than symbol.
 {
  const h=harness(); h.run("openNewDerivWS('wss://api.derivws.com/ws?otp=demo',{account_id:'VRTC1',account_type:'demo',currency:'USD',balance:1000})");
