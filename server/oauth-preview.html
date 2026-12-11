@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>DerivBot · OAuth connection test</title>
+  <link rel="stylesheet" href="/oauth-preview.css">
+  <script src="/oauth-preview.js" defer></script>
+</head>
+<body>
+  <main>
+    <div class="card">
+      <h1>OAuth connection test</h1>
+      <p class="muted">Read-only test. No orders can be placed here. Connection and feed completeness are not guaranteed.</p>
+      <p id="authStatus" role="status">Checking session…</p>
+      <form id="loginForm" method="post" action="/auth/start" hidden><button class="btn btn-red" type="submit">Sign in with Deriv</button></form>
+      <button id="logout" class="btn btn-outline" type="button" hidden>Sign out</button>
+      <div id="accountPanel" hidden>
+        <label class="lbl" for="accountSelect">Account</label>
+        <select class="select full" id="accountSelect"></select>
+        <label class="lbl" for="market">Deriv market code</label>
+        <input class="input full mono" id="market" value="R_75" maxlength="64" autocomplete="off">
+        <div class="btn-row"><button id="connect" class="btn btn-red" type="button">Connect read-only feed</button><button id="stop" class="btn btn-outline" type="button">Stop feed</button></div>
+        <p id="feedStatus" role="status">No feed connected.</p>
+        <p id="lastPrice" role="status">No recent tick received.</p>
+      </div>
+    </div>
+  </main>
+</body>
+</html>

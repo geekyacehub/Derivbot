@@ -1,0 +1,94 @@
+'use strict';
+// Isolated read-only preview. It neither receives tokens nor submits orders.
+(() => {
+  const $=id=>document.getElementById(id);
+  const SYMBOL=/^[A-Za-z0-9_.-]{1,64}$/;
+  const ACCOUNT=/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
+  let accounts=[],socket=null,current=null,requestId=0,subscription=null,lastTickAt=null,revision=0;
+  const notice=text=>{$('authStatus').textContent=text;};
+  function stopFeed(message='No feed connected.'){
+    const old=socket;socket=null;current=null;subscription=null;lastTickAt=null;
+    if(old)try{old.close();}catch{}
+    $('feedStatus').textContent=message;$('lastPrice').textContent='No recent tick received.';
+  }
+  function resetAccounts(){accounts=[];$('accountSelect').replaceChildren();$('accountPanel').hidden=true;}
+  async function loadSession(){
+    const attempt=++revision;
+    try{
+      const status=await fetch('/auth/session',{credentials:'same-origin',cache:'no-store'});
+      if(!status.ok)throw Error();
+      const session=await status.json();
+      if(attempt!==revision)return;
+      if(!session.authenticated){resetAccounts();$('logout').hidden=true;$('loginForm').hidden=false;notice('Sign in to test a read-only connection.');return;}
+      $('logout').hidden=false;$('loginForm').hidden=true;notice('Signed in. Choose an account for read-only data.');
+      const response=await fetch('/auth/accounts',{credentials:'same-origin',cache:'no-store'});
+      if(!response.ok)throw Error();
+      const data=await response.json();
+      if(attempt!==revision)return;
+      if(!Array.isArray(data.accounts) || data.accounts.length>100)throw Error();
+      const seen=new Set();
+      for(const a of data.accounts){
+        if(!a || typeof a.accountId!=='string' || !ACCOUNT.test(a.accountId) || seen.has(a.accountId) || !['demo','real'].includes(a.mode) || typeof a.currency!=='string' || !/^[A-Z0-9]{2,12}$/.test(a.currency))throw Error();
+        seen.add(a.accountId);
+      }
+      accounts=data.accounts.map(a=>({accountId:a.accountId,mode:a.mode,currency:a.currency}));
+      $('accountSelect').replaceChildren();
+      const placeholder=document.createElement('option');placeholder.value='';placeholder.textContent='Select an account';placeholder.disabled=true;placeholder.selected=true;$('accountSelect').appendChild(placeholder);
+      accounts.forEach((a,i)=>{const option=document.createElement('option');option.value=String(i);option.textContent=`${a.mode==='demo'?'Demo':'Real'} · ${a.accountId} · ${a.currency}`;$('accountSelect').appendChild(option);});
+      $('accountPanel').hidden=false;$('connect').disabled=!accounts.length;
+      if(!accounts.length)notice('No active accounts were returned.');
+    }catch{if(attempt!==revision)return;stopFeed();resetAccounts();$('loginForm').hidden=false;notice('Session or account list unavailable. Refresh or sign in again.');}
+  }
+  function connect(){
+    const value=$('accountSelect').value, index=Number(value), market=$('market').value.trim();
+    if(!value || !Number.isInteger(index) || !accounts[index] || !SYMBOL.test(market)){ $('feedStatus').textContent='Select an account and enter a valid market code.';return; }
+    stopFeed('Connecting read-only feed…');
+    const account=accounts[index], protocol=location.protocol==='https:'?'wss:':'ws:';
+    let ws;try{ws=new WebSocket(protocol+'//'+location.host+'/auth/stream');}catch{$('feedStatus').textContent='Could not open the read-only feed.';return;}
+    socket=ws;current={...account,market,req:++requestId,ready:false};
+    ws.onopen=()=>{if(socket===ws)ws.send(JSON.stringify({accountId:account.accountId,mode:account.mode}));};
+    ws.onmessage=event=>{
+      if(socket!==ws || !current)return;
+      let d;try{d=JSON.parse(event.data);}catch{return;}
+      if(!d || typeof d!=='object' || Array.isArray(d))return;
+      if(d.type==='ready'){
+        if(current.ready)return;
+        if(!d.account || d.account.accountId!==current.accountId || d.account.mode!==current.mode || d.account.currency!==current.currency){stopFeed('Account response did not match your selection.');return;}
+        current.ready=true;
+        ws.send(JSON.stringify({ticks:current.market,subscribe:1,req_id:current.req}));$('feedStatus').textContent='Connected. Waiting for a correlated tick.';return;
+      }
+      if(!current.ready)return;
+      if(d.error && d.req_id===current.req){stopFeed('Market subscription was rejected or unavailable.');return;}
+      if(!d.tick || d.tick.symbol!==current.market || typeof d.tick.quote!=='number' || !Number.isFinite(d.tick.quote) || d.tick.quote<=0)return;
+      if(d.echo_req && d.echo_req.ticks!==undefined && d.echo_req.ticks!==current.market)return;
+      const hasReq=d.req_id!==undefined && d.req_id!==null;
+      if(hasReq && d.req_id!==current.req)return;
+      const hasSub=d.subscription!==undefined && d.subscription!==null;
+      const id=hasSub && typeof d.subscription?.id==='string' && d.subscription.id.length>0 && d.subscription.id.length<=256?d.subscription.id:null;
+      if(hasSub && !id || id && subscription && id!==subscription || !hasReq && (!id || id!==subscription))return;
+      if(id && !subscription)subscription=id;
+      const pip=d.tick.pip_size, quote=d.tick.quote;
+      const price=Number.isInteger(pip) && pip>=0 && pip<=10 && Number(quote.toFixed(pip))===quote?quote.toFixed(pip):String(quote);
+      lastTickAt=Date.now();$('feedStatus').textContent='Read-only feed connected; updates may be incomplete.';
+      $('lastPrice').textContent=`Last browser-received ${current.market} price: ${price}. Not a guaranteed current or entry price.`;
+    };
+    ws.onclose=()=>{if(socket===ws)stopFeed('Feed disconnected.');};
+    ws.onerror=()=>{if(socket===ws)stopFeed('Feed connection unavailable.');};
+  }
+  async function logout(){
+    const attempt=++revision;
+    stopFeed();resetAccounts();
+    try{
+      const response=await fetch('/auth/logout',{method:'POST',credentials:'same-origin',cache:'no-store'});
+      if(!response.ok)throw Error();
+      if(attempt!==revision)return;
+      $('logout').hidden=true;$('loginForm').hidden=false;notice('Signed out.');
+    }catch{if(attempt===revision)notice('Sign-out could not be confirmed. Retry or close this browser session.');}
+  }
+  $('connect').addEventListener('click',connect);
+  $('stop').addEventListener('click',()=>stopFeed());
+  $('logout').addEventListener('click',logout);
+  setInterval(()=>{if(lastTickAt!==null && (Date.now()-lastTickAt>10000 || Date.now()<lastTickAt)){$('lastPrice').textContent='No recent tick received; last price is stale.';}},1000);
+  if(location.search)try{history.replaceState(null,'','/oauth-preview');}catch{}
+  loadSession();
+})();

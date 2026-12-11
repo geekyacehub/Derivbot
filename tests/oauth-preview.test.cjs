@@ -1,0 +1,32 @@
+'use strict';
+const assert=require('node:assert/strict');
+const vm=require('node:vm');
+const fs=require('node:fs');
+const source=fs.readFileSync('server/oauth-preview.js','utf8');
+const settle=()=>new Promise(resolve=>setImmediate(resolve));
+function harness(fetchImpl){
+ const elements=new Map(), sockets=[];let clock=100000,interval;
+ const el=id=>{if(!elements.has(id))elements.set(id,{value:'',hidden:false,disabled:false,textContent:'',children:[],events:{},addEventListener(name,fn){this.events[name]=fn},replaceChildren(){this.children=[];this.value=''},appendChild(child){this.children.push(child)}});return elements.get(id)};
+ class WS{constructor(url){this.url=url;this.sent=[];sockets.push(this)}send(data){this.sent.push(JSON.parse(data))}close(){this.closed=true;this.onclose?.()}open(){this.onopen?.()}message(data){this.onmessage?.({data:JSON.stringify(data)})}}
+ const ctx=vm.createContext({document:{getElementById:el,createElement:()=>({})},location:{protocol:'https:',host:'app.example',search:'?status=complete'},history:{replaceState(_a,_b,url){ctx.cleaned=url}},fetch:fetchImpl,WebSocket:WS,setInterval(fn){interval=fn},Date:{now:()=>clock}});
+ el('market').value='R_75';vm.runInContext(source,ctx);
+ return {el,sockets,ctx,tick:()=>interval(),advance:ms=>{clock+=ms}};
+}
+(async()=>{
+ const calls=[];const h=harness(async(url,opts)=>{calls.push({url,opts});if(url==='/auth/session')return {ok:true,json:async()=>({authenticated:true})};if(url==='/auth/accounts')return {ok:true,json:async()=>({accounts:[{accountId:'DEMO1',mode:'demo',currency:'USD',balance:100},{accountId:'REAL1',mode:'real',currency:'USD',balance:200}]})};return {ok:true}});
+ await settle();assert.equal(h.ctx.cleaned,'/oauth-preview');assert.equal(h.el('accountPanel').hidden,false);assert.equal(h.el('accountSelect').children.length,3);assert.match(h.el('accountSelect').children[1].textContent,/Demo/);assert.match(h.el('accountSelect').children[2].textContent,/Real/);
+ h.el('accountSelect').value='0';h.el('connect').events.click();const ws=h.sockets[0];assert.equal(ws.url,'wss://app.example/auth/stream');ws.open();assert.deepEqual(ws.sent[0],{accountId:'DEMO1',mode:'demo'});
+ ws.message({type:'ready',account:{accountId:'DEMO1',mode:'demo',currency:'USD'}});assert.deepEqual(ws.sent[1],{ticks:'R_75',subscribe:1,req_id:1});ws.message({type:'ready',account:{accountId:'DEMO1',mode:'demo',currency:'USD'}});assert.equal(ws.sent.length,2,'duplicate ready must not resubscribe');
+ ws.message({req_id:2,tick:{symbol:'R_75',quote:111,pip_size:2}});assert.equal(h.el('lastPrice').textContent,'No recent tick received.');
+ ws.message({req_id:1,tick:{symbol:'R_75',quote:100.01,pip_size:2},subscription:{id:'s1'}});assert.match(h.el('lastPrice').textContent,/100\.01/);
+ ws.message({tick:{symbol:'R_75',quote:999,pip_size:2},subscription:{id:'wrong'}});assert.doesNotMatch(h.el('lastPrice').textContent,/999/);
+ ws.message({tick:{symbol:'R_75',quote:100.02,pip_size:2},subscription:{id:'s1'}});assert.match(h.el('lastPrice').textContent,/100\.02/);
+ h.advance(10001);h.tick();assert.match(h.el('lastPrice').textContent,/stale/);
+ h.el('logout').events.click();await settle();assert.equal(ws.closed,true);assert.equal(h.el('accountPanel').hidden,true);assert.equal(h.el('loginForm').hidden,false);assert.equal(h.el('authStatus').textContent,'Signed out.');assert.equal(ws.sent.some(x=>x.buy),false);assert.equal(calls.some(x=>JSON.stringify(x).includes('token')),false);
+ const disconnected=harness(async url=>({ok:true,json:async()=>url==='/auth/session'?{authenticated:false}:{accounts:[]}}));await settle();assert.equal(disconnected.el('loginForm').hidden,false);assert.equal(disconnected.sockets.length,0);
+ const bad=harness(async url=>({ok:true,json:async()=>url==='/auth/session'?{authenticated:true}:{accounts:[{accountId:'<img>',mode:'demo',currency:'USD'}]}}));await settle();assert.equal(bad.el('accountPanel').hidden,true);assert.match(bad.el('authStatus').textContent,/unavailable/);
+ let resolveAccounts, started;const accountStarted=new Promise(resolve=>{started=resolve});
+ const race=harness(async url=>{if(url==='/auth/session')return {ok:true,json:async()=>({authenticated:true})};if(url==='/auth/accounts'){started();return new Promise(resolve=>{resolveAccounts=resolve});}return {ok:true};});
+ await accountStarted;race.el('logout').events.click();await settle();resolveAccounts({ok:true,json:async()=>({accounts:[{accountId:'DEMO1',mode:'demo',currency:'USD'}]})});await settle();assert.equal(race.el('accountPanel').hidden,true);assert.equal(race.el('authStatus').textContent,'Signed out.');
+ console.log('OAuth preview client checks passed');
+})().catch(error=>{console.error(error);process.exitCode=1});
