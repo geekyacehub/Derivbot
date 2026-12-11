@@ -85,6 +85,19 @@
       $('logout').hidden=true;$('loginForm').hidden=false;notice('Signed out.');
     }catch{if(attempt===revision)notice('Sign-out could not be confirmed. Retry or close this browser session.');}
   }
+  $('loginForm').addEventListener('submit',async event=>{
+    event.preventDefault();
+    const button=$('loginForm').querySelector('button');
+    if(button.disabled)return;
+    button.disabled=true;notice('Starting sign-in…');
+    try{
+      const response=await fetch('/auth/start',{method:'POST',credentials:'same-origin',cache:'no-store',headers:{Accept:'application/json'}});
+      if(!response.ok)throw Error();
+      const data=await response.json(), destination=new URL(data.authorizationUrl);
+      if(destination.origin!=='https://auth.deriv.com' || destination.pathname!=='/oauth2/auth' || destination.username || destination.password || destination.hash)throw Error();
+      location.assign(destination.href);
+    }catch{button.disabled=false;notice('Could not start sign-in. Please try again.');}
+  });
   $('connect').addEventListener('click',connect);
   $('stop').addEventListener('click',()=>stopFeed());
   $('logout').addEventListener('click',logout);
