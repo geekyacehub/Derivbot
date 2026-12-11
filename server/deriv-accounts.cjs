@@ -85,4 +85,4 @@ function createDerivAccounts({manager,fetchImpl=globalThis.fetch}={}){
   }
   return {list,withAccountSocket};
 }
-module.exports={createDerivAccounts};
+module.exports={createDerivAccounts,validSocketUrl};
