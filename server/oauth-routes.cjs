@@ -81,4 +81,4 @@ function createOAuthRoutes({ manager, origin, now = Date.now }) {
     } catch {if(url.pathname==='/auth/callback') genericFailure();else write(res,503,{error:'Authentication temporarily unavailable.'},[clearCookie(PENDING_COOKIE)]);return true;}
   };
 }
-module.exports={createOAuthRoutes};
+module.exports={createOAuthRoutes,parseCookie,SESSION_COOKIE};

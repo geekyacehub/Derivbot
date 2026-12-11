@@ -10,11 +10,13 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - run: npm ci --ignore-scripts --no-audit --no-fund
       - run: node --check app.js
       - run: node --check server/oauth.cjs
       - run: node --check server/oauth-routes.cjs
       - run: node --check server/deriv-accounts.cjs
       - run: node --check server/readonly-bridge.cjs
+      - run: node --check server/readonly-upgrade.cjs
       - run: |
           set -eu
           for f in tests/*.test.cjs; do node "$f"; done
