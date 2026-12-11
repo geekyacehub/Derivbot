@@ -43,7 +43,7 @@ test('OAuth login, read-only tick and logout work in the browser',async({page,co
  await page.route('https://auth.deriv.com/oauth2/auth?**',async route=>{
   const auth=new URL(route.request().url());expect(auth.searchParams.get('scope')).toBe('trade');expect(auth.searchParams.get('code_challenge_method')).toBe('S256');
   const callback=new URL(auth.searchParams.get('redirect_uri'));callback.searchParams.set('code','browser-test-code');callback.searchParams.set('state',auth.searchParams.get('state'));
-  await route.fulfill({status:302,headers:{location:callback.href}});
+  await route.fulfill({status:200,contentType:'text/html',body:`<!doctype html><script>location.replace(${JSON.stringify(callback.href)})</script>`});
  });
  await page.goto(origin+'/oauth-preview');
  await expect(page.getByRole('button',{name:'Sign in with Deriv'})).toBeVisible();
