@@ -12,7 +12,7 @@
 
 The core creates a random PKCE verifier, state and separate transaction handle; fixes the authorization/token endpoints and registered callback origin; consumes validated transactions before exchange; requests `trade` only; limits token-response bytes while streaming, and keeps the bearer token in bounded, expiring process memory. Public session metadata intentionally excludes the token. Tests mock Deriv and do not prove broker compatibility or security.
 
-The test server also applies bounded per-socket-peer fixed-window limits to login initiation and authenticated account-list requests. It does not trust forwarding headers. This is only a local, in-memory safeguard: peers behind one reverse proxy share a limit, multiple instances do not share limits, and WebSocket/API abuse still needs deployment-level controls. Configure a trusted ingress and distributed, independently reviewed rate limits before production; do not rely on this as a complete anti-abuse system.
+The test server rejects HTTP and WebSocket handshake request bodies, closes body-bearing HTTP connections, and caps inbound HTTP headers at 8 KiB. The test server also applies bounded per-socket-peer fixed-window limits to login initiation and authenticated account-list requests. It does not trust forwarding headers. This is only a local, in-memory safeguard: peers behind one reverse proxy share a limit, multiple instances do not share limits, and WebSocket/API abuse still needs deployment-level controls. Configure a trusted ingress and distributed, independently reviewed rate limits before production; do not rely on this as a complete anti-abuse system.
 
 ## Separate test-service preparation (not deployed)
 

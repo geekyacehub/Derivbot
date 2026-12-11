@@ -20,7 +20,7 @@ function createReadOnlyUpgrade({origin,manager,accounts,connectUpstream}={}){
   function accept(req,socket,head){
     let session;
     try{
-      if(req.method!=='GET' || req.url!=='/auth/stream' || req.headers.host!==base.host || req.headers.origin!==origin || req.headers['sec-websocket-protocol'] || (req.headers['sec-fetch-site'] && req.headers['sec-fetch-site']!=='same-origin'))return reject(socket);
+      if(req.method!=='GET' || req.url!=='/auth/stream' || req.headers.host!==base.host || req.headers.origin!==origin || req.headers['sec-websocket-protocol'] || req.headers['transfer-encoding'] || (req.headers['content-length']!==undefined && req.headers['content-length']!=='0') || (req.headers['sec-fetch-site'] && req.headers['sec-fetch-site']!=='same-origin'))return reject(socket);
       session=parseCookie(req.headers.cookie,SESSION_COOKIE);
       if(!session || !manager.getSession(session) || total>=MAX_TOTAL || (counts.get(session)||0)>=MAX_PER_SESSION)return reject(socket);
     }catch{return reject(socket);}
