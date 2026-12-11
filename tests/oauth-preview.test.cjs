@@ -6,9 +6,9 @@ const source=fs.readFileSync('server/oauth-preview.js','utf8');
 const settle=()=>new Promise(resolve=>setImmediate(resolve));
 function harness(fetchImpl){
  const elements=new Map(), sockets=[];let clock=100000,interval;
- const el=id=>{if(!elements.has(id))elements.set(id,{value:'',hidden:false,disabled:false,textContent:'',children:[],events:{},addEventListener(name,fn){this.events[name]=fn},replaceChildren(){this.children=[];this.value=''},appendChild(child){this.children.push(child)}});return elements.get(id)};
+ const el=id=>{if(!elements.has(id))elements.set(id,{value:'',hidden:false,disabled:false,textContent:'',children:[],events:{},addEventListener(name,fn){this.events[name]=fn},querySelector(){return this.button||(this.button={disabled:false})},replaceChildren(){this.children=[];this.value=''},appendChild(child){this.children.push(child)}});return elements.get(id)};
  class WS{constructor(url){this.url=url;this.sent=[];sockets.push(this)}send(data){this.sent.push(JSON.parse(data))}close(){this.closed=true;this.onclose?.()}open(){this.onopen?.()}message(data){this.onmessage?.({data:JSON.stringify(data)})}}
- const ctx=vm.createContext({document:{getElementById:el,createElement:()=>({})},location:{protocol:'https:',host:'app.example',search:'?status=complete'},history:{replaceState(_a,_b,url){ctx.cleaned=url}},fetch:fetchImpl,WebSocket:WS,setInterval(fn){interval=fn},Date:{now:()=>clock}});
+ const ctx=vm.createContext({document:{getElementById:el,createElement:()=>({})},location:{protocol:'https:',host:'app.example',search:'?status=complete',assign(url){ctx.navigated=url}},URL,history:{replaceState(_a,_b,url){ctx.cleaned=url}},fetch:fetchImpl,WebSocket:WS,setInterval(fn){interval=fn},Date:{now:()=>clock}});
  el('market').value='R_75';vm.runInContext(source,ctx);
  return {el,sockets,ctx,tick:()=>interval(),advance:ms=>{clock+=ms}};
 }
@@ -24,6 +24,8 @@ function harness(fetchImpl){
  h.advance(10001);h.tick();assert.match(h.el('lastPrice').textContent,/stale/);
  h.el('logout').events.click();await settle();assert.equal(ws.closed,true);assert.equal(h.el('accountPanel').hidden,true);assert.equal(h.el('loginForm').hidden,false);assert.equal(h.el('authStatus').textContent,'Signed out.');assert.equal(ws.sent.some(x=>x.buy),false);assert.equal(calls.some(x=>JSON.stringify(x).includes('token')),false);
  const disconnected=harness(async url=>({ok:true,json:async()=>url==='/auth/session'?{authenticated:false}:{accounts:[]}}));await settle();assert.equal(disconnected.el('loginForm').hidden,false);assert.equal(disconnected.sockets.length,0);
+ const login=harness(async url=>url==='/auth/start'?{ok:true,json:async()=>({authorizationUrl:'https://auth.deriv.com/oauth2/auth?state=test'})}:{ok:true,json:async()=>({authenticated:false})});await settle();let prevented=false;await login.el('loginForm').events.submit({preventDefault(){prevented=true}});assert.equal(prevented,true);assert.equal(login.ctx.navigated,'https://auth.deriv.com/oauth2/auth?state=test');
+ const malicious=harness(async url=>url==='/auth/start'?{ok:true,json:async()=>({authorizationUrl:'https://evil.example/oauth2/auth'})}:{ok:true,json:async()=>({authenticated:false})});await settle();await malicious.el('loginForm').events.submit({preventDefault(){}});assert.equal(malicious.ctx.navigated,undefined);assert.equal(malicious.el('loginForm').querySelector('button').disabled,false);assert.match(malicious.el('authStatus').textContent,/Could not start/);
  const bad=harness(async url=>({ok:true,json:async()=>url==='/auth/session'?{authenticated:true}:{accounts:[{accountId:'<img>',mode:'demo',currency:'USD'}]}}));await settle();assert.equal(bad.el('accountPanel').hidden,true);assert.match(bad.el('authStatus').textContent,/unavailable/);
  let resolveAccounts, started;const accountStarted=new Promise(resolve=>{started=resolve});
  const race=harness(async url=>{if(url==='/auth/session')return {ok:true,json:async()=>({authenticated:true})};if(url==='/auth/accounts'){started();return new Promise(resolve=>{resolveAccounts=resolve});}return {ok:true};});
