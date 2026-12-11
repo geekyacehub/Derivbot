@@ -565,9 +565,9 @@ function openNewDerivWS(wsUrl, acc){
     handleManualOrderMessage(d, ws);
     if(!recoveryHandled) handleAccountContractMessage(d,ws);
     // Account settlement is not yet reconciled into simulator statistics.
-    if(d.error && !marketHandled && !portfolioHandled && !statementHandled && !monitorHandled && !pairHandled && !previewHandled && !recoveryHandled && !balanceHandled){ logConn('⚠️ Deriv error: '+d.error.message); toast('Deriv: '+d.error.message); }
+    if(d.error && !marketHandled && !portfolioHandled && !statementHandled && !monitorHandled && !pairHandled && !previewHandled && !recoveryHandled && !balanceHandled){ logConn('Deriv error: '+safeBrokerErrorCode(d.error)+'. Check Deriv.'); toast('Deriv error: '+safeBrokerErrorCode(d.error)+'.'); }
   };
-  ws.onclose=(ev)=>{ if(S.ws!==ws) return; clearTimeout(_connTimer); rememberDisconnect(); if(S.auto.running && S.auto.mode==='account') stopAutoTrader(); stopQuoteMonitor('Connection closed; observation incomplete.'); failManualOrder('Connection closed; check your Deriv account before placing another order.'); logConn(`WebSocket closed (code ${ev.code}).`); S.connected=false; setConnecting(false); S.accountId=''; S.ws=null; clearBalanceRequest(); S.balanceReceivedAt=null; clearRecoveryRequests(); invalidatePortfolio(); restoreSimulationFeed(); updateConnUI(); renderAccountTracking(); scheduleReconnect(); };
+  ws.onclose=(ev)=>{ if(S.ws!==ws) return; clearTimeout(_connTimer); rememberDisconnect(); if(S.auto.running && S.auto.mode==='account') stopAutoTrader(); stopQuoteMonitor('Connection closed; observation incomplete.'); failManualOrder('Connection closed; check your Deriv account before placing another order.'); logConn(`WebSocket closed (code ${Number.isInteger(ev.code)?ev.code:'unknown'}).`); S.connected=false; setConnecting(false); S.accountId=''; S.ws=null; clearBalanceRequest(); S.balanceReceivedAt=null; clearRecoveryRequests(); invalidatePortfolio(); restoreSimulationFeed(); updateConnUI(); renderAccountTracking(); scheduleReconnect(); };
   ws.onerror=()=>{ logConn('WebSocket error.'); };
 }
 function tryConnect(token){
@@ -601,7 +601,7 @@ function tryConnect(token){
     if(d.tick) handleTickMessage(d,ws);
     if(d.active_symbols){ logConn(`Received ${d.active_symbols.length} active symbols from Deriv.`); }
     if(d.authorize && d.req_id===3 && !authorized){ if(!reconnectAccountMatches(d.authorize.loginid,d.authorize.currency,isVerifiedDemoAccount(d.authorize))){logConn('Reconnect account changed; reconnect manually.'); cancelReconnect(); _epIdx=DERIV_ENDPOINTS.length-1; ws.close(); return;} clearTimeout(_connTimer); reconnectSucceeded(); authorized=true; activateLiveFeed(ws); setConnecting(false); S.connected=true; S.balance=parseAccountBalance(d.authorize.balance); S.balanceReceivedAt=Number.isFinite(S.balance)?Date.now():null; S.currency=validAccountCurrency(d.authorize.currency)?d.authorize.currency:''; clearBalanceRequest(); S.isDemo=isVerifiedDemoAccount(d.authorize); S.accountId=String(d.authorize.loginid||''); S.accountName=S.accountId||'Deriv'; updateConnUI(); resumeAccountTracking(ws); saveTabConnection(); subscribeAccountBalance(ws); logConn(`✅ Authorized! Balance: ${S.currency} ${fmtAccountAmount(S.balance)} (${S.isDemo?'Demo':'Real'} account)`); toast('Connected to Deriv — balance '+fmtAccountAmount(S.balance)); fetchPortfolio(); }
-    if(d.error && !marketHandled && !portfolioHandled && !statementHandled && !monitorHandled && !pairHandled && !previewHandled && !recoveryHandled && !balanceHandled){ logConn('⚠️ Deriv error: '+d.error.message); toast('Deriv: '+d.error.message); if(d.req_id===3 && !authorized){ cancelReconnect(); _epIdx=DERIV_ENDPOINTS.length-1; ws.close(); return; } }
+    if(d.error && !marketHandled && !portfolioHandled && !statementHandled && !monitorHandled && !pairHandled && !previewHandled && !recoveryHandled && !balanceHandled){ logConn('Deriv error: '+safeBrokerErrorCode(d.error)+'. Check Deriv.'); toast('Deriv error: '+safeBrokerErrorCode(d.error)+'.'); if(d.req_id===3 && !authorized){ cancelReconnect(); _epIdx=DERIV_ENDPOINTS.length-1; ws.close(); return; } }
     handleManualOrderMessage(d, ws);
     if(!recoveryHandled) handleAccountContractMessage(d,ws);
     if(d.history){ /* journal sync */ }
@@ -614,7 +614,7 @@ function tryConnect(token){
     stopQuoteMonitor('Connection closed; observation incomplete.');
     failManualOrder('Connection closed; check your Deriv account before placing another order.');
     clearTimeout(_connTimer);
-    logConn(`WebSocket closed (code ${ev.code}${ev.reason?': '+ev.reason:''}).`);
+    logConn(`WebSocket closed (code ${Number.isInteger(ev.code)?ev.code:'unknown'}).`);
     const fallbackPending=!S.connected && _epIdx < DERIV_ENDPOINTS.length-1;
     if(fallbackPending){ _epIdx++; logConn('🔄 Trying fallback endpoint…'); const generation=_connectionGeneration; setTimeout(()=>{ if(generation===_connectionGeneration) tryConnect(token); },800); }
     else if(!S.connected){ setConnecting(false); logConn('Could not connect to Deriv. Check network access, browser restrictions and App ID, then retry.'); }
@@ -721,10 +721,12 @@ function handleBalanceMessage(d,ws){
 // Snapshot is read-only and is never used to clear uncertain orders or infer settlement.
 function invalidatePortfolio(){ S.portfolioRequest=null; S.accountPortfolio=null; S.portfolioStatus='not requested'; S.portfolioDiagnostic=''; S.statementRequest=null; S.accountStatement=null; S.statementPages=null; S.statementStatus='not requested'; S.statementDiagnostic=''; if($('openContracts')) renderOpenContracts(); renderStatement(); }
 // Never display arbitrary broker error text or credentials in snapshot diagnostics.
-function snapshotError(error,req){
+function safeBrokerErrorCode(error){
   const known=['AuthorizationRequired','PermissionDenied','InvalidToken','InputValidationFailed','RateLimit','InternalServerError'];
-  const code=error && known.includes(error.code)?error.code:'unclassified broker error';
-  return `Request ${req}: ${code}. Check permissions and Deriv; do not share credentials.`;
+  return error && known.includes(error.code)?error.code:'unclassified broker error';
+}
+function snapshotError(error,req){
+  return `Request ${req}: ${safeBrokerErrorCode(error)}. Check permissions and Deriv; do not share credentials.`;
 }
 function fetchPortfolio(manual=true){
   const ws=S.ws;
@@ -1510,7 +1512,7 @@ function handleManualOrderMessage(d, ws){
   const order=S.manualOrder;
   if(!order || ws!==S.ws) return;
   // A buy error is not proof of non-execution; retain the persisted marker.
-  if(d.error && d.req_id===order.req){ failManualOrder('Deriv order error: '+d.error.message,order.phase!=='buy'); return; }
+  if(d.error && d.req_id===order.req){ failManualOrder('Deriv order error: '+safeBrokerErrorCode(d.error)+'. Check Deriv.',order.phase!=='buy'); return; }
   if(order.phase==='proposal' && d.req_id===order.req && d.proposal){
     if(!proposalEchoMatches(d,order)) return failManualOrder('Quote request details mismatch; no purchase sent.');
     const quote=d.proposal, numeric=v=>(typeof v==='number' || (typeof v==='string' && v.trim()!=='')) && Number.isFinite(Number(v));
@@ -2216,7 +2218,7 @@ function handleQuoteMonitorMessage(d,ws){
   if(!m.running || !pending || ws!==m.ws || ws!==S.ws || pending.sessionId!==m.sessionId || d.req_id!==pending.req) return false;
   if(!d.error && !d.proposal) return false;
   if(!S.connected || S.accountId!==m.accountId || S.currency!==m.currency || S.feed!=='deriv') {stopQuoteMonitor('Connection or account changed; monitoring stopped.'); return true;}
-  if(d.error){stopQuoteMonitor('Deriv quote error: '+String(d.error.message||'unknown error').slice(0,200)); return true;}
+  if(d.error){stopQuoteMonitor('Deriv quote error: '+safeBrokerErrorCode(d.error)+'. Check Deriv.'); return true;}
   if(!proposalEchoMatches(d,{type:pending.candidate.type,barrier:pending.candidate.barrier,stake:m.stake,currency:m.currency,symbol:m.symbol,dur:5})){stopQuoteMonitor('Quote request details mismatch; monitoring stopped.'); return true;}
   const p=d.proposal, numeric=v=>(typeof v==='number' || (typeof v==='string' && v.trim()!=='')) && Number.isFinite(Number(v));
   if(typeof p.id!=='string' || !p.id.trim() || !numeric(p.ask_price) || !numeric(p.payout) || Number(p.ask_price)<=0 || Number(p.ask_price)>m.stake || Number(p.payout)<=0) {stopQuoteMonitor('Invalid quote; monitoring stopped.'); return true;}
