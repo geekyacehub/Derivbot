@@ -64,7 +64,7 @@ const S = {
   risk: readRisk(),
   simDaily:readLocalJSON('dbx_sim_daily',null),
   alerts:[], tickCount:0, startTime:Date.now(), equity:[10000],
-  lastProposal:null, manualOrder:null, orderSeq:10000, accountId:'', balanceReceivedAt:null, balanceRevision:0, balanceRequest:null, balanceSeen:new Set(), balanceStatus:'not requested', balanceDiagnostic:'',
+  lastProposal:null, manualOrder:null, orderSeq:10000, accountId:'', balanceReceivedAt:null, balanceRevision:0, balanceRequest:null, balanceStream:null, balanceSeen:new Set(), balanceStatus:'not requested', balanceDiagnostic:'',
   monitor:{running:false,sessionId:0,pending:null,observation:null,records:[],lastTick:-1,status:'Not monitoring.'},
   uncertainOrder:savedAccountState.order, accountContracts:savedAccountState.contracts, portfolioRequest:null, accountPortfolio:null, portfolioStatus:'not requested', portfolioDiagnostic:'', statementRequest:null, accountStatement:null, statementPages:null, statementStatus:'not requested', statementDiagnostic:'', recoveryRequests:{}, recoverySeen:new Set(), recoveryStatus:'Not checked.', copyResults:{},
 };
@@ -531,7 +531,7 @@ function openNewDerivWS(wsUrl, acc){
     updateConnUI(); resumeAccountTracking(ws); saveTabConnection();
     logConn(`✅ Connected & Authorized! Balance: ${S.currency} ${fmtAccountAmount(S.balance)} (${S.isDemo?'Demo':'Real'})`);
     toast(`Connected to Deriv — ${S.currency} ${fmtAccountAmount(S.balance)}`);
-    try{ ws.send(JSON.stringify({balance:1, subscribe:1})); }catch(e){}
+    subscribeAccountBalance(ws);
     fetchPortfolio(false);
   };
   ws.onmessage=(ev)=>{
@@ -584,7 +584,7 @@ function tryConnect(token){
     const balanceHandled=handleBalanceMessage(d,ws);
     if(d.tick) handleTickMessage(d,ws);
     if(d.active_symbols){ logConn(`Received ${d.active_symbols.length} active symbols from Deriv.`); }
-    if(d.authorize && d.req_id===3 && !authorized){ if(!reconnectAccountMatches(d.authorize.loginid,d.authorize.currency,isVerifiedDemoAccount(d.authorize))){logConn('Reconnect account changed; reconnect manually.'); cancelReconnect(); _epIdx=DERIV_ENDPOINTS.length-1; ws.close(); return;} clearTimeout(_connTimer); reconnectSucceeded(); authorized=true; activateLiveFeed(ws); setConnecting(false); S.connected=true; S.balance=parseAccountBalance(d.authorize.balance); S.balanceReceivedAt=Number.isFinite(S.balance)?Date.now():null; S.currency=validAccountCurrency(d.authorize.currency)?d.authorize.currency:''; clearBalanceRequest(); S.isDemo=isVerifiedDemoAccount(d.authorize); S.accountId=String(d.authorize.loginid||''); S.accountName=S.accountId||'Deriv'; updateConnUI(); resumeAccountTracking(ws); saveTabConnection(); try{ws.send(JSON.stringify({balance:1,subscribe:1}));}catch(e){} logConn(`✅ Authorized! Balance: ${S.currency} ${fmtAccountAmount(S.balance)} (${S.isDemo?'Demo':'Real'} account)`); toast('Connected to Deriv — balance '+fmtAccountAmount(S.balance)); fetchPortfolio(); }
+    if(d.authorize && d.req_id===3 && !authorized){ if(!reconnectAccountMatches(d.authorize.loginid,d.authorize.currency,isVerifiedDemoAccount(d.authorize))){logConn('Reconnect account changed; reconnect manually.'); cancelReconnect(); _epIdx=DERIV_ENDPOINTS.length-1; ws.close(); return;} clearTimeout(_connTimer); reconnectSucceeded(); authorized=true; activateLiveFeed(ws); setConnecting(false); S.connected=true; S.balance=parseAccountBalance(d.authorize.balance); S.balanceReceivedAt=Number.isFinite(S.balance)?Date.now():null; S.currency=validAccountCurrency(d.authorize.currency)?d.authorize.currency:''; clearBalanceRequest(); S.isDemo=isVerifiedDemoAccount(d.authorize); S.accountId=String(d.authorize.loginid||''); S.accountName=S.accountId||'Deriv'; updateConnUI(); resumeAccountTracking(ws); saveTabConnection(); subscribeAccountBalance(ws); logConn(`✅ Authorized! Balance: ${S.currency} ${fmtAccountAmount(S.balance)} (${S.isDemo?'Demo':'Real'} account)`); toast('Connected to Deriv — balance '+fmtAccountAmount(S.balance)); fetchPortfolio(); }
     if(d.error && !marketHandled && !portfolioHandled && !statementHandled && !monitorHandled && !pairHandled && !previewHandled && !recoveryHandled && !balanceHandled){ logConn('⚠️ Deriv error: '+d.error.message); toast('Deriv: '+d.error.message); if(d.req_id===3 && !authorized){ cancelReconnect(); _epIdx=DERIV_ENDPOINTS.length-1; ws.close(); return; } }
     handleManualOrderMessage(d, ws);
     if(!recoveryHandled) handleAccountContractMessage(d,ws);
@@ -631,7 +631,28 @@ function parseAccountBalance(value){
   const n=Number(value); return Number.isFinite(n)?n:NaN;
 }
 function validAccountCurrency(value){ return typeof value==='string' && value.trim()===value && value.length>0 && value.length<=20; }
-function clearBalanceRequest(){ S.balanceRequest=null; S.balanceSeen=new Set(); S.balanceStatus='not requested'; S.balanceDiagnostic=''; }
+function clearBalanceRequest(){ S.balanceRequest=null; S.balanceStream=null; S.balanceSeen=new Set(); S.balanceStatus='not requested'; S.balanceDiagnostic=''; }
+function subscribeAccountBalance(ws){
+  if(!S.connected || ws!==S.ws || ws.readyState!==1 || !S.accountId) return;
+  const req=++S.orderSeq; S.balanceStream={req,ws,id:null};
+  try{ws.send(JSON.stringify({balance:1,subscribe:1,req_id:req}));}
+  catch(e){S.balanceStream=null; logConn('Balance subscription unavailable; use Refresh balance.');}
+}
+// A stream update needs the original request ID or a subscription ID bound to it.
+function balanceStreamCorrelation(d,ws){
+  const stream=S.balanceStream;
+  if(!stream || stream.ws!==ws || ws!==S.ws) return null;
+  const provided=d.req_id!==undefined && d.req_id!==null;
+  if(provided && d.req_id!==stream.req) return null;
+  const sub=d.subscription, value=d.balance;
+  const ids=[];
+  if(sub!==undefined && sub!==null){if(!sub || typeof sub!=='object' || Array.isArray(sub) || typeof sub.id!=='string' || !sub.id.trim() || sub.id.length>256) return null;ids.push(sub.id);}
+  if(value && value.id!==undefined && value.id!==null){if(typeof value.id!=='string' || !value.id.trim() || value.id.length>256) return null;ids.push(value.id);}
+  if(ids.some(id=>id!==ids[0]) || (stream.id && ids.some(id=>id!==stream.id))) return null;
+  if(!provided && (!stream.id || !ids.length || ids[0]!==stream.id)) return null;
+  if(d.echo_req!==undefined){const e=d.echo_req;if(!e || typeof e!=='object' || Array.isArray(e) || (e.balance!==undefined && e.balance!==1) || (e.subscribe!==undefined && e.subscribe!==1) || (e.req_id!==undefined && e.req_id!==stream.req)) return null;}
+  return {stream,id:ids[0]||null};
+}
 function finishBalanceWait(pending,success){
   const callback=pending && pending.onComplete; if(pending) pending.onComplete=null;
   if(typeof callback==='function') callback(success);
@@ -655,8 +676,11 @@ function handleBalanceMessage(d,ws){
   if(ws!==S.ws) return false;
   const pending=S.balanceRequest, tracked=S.balanceSeen.has(d.req_id);
   if(tracked && (!pending || pending.req!==d.req_id || pending.ws!==ws)) return true;
-  if(!d.balance && !(tracked && d.error)) return false;
-  if(!S.connected || !S.accountId) return tracked;
+  const stream=!tracked?balanceStreamCorrelation(d,ws):null;
+  if(!d.balance && !(tracked && d.error) && !(stream && d.error)) return false;
+  if(!S.connected || !S.accountId) return tracked || !!stream;
+  if(!tracked && !stream){if(d.balance) logConn('Ignored an uncorrelated balance update; refresh balance or check Deriv.'); return !!d.balance;}
+  if(stream && d.error){S.balanceStream=null; logConn('Balance subscription failed; use Refresh balance.'); return true;}
   if(tracked){
     S.balanceRequest=null;
     if(S.accountId!==pending.accountId || S.currency!==pending.currency){S.balanceStatus='unavailable'; S.balanceDiagnostic='Account or currency changed.'; renderPortfolio(); finishBalanceWait(pending,false); return true;}
@@ -669,6 +693,7 @@ function handleBalanceMessage(d,ws){
     else logConn('Ignored invalid or mismatched account balance update; check Deriv.');
     return true;
   }
+  if(stream && stream.id && !stream.stream.id) stream.stream.id=stream.id;
   if(tracked && S.balanceRevision!==pending.revision){S.balanceStatus='loaded'; S.balanceDiagnostic='A newer balance update was already received.'; renderPortfolio(); finishBalanceWait(pending,true); return true;}
   if(!S.currency && value.currency) S.currency=value.currency;
   S.balance=amount; S.balanceReceivedAt=Date.now(); S.balanceRevision++;

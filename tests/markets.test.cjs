@@ -647,15 +647,16 @@ for(const kind of ['new','legacy']){
  const ws=h.sockets[0];ws.open();if(kind==='legacy')ws.message({req_id:3,authorize:{loginid:'VRTC1',is_virtual:1,currency:'USD',balance:null}});
  assert.equal(h.run('Number.isNaN(S.balance)'),true,kind+' missing balance must not be zero');
  assert.match(h.el('portfolioBox').textContent,/balance.*unavailable/i);
- for(const v of [null,true,'','0x10','not-a-number']){ws.message({balance:{balance:v,currency:'USD',loginid:'VRTC1'}});assert.equal(h.run('Number.isNaN(S.balance)'),true,String(v));}
- ws.message({balance:{balance:'12.345',currency:'USD',loginid:'VRTC1'}});
+ const stream=ws.sent.find(x=>x.balance===1 && x.subscribe===1);assert.ok(stream?.req_id);
+ for(const v of [null,true,'','0x10','not-a-number']){ws.message({req_id:stream.req_id,balance:{balance:v,currency:'USD',loginid:'VRTC1'}});assert.equal(h.run('Number.isNaN(S.balance)'),true,String(v));}
+ ws.message({req_id:stream.req_id,balance:{balance:'12.345',currency:'USD',loginid:'VRTC1'}});
  assert.equal(h.run('S.balance'),12.345);assert.match(h.el('portfolioBox').textContent,/12\.345/);assert.match(h.el('portfolioBox').textContent,/may be stale/);
- ws.message({balance:{balance:0,currency:'EUR',loginid:'VRTC1'}});assert.equal(h.run('S.balance'),12.345,'mismatched currency ignored');
- ws.message({balance:{balance:0,currency:'USD',loginid:'VRTC2'}});assert.equal(h.run('S.balance'),12.345,'mismatched account ignored');
+ ws.message({req_id:stream.req_id,balance:{balance:0,currency:'EUR',loginid:'VRTC1'}});assert.equal(h.run('S.balance'),12.345,'mismatched currency ignored');
+ ws.message({req_id:stream.req_id,balance:{balance:0,currency:'USD',loginid:'VRTC2'}});assert.equal(h.run('S.balance'),12.345,'mismatched account ignored');
  h.run('refreshAccountBalance()');let req=ws.sent.filter(x=>x.balance===1 && x.req_id).at(-1);assert.ok(req);assert.equal(req.subscribe,undefined);
  ws.message({req_id:req.req_id,balance:{balance:42,currency:'USD',loginid:'VRTC1'}});assert.equal(h.run('S.balance'),42);
  h.run('refreshAccountBalance()');req=ws.sent.filter(x=>x.balance===1 && x.req_id).at(-1);
- ws.message({balance:{balance:50,currency:'USD',loginid:'VRTC1'}});ws.message({req_id:req.req_id,balance:{balance:49,currency:'USD',loginid:'VRTC1'}});
+ ws.message({req_id:stream.req_id,balance:{balance:50,currency:'USD',loginid:'VRTC1'}});ws.message({req_id:req.req_id,balance:{balance:49,currency:'USD',loginid:'VRTC1'}});
  assert.equal(h.run('S.balance'),50,'a refresh response must not overwrite a newer subscription update');
  h.run('refreshAccountBalance()');req=ws.sent.filter(x=>x.balance===1 && x.req_id).at(-1);
  ws.message({req_id:req.req_id,error:{code:'PermissionDenied',message:'secret-do-not-display'}});
@@ -670,7 +671,7 @@ for(const kind of ['new','legacy']){
  const ws=h.sockets[0];ws.open();const discovery=ws.sent.filter(x=>x.active_symbols).at(-1);ws.message({req_id:discovery.req_id,active_symbols:[{underlying_symbol:'R_75'}]});
  assert.equal(h.run('S.currency'),'','missing currency must not be invented');
  h.run('buyContract()');assert.equal(ws.sent.some(x=>x.proposal),false,'unknown currency cannot request a trade');
- ws.message({balance:{balance:1000,currency:'USD',loginid:'VRTC1'}});assert.equal(h.run('S.currency'),'USD');
+ const stream=ws.sent.find(x=>x.balance===1 && x.subscribe===1);ws.message({req_id:stream.req_id,balance:{balance:1000,currency:'USD',loginid:'VRTC1'}});assert.equal(h.run('S.currency'),'USD');
 }
 // Stale account balances are refreshed before account purchases, without replaying buys.
 function staleBalanceHarness(){
@@ -701,7 +702,7 @@ for(const failure of ['low','error','invalid','timeout','account','expired']){
 {
  const {h,ws}=staleBalanceHarness();h.run('refreshAccountBalance(); buyContract()');const refresh=ws.sent.filter(x=>x.balance===1 && x.req_id).at(-1);
  const q=ws.sent.filter(x=>x.proposal).at(-1);ws.message({req_id:q.req_id,proposal:{id:'reuse-refresh',ask_price:1,payout:1.9}});
- assert.equal(ws.sent.filter(x=>x.balance===1 && x.req_id).length,1,'existing refresh is reused');
+ assert.equal(ws.sent.filter(x=>x.balance===1 && x.req_id && !x.subscribe).length,1,'existing refresh is reused');
  ws.message({req_id:refresh.req_id,balance:{balance:1000,currency:'USD',loginid:'VRTC1'}});
  assert.equal(ws.sent.filter(x=>x.buy).length,1);
 }
@@ -1224,4 +1225,21 @@ for(const mode of ['manual','bot','monitor','pair','preview']){
  if(mode==='preview')assert.match(h.el('manualPreviewResult').textContent,/payout USD/);
  if(mode==='monitor')assert.ok(h.run('S.monitor.observation'));
  if(mode==='pair')assert.doesNotMatch(h.el('pairStatus').textContent,/mismatch/);
+}
+// Balance stream updates must correlate to this connection's request or bound subscription.
+for(const kind of ['new','legacy']){
+ const h=harness();if(kind==='new')h.run("openNewDerivWS('wss://api.derivws.com/ws?otp=mock',{account_id:'VRTC1',account_type:'demo',currency:'USD',balance:1000})");else h.run("tryConnect('token')");
+ const ws=h.sockets[0];ws.open();if(kind==='legacy')ws.message({req_id:3,authorize:{loginid:'VRTC1',is_virtual:1,currency:'USD',balance:1000}});
+ const stream=ws.sent.find(x=>x.balance===1 && x.subscribe===1);assert.ok(stream && stream.req_id);
+ const balance=(n,id='VRTC1')=>({balance:n,currency:'USD',loginid:id});
+ ws.message({balance:balance(1)});ws.message({req_id:stream.req_id+999,balance:balance(2)});ws.message({subscription:{id:'unbound'},balance:balance(3)});assert.equal(h.run('S.balance'),1000);
+ ws.message({req_id:stream.req_id,subscription:{id:'bad'},balance:balance('bad')});assert.equal(h.run('S.balanceStream.id'),null,'invalid amount does not bind subscription');
+ ws.message({req_id:stream.req_id,subscription:{id:'sub'},balance:{...balance(50),id:'other'}});assert.equal(h.run('S.balanceStream.id'),null,'conflicting IDs are rejected');
+ ws.message({req_id:stream.req_id,subscription:{id:'sub'},balance:balance(50)});assert.equal(h.run('S.balance'),50);assert.equal(h.run('S.balanceStream.id'),'sub');
+ ws.message({subscription:{id:'other'},balance:balance(60)});ws.message({req_id:stream.req_id+1,subscription:{id:'sub'},balance:balance(61)});ws.message({subscription:{id:'sub'},balance:balance(62,'VRTC2')});assert.equal(h.run('S.balance'),50);
+ ws.message({subscription:{id:'sub'},balance:balance(70)});assert.equal(h.run('S.balance'),70);
+ ws.message({balance:{...balance(80),id:'sub'}});assert.equal(h.run('S.balance'),80,'balance.id is supported as the subscription identifier');
+ ws.message({req_id:stream.req_id,echo_req:{balance:0},balance:balance(90)});assert.equal(h.run('S.balance'),80,'contradictory echoes ignored');
+ h.run('refreshAccountBalance()');const refresh=ws.sent.filter(x=>x.balance===1 && !x.subscribe).at(-1);ws.message({req_id:refresh.req_id,balance:balance(75)});assert.equal(h.run('S.balance'),75,'explicit correlated refresh remains available');
+ assert.equal(ws.sent.some(x=>x.buy),false);ws.close();assert.equal(h.run('S.balanceStream'),null);
 }
