@@ -29,6 +29,8 @@ const once=(emitter,event)=>new Promise((resolve,reject)=>{const timer=setTimeou
   await rejected('/auth/stream',{Cookie:cookie+'; '+cookie});
   await rejected('/auth/stream',{'Sec-Fetch-Site':'cross-site'});
   await rejected('/auth/stream',{'Sec-WebSocket-Protocol':'not-allowed'});
+  await rejected('/auth/stream',{'Content-Length':'5'});
+  await rejected('/auth/stream',{'Transfer-Encoding':'chunked'});
   assert.equal(otpRequests,0);assert.equal(connections,0);
   const invalid=new WebSocket(address+'/auth/stream',options());clients.push(invalid);await once(invalid,'open');const invalidClose=once(invalid,'close');invalid.send(JSON.stringify({accountId:'REAL1',mode:'demo'}));await invalidClose;assert.equal(otpRequests,0);assert.equal(connections,0);
   const ws=new WebSocket(address+'/auth/stream',options());clients.push(ws);await once(ws,'open');const readyP=once(ws,'message');ws.send(JSON.stringify({accountId:'DEMO1',mode:'demo'}));const [readyRaw]=await readyP;const ready=JSON.parse(readyRaw.toString());assert.deepEqual(ready,{type:'ready',account:{accountId:'DEMO1',mode:'demo',currency:'USD',balance:100}});assert.doesNotMatch(readyRaw.toString(),/private|otp|token/);assert.equal(connections,1);assert.equal(otpRequests,1);

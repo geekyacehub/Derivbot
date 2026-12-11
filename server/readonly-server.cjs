@@ -21,6 +21,11 @@ function createReadOnlyServer({origin,manager,accounts,connectUpstream,assetsRoo
   const send=(res,status,body)=>{res.writeHead(status,{...headers,'Content-Type':'application/json; charset=utf-8','Content-Security-Policy':"default-src 'none'; frame-ancestors 'none'"});res.end(JSON.stringify(body));};
   const handler=async(req,res)=>{
     try{
+      // None of the supported HTTP endpoints accepts a request body. Respond
+      // immediately and close rather than buffering or draining attacker data.
+      if(req.headers['transfer-encoding'] || (req.headers['content-length']!==undefined && req.headers['content-length']!=='0')){
+        res.setHeader('Connection','close');send(res,413,{error:'Request body not accepted.'});return;
+      }
       if(req.headers.host!==base.host){send(res,403,{error:'Request rejected.'});return;}
       if(req.url==='/auth/start' && req.method==='POST' && !allowRequest(req.socket.remoteAddress,'login')){send(res,429,{error:'Too many requests. Try again later.'});return;}
       if(await oauth(req,res))return;
@@ -49,7 +54,8 @@ function createReadOnlyServer({origin,manager,accounts,connectUpstream,assetsRoo
       res.writeHead(200,{...headers,'Content-Type':types[name]});res.end(content);
     }catch{if(!res.headersSent)send(res,503,{error:'Service unavailable.'});else res.destroy();}
   };
-  const server=tls===undefined?http.createServer(handler):https.createServer(tls,handler);
+  const server=tls===undefined?http.createServer({maxHeaderSize:8192},handler):https.createServer({...tls,maxHeaderSize:8192},handler);
+  server.on('checkContinue',(_req,res)=>{res.setHeader('Connection','close');send(res,417,{error:'Expectation not supported.'});});
   server.on('upgrade',upgrade.accept);
   return server;
 }
