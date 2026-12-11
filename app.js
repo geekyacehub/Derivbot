@@ -179,6 +179,24 @@ function subscribeLiveSymbol(sym){
   try{ S.ws.send(JSON.stringify({ticks:sym,subscribe:1,req_id:req})); return true; }
   catch(e){ delete S.tickRequests[req]; logConn(`Unable to subscribe to ${sym}.`); return false; }
 }
+// An explicitly closed, suspended or contradictory market entry must not be
+// upgraded to available by another duplicate row. Missing flags remain unknown.
+function availableMarketCodes(rows){
+  const states=new Map();
+  const validCode=code=>typeof code==='string' && /^[A-Za-z0-9_.-]{1,64}$/.test(code) && !Object.hasOwn(Object.prototype,code);
+  for(const row of rows){
+    if(!row || typeof row!=='object' || Array.isArray(row)) continue;
+    const names=[row.underlying_symbol,row.symbol].filter(validCode);
+    if(!names.length) continue;
+    const badAlias=(row.underlying_symbol!==undefined && !validCode(row.underlying_symbol)) || (row.symbol!==undefined && !validCode(row.symbol)) || (names.length===2 && names[0]!==names[1]);
+    const suspended=row.is_trading_suspended, open=row.exchange_is_open;
+    const invalidSuspended=suspended!==undefined && ![0,1,true,false].includes(suspended);
+    const invalidOpen=open!==undefined && ![0,1,true,false].includes(open);
+    const blocked=badAlias || invalidSuspended || invalidOpen || suspended===1 || suspended===true || open===0 || open===false;
+    for(const code of new Set(names)) states.set(code,!!states.get(code) || blocked);
+  }
+  return new Set([...states].filter(([,blocked])=>!blocked).map(([code])=>code));
+}
 function handleMarketDiscovery(d,ws){
   if(!REAL_DATA_ONLY || ws!==S.ws || S.feed!=='deriv') return false;
   if(S.marketRequest!==null && d.req_id===S.marketRequest){
@@ -189,12 +207,8 @@ function handleMarketDiscovery(d,ws){
       if($('feedStatus')) $('feedStatus').textContent='DATA: MARKET DISCOVERY FAILED';
       return true;
     }
-    // Deriv's current schema uses underlying_symbol; older endpoints use symbol.
-    const available=new Set(d.active_symbols.flatMap(s=>{
-      if(!s || typeof s!=='object' || s.is_trading_suspended===1 || s.is_trading_suspended===true) return [];
-      const code=typeof s.underlying_symbol==='string'?s.underlying_symbol:s.symbol;
-      return typeof code==='string' && /^[A-Za-z0-9_.-]{1,64}$/.test(code) && !Object.hasOwn(Object.prototype,code)?[code]:[];
-    }));
+    // Current and legacy field names are supported; missing status is not proof of tradability.
+    const available=availableMarketCodes(d.active_symbols);
     // Avoid interpolating untrusted display names in existing HTML templates.
     for(const sym of available){
       if(!SYMBOLS.some(s=>s.sym===sym)){
@@ -210,7 +224,7 @@ function handleMarketDiscovery(d,ws){
     subscribeLiveSymbol(S.selected);
     renderMarketSelectors();
     prepareDemoAutoStartMarket();
-    logConn(`Deriv reported ${S.activeMarkets.length} active markets; additional markets load ticks when selected.`);
+    logConn(`Deriv listed ${S.activeMarkets.length} markets without an explicit closed or suspended status. Contract availability still requires a broker quote; additional markets load ticks when selected.`);
     return true;
   }
   const symbol=S.tickRequests[d.req_id];
