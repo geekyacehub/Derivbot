@@ -418,7 +418,7 @@ function receiveDerivTick(tick,ws){
   S.tickCount++; S.tickCounts[sym]=(S.tickCounts[sym]||0)+1; S.tickTimes[sym]=Date.now();
   recordDigitTick(sym,quote,epoch,ws);
   if(sym===S.selected) refreshFeedStatus();
-  refreshLiveTradeConfirmation();
+  if(liveTradeConfirmation?.order.symbol===sym) refreshLiveTradeConfirmation();
   resolveAI(sym,quote);
   buildCandles(sym,S.tf); monitorObservedTick(sym,quote); maybeStartArmedDemo(sym); onTick(sym);
 }
@@ -1105,9 +1105,10 @@ function renderDigits(){
 }
 
 /* ================= SIGNALS ================= */
-function computeSignals(){
+function computeSignals(onlySymbol=null){
   const out=[];
   SYMBOLS.forEach(s=>{
+    if(onlySymbol && s.sym!==onlySymbol) return;
     if(REAL_DATA_ONLY && !marketHasRecentTick(s.sym)) return;
     const st=digitStats(s.sym); if(st.n<50) return;
     // best over/under
@@ -1147,6 +1148,7 @@ function renderSignals(){
   $('scanInfo').textContent=`${sigs.length} recent markets with enough ticks · ${new Date().toLocaleTimeString()}`;
 }
 function scanSignals(manual){ renderSignals(); if(manual) toast('Updated observed frequencies for markets with enough ticks.'); }
+let observedTradeIntent=null;
 // The click carries only a displayed condition, never consent to trade. Recompute
 // it before preparing terms so a stale card cannot silently select another trade.
 function prepareObservedQuote(sym,displayedSignal){
@@ -1165,6 +1167,7 @@ function prepareObservedQuote(sym,displayedSignal){
   $('barrier').value=match?match[2]:'5';
   $('duration').value='1';
   showView('trade');
+  observedTradeIntent={symbol:sym,signal:displayedSignal,type,barrier:Number($('barrier').value),duration:1,ws,accountId:S.accountId,currency:S.currency,generation:S.feedGeneration};
   if($('observedTradeNotice')) $('observedTradeNotice').textContent=`Prepared ${displayedSignal} on ${sym} for 1 tick using your existing stake. Past frequency is not a win probability; rise/fall excludes unchanged prices. Review terms and the quote. A purchase requires a separate fresh quote and confirmation.`;
   requestManualQuotePreview();
 }
@@ -1300,7 +1303,9 @@ function buyContract(){
     const cap=Number(S.risk.maxStakePct);
     if(!Number.isFinite(cap) || cap<=0 || cap>100 || p.stake>S.balance*cap/100) return toast('Stake exceeds your configured maximum stake percentage.');
     const req=++S.orderSeq;
-    S.manualOrder={phase:'proposal', req, symbol:S.selected, accountId:S.accountId, currency:S.currency, ...p};
+    const intent=observedTradeIntent;
+    const observedSignal=intent && intent.ws===S.ws && intent.accountId===S.accountId && intent.currency===S.currency && intent.generation===S.feedGeneration && intent.symbol===S.selected && intent.type===p.type && intent.barrier===p.barrier && intent.duration===p.dur?intent.signal:null;
+    S.manualOrder={phase:'proposal', req, symbol:S.selected, accountId:S.accountId, currency:S.currency, ...p, observedSignal};
     try { S.ws.send(JSON.stringify({proposal:1, amount:p.stake, basis:'stake', contract_type:p.type, currency:S.currency, duration:p.dur, duration_unit:'t', underlying_symbol:S.selected, ...(['DIGITOVER','DIGITUNDER','DIGITMATCH','DIGITDIFF'].includes(p.type)?{barrier:String(p.barrier)}:{}), req_id:req})); }
     catch(e){ failManualOrder('Could not request a proposal.'); return; }
     setTimeout(()=>{ if(S.manualOrder && S.manualOrder.phase==='proposal' && S.manualOrder.req===req) failManualOrder('Quote request timed out; no purchase sent.'); },15000);
@@ -1582,9 +1587,16 @@ function refreshLiveTradeConfirmation(){
   if(!c || !out) return;
   const ticks=S.ticks[c.order.symbol]||[], price=ticks.at(-1), precision=S.precisionKnown[c.order.symbol];
   if(!marketHasRecentTick(c.order.symbol) || !Number.isInteger(precision) || !Number.isFinite(price)){
-    out.textContent='Latest market price unavailable or stale. Execution price may differ.'; return;
+    out.textContent='Latest market price unavailable or stale. Execution price may differ.';
+  }else out.textContent=`Latest received ${c.order.symbol} market price: ${fmtPrice(price,precision)}. Execution price may differ.`;
+  const condition=$('tradeConfirmCondition');
+  if(condition){
+    condition.hidden=!c.order.observedSignal;
+    if(c.order.observedSignal){
+      const now=computeSignals(c.order.symbol).find(s=>s.sym===c.order.symbol);
+      condition.textContent=now?`Prepared condition: ${c.order.observedSignal}. Current observed condition: ${now.signal} · ${now.win.toFixed(1)}% · ${signalSample(now)}. ${now.signal===c.order.observedSignal?'Condition unchanged.':'Condition changed; contract terms above have not changed.'} Past frequency is not a win probability.`:`Prepared condition: ${c.order.observedSignal}. Current observation unavailable or stale; contract terms above have not changed.`;
+    }else condition.textContent='';
   }
-  out.textContent=`Latest received ${c.order.symbol} market price: ${fmtPrice(price,precision)}. Execution price may differ.`;
 }
 function cancelLiveTradeConfirmation(){
   const c=liveTradeConfirmation; if(!c) return;
@@ -1650,7 +1662,7 @@ function handleManualOrderMessage(d, ws){
       // A duplicate response must not open another confirmation or submit another buy.
       order.phase='confirm'; order.confirmedDemoMode=S.isDemo;
       if(openLiveTradeConfirmation(order,ws,quote,ask,payout,quoteReceivedAt)) return;
-      const confirmed=window.confirm(`ACCOUNT TRADE (${S.isDemo?'DEMO':'REAL'})\n${order.type} on ${order.symbol}\nBarrier: ${order.barrier}; duration: ${order.dur} ticks\nCost: ${order.currency} ${fmtAccountAmount(ask)}; payout: ${order.currency} ${fmtAccountAmount(payout)}\n${quoteEconomics(ask,payout,order.currency)}\nLive market price updates are unavailable in this confirmation. Entry price may differ. You may lose the full stake.${hasBuyLock()?'':'\nCross-tab coordination is unavailable in this browser; avoid trading in other tabs.'} Buy this contract?`);
+      const confirmed=window.confirm(`ACCOUNT TRADE (${S.isDemo?'DEMO':'REAL'})\n${order.type} on ${order.symbol}\nBarrier: ${order.barrier}; duration: ${order.dur} ticks\nCost: ${order.currency} ${fmtAccountAmount(ask)}; payout: ${order.currency} ${fmtAccountAmount(payout)}\n${quoteEconomics(ask,payout,order.currency)}${order.observedSignal?'\nThe prepared observed condition is not updated in this confirmation.':''}\nLive market price updates are unavailable in this confirmation. Entry price may differ. You may lose the full stake.${hasBuyLock()?'':'\nCross-tab coordination is unavailable in this browser; avoid trading in other tabs.'} Buy this contract?`);
       if(!confirmed){ if(S.manualOrder===order && order.phase==='confirm') S.manualOrder=null; renderAccountTracking(); toast('Account order cancelled.'); return; }
       if(S.manualOrder!==order || order.phase!=='confirm') return toast('Order changed; no purchase sent.');
     }

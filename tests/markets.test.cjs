@@ -1375,3 +1375,22 @@ function liveConfirmHarness(){
 {
  const {h,ws,dialog}=liveConfirmHarness();ws.close();assert.equal(dialog.open,false);h.run('approveLiveTradeConfirmation()');assert.equal(ws.sent.some(x=>x.buy),false);
 }
+// A prepared signal is displayed and updated during confirmation without changing contract terms.
+{
+ const {h,ws}=staleBalanceHarness();const dialog=h.el('tradeConfirmDialog');dialog.open=false;dialog.showModal=()=>{dialog.open=true};dialog.close=()=>{dialog.open=false};
+ h.run("S.balanceReceivedAt=Date.now(); receiveDerivTick({symbol:'R_75',quote:100.01,pip_size:2,epoch:1},S.ws); globalThis.signalNow='RISE'; computeSignals=()=>[{sym:'R_75',signal:signalNow,win:90,sample:50,unit:'non-flat moves',flat:2}]; selectSymbol=sym=>{S.selected=sym}; showView=()=>{}; prepareObservedQuote('R_75','RISE'); buyContract()");
+ const q=ws.sent.filter(x=>x.proposal).at(-1);ws.message({req_id:q.req_id,proposal:{id:'observation',ask_price:1,payout:1.95}});
+ assert.equal(h.run('S.manualOrder.observedSignal'),'RISE');assert.match(h.el('tradeConfirmCondition').textContent,/Current observed condition: RISE.*Condition unchanged/);assert.equal(h.el('tradeConfirmCondition').hidden,false);
+ h.run("signalNow='FALL'; receiveDerivTick({symbol:'R_75',quote:100.02,pip_size:2,epoch:2},S.ws)");assert.match(h.el('tradeConfirmCondition').textContent,/Current observed condition: FALL.*Condition changed; contract terms above have not changed/);assert.match(h.el('tradeConfirmTerms').textContent,/CALL on R_75/);assert.equal(ws.sent.some(x=>x.buy),false);
+ h.run('approveLiveTradeConfirmation()');assert.equal(ws.sent.filter(x=>x.buy).length,1);assert.equal(ws.sent.filter(x=>x.buy)[0].buy,'observation');
+}
+{
+ const {h,ws}=staleBalanceHarness();const dialog=h.el('tradeConfirmDialog');dialog.showModal=()=>{dialog.open=true};dialog.close=()=>{dialog.open=false};
+ h.run("S.balanceReceivedAt=Date.now(); receiveDerivTick({symbol:'R_75',quote:100.01,pip_size:2,epoch:1},S.ws); computeSignals=()=>[{sym:'R_75',signal:'RISE',win:90,sample:50,unit:'non-flat moves',flat:1}]; selectSymbol=sym=>{S.selected=sym}; showView=()=>{}; prepareObservedQuote('R_75','RISE'); $('contractType').value='PUT'; buyContract()");
+ const q=ws.sent.filter(x=>x.proposal).at(-1);ws.message({req_id:q.req_id,proposal:{id:'manual',ask_price:1,payout:1.95}});assert.equal(h.run('S.manualOrder.observedSignal'),null);assert.equal(h.el('tradeConfirmCondition').hidden,true);assert.equal(ws.sent.some(x=>x.buy),false);
+}
+{
+ const {h,ws}=staleBalanceHarness();const dialog=h.el('tradeConfirmDialog');dialog.showModal=()=>{dialog.open=true};dialog.close=()=>{dialog.open=false};
+ h.run("S.balanceReceivedAt=Date.now(); receiveDerivTick({symbol:'R_75',quote:100.01,pip_size:2,epoch:1},S.ws); globalThis.available=true; computeSignals=()=>available?[{sym:'R_75',signal:'RISE',win:90,sample:50,unit:'non-flat moves',flat:1}]:[]; selectSymbol=sym=>{S.selected=sym}; showView=()=>{}; prepareObservedQuote('R_75','RISE'); buyContract()");
+ const q=ws.sent.filter(x=>x.proposal).at(-1);ws.message({req_id:q.req_id,proposal:{id:'stale-condition',ask_price:1,payout:1.95}});h.run('available=false; refreshLiveTradeConfirmation()');assert.match(h.el('tradeConfirmCondition').textContent,/unavailable or stale/);assert.equal(ws.sent.some(x=>x.buy),false);
+}
