@@ -162,15 +162,17 @@ function restoreSimulationFeed(){
 // Offer active Deriv symbols. Additional markets subscribe on selection.
 function renderMarketSelectors(){
   const supported=S.feed==='deriv' && Array.isArray(S.activeMarkets)?SYMBOLS.filter(s=>S.activeMarkets.includes(s.sym)):SYMBOLS;
-  const options=supported.map(s=>`<option value="${s.sym}">${s.name} (${s.sym})</option>`).join('');
+  const options='<option value="" disabled>Select an available market</option>'+supported.map(s=>`<option value="${htmlEscape(s.sym)}">${htmlEscape(s.name)} (${htmlEscape(s.sym)})</option>`).join('');
   for(const id of ['symbolSelect','builderSymbol','autoSymbol','btSymbol']){
     const el=$(id); if(!el) continue;
     const old=id==='symbolSelect'?S.selected:el.value;
     el.innerHTML=options;
-    if(supported.some(s=>s.sym===old)) el.value=old;
-    else if(supported.length) el.value=supported[0].sym;
+    el.value=supported.some(s=>s.sym===old)?old:'';
+    if(old && !el.value && S.feed==='deriv' && Array.isArray(S.activeMarkets)){
+      if(id==='autoSymbol') setAutoRunStatus('Market unavailable. Choose an available market before starting or arming.');
+      if(id==='builderSymbol' && $('builderSaveStatus')) $('builderSaveStatus').textContent='Market unavailable. Choose an available market before saving or reviewing.';
+    }
   }
-  if(supported.length && !supported.some(s=>s.sym===S.selected)) S.selected=supported[0].sym;
 }
 function subscribeLiveSymbol(sym){
   if(!REAL_DATA_ONLY || S.feed!=='deriv' || !S.ws || S.ws.readyState!==1 || !Array.isArray(S.activeMarkets) || !S.activeMarkets.includes(sym)) return false;
