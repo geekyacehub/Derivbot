@@ -5,7 +5,7 @@ const {createOAuthManager}=require('../server/oauth.cjs');
 const {createOAuthRoutes}=require('../server/oauth-routes.cjs');
 (async()=>{
  let clock=100000, exchanges=0;
- const manager=createOAuthManager({clientId:'test-client',origin:'https://example.test',now:()=>clock,fetchImpl:async()=>{exchanges++;return {ok:true,text:async()=>JSON.stringify({access_token:'DO_NOT_EXPOSE',token_type:'Bearer',expires_in:3600})}}});
+ const manager=createOAuthManager({clientId:'test-client',origin:'https://example.test',now:()=>clock,fetchImpl:async()=>{exchanges++;return new Response(JSON.stringify({access_token:'DO_NOT_EXPOSE',token_type:'Bearer',expires_in:3600}))}});
  assert.throws(()=>createOAuthRoutes({manager,origin:'https://evil.test'}));
  const handler=createOAuthRoutes({manager,origin:'https://example.test',now:()=>clock});
  const server=http.createServer(async(req,res)=>{if(!await handler(req,res)){res.writeHead(404);res.end();}});
