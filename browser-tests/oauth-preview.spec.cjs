@@ -9,9 +9,9 @@ const {createReadOnlyServer}=require('../server/readonly-server.cjs');
 async function freePort(){
  const s=net.createServer();await new Promise(resolve=>s.listen(0,'127.0.0.1',resolve));const port=s.address().port;await new Promise(resolve=>s.close(resolve));return port;
 }
-let server,broker,origin,requests,serverSockets;
+let server,broker,origin,requests,serverSockets,browserErrors;
 test.beforeEach(async()=>{
- const port=await freePort();origin=`http://127.0.0.1:${port}`;requests=[];
+ const port=await freePort();origin=`http://127.0.0.1:${port}`;requests=[];browserErrors=[];
  const manager=createOAuthManager({clientId:'browser-test-client',origin,fetchImpl:async(url,opts)=>{
   expect(url).toBe('https://auth.deriv.com/oauth2/token');expect(opts.body.get('code')).toBe('browser-test-code');expect(opts.body.get('code_verifier')).toBeTruthy();
   return new Response(JSON.stringify({access_token:'browser-test-private-token',token_type:'Bearer',expires_in:3600}));
@@ -27,13 +27,16 @@ test.beforeEach(async()=>{
  serverSockets=new Set();server.on('connection',socket=>{serverSockets.add(socket);socket.on('close',()=>serverSockets.delete(socket));});
  await new Promise(resolve=>server.listen(port,'127.0.0.1',resolve));
 });
-test.afterEach(async()=>{
+test.afterEach(async({page},info)=>{
+ if(info.status!==info.expectedStatus){
+  try{const u=new URL(page.url());console.log('Browser failure location:',u.origin+u.pathname);console.log('Browser failure text:',(await page.locator('body').innerText()).slice(0,400));console.log('Browser console errors:',JSON.stringify(browserErrors));}catch{}
+ }
  if(broker)broker.clients.forEach(socket=>socket.terminate());
  if(server){serverSockets?.forEach(socket=>socket.destroy());await new Promise(resolve=>server.close(resolve));}
  if(broker)await new Promise(resolve=>broker.close(resolve));
 });
 test('OAuth login, read-only tick and logout work in the browser',async({page,context})=>{
- const failures=[];page.on('pageerror',error=>failures.push(error.message));
+ const failures=[];page.on('pageerror',error=>{failures.push(error.message);browserErrors.push(error.message)});page.on('console',msg=>{if(msg.type()==='error')browserErrors.push(msg.text());});
  const socketUrls=[];page.on('websocket',socket=>socketUrls.push(socket.url()));
  await page.route('https://auth.deriv.com/oauth2/auth?**',async route=>{
   const auth=new URL(route.request().url());expect(auth.searchParams.get('scope')).toBe('trade');expect(auth.searchParams.get('code_challenge_method')).toBe('S256');
