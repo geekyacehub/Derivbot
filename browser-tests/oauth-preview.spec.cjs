@@ -1,6 +1,10 @@
 'use strict';
 const {test,expect}=require('@playwright/test');
 const net=require('node:net');
+const fs=require('node:fs');
+const os=require('node:os');
+const path=require('node:path');
+const {execFileSync}=require('node:child_process');
 const WebSocket=require('ws');
 const {WebSocketServer}=WebSocket;
 const {createOAuthManager}=require('../server/oauth.cjs');
@@ -9,9 +13,17 @@ const {createReadOnlyServer}=require('../server/readonly-server.cjs');
 async function freePort(){
  const s=net.createServer();await new Promise(resolve=>s.listen(0,'127.0.0.1',resolve));const port=s.address().port;await new Promise(resolve=>s.close(resolve));return port;
 }
-let server,broker,origin,requests,serverSockets,browserErrors,browserRequests;
+let server,broker,origin,requests,serverSockets,browserErrors,browserRequests,certDir,tls;
+test.use({ignoreHTTPSErrors:true}); // Only for the ephemeral self-signed test certificate.
+test.beforeAll(()=>{
+ certDir=fs.mkdtempSync(path.join(os.tmpdir(),'oauth-browser-tls-'));
+ const key=path.join(certDir,'key.pem'),cert=path.join(certDir,'cert.pem');
+ execFileSync('openssl',['req','-x509','-newkey','rsa:2048','-nodes','-keyout',key,'-out',cert,'-days','1','-subj','/CN=localhost','-addext','subjectAltName=IP:127.0.0.1,DNS:localhost'],{stdio:'ignore'});
+ tls={key:fs.readFileSync(key),cert:fs.readFileSync(cert)};
+});
+test.afterAll(()=>{if(certDir)fs.rmSync(certDir,{recursive:true,force:true});});
 test.beforeEach(async()=>{
- const port=await freePort();origin=`http://127.0.0.1:${port}`;requests=[];browserErrors=[];browserRequests=[];
+ const port=await freePort();origin=`https://127.0.0.1:${port}`;requests=[];browserErrors=[];browserRequests=[];
  const manager=createOAuthManager({clientId:'browser-test-client',origin,fetchImpl:async(url,opts)=>{
   expect(url).toBe('https://auth.deriv.com/oauth2/token');expect(opts.body.get('code')).toBe('browser-test-code');expect(opts.body.get('code_verifier')).toBeTruthy();
   return new Response(JSON.stringify({access_token:'browser-test-private-token',token_type:'Bearer',expires_in:3600}));
@@ -23,7 +35,7 @@ test.beforeEach(async()=>{
  }});
  broker=new WebSocketServer({port:0,host:'127.0.0.1'});await new Promise(resolve=>broker.once('listening',resolve));
  broker.on('connection',ws=>ws.on('message',raw=>{const msg=JSON.parse(raw);requests.push(msg);if(msg.ticks)ws.send(JSON.stringify({req_id:msg.req_id,tick:{symbol:msg.ticks,quote:123.45,pip_size:2},subscription:{id:'browser-test-sub'}}));}));
- server=createReadOnlyServer({origin,manager,accounts,previewOnly:true,connectUpstream:()=>new WebSocket(`ws://127.0.0.1:${broker.address().port}`)});
+ server=createReadOnlyServer({origin,manager,accounts,previewOnly:true,tls,connectUpstream:()=>new WebSocket(`ws://127.0.0.1:${broker.address().port}`)});
  serverSockets=new Set();server.on('connection',socket=>{serverSockets.add(socket);socket.on('close',()=>serverSockets.delete(socket));});
  await new Promise(resolve=>server.listen(port,'127.0.0.1',resolve));
 });
@@ -56,9 +68,23 @@ test('OAuth login, read-only tick and logout work in the browser',async({page,co
  await page.locator('#accountSelect').selectOption('0');
  await page.getByRole('button',{name:'Connect read-only feed'}).click();
  await expect(page.locator('#lastPrice')).toContainText('123.45');
- expect(socketUrls).toHaveLength(1);expect(socketUrls[0]).toBe(origin.replace('http:','ws:')+'/auth/stream');
+ expect(socketUrls).toHaveLength(1);expect(socketUrls[0]).toBe(origin.replace('https:','wss:')+'/auth/stream');
  expect(requests.some(r=>r.ticks==='R_75')).toBe(true);expect(requests.some(r=>r.buy)).toBe(false);
  expect(await page.locator('body').innerText()).not.toContain('browser-test-private');
+ // Cross-site form submissions must not start a login or terminate a session.
+ const attacker=await context.newPage();
+ await attacker.route('https://attacker.test/',route=>route.fulfill({status:200,contentType:'text/html',body:`<!doctype html><form method="post" action="${origin}/auth/logout"><button>Submit</button></form>`}));
+ await attacker.goto('https://attacker.test/');
+ await Promise.all([attacker.waitForURL(origin+'/auth/logout'),attacker.getByRole('button',{name:'Submit'}).click()]);
+ await expect(attacker.locator('body')).toContainText('Request rejected.');
+ expect(await page.evaluate(async()=> (await (await fetch('/auth/session')).json()).authenticated)).toBe(true);
+ await attacker.unrouteAll();
+ await attacker.route('https://attacker.test/',route=>route.fulfill({status:200,contentType:'text/html',body:`<!doctype html><form method="post" action="${origin}/auth/start"><button>Submit</button></form>`}));
+ await attacker.goto('https://attacker.test/');
+ await Promise.all([attacker.waitForURL(origin+'/auth/start'),attacker.getByRole('button',{name:'Submit'}).click()]);
+ await expect(attacker.locator('body')).toContainText('Request rejected.');
+ expect(await page.evaluate(async()=> (await (await fetch('/auth/session')).json()).authenticated)).toBe(true);
+ await attacker.close();
  await page.getByRole('button',{name:'Sign out'}).click();
  await expect(page.locator('#authStatus')).toHaveText('Signed out.');
  await expect(page.getByRole('button',{name:'Sign in with Deriv'})).toBeVisible();
