@@ -440,7 +440,8 @@ function isVerifiedDemoAccount(account){
 function isTrustedDerivSocketURL(value){
   try{ const url=new URL(value); return url.protocol==='wss:' && !url.username && !url.password && !url.port && (url.hostname==='derivws.com' || url.hostname.endsWith('.derivws.com')); }catch(e){ return false; }
 }
-// App IDs are decimal identifiers, not arbitrary query or header text.
+// Legacy WebSocket and OAuth IDs remain numeric; newer REST app IDs may differ.
+function validRestAppId(value){ return typeof value==='string' && /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(value) && /[A-Za-z1-9]/.test(value); }
 function validDerivAppId(value){ return typeof value==='string' && /^[0-9]{1,20}$/.test(value) && /[1-9]/.test(value); }
 function derivOAuthURL(appId,redirect){
   if(!validDerivAppId(appId)) return null;
@@ -522,7 +523,7 @@ async function connectDeriv(isReconnect=false){
   if(_connecting) return toast('Connection attempt already in progress.');
   if(S.openContracts.length) return toast('Wait for simulated contracts to settle before connecting.');
   const appId = isReconnect?S.appId:($('appIdInput').value.trim()||'1089');
-  if(!validDerivAppId(appId)) return toast('Enter a valid numeric Deriv App ID before connecting.');
+  if(!validRestAppId(appId) || (/^[0-9]+$/.test(appId) && !validDerivAppId(appId))) return toast('Enter a valid Deriv App ID using letters, numbers, hyphens or underscores. Do not enter a token here.');
   if(S.ws) disconnectDeriv({preserveToken:true});
   if(S.auto.running) stopAutoTrader();
   const generation=++_connectionGeneration;
@@ -561,12 +562,20 @@ async function connectDeriv(isReconnect=false){
             if(!isTrustedDerivSocketURL(wsUrl)) throw new Error('Deriv returned an untrusted WebSocket URL');
             openNewDerivWS(wsUrl, target);
             return;
-          }else logConn(`Deriv OTP request returned HTTP ${otpRes.status || 'error'}. Trying the legacy WebSocket.`);
-        }else logConn('Deriv returned no accounts. Trying the legacy WebSocket.');
-      }else logConn(`Deriv account request returned HTTP ${accRes.status || 'error'}. Trying the legacy WebSocket.`);
-    }catch(e){ if(generation!==_connectionGeneration) return; logConn(e.name==='TimeoutError'?'Deriv REST request timed out. Trying the legacy WebSocket.':'Deriv REST request failed (network, browser policy, or invalid response). Trying the legacy WebSocket.'); }
+          }else logConn(`Deriv OTP request returned HTTP ${otpRes.status || 'error'}.`);
+        }else logConn('Deriv returned no accounts.');
+      }else logConn(`Deriv account request returned HTTP ${accRes.status || 'error'}.`);
+    }catch(e){ if(generation!==_connectionGeneration) return; logConn(e.name==='TimeoutError'?'Deriv REST request timed out.':'Deriv REST request failed (network, browser policy, or invalid response).'); }
   }
-  if(generation===_connectionGeneration) tryConnect(token);
+  if(generation!==_connectionGeneration) return;
+  // A newer alphanumeric REST ID is not interchangeable with a legacy WebSocket
+  // ID; never send it or its token to the legacy authorization flow.
+  if(!validDerivAppId(appId)){
+    logConn('REST connection failed. New-format App IDs do not use the legacy fallback; check application type and token permissions with Deriv.');
+    setConnecting(false); cancelReconnect(); return;
+  }
+  logConn('Trying the legacy WebSocket.');
+  tryConnect(token);
 }
 function openNewDerivWS(wsUrl, acc){
   if(!isTrustedDerivSocketURL(wsUrl)) throw new Error('Untrusted Deriv WebSocket URL');
@@ -3411,11 +3420,11 @@ function init(){
   expirePendingPredictions('Page reloaded');
   if(REAL_DATA_ONLY){ SYMBOLS.forEach(s=>{S.ticks[s.sym]=[]; S.candles[s.sym]=[];}); updateFeedUI(); } else initMock();
   // restore
-  const savedApp=readLocalValue('dbx_appid'); if(savedApp && validDerivAppId(savedApp)){ $('appIdInput').value=savedApp; S.appId=savedApp; } else if(savedApp){ $('appIdInput').value='1089'; toast('Invalid saved App ID ignored; review the default before connecting.'); }
+  const savedApp=readLocalValue('dbx_appid'); if(savedApp && validRestAppId(savedApp) && (!/^[0-9]+$/.test(savedApp) || validDerivAppId(savedApp))){ $('appIdInput').value=savedApp; S.appId=savedApp; } else if(savedApp){ $('appIdInput').value='1089'; toast('Invalid saved App ID ignored; review the default before connecting.'); }
   const savedDemo=readLocalValue('dbx_isdemo'); if(savedDemo!==null) S.isDemo=(savedDemo==='1');
   restoreTabConnection(); renderDemoAutoStart();
   if($('btnDemoAcc')) $('btnDemoAcc').className='btn '+(S.isDemo?'btn-outline':'btn-ghost')+' btn-sm'; if($('btnRealAcc')) $('btnRealAcc').className='btn '+(!S.isDemo?'btn-red':'btn-ghost')+' btn-sm';
-  const oauthURL=derivOAuthURL(S.appId,location.origin+location.pathname);
+  const oauthURL=derivOAuthURL(validDerivAppId(S.appId)?S.appId:'1089',location.origin+location.pathname);
   if($('oauthLink')) $('oauthLink').href=oauthURL;
   if($('gateOAuthBtn')) $('gateOAuthBtn').href=oauthURL;
   if($('sideLoginBtn')) $('sideLoginBtn').href=oauthURL;

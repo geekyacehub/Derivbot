@@ -186,12 +186,23 @@ console.log('Mock WebSocket integration checks passed');
 })().catch(err=>{console.error(err);process.exitCode=1});
 // Malformed App IDs cannot alter OAuth parameters or trigger a credentialed connection.
 (async()=>{
- for(const bad of ['123&redirect_uri=https://evil.invalid','1\nX-Foo: a','-1','0','000','1'.repeat(21),'abc']){
+ for(const bad of ['123&redirect_uri=https://evil.invalid','1\nX-Foo: a','-1','0','000','1'.repeat(21),'bad id','a&b']){
   const h=harness(),ws=authenticateLegacy(h);let calls=0;h.ctx.fetch=async()=>{calls++;return {ok:false}};h.el('appIdInput').value=bad;h.el('tokenInput').value='input-secret';const sent=ws.sent.length;
-  await h.run('connectDeriv()');assert.equal(calls,0,bad);assert.equal(ws.readyState,1,'invalid input must not disconnect an existing account');assert.equal(h.run('S.connected'),true);assert.equal(ws.sent.length,sent);assert.equal(h.el('tokenInput').value,'input-secret');assert.match(h.el('toast').textContent,/valid numeric Deriv App ID/);
+  await h.run('connectDeriv()');assert.equal(calls,0,bad);assert.equal(ws.readyState,1,'invalid input must not disconnect an existing account');assert.equal(h.run('S.connected'),true);assert.equal(ws.sent.length,sent);assert.equal(h.el('tokenInput').value,'input-secret');assert.match(h.el('toast').textContent,/valid Deriv App ID/);
   h.ctx.input=bad;assert.equal(h.run('derivOAuthURL(input,"https://example.test/app")'),null);
  }
  const h=harness();const link=new URL(h.run("derivOAuthURL('1089','https://example.test/path?x=1&y=2')"));
  assert.equal(link.origin,'https://app.deriv.com');assert.equal(link.searchParams.get('app_id'),'1089');assert.equal(link.searchParams.get('redirect_uri'),'https://example.test/path?x=1&y=2');
  assert.equal(h.run("validDerivAppId('123456')"),true);
+})().catch(err=>{console.error(err);process.exitCode=1});
+// Alphanumeric REST App IDs are sent only to the REST API, not legacy OAuth/WebSockets.
+(async()=>{
+ const h=harness(); h.el('appIdInput').value='exampleApp123';h.el('tokenInput').value='mock-token';const requests=[];
+ h.ctx.fetch=async (url,options)=>{requests.push({url,headers:options.headers});return url.includes('/otp')?{ok:true,json:async()=>({data:{url:'wss://api.derivws.com/trading/v1/options/ws/demo?otp=mock'}})}:{ok:true,json:async()=>({data:[{account_id:'VRTC1',account_type:'demo',currency:'USD',balance:1000}]})}};
+ await h.run('connectDeriv()');assert.equal(requests.length,2);assert.equal(requests[0].headers['Deriv-App-ID'],'exampleApp123');assert.equal(requests[1].headers['Deriv-App-ID'],'exampleApp123');assert.equal(h.sockets.length,1);assert.equal(h.run("derivOAuthURL('exampleApp123','https://example.test/')"),null);assert.equal(h.run('S.appId'),'exampleApp123');assert.equal(h.el('tokenInput').value,'');
+ for(const fail of ['http','empty','network','otp']){
+  const x=harness();x.el('appIdInput').value='exampleApp123';x.el('tokenInput').value='mock-token';x.ctx.fetch=async url=>{if(fail==='network')throw Error('network');if(fail==='http')return {ok:false,status:401};if(fail==='empty')return {ok:true,json:async()=>({data:[]})};return url.includes('/otp')?{ok:false,status:403}:{ok:true,json:async()=>({data:[{account_id:'VRTC1',account_type:'demo',currency:'USD'}]})}};
+  await x.run('connectDeriv()');assert.equal(x.sockets.length,0,fail);assert.equal(x.el('connectBtn').disabled,false,fail);assert.equal(x.run('S.connected'),false,fail);
+ }
+ for(const bad of ['bad\nInjected','bad&query','-bad','bad space','a'.repeat(65)]){const x=harness();let calls=0;x.el('appIdInput').value=bad;x.el('tokenInput').value='mock-token';x.ctx.fetch=async()=>{calls++};await x.run('connectDeriv()');assert.equal(calls,0,bad);assert.equal(x.sockets.length,0);}
 })().catch(err=>{console.error(err);process.exitCode=1});
