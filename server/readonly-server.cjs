@@ -7,9 +7,11 @@ const fs=require('node:fs/promises');
 const path=require('node:path');
 const {createOAuthRoutes,parseCookie,SESSION_COOKIE}=require('./oauth-routes.cjs');
 const {createReadOnlyUpgrade}=require('./readonly-upgrade.cjs');
+const {createRequestLimiter}=require('./request-limiter.cjs');
 function createReadOnlyServer({origin,manager,accounts,connectUpstream,assetsRoot=path.resolve(__dirname,'..')}={}){
   const oauth=createOAuthRoutes({origin,manager,resultPath:'/oauth-preview'});
   const upgrade=createReadOnlyUpgrade({origin,manager,accounts,connectUpstream});
+  const allowRequest=createRequestLimiter();
   const base=new URL(origin);
   const files={'/':'index.html','/index.html':'index.html','/app.js':'app.js','/style.css':'style.css'};
   const types={'index.html':'text/html; charset=utf-8','app.js':'text/javascript; charset=utf-8','style.css':'text/css; charset=utf-8'};
@@ -18,11 +20,13 @@ function createReadOnlyServer({origin,manager,accounts,connectUpstream,assetsRoo
   const server=http.createServer(async(req,res)=>{
     try{
       if(req.headers.host!==base.host){send(res,403,{error:'Request rejected.'});return;}
+      if(req.url==='/auth/start' && req.method==='POST' && !allowRequest(req.socket.remoteAddress,'login')){send(res,429,{error:'Too many requests. Try again later.'});return;}
       if(await oauth(req,res))return;
       if(req.url==='/auth/accounts'){
         if(req.method!=='GET' || (req.headers.origin && req.headers.origin!==origin) || (req.headers['sec-fetch-site'] && req.headers['sec-fetch-site']!=='same-origin')){send(res,403,{error:'Request rejected.'});return;}
         const session=parseCookie(req.headers.cookie,SESSION_COOKIE);
         if(!session || !manager.getSession(session)){send(res,401,{error:'Authentication required.'});return;}
+        if(!allowRequest(req.socket.remoteAddress,'accounts')){send(res,429,{error:'Too many requests. Try again later.'});return;}
         const result=await accounts.list(session);
         if(!manager.getSession(session)){send(res,401,{error:'Authentication required.'});return;}
         if(!result.ok){send(res,result.error==='session'?401:503,{error:result.error==='session'?'Authentication required.':'Accounts unavailable.'});return;}
