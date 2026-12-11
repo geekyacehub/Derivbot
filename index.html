@@ -438,6 +438,9 @@
           <div class="btn-row">
             <a class="btn btn-ghost btn-sm" href="https://app.deriv.com/api-token" target="_blank" rel="noopener">↗ Get an API Token</a>
           </div>
+          <h4 style="margin-top:16px">Market discovery</h4>
+          <p id="marketDiscoveryStatus" class="muted small" role="status">Connect to Deriv to load the market list.</p>
+          <button class="btn btn-outline btn-sm" onclick="retryMarketDiscovery()">Retry unavailable market list</button>
           <h4 style="margin-top:16px">Tick diagnostics</h4>
           <p id="tickDiagnostics" class="muted small" role="status">Connect to Deriv to see tick diagnostics for this connection.</p>
           <div id="connectLog" class="log-box" style="margin-top:12px"></div>

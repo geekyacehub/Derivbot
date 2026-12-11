@@ -141,9 +141,8 @@ function activateLiveFeed(ws){
   }
   updateFeedUI();
   if(REAL_DATA_ONLY){
-    S.activeMarkets=null; S.tickRequests={}; S.tickSubscriptions=new Map(); S.tickCorrelationWarned=false; S.tickDiagnostics=newTickDiagnostics(); S.marketRequest=++S.orderSeq;
-    try{ ws.send(JSON.stringify({active_symbols:'brief',req_id:S.marketRequest})); }
-    catch(e){ S.marketRequest=null; logConn('Could not request available markets; account orders are blocked until discovery succeeds.'); }
+    S.activeMarkets=null; S.tickRequests={}; S.tickSubscriptions=new Map(); S.tickCorrelationWarned=false; S.tickDiagnostics=newTickDiagnostics();
+    requestMarketDiscovery(ws);
   }else SYMBOLS.forEach(s=>{ try{ws.send(JSON.stringify({ticks:s.sym,subscribe:1}));}catch(e){ logConn(`Unable to subscribe to ${s.sym}.`); } });
 }
 function restoreSimulationFeed(){
@@ -156,8 +155,30 @@ function restoreSimulationFeed(){
   SYMBOLS.forEach((s,i)=>{s.pip=saved.precisions[i];});
   if(!SYMBOLS.some(s=>s.sym===S.selected)) S.selected=SYMBOLS[0].sym;
   S.simulationState=null; S.feed='simulation'; S.feedGeneration++; S.activeMarkets=null; S.marketRequest=null; S.tickRequests={}; S.tickSubscriptions=new Map(); S.tickCorrelationWarned=false; S.tickDiagnostics=null; renderTickDiagnostics();
+  if($('marketDiscoveryStatus')) $('marketDiscoveryStatus').textContent='Connect to Deriv to load the market list.';
   if(REAL_DATA_ONLY) renderMarketSelectors();
   updateFeedUI();
+}
+function marketDiscoveryFailed(message){
+  S.marketRequest=null; S.activeMarkets=[]; renderMarketSelectors();
+  if($('marketDiscoveryStatus')) $('marketDiscoveryStatus').textContent=message+' Account orders remain blocked; retry or check Deriv.';
+  if($('feedStatus')) $('feedStatus').textContent='DATA: MARKET DISCOVERY UNAVAILABLE';
+  logConn(message+' Retry market discovery or check Deriv.');
+}
+function requestMarketDiscovery(ws){
+  const req=++S.orderSeq; S.marketRequest=req;
+  if($('marketDiscoveryStatus')) $('marketDiscoveryStatus').textContent='Requesting market list; availability is not yet verified.';
+  try{ws.send(JSON.stringify({active_symbols:'brief',req_id:req}));}
+  catch(e){marketDiscoveryFailed('Could not request the market list.');return;}
+  setTimeout(()=>{if(S.ws===ws && S.feed==='deriv' && S.marketRequest===req) marketDiscoveryFailed('Market list request timed out.');},15000);
+}
+function retryMarketDiscovery(){
+  const ws=S.ws;
+  if(!S.connected || S.feed!=='deriv' || !ws || ws.readyState!==1) return toast('Connect to Deriv before retrying market discovery.');
+  if(S.marketRequest!==null) return toast('Market discovery is already in progress.');
+  if(Array.isArray(S.activeMarkets) && S.activeMarkets.length) return toast('Market list already loaded. Reconnect to request a fresh list.');
+  if(S.auto.running || S.monitor.running || S.manualOrder || readDemoAutoStart()) return toast('Stop the bot and monitor, cancel auto-start and finish any pending order before retrying.');
+  requestMarketDiscovery(ws);
 }
 // Offer active Deriv symbols. Additional markets subscribe on selection.
 function renderMarketSelectors(){
@@ -204,9 +225,7 @@ function handleMarketDiscovery(d,ws){
   if(S.marketRequest!==null && d.req_id===S.marketRequest){
     S.marketRequest=null;
     if(d.error || !Array.isArray(d.active_symbols)){
-      S.activeMarkets=[]; renderMarketSelectors();
-      logConn('Unable to verify Deriv markets. Reconnect to retry; account orders are blocked.');
-      if($('feedStatus')) $('feedStatus').textContent='DATA: MARKET DISCOVERY FAILED';
+      marketDiscoveryFailed('Unable to verify the market list.');
       return true;
     }
     // Current and legacy field names are supported; missing status is not proof of tradability.
@@ -220,7 +239,8 @@ function handleMarketDiscovery(d,ws){
     }
     S.activeMarkets=SYMBOLS.filter(s=>available.has(s.sym)).map(s=>s.sym);
     renderMarketSelectors();
-    if(!S.activeMarkets.length){ logConn(`No usable market codes were found in Deriv's response (${d.active_symbols.length} entries).`); if($('feedStatus')) $('feedStatus').textContent='DATA: NO MATCHING MARKETS'; return true; }
+    if(!S.activeMarkets.length){ marketDiscoveryFailed('No usable markets were found in the response.'); return true; }
+    if($('marketDiscoveryStatus')) $('marketDiscoveryStatus').textContent=`${S.activeMarkets.length} markets listed. Status can change; a listing does not guarantee a quote.`;
     // Bound initial subscription load; all other symbols are available on demand.
     S.activeMarkets.filter(sym=>SYMBOLS.find(s=>s.sym===sym && !s.liveOnly)).forEach(sym=>subscribeLiveSymbol(sym));
     subscribeLiveSymbol(S.selected);
@@ -606,7 +626,7 @@ function tryConnect(token){
     const recoveryHandled=handleRecoveryMessage(d,ws);
     const balanceHandled=handleBalanceMessage(d,ws);
     if(d.tick) handleTickMessage(d,ws);
-    if(d.active_symbols){ logConn(`Received ${d.active_symbols.length} active symbols from Deriv.`); }
+    if(d.active_symbols && marketHandled){ logConn(`Received ${d.active_symbols.length} market entries from Deriv.`); }
     if(d.authorize && d.req_id===3 && !authorized){ if(!reconnectAccountMatches(d.authorize.loginid,d.authorize.currency,isVerifiedDemoAccount(d.authorize))){logConn('Reconnect account changed; reconnect manually.'); cancelReconnect(); _epIdx=DERIV_ENDPOINTS.length-1; ws.close(); return;} clearTimeout(_connTimer); reconnectSucceeded(); authorized=true; activateLiveFeed(ws); setConnecting(false); S.connected=true; S.balance=parseAccountBalance(d.authorize.balance); S.balanceReceivedAt=Number.isFinite(S.balance)?Date.now():null; S.currency=validAccountCurrency(d.authorize.currency)?d.authorize.currency:''; clearBalanceRequest(); S.isDemo=isVerifiedDemoAccount(d.authorize); S.accountId=String(d.authorize.loginid||''); S.accountName=S.accountId||'Deriv'; updateConnUI(); resumeAccountTracking(ws); saveTabConnection(); subscribeAccountBalance(ws); logConn(`✅ Authorized! Balance: ${S.currency} ${fmtAccountAmount(S.balance)} (${S.isDemo?'Demo':'Real'} account)`); toast('Connected to Deriv — balance '+fmtAccountAmount(S.balance)); fetchPortfolio(); }
     if(d.error && !marketHandled && !portfolioHandled && !statementHandled && !monitorHandled && !pairHandled && !previewHandled && !recoveryHandled && !balanceHandled){ logConn('Deriv error: '+safeBrokerErrorCode(d.error)+'. Check Deriv.'); toast('Deriv error: '+safeBrokerErrorCode(d.error)+'.'); if(d.req_id===3 && !authorized){ cancelReconnect(); _epIdx=DERIV_ENDPOINTS.length-1; ws.close(); return; } }
     handleManualOrderMessage(d, ws);
