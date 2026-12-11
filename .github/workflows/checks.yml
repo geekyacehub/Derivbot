@@ -17,6 +17,7 @@ jobs:
       - run: node --check server/deriv-accounts.cjs
       - run: node --check server/readonly-bridge.cjs
       - run: node --check server/readonly-upgrade.cjs
+      - run: node --check server/readonly-server.cjs
       - run: |
           set -eu
           for f in tests/*.test.cjs; do node "$f"; done

@@ -1,0 +1,39 @@
+'use strict';
+
+// Test-only composition, not a deployment entrypoint. This serves the unchanged
+// static application; it does not integrate OAuth with its UI or permit trading.
+const http=require('node:http');
+const fs=require('node:fs/promises');
+const path=require('node:path');
+const {createOAuthRoutes,parseCookie,SESSION_COOKIE}=require('./oauth-routes.cjs');
+const {createReadOnlyUpgrade}=require('./readonly-upgrade.cjs');
+function createReadOnlyServer({origin,manager,accounts,connectUpstream,assetsRoot=path.resolve(__dirname,'..')}={}){
+  const oauth=createOAuthRoutes({origin,manager});
+  const upgrade=createReadOnlyUpgrade({origin,manager,accounts,connectUpstream});
+  const base=new URL(origin);
+  const files={'/':'index.html','/index.html':'index.html','/app.js':'app.js','/style.css':'style.css'};
+  const types={'index.html':'text/html; charset=utf-8','app.js':'text/javascript; charset=utf-8','style.css':'text/css; charset=utf-8'};
+  const headers={'Cache-Control':'no-store','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff','X-Frame-Options':'SAMEORIGIN'};
+  const send=(res,status,body)=>{res.writeHead(status,{...headers,'Content-Type':'application/json; charset=utf-8','Content-Security-Policy':"default-src 'none'; frame-ancestors 'none'"});res.end(JSON.stringify(body));};
+  const server=http.createServer(async(req,res)=>{
+    try{
+      if(req.headers.host!==base.host){send(res,403,{error:'Request rejected.'});return;}
+      if(await oauth(req,res))return;
+      if(req.url==='/auth/accounts'){
+        if(req.method!=='GET' || (req.headers.origin && req.headers.origin!==origin) || (req.headers['sec-fetch-site'] && req.headers['sec-fetch-site']!=='same-origin')){send(res,403,{error:'Request rejected.'});return;}
+        const session=parseCookie(req.headers.cookie,SESSION_COOKIE);
+        if(!session || !manager.getSession(session)){send(res,401,{error:'Authentication required.'});return;}
+        const result=await accounts.list(session);
+        if(!manager.getSession(session)){send(res,401,{error:'Authentication required.'});return;}
+        if(!result.ok){send(res,result.error==='session'?401:503,{error:result.error==='session'?'Authentication required.':'Accounts unavailable.'});return;}
+        send(res,200,{accounts:result.accounts});return;
+      }
+      if(req.method!=='GET' || !Object.hasOwn(files,req.url)){send(res,404,{error:'Not found.'});return;}
+      const name=files[req.url], content=await fs.readFile(path.join(assetsRoot,name));
+      res.writeHead(200,{...headers,'Content-Type':types[name]});res.end(content);
+    }catch{if(!res.headersSent)send(res,503,{error:'Service unavailable.'});else res.destroy();}
+  });
+  server.on('upgrade',upgrade.accept);
+  return server;
+}
+module.exports={createReadOnlyServer};
