@@ -64,5 +64,11 @@ for(const secret of [{access_token:'private'},{echo_req:{authorization:'private'
 {
  const h=harness();h.advance(-1);h.browser.message({ping:1});assert.equal(h.browser.closed,true);assert.equal(h.upstream.sent.length,0);
 }
+{
+ // A malicious peer may never complete a close handshake: revocation must
+ // terminate both transports rather than depending on that handshake.
+ const h=harness();for(const socket of [h.browser,h.upstream]){socket.terminate=function(){this.terminated=true;this.readyState=3;this.emit('close')};socket.close=function(){throw Error('close handshake should not be used')}}
+ h.revoke();h.tick();assert.equal(h.browser.terminated,true);assert.equal(h.upstream.terminated,true);assert.equal(h.cleared,true);
+}
 assert.throws(()=>createReadOnlyBridge({browser:new Socket(),upstream:new Socket(),session:'missing',manager:{getSession:()=>null}}));
 console.log('Read-only authenticated bridge checks passed');

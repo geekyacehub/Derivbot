@@ -27,15 +27,15 @@ function createReadOnlyUpgrade({origin,manager,accounts,connectUpstream}={}){
     total++;counts.set(session,(counts.get(session)||0)+1);let released=false;
     const release=()=>{if(released)return;released=true;total--;const n=(counts.get(session)||1)-1;if(n)counts.set(session,n);else counts.delete(session);};
     socket.once('close',release);
-    const onSocketError=()=>{release();socket.destroy();};
+    const onSocketError=()=>{socket.destroy();};
     socket.on('error',onSocketError);
     try{wss.handleUpgrade(req,socket,head,browser=>{
       socket.removeListener('error',onSocketError);
       let upstream=null,closed=false,busy=false,bridge=null;
       const finish=()=>{
-        if(closed)return;closed=true;clearTimeout(deadline);clearInterval(sessionTimer);release();
+        if(closed)return;closed=true;clearTimeout(deadline);clearInterval(sessionTimer);
         if(bridge)bridge.close();
-        for(const ws of [browser,upstream])if(ws)try{if(ws.readyState===WebSocket.CONNECTING)ws.terminate();else if(ws.readyState===WebSocket.OPEN)ws.close(1000,'Connection closed');}catch{}
+        for(const ws of [browser,upstream])if(ws)try{if(ws.readyState!==WebSocket.CLOSED)ws.terminate();}catch{}
       };
       const alive=()=>{try{return !closed && browser.readyState===WebSocket.OPEN && !!manager.getSession(session);}catch{return false;}};
       const deadline=setTimeout(finish,25000);deadline.unref();
@@ -46,7 +46,7 @@ function createReadOnlyUpgrade({origin,manager,accounts,connectUpstream}={}){
         let selection;try{selection=JSON.parse(data.toString());}catch{finish();return;}
         if(!selection || typeof selection!=='object' || Array.isArray(selection) || Object.keys(selection).length!==2 || !Object.hasOwn(selection,'accountId') || !Object.hasOwn(selection,'mode') || typeof selection.accountId!=='string' || !ACCOUNT_ID.test(selection.accountId) || !['demo','real'].includes(selection.mode)){finish();return;}
         busy=true;
-        Promise.resolve(accounts.withAccountSocket(session,selection,async(url,account)=>{
+        Promise.resolve().then(()=>accounts.withAccountSocket(session,selection,async(url,account)=>{
           if(!alive() || account?.accountId!==selection.accountId || account?.mode!==selection.mode || typeof account.currency!=='string' || !/^[A-Z0-9]{2,12}$/.test(account.currency) || typeof account.balance!=='number' || !Number.isFinite(account.balance) || !validSocketUrl(url,selection.mode))throw Error('Selection changed');
           const safeAccount={accountId:account.accountId,mode:account.mode,currency:account.currency,balance:account.balance};
           upstream=connect(url);
@@ -64,7 +64,7 @@ function createReadOnlyUpgrade({origin,manager,accounts,connectUpstream}={}){
         })).then(result=>{if(!result?.ok)finish();}).catch(finish);
       };
       browser.on('message',select);
-    });}catch{release();reject(socket);}
+    });}catch{reject(socket);}
   }
   return {accept};
 }

@@ -54,7 +54,11 @@ function createReadOnlyBridge({browser,upstream,session,manager,now=Date.now,int
   let closed=false,count=0,windowStart=now(),timer;
   const close=()=>{
     if(closed)return;closed=true;if(timer!==undefined)clear(timer);
-    for(const socket of [browser,upstream])try{socket.close(1000,'Connection closed');}catch{}
+    // A peer can ignore the closing handshake. Immediately tear down both
+    // transports so revoked sessions cannot retain resources or receive data.
+    for(const socket of [browser,upstream])try{
+      if(typeof socket.terminate==='function')socket.terminate();else socket.close(1000,'Connection closed');
+    }catch{}
   };
   const allowed=()=>{
     try{return !closed && !!manager.getSession(session) && browser.readyState===1 && upstream.readyState===1 && (browser.bufferedAmount||0)<=MAX_BUFFER && (upstream.bufferedAmount||0)<=MAX_BUFFER;}catch{return false;}

@@ -40,5 +40,16 @@ const once=(emitter,event)=>new Promise((resolve,reject)=>{const timer=setTimeou
   clients.forEach(c=>{if(c.readyState!==WebSocket.CLOSED)c.terminate();});
   await new Promise(resolve=>httpServer.close(resolve));await new Promise(resolve=>upstreamServer.close(resolve));
  }
+ // A synchronous service exception must close the connection, not escape the
+ // WebSocket event handler or poison the per-session connection counter.
+ active=true;
+ const throwsUpgrade=createReadOnlyUpgrade({origin,manager,accounts:{withAccountSocket(){throw Error('private service failure')}}});
+ const thrownServer=http.createServer((_req,res)=>{res.writeHead(404);res.end();});thrownServer.on('upgrade',throwsUpgrade.accept);await new Promise(resolve=>thrownServer.listen(0,'127.0.0.1',resolve));
+ try{
+  for(let i=0;i<3;i++){
+   const client=new WebSocket(`ws://127.0.0.1:${thrownServer.address().port}/auth/stream`,options());
+   await once(client,'open');const close=once(client,'close');client.send(JSON.stringify({accountId:'DEMO1',mode:'demo'}));await close;
+  }
+ }finally{await new Promise(resolve=>thrownServer.close(resolve));}
  console.log('Authenticated read-only WebSocket upgrade checks passed');
 })().catch(error=>{console.error(error);process.exitCode=1});
