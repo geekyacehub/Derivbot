@@ -13,6 +13,7 @@ jobs:
       - run: node --check app.js
       - run: node --check server/oauth.cjs
       - run: node --check server/oauth-routes.cjs
+      - run: node --check server/deriv-accounts.cjs
       - run: |
           set -eu
           for f in tests/*.test.cjs; do node "$f"; done

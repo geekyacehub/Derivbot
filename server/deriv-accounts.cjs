@@ -1,0 +1,88 @@
+'use strict';
+
+// Server-only Deriv account discovery and socket bootstrap. Not an HTTP route or
+// a WebSocket proxy. Never return/log the token or OTP URL to a browser.
+const API='https://api.derivws.com';
+const MAX_RESPONSE=128*1024;
+const ACCOUNT_ID=/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
+const CURRENCY=/^[A-Z0-9]{2,12}$/;
+
+async function readJson(response){
+  if(!response.body || typeof response.body.getReader!=='function') throw Error('Invalid response');
+  const reader=response.body.getReader(), parts=[];let size=0;
+  try{
+    while(true){
+      const {done,value}=await reader.read();if(done)break;
+      size+=value.byteLength;
+      if(size>MAX_RESPONSE){await reader.cancel();throw Error('Response too large');}
+      parts.push(Buffer.from(value));
+    }
+  }finally{reader.releaseLock();}
+  return JSON.parse(Buffer.concat(parts).toString('utf8'));
+}
+function parseAccounts(data){
+  if(!data || !Array.isArray(data.data) || data.data.length>100) throw Error('Invalid account response');
+  const seen=new Set(), rows=[];
+  for(const a of data.data){
+    if(!a || typeof a!=='object' || Array.isArray(a) || typeof a.account_id!=='string' || !ACCOUNT_ID.test(a.account_id) || seen.has(a.account_id) || !['demo','real'].includes(a.account_type) || !['active','inactive'].includes(a.status) || typeof a.currency!=='string' || !CURRENCY.test(a.currency) || typeof a.balance!=='number' || !Number.isFinite(a.balance)) throw Error('Invalid account response');
+    if(a.is_virtual!==undefined && ![0,1,true,false].includes(a.is_virtual)) throw Error('Invalid account response');
+    if(a.is_virtual!==undefined && ((a.is_virtual===1 || a.is_virtual===true)!==(a.account_type==='demo'))) throw Error('Conflicting account mode');
+    seen.add(a.account_id);
+    if(a.status==='active') rows.push({accountId:a.account_id,mode:a.account_type,currency:a.currency,balance:a.balance});
+  }
+  return rows;
+}
+function validSocketUrl(value,mode){
+  if(typeof value!=='string' || value.length>4096) return false;
+  try{
+    const u=new URL(value), otp=u.searchParams.getAll('otp');
+    return u.protocol==='wss:' && u.hostname==='api.derivws.com' && !u.port && !u.username && !u.password && !u.hash && u.pathname===`/trading/v1/options/ws/${mode}` && [...u.searchParams.keys()].length===1 && otp.length===1 && /^[A-Za-z0-9_-]{1,2048}$/.test(otp[0]);
+  }catch{return false;}
+}
+function createDerivAccounts({manager,fetchImpl=globalThis.fetch}={}){
+  if(!manager || typeof manager.withAccessToken!=='function' || typeof manager.getSession!=='function' || typeof manager.logout!=='function' || typeof fetchImpl!=='function') throw Error('Invalid account service configuration');
+  async function api(session,path,method){
+    let outcome={ok:false,error:'session'};
+    try{
+      const used=await manager.withAccessToken(session,async token=>{
+        const response=await fetchImpl(API+path,{method,headers:{Authorization:`Bearer ${token}`,Accept:'application/json'},redirect:'error',signal:AbortSignal.timeout(12000)});
+        if(!manager.getSession(session)){outcome={ok:false,error:'session'};return;}
+        if(response.status===401){manager.logout(session);outcome={ok:false,error:'session'};return;}
+        if(!response.ok){outcome={ok:false,error:'unavailable'};return;}
+        const json=await readJson(response);
+        outcome=manager.getSession(session)?{ok:true,data:json}:{ok:false,error:'session'};
+      });
+      if(!used) return {ok:false,error:'session'};
+      return outcome;
+    }catch{return {ok:false,error:'unavailable'};}
+  }
+  async function list(session){
+    const result=await api(session,'/trading/v1/options/accounts','GET');
+    if(!result.ok)return result;
+    try{return {ok:true,accounts:parseAccounts(result.data)};}catch{return {ok:false,error:'unavailable'};}
+  }
+  // The callback is server-only and must immediately connect a secure, account-
+  // bound proxy and return a cleanup function. Its result and one-use URL are
+  // never returned by this service. The eventual proxy must also close on logout.
+  async function withAccountSocket(session,{accountId,mode}={},callback){
+    if(typeof accountId!=='string' || !ACCOUNT_ID.test(accountId) || !['demo','real'].includes(mode) || typeof callback!=='function')return {ok:false,error:'selection'};
+    const result=await list(session);if(!result.ok)return result;
+    const account=result.accounts.find(a=>a.accountId===accountId && a.mode===mode);
+    if(!account)return {ok:false,error:'selection'};
+    const otp=await api(session,`/trading/v1/options/accounts/${encodeURIComponent(accountId)}/otp`,'POST');
+    if(!otp.ok)return otp;
+    const url=otp.data?.data?.url;
+    if(!validSocketUrl(url,mode))return {ok:false,error:'unavailable'};
+    if(!manager.getSession(session))return {ok:false,error:'session'};
+    try{
+      const close = await callback(url,{...account});
+      if(!manager.getSession(session)){
+        if(typeof close==='function') {try{await close();}catch{ /* do not expose upstream details */ }}
+        return {ok:false,error:'session'};
+      }
+      return {ok:true};
+    }catch{return {ok:false,error:'unavailable'};}
+  }
+  return {list,withAccountSocket};
+}
+module.exports={createDerivAccounts};
