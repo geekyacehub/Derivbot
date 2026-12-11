@@ -1078,11 +1078,20 @@ function digitStats(sym, ticks=S.ticks[sym]||[]){
   for(let d=0;d<10;d++) gaps[d]= lastSeen[d]===-1? n : n-1-lastSeen[d];
   return {digits,freq,movements:rise+fall,flat:Math.max(0,ticks.length-1-rise-fall),evenPct:even/divisor*100,oddPct:odd/divisor*100,over,under,match,risePct:rise/((rise+fall)||1)*100,fallPct:fall/((rise+fall)||1)*100,riseAllPct:rise/(Math.max(1,ticks.length-1))*100,fallAllPct:fall/(Math.max(1,ticks.length-1))*100,trans,transPct,gaps,streaks,n};
 }
+// Keep equal observed frequencies together; a tie is not a unique leader.
+function observedDigitExtremes(freq,n){
+  const max=Math.max(...freq), min=Math.min(...freq);
+  const digitsAt=count=>freq.map((value,digit)=>value===count?digit:null).filter(digit=>digit!==null);
+  const describe=(digits,count)=>`${digits.join(', ')} · ${count}/${n}${digits.length>1?' each':''} (${(100*count/n).toFixed(1)}%)`;
+  const most=digitsAt(max), least=digitsAt(min);
+  return {most:describe(most,max),least:describe(least,min),nonMatches:describe(least,n-min)};
+}
 function renderDigits(){
   const sym=S.selected, st=digitStats(sym);
   $('digitSample').textContent=st.n; $('digitSymLabel').textContent=symByCode(sym).name;
   if($('digitFreshness')) $('digitFreshness').textContent=REAL_DATA_ONLY && S.feed==='deriv' && !marketHasRecentTick(sym)?'No recent tick; these are historical observations.':'';
   if(!st.n){ ['lastDigits','digitLegend','overUnderTable','parityPanel','transitionMatrix','streakPanel'].forEach(id=>{ $(id).textContent='Waiting for ticks and verified Deriv precision.'; }); ['digitFreqChart','distChart','dcircles'].forEach(id=>{ const cv=$(id); if(cv && cv.getContext){const c=cv.getContext('2d'); if(c) c.clearRect(0,0,cv.width,cv.height);} }); return; }
+  const extremes=observedDigitExtremes(st.freq,st.n);
   const last20=st.digits.slice(-20).reverse();
   $('lastDigits').innerHTML=last20.map(d=>`<div class="digit-ball ${d%2===0?'even':'odd'}" title="${d%2===0?'Even':'Odd'}">${d}</div>`).join('');
   drawBars($('digitFreqChart'), ['0','1','2','3','4','5','6','7','8','9'], st.freq.map(v=>v/st.n*100), ['#ff444f','#ffb020','#00d09c','#2e9bff','#b388ff','#ff7a45','#00d09c','#ffb020','#2e9bff','#ff444f']);
@@ -1093,16 +1102,15 @@ function renderDigits(){
     <div class="big-stat"><span>Odd</span><b style="color:var(--amber)">${st.oddPct.toFixed(1)}%</b></div>
     <div class="big-stat"><span>Rise (non-flat moves)</span><b class="up">${st.movements?st.risePct.toFixed(1)+'%':'—'}</b></div>
     <div class="big-stat"><span>Fall (non-flat moves)</span><b class="down">${st.movements?st.fallPct.toFixed(1)+'%':'—'}</b></div>
-    <div class="big-stat"><span>Best Matches digit</span><b>${st.match? Object.entries(st.match).sort((a,b)=>b[1]-a[1])[0][0] : '—'} (${Math.max(...Object.values(st.match||{0:0})).toFixed(1)}%)</b></div>
-    <div class="big-stat"><span>Best Differs digit</span><b>${Object.entries(st.match).sort((a,b)=>a[1]-b[1])[0][0]} (${(100-Object.entries(st.match).sort((a,b)=>a[1]-b[1])[0][1]).toFixed(1)}%)</b></div>`;
+    <div class="big-stat"><span>Most observed match digits</span><b>${extremes.most}</b></div>
+    <div class="big-stat"><span>Most observed non-match digits</span><b>${extremes.nonMatches}</b></div>`;
   // transition matrix
   let html='<table class="matrix"><tr><th>From (n) →</th>'+Array.from({length:10},(_,i)=>`<th>${i}</th>`).join('')+'</tr>';
   st.transPct.forEach((row,i)=>{ const count=st.trans[i].reduce((a,b)=>a+b,0); html+=`<tr><th>${i} (${count})</th>`+row.map(v=>{ const bg=v>15?'rgba(0,208,156,.35)':v>11?'rgba(255,176,32,.25)':'transparent'; return `<td style="background:${bg}">${count?v.toFixed(0):'—'}</td>`; }).join('')+'</tr>'; });
   $('transitionMatrix').innerHTML=html+'</table>';
-  const hot=[...st.freq.keys()].sort((a,b)=>st.freq[b]-st.freq[a]);
   $('streakPanel').innerHTML = `
-    <div class="streak-row"><span>🔥 Hottest digit</span><b>${hot[0]} (${Math.round(st.freq[hot[0]]/(st.n||1)*100)}%)</b></div>
-    <div class="streak-row"><span>❄️ Coldest digit</span><b>${hot[9]} (${Math.round(st.freq[hot[9]]/(st.n||1)*100)}%)</b></div>
+    <div class="streak-row"><span>Most observed digits</span><b>${extremes.most}</b></div>
+    <div class="streak-row"><span>Least observed digits</span><b>${extremes.least}</b></div>
     <div class="streak-row"><span>Current streak</span><b>Digit ${st.digits[st.digits.length-1]} × ${st.streaks[st.digits[st.digits.length-1]]||1}</b></div>
     ${st.gaps.map((g,i)=>`<div class="streak-row"><span>Gap — digit ${i}</span><b>${g} ticks</b></div>`).join('')}`;
   // D-circles

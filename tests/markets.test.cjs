@@ -159,6 +159,19 @@ for(const kind of ['new','legacy']){
  assert.match(h.el('signalTable').innerHTML,/9 non-flat moves · 50 unchanged excluded/);
  assert.match(h.el('dashSignals').innerHTML,/9 non-flat moves · 50 unchanged excluded/);
 }
+// Equal-frequency digits are all shown; historic observations are not labelled as a best trade.
+{
+ const h=harness();h.run(`Date.now=()=>100000; S.connected=true; S.feed='deriv'; S.activeMarkets=['R_75']; S.selected='R_75'; S.precisionKnown.R_75=2; S.tickTimes.R_75=Date.now(); drawBars=()=>{}; setupCanvas=()=>({ctx:{clearRect(){},beginPath(){},arc(){},fill(){},fillText(){}},w:400,h:200}); S.ticks.R_75=Array.from({length:50},(_,i)=>100+(i%2)/100); renderDigits()`);
+ assert.match(h.el('parityPanel').innerHTML,/Most observed match digits<\/span><b>0, 1 · 25\/50 each \(50\.0%\)/);
+ assert.match(h.el('parityPanel').innerHTML,/Most observed non-match digits<\/span><b>2, 3, 4, 5, 6, 7, 8, 9 · 50\/50 each \(100\.0%\)/);
+ assert.match(h.el('streakPanel').innerHTML,/Least observed digits<\/span><b>2, 3, 4, 5, 6, 7, 8, 9 · 0\/50 each/);
+ assert.doesNotMatch(h.el('parityPanel').innerHTML,/Best Matches|Best Differs/);
+ h.run(`S.ticks.R_75=Array.from({length:50},(_,i)=>100+(i%10)/100); renderDigits()`);
+ assert.match(h.el('streakPanel').innerHTML,/0, 1, 2, 3, 4, 5, 6, 7, 8, 9 · 5\/50 each/);
+ h.run(`S.ticks.R_75=[100.01,100.01,100.02]; renderDigits()`);
+ assert.match(h.el('parityPanel').innerHTML,/Most observed match digits<\/span><b>1 · 2\/3 \(66\.7%\)/);
+ assert.doesNotMatch(h.el('parityPanel').innerHTML,/1 · 2\/3 each/);
+}
 // Current Deriv API schema returns underlying_symbol rather than symbol.
 {
  const h=harness(); h.run("openNewDerivWS('wss://api.derivws.com/ws?otp=demo',{account_id:'VRTC1',account_type:'demo',currency:'USD',balance:1000})");
