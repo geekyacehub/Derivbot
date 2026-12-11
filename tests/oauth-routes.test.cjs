@@ -1,0 +1,46 @@
+'use strict';
+const assert=require('node:assert/strict');
+const http=require('node:http');
+const {createOAuthManager}=require('../server/oauth.cjs');
+const {createOAuthRoutes}=require('../server/oauth-routes.cjs');
+(async()=>{
+ let clock=100000, exchanges=0;
+ const manager=createOAuthManager({clientId:'test-client',origin:'https://example.test',now:()=>clock,fetchImpl:async()=>{exchanges++;return {ok:true,text:async()=>JSON.stringify({access_token:'DO_NOT_EXPOSE',token_type:'Bearer',expires_in:3600})}}});
+ assert.throws(()=>createOAuthRoutes({manager,origin:'https://evil.test'}));
+ const handler=createOAuthRoutes({manager,origin:'https://example.test',now:()=>clock});
+ const server=http.createServer(async(req,res)=>{if(!await handler(req,res)){res.writeHead(404);res.end();}});
+ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+ const base=`http://127.0.0.1:${server.address().port}`;
+ const request=(path,options={})=>fetch(base+path,{redirect:'manual',...options});
+ const start=async()=>request('/auth/start',{method:'POST',headers:{origin:'https://example.test','sec-fetch-site':'same-origin'}});
+ const cookieValue=(response,name)=>response.headers.getSetCookie().find(x=>x.startsWith(name+'='))?.split(';')[0];
+ try{
+  for(const headers of [{},{origin:'https://evil.test'},{origin:'https://example.test','sec-fetch-site':'cross-site'},{origin:'https://example.test','content-length':'1'}]){
+   if(headers['content-length'])continue; // fetch requires a matching body; test below.
+   const r=await request('/auth/start',{method:'POST',headers});assert.equal(r.status,403);
+  }
+  assert.equal((await request('/auth/start',{method:'POST',headers:{origin:'https://example.test'},body:'x'})).status,403);
+  assert.equal((await request('/auth/start?x=1',{method:'POST',headers:{origin:'https://example.test'}})).status,403);
+  const a=await start();assert.equal(a.status,303);assert.equal(a.headers.get('cache-control'),'no-store');assert.equal(a.headers.get('referrer-policy'),'no-referrer');
+  const aCookie=cookieValue(a,'__Host-deriv_oauth');assert.ok(aCookie);const rawCookie=a.headers.getSetCookie()[0];assert.match(rawCookie,/Secure/);assert.match(rawCookie,/HttpOnly/);assert.match(rawCookie,/SameSite=Lax/);assert.match(rawCookie,/Path=\//);assert.doesNotMatch(rawCookie,/Domain=/);
+  const location=new URL(a.headers.get('location'));assert.equal(location.hostname,'auth.deriv.com');const state=location.searchParams.get('state');
+  let r=await request('/auth/callback?state=wrong&code=private-code',{headers:{cookie:aCookie}});assert.equal(r.status,303);assert.equal(r.headers.get('location'),'/auth/result?status=failed');assert.equal(exchanges,0);assert.doesNotMatch(await r.text(),/private-code/);
+  // Mismatched state never exchanges, and duplicate cookie/parameters are rejected.
+  r=await request('/auth/callback?state='+state+'&state='+state+'&code=x',{headers:{cookie:aCookie}});assert.equal(r.headers.get('location'),'/auth/result?status=failed');
+  r=await request('/auth/callback?state='+state+'&code=x',{headers:{cookie:aCookie+'; '+aCookie}});assert.equal(r.headers.get('location'),'/auth/result?status=failed');assert.equal(exchanges,0);
+  r=await request('/auth/callback?state='+state+'&code=private-code',{headers:{cookie:aCookie}});assert.equal(r.status,303);assert.equal(r.headers.get('location'),'/auth/result?status=complete');assert.equal(exchanges,1);assert.doesNotMatch(JSON.stringify([...r.headers]),/DO_NOT_EXPOSE|private-code/);
+  const session=cookieValue(r,'__Host-deriv_session');assert.ok(session);assert.match(r.headers.getSetCookie().find(x=>x.startsWith('__Host-deriv_session=')),/Secure; HttpOnly; SameSite=Lax/);
+  const result=await request('/auth/result?status=complete',{headers:{cookie:session}});const body=await result.text();assert.match(body,/"authenticated":true/);assert.doesNotMatch(body,/DO_NOT_EXPOSE|private-code/);
+  r=await request('/auth/callback?state='+state+'&code=private-code',{headers:{cookie:aCookie}});assert.equal(r.headers.get('location'),'/auth/result?status=failed');assert.equal(exchanges,1);
+  r=await request('/auth/session',{headers:{cookie:session}});assert.deepEqual(await r.json(),{authenticated:true,expires:3700000});
+  r=await request('/auth/logout',{method:'POST',headers:{origin:'https://evil.test',cookie:session}});assert.equal(r.status,403);assert.equal((await (await request('/auth/session',{headers:{cookie:session}})).json()).authenticated,true);
+  r=await request('/auth/logout',{method:'POST',headers:{origin:'https://example.test',cookie:session}});assert.equal(r.status,200);assert.equal((await (await request('/auth/session',{headers:{cookie:session}})).json()).authenticated,false);
+  const denied=await start(), deniedState=new URL(denied.headers.get('location')).searchParams.get('state');r=await request('/auth/callback?state='+deniedState+'&error=access_denied&error_description=do-not-echo',{headers:{cookie:cookieValue(denied,'__Host-deriv_oauth')}});assert.equal(r.headers.get('location'),'/auth/result?status=failed');assert.doesNotMatch(await r.text(),/do-not-echo/);
+  const late=await start(), lateState=new URL(late.headers.get('location')).searchParams.get('state');clock+=300000;r=await request('/auth/callback?state='+lateState+'&code=x',{headers:{cookie:cookieValue(late,'__Host-deriv_oauth')}});assert.equal(r.headers.get('location'),'/auth/result?status=failed');assert.equal(exchanges,1);
+  const interrupted=await start(), interruptedState=new URL(interrupted.headers.get('location')).searchParams.get('state'), interruptedCookie=cookieValue(interrupted,'__Host-deriv_oauth');
+  r=await request('/auth/logout',{method:'POST',headers:{origin:'https://example.test',cookie:interruptedCookie}});assert.equal(r.status,200);
+  r=await request('/auth/callback?state='+interruptedState+'&code=x',{headers:{cookie:interruptedCookie}});assert.equal(r.headers.get('location'),'/auth/result?status=failed');assert.equal(exchanges,1);
+  assert.equal((await request('/other')).status,404);
+ }finally{await new Promise(resolve=>server.close(resolve));}
+ console.log('OAuth route and cookie checks passed');
+})().catch(error=>{console.error(error);process.exitCode=1});

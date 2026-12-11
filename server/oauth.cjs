@@ -20,7 +20,7 @@ function createOAuthManager({ clientId, origin, fetchImpl = globalThis.fetch, no
   if ((base.protocol !== 'https:' && !(local && base.protocol === 'http:')) || base.username || base.password || base.pathname !== '/' || base.search || base.hash) throw new Error('Invalid public origin');
   if (typeof fetchImpl !== 'function' || typeof now !== 'function') throw new Error('Invalid OAuth configuration');
   const redirectUri = base.origin + '/auth/callback';
-  const pending = new Map(), sessions = new Map();
+  const pending = new Map(), inFlight = new Map(), sessions = new Map();
   const time = () => { const n = now(); if (!Number.isSafeInteger(n) || n < 0) throw new Error('Invalid server clock'); return n; };
   const prune = t => {
     for (const [key, value] of pending) if (t < value.created || t >= value.expires) pending.delete(key);
@@ -29,7 +29,7 @@ function createOAuthManager({ clientId, origin, fetchImpl = globalThis.fetch, no
 
   function begin() {
     const t = time(); prune(t);
-    if (pending.size >= MAX_RECORDS) throw new Error('Login capacity reached');
+    if (pending.size + inFlight.size >= MAX_RECORDS) throw new Error('Login capacity reached');
     const handle = random(), state = random(), verifier = random();
     pending.set(handle, { state, verifier, created: t, expires: t + PENDING_MS });
     const url = new URL(AUTH_ENDPOINT);
@@ -46,6 +46,7 @@ function createOAuthManager({ clientId, origin, fetchImpl = globalThis.fetch, no
     // Consume before awaiting any network request; callbacks cannot race or replay.
     pending.delete(handle);
     if (error || typeof code !== 'string' || code.length < 1 || code.length > 4096 || !/^[\x21-\x7e]+$/.test(code)) return { ok: false };
+    inFlight.set(handle, record);
     try {
       const body = new URLSearchParams({ grant_type: 'authorization_code', client_id: clientId, code, code_verifier: record.verifier, redirect_uri: redirectUri });
       const response = await fetchImpl(TOKEN_ENDPOINT, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body, redirect: 'error', signal: AbortSignal.timeout(12000) });
@@ -56,15 +57,21 @@ function createOAuthManager({ clientId, origin, fetchImpl = globalThis.fetch, no
       if (typeof data.access_token !== 'string' || data.access_token.length < 1 || data.access_token.length > 8192 || !/^[\x21-\x7e]+$/.test(data.access_token) || typeof data.token_type !== 'string' || data.token_type.toLowerCase() !== 'bearer' || !Number.isSafeInteger(data.expires_in) || data.expires_in <= 0) return { ok: false };
       const received = time(); prune(received);
       // Do not establish a session after the login transaction expired or capacity filled.
-      if (received < record.created || received >= record.expires || sessions.size >= MAX_RECORDS) return { ok: false };
+      if (record.cancelled || received < record.created || received >= record.expires || sessions.size >= MAX_RECORDS) return { ok: false };
       const expires = received + Math.min(data.expires_in * 1000, MAX_SESSION_MS);
       const session = random();
       sessions.set(session, { token: data.access_token, created: received, expires });
       // The route must rotate the session cookie and must never return the token.
       return { ok: true, session, expires };
     } catch { return { ok: false }; }
+    finally { inFlight.delete(handle); }
   }
 
+  function cancel(handle) {
+    if (typeof handle !== 'string') return;
+    pending.delete(handle);
+    const record = inFlight.get(handle); if (record) record.cancelled = true;
+  }
   function getSession(session) {
     const t = time(); prune(t);
     const value = typeof session === 'string' ? sessions.get(session) : null;
@@ -79,6 +86,6 @@ function createOAuthManager({ clientId, origin, fetchImpl = globalThis.fetch, no
     return true;
   }
   function logout(session) { return typeof session === 'string' && sessions.delete(session); }
-  return { begin, complete, getSession, withAccessToken, logout, redirectUri };
+  return { begin, complete, cancel, getSession, withAccessToken, logout, redirectUri };
 }
 module.exports = { createOAuthManager };
