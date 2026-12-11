@@ -23,7 +23,7 @@ test.beforeEach(async()=>{
  }});
  broker=new WebSocketServer({port:0,host:'127.0.0.1'});await new Promise(resolve=>broker.once('listening',resolve));
  broker.on('connection',ws=>ws.on('message',raw=>{const msg=JSON.parse(raw);requests.push(msg);if(msg.ticks)ws.send(JSON.stringify({req_id:msg.req_id,tick:{symbol:msg.ticks,quote:123.45,pip_size:2},subscription:{id:'browser-test-sub'}}));}));
- server=createReadOnlyServer({origin,manager,accounts,connectUpstream:()=>new WebSocket(`ws://127.0.0.1:${broker.address().port}`)});
+ server=createReadOnlyServer({origin,manager,accounts,previewOnly:true,connectUpstream:()=>new WebSocket(`ws://127.0.0.1:${broker.address().port}`)});
  serverSockets=new Set();server.on('connection',socket=>{serverSockets.add(socket);socket.on('close',()=>serverSockets.delete(socket));});
  await new Promise(resolve=>server.listen(port,'127.0.0.1',resolve));
 });
