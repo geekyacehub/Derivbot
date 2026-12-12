@@ -242,6 +242,7 @@ function scanHarness(){
  assert.deepEqual(Array.from(h.run('S.auto.scanSymbols')),['R_75','R_50']);
  h.run("S.tickRequests[3]='R_10'; S.ticks.R_10=Array(50).fill(100.05); S.precisionKnown.R_10=2; S.tickTimes.R_10=Date.now(); S.tickCounts.R_10=50; autoTick()");
  assert.equal(h.socket.sent.filter(x=>x.proposal).length,1);assert.equal(h.socket.sent.find(x=>x.proposal).underlying_symbol,'R_50');assert.equal(h.socket.sent.some(x=>x.buy),false);
+ assert.equal(h.run('S.auto.scanEvaluations.R_50.passed'),true); assert.equal(h.run('S.auto.scanEvaluations.R_50.sample'),50);
  h.run('autoTick()');assert.equal(h.socket.sent.filter(x=>x.proposal).length,1,'pending order prevents duplicates');
  h.run("delete S.tickRequests[2]; handleManualOrderMessage({req_id:S.manualOrder.req,proposal:{id:'q',ask_price:1,payout:2}},socket)");
  assert.equal(h.run('S.auto.running'),false);assert.equal(h.socket.sent.some(x=>x.buy),false,'removed subscription blocks purchase');
@@ -293,4 +294,21 @@ function scanHarness(){
 }
 {
  const h=scanHarness();h.run("startAutoTrader(); S.auto.scanCounts.R_50=50; invalidateDigitFeed('R_50')");assert.equal(h.run('S.auto.scanCounts.R_50'),undefined);assert.equal(h.run('S.auto.running'),true);
+}
+// The visual scanner records real strategy checks, not predicted results, and
+// never displays a previous feed segment as a current evaluation.
+{
+ const h=scanHarness();h.el('autoConf').value='100';
+ h.run("symByCode('R_50').pip=2; S.ticks.R_50=Array.from({length:50},(_,i)=>100+(i%10)/100); startAutoTrader(); renderAutoVisualScanner()");
+ assert.match(h.el('autoScanEvaluated').textContent,/0\/2 approved markets/);
+ assert.doesNotMatch(h.el('autoScanMarkets').innerHTML,/LAST CHECK/);
+ h.run('autoTick(); renderAutoVisualScanner()');
+ assert.match(h.el('autoScanEvaluated').textContent,/2\/2 approved markets · 0 met/);
+ assert.match(h.el('autoScanMarkets').innerHTML,/LAST CHECK · BELOW FILTER/);
+ assert.match(h.el('autoScanMarkets').innerHTML,/Over 0 · 90\.0%/);
+ assert.equal(h.run('S.auto.scanEvaluations.R_75.sample'),50);assert.equal(h.run('S.auto.scanEvaluations.R_50.passed'),false);
+ assert.equal(h.socket.sent.some(x=>x.proposal||x.buy),false);
+ h.run("Date.now=()=>100001; autoTick()");assert.equal(h.run('S.auto.scanEvaluations.R_50.at'),100000,'unchanged ticks are not re-evaluated');
+ h.run("S.tickTimes.R_50=89999; renderAutoVisualScanner()");assert.match(h.el('autoScanEvaluated').textContent,/1\/2 approved markets/);
+ h.run("handleTickFeedGap('R_50')");assert.equal(h.run('S.auto.scanEvaluations.R_50'),undefined,'gap clears the previous evaluation');
 }
