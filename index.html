@@ -304,17 +304,17 @@
 
     <!-- ============ AUTO TRADER ============ -->
     <section class="view" id="view-autotrader">
-      <div class="card scan-panel">
-        <div class="scan-heading"><div><span class="scan-eyebrow">LIVE MARKET SCANNER</span><h3>See the market move</h3><p class="muted small">Observed browser ticks · latest 50 per market</p></div><span class="scan-feed" id="autoScanFeed">WAITING FOR DATA</span></div>
-        <div class="scan-overview"><div><div class="scan-selected-label">BOT MARKET · <strong id="autoScanSymbol">—</strong></div><div id="autoScanRings" class="scan-rings"></div><p id="autoScanSample" class="scan-caption">Waiting for a connected market.</p></div><div class="scan-side"><span class="scan-eyebrow">MARKET COVERAGE</span><strong id="autoScanCoverage">0 / 0</strong><p class="muted small">Fresh markets / displayed markets</p><div id="autoScanProgress" class="scan-progress"><span></span></div><p class="scan-caption">Read-only scan. The bot trades only its selected market; scanning does not place orders.</p></div></div>
-        <div class="scan-list-head"><b>Market activity</b><span>Up / flat / down · last 50 ticks</span></div><div id="autoScanMarkets" class="scan-market-grid"></div>
-        <p class="scan-caption">Percentages describe past price moves, not predictions or win probabilities. Stale markets are excluded. Up to 12 existing subscriptions are shown; other markets load when selected.</p>
-      </div>
-      <div class="grid-2">
-        <div class="card">
-          <div class="card-head"><h4>Auto-trader</h4><span class="badge" id="autoBadge">STOPPED</span></div>
-          <label class="lbl" for="autoStrategy">Strategy</label><select class="select full" id="autoStrategy"></select>
-          <label class="lbl" for="autoSymbol">Symbol</label><select class="select full" id="autoSymbol" onchange="renderAutoVisualScanner()"></select>
+      <div class="auto-terminal">
+        <div class="auto-terminal-head"><div><span class="scan-eyebrow">DEMO AUTOMATION</span><h2>Auto-Trader</h2><p>Live movement &amp; bot controls</p></div><span class="auto-demo-chip">DEMO ONLY</span></div>
+        <div class="auto-selectors">
+          <div><label class="lbl" for="autoSymbol">BOT MARKET</label><select class="select full" id="autoSymbol" onchange="renderAutoVisualScanner()"></select></div>
+          <div><label class="lbl" for="autoStrategy">STRATEGY</label><select class="select full" id="autoStrategy"></select></div>
+        </div>
+        <div class="auto-market-head"><div><span class="scan-eyebrow">MARKET MOVEMENT</span><strong id="autoScanSymbol">Choose a bot market</strong></div><span class="scan-feed" id="autoScanFeed">WAITING FOR DATA</span></div>
+        <div id="autoScanRings" class="scan-rings"></div>
+        <p id="autoScanSample" class="scan-caption">Waiting for a connected market.</p>
+        <div class="auto-signal"><div><span class="scan-eyebrow">BOT STATUS</span><div class="auto-status-head"><h3>Auto-Trader</h3><span class="badge" id="autoBadge">STOPPED</span></div><p id="autoRunStatus" role="status" aria-live="polite">Stopped. Start or arm a demo session to begin.</p></div><span class="auto-status-note">Demo account only</span></div>
+        <details class="auto-fold" id="autoSettingsPanel"><summary><span><b>Bot settings</b><small>Stake, limits &amp; recovery</small></span><span class="auto-chevron" aria-hidden="true">⌄</span></summary><div class="auto-fold-body">
           <div class="form-grid">
             <div><label class="lbl" for="autoStake">Base Stake / Kelly Cap (currency units)</label><input class="input full" type="number" id="autoStake" value="0.35" step="0.05" min="0.35"></div>
             <div><label class="lbl" for="autoMaxTrades">Max Trades</label><input class="input full" type="number" id="autoMaxTrades" value="15"></div>
@@ -328,23 +328,36 @@
           <label class="check"><input type="checkbox" id="autoQuoteSearch"> Over/Under only: check up to 18 quotes for the minimum win profit</label>
           <p class="muted small">Checks candidates meeting the score filter; the first quote meeting the minimum may be bought. The search can stop on errors or after 10 seconds. Past frequencies do not predict wins or guarantee profit.</p>
           <label class="check"><input type="checkbox" id="autoGuard" checked> Drawdown guard — stop if session P/L reaches −10% of starting balance</label><p class="muted small">Trading settings and drawdown guard are fixed for the session; edits apply next time. Saved Risk Manager limits can change while running.</p>
-          <div class="card" style="margin:12px 0"><b>Automatic demo start</b><p class="muted small">Arm the current settings for one automatic session in this tab within 8 hours. Waits for the connected demo account and live ticks. Stops or disconnects do not restart it; keep the tab open to monitor it. Duplicated or restored tabs may copy consent.</p><p id="autoStartStatus" role="status">Not armed.</p><div class="btn-row"><button class="btn btn-outline btn-sm" onclick="armDemoAutoStart()">Arm automatic demo start</button><button class="btn btn-outline btn-sm" onclick="disarmDemoAutoStart()">Cancel auto-start</button></div></div>
-          <div class="btn-row"><button class="btn btn-green btn-lg" id="autoStartBtn" onclick="toggleAutoTrader()">▶ START AUTO-TRADER</button><button class="btn btn-red2" onclick="stopAutoTrader()">■ Stop</button></div>
-          <p id="autoRunStatus" class="muted small" role="status" aria-live="polite">Stopped. Start or arm a demo session to begin.</p>
+        </div></details>
+        <div class="auto-action-row"><button class="btn btn-green btn-lg" id="autoStartBtn" onclick="toggleAutoTrader()">▶ START AUTO-TRADER</button><button class="btn btn-red2" onclick="stopAutoTrader()">■ Stop</button></div>
+        <p class="auto-important">Review your settings before starting. Stop cannot cancel an open contract. Local limits are not account-wide.</p>
+        <p id="autoStartStatus" class="auto-arm-status" role="status">Not armed.</p>
+        <details class="auto-fold auto-arm-fold"><summary><span><b>Automatic demo start</b><small>Arm one session</small></span><span class="auto-chevron" aria-hidden="true">⌄</span></summary><div class="auto-fold-body">
+          <div class="card" style="margin:12px 0"><b>Automatic demo start</b><p class="muted small">Arm the current settings for one automatic session in this tab within 8 hours. Waits for the connected demo account and live ticks. Stops or disconnects do not restart it; keep the tab open to monitor it. Duplicated or restored tabs may copy consent.</p><div class="btn-row"><button class="btn btn-outline btn-sm" onclick="armDemoAutoStart()">Arm automatic demo start</button><button class="btn btn-outline btn-sm" onclick="disarmDemoAutoStart()">Cancel auto-start</button></div></div>
+        </div></details>
+        <details class="auto-fold" id="autoScanDetails"><summary><span><b>Market scanner</b><small>Read-only live observations</small></span><span class="auto-chevron" aria-hidden="true">⌄</span></summary><div class="auto-fold-body">
+          <div class="auto-scan-summary"><div><span class="scan-eyebrow">FRESH MARKETS / DISPLAYED</span><strong id="autoScanCoverage">0 / 0</strong></div><div id="autoScanProgress" class="scan-progress"><span></span></div></div>
+          <div class="scan-list-head"><b>Market activity</b><span>Up / flat / down · last 50 ticks</span></div><div id="autoScanMarkets" class="scan-market-grid"></div>
+          <p class="scan-caption">Read-only scan: the bot trades only its selected market. Up to 12 existing subscriptions are shown; other markets load when selected. Stale markets are excluded.</p>
+        </div></details>
+        <p class="auto-important">Movement percentages describe past ticks, not predictions or win probabilities.</p>
+        <details class="auto-fold"><summary><span><b>Session results</b><small>Locally tracked</small></span><span class="auto-chevron" aria-hidden="true">⌄</span></summary><div class="auto-fold-body">
           <div class="auto-stats" id="autoStats"></div>
           <p class="muted small">Session counters use settlements received in this tab and may be incomplete. Win rate includes zero P/L settlements; implied return sums stake plus reported P/L (minimum zero per contract), not broker-reported payouts. Check Deriv for account history.</p>
           <button class="btn btn-outline btn-sm btn-block" onclick="resetAutoStats()" style="margin-top:10px">Reset</button>
-        </div>
-        <div class="card">
+        </div></details>
+        <details class="auto-fold"><summary><span><b>Monitor &amp; contract history</b><small>Read-only tools</small></span><span class="auto-chevron" aria-hidden="true">⌄</span></summary><div class="auto-fold-body auto-monitor-body">
           <div class="card-head"><h4>Read-only monitor</h4><span id="monitorBadge" class="badge">STOPPED</span></div>
           <p class="muted small">Supports Over/Under Sniper and Even/Odd Hunter. Turn off Over/Under quote search for Even/Odd. Uses the settings above to request real quotes; never buys. Compares the fifth browser-observed tick with the selected condition—not an actual contract settlement or profit. Up to 100 observations per session; export before refresh. Skipped quotes are not recorded.</p>
           <div class="btn-row"><button class="btn btn-outline btn-sm" onclick="startQuoteMonitor()">Start monitoring</button><button class="btn btn-outline btn-sm" onclick="stopQuoteMonitor('Stopped by user.')">Stop monitor</button><button class="btn btn-outline btn-sm" onclick="exportQuoteMonitor()">Export observations</button><button class="btn btn-outline btn-sm" onclick="clearQuoteMonitor()">Clear</button></div>
           <p id="monitorStatus" role="status">Not monitoring.</p><div id="monitorSummary" class="muted small">No observations.</div><div id="monitorRows" class="log-box"></div>
           <div class="card-head"><h4>Locally tracked demo contracts</h4><button class="btn btn-outline btn-sm" onclick="exportAutoSessionContracts()">Export CSV</button></div><p class="muted small">Most recent session in this tab only. Contract IDs are included in the export; review before sharing. Settlement P/L comes from received updates, not quotes.</p><p id="autoSessionContractStatus" role="status">No demo account session is available in this tab.</p><div id="autoSessionContracts" class="log-box workspace-pair-results"></div>
           <div class="card-head"><h4>Previous local sessions</h4><button class="btn btn-outline btn-sm" onclick="listLocalAutoSessions()">List local sessions</button></div><p class="muted small">Groups local records loaded in this tab by session; dates are latest locally recorded purchase times. Up to 20 groups; other tabs may change storage. Missing records are not recovered. Check Deriv for complete history.</p><p id="autoHistoryStatus" role="status">List sessions for the connected demo account.</p><label class="lbl" for="autoHistorySelect">Local session</label><select class="select full" id="autoHistorySelect" onchange="renderLocalAutoHistory()"><option value="">Choose a local session</option></select><div class="btn-row"><button class="btn btn-outline btn-sm" onclick="exportLocalAutoHistory()">Export selected CSV</button></div><p id="autoHistorySummary" class="workspace-preflight" hidden></p><div id="autoHistoryStatement" class="workspace-preflight" hidden></div><div id="autoHistoryRecords" class="log-box workspace-pair-results">List and select a local session first.</div>
+        </div></details>
+        <details class="auto-fold" open><summary><span><b>Session log</b><small>Recent bot events</small></span><span class="auto-chevron" aria-hidden="true">⌄</span></summary><div class="auto-fold-body">
           <div class="card-head"><h4>Session log</h4><button class="btn btn-ghost btn-sm" onclick="clearAutoLog()">Clear</button></div>
           <div id="autoLog" class="log-box"></div>
-        </div>
+        </div></details>
       </div>
     </section>
 

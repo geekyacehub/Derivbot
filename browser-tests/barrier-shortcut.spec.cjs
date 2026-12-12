@@ -83,6 +83,8 @@ test('visual auto scanner shows observed movement and excludes stale data withou
  });
  await expect(page.locator('#autoScanRings')).toContainText('33.3%');
  await expect(page.locator('#autoScanSample')).toContainText('4 / 50 ticks · 3 observed moves');
+ await expect(page.locator('#autoScanSymbol')).toHaveText('R_75');
+ await page.locator('#autoScanDetails > summary').click();
  await expect(page.locator('#autoScanCoverage')).toHaveText('1 / 1');
  await expect(page.locator('#autoScanMarkets')).toContainText('Volatility 75');
  const overflow=await page.evaluate(()=>document.documentElement.scrollWidth>window.innerWidth);
@@ -91,5 +93,24 @@ test('visual auto scanner shows observed movement and excludes stale data withou
  await expect(page.locator('#autoScanCoverage')).toHaveText('0 / 1');
  await expect(page.locator('#autoScanMarkets')).toContainText('WAITING / STALE');
  await expect(page.locator('#autoScanRings')).not.toContainText('33.3%');
+ expect((await page.evaluate(()=>window.testMessages)).some(x=>x.buy||x.proposal)).toBe(false);
+});
+
+
+test('auto trader settings and safeguards remain accessible in redesigned mobile view',async({page})=>{
+ await page.setViewportSize({width:390,height:844});
+ await page.evaluate(()=>{renderMarketSelectors();document.getElementById('autoSymbol').value='R_75';showView('autotrader')});
+ await expect(page.locator('#autoBadge')).toHaveText('STOPPED');
+ await expect(page.locator('#autoRunStatus')).toBeVisible();await expect(page.locator('#autoStartStatus')).toBeVisible();
+ await expect(page.locator('#autoStartBtn')).toBeVisible();
+ await expect(page.locator('#autoSettingsPanel')).not.toHaveAttribute('open','');
+ await page.locator('#autoSettingsPanel > summary').click();
+ await expect(page.locator('#autoStake')).toBeVisible();await expect(page.locator('#autoGuard')).toBeChecked();
+ await page.locator('#autoSettingsPanel > summary').click();
+ await expect(page.locator('#autoStake')).toBeHidden();
+ await expect(page.locator('#autoStartBtn')).toBeVisible();
+ await page.locator('#autoScanDetails > summary').click();
+ await expect(page.locator('#autoScanMarkets')).toBeVisible();
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth>window.innerWidth)).toBe(false);
  expect((await page.evaluate(()=>window.testMessages)).some(x=>x.buy||x.proposal)).toBe(false);
 });
