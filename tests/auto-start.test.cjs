@@ -146,6 +146,22 @@ for(const mutation of ["S.risk.maxStakePct=4", "S.currency='EUR'", "S.balance=0.
  assert.match(h.el('autoRunStatus').textContent,/strategy conditions not met or additional history needed \(50 observed ticks\)/);
  assert.equal(h.run('S.auto.running'),true);assert.equal(h.socket.sent.some(x=>x.proposal||x.buy),false);
 }
+// A gap before manual startup is cleared before the bot runs. New observations
+// must warm up; a later gap while running still stops it.
+{
+ const h=harness();h.run("onTick=()=>{}; S.candles.R_75=[]; S.ticks.R_75=Array(60).fill(100.01); S.tickTimes.R_75=89999; S.precisionKnown.R_75=2; S.tickCounts.R_75=60; startAutoTrader()");
+ assert.equal(h.run('S.auto.running'),true);assert.equal(h.run('S.ticks.R_75.length'),0);
+ h.run("refreshMarketFreshness=()=>{}; receiveDerivTick({symbol:'R_75',quote:100.02,pip_size:2,epoch:1},socket); autoTick()");
+ assert.equal(h.run('S.auto.running'),true);assert.equal(h.run('S.ticks.R_75.length'),1);
+ assert.match(h.el('autoRunStatus').textContent,/1\/50/);assert.equal(h.socket.sent.some(x=>x.proposal||x.buy),false);
+ h.run("Date.now=()=>110001; receiveDerivTick({symbol:'R_75',quote:100.03,pip_size:2,epoch:2},socket)");
+ assert.equal(h.run('S.auto.running'),false);assert.match(h.el('autoRunStatus').textContent,/Market tick feed interrupted/);
+ assert.equal(h.socket.sent.some(x=>x.buy),false);
+}
+{
+ const h=harness();h.run("S.tickTimes.R_75=100001; startAutoTrader()");
+ assert.equal(h.run('S.auto.running'),false);assert.match(h.el('autoRunStatus').textContent,/clock changed/);assert.equal(h.socket.sent.some(x=>x.buy),false);
+}
 // Duplicate starts cannot reset session counters, and nested confirmation cannot start twice.
 {
  const h=harness();h.run('startAutoTrader(); S.auto.trades=2; S.auto.pnl=-3; S.auto.lossStreak=2');

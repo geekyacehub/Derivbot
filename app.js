@@ -374,6 +374,17 @@ function invalidateDigitFeed(sym,reason='Tick precision or quote is invalid',cat
   }
   logConn(`${reason}; observation history reset. Waiting for verified data.`);
 }
+// Clear history on either side of a real feed gap. Never merge observations
+// across it, and stop active consumers before accepting new data.
+function handleTickFeedGap(sym){
+  if(digitRecorder.running && digitRecorder.symbol===sym) stopDigitRecorder('Tick feed interrupted or clock changed; recording ended.');
+  if(pairQuote?.symbol===sym) invalidatePairQuote('Tick feed interrupted; request new quotes.');
+  expireSymbolPredictions(sym,'Tick feed interrupted');
+  if(S.monitor.running && S.monitor.symbol===sym) stopQuoteMonitor('Tick feed interrupted; observation incomplete.');
+  if(S.auto.running && S.auto.mode==='account' && S.auto.symbol===sym){autoLog('Market tick feed interrupted; stopping the demo bot. Check any open contract in Deriv.','warn'); stopAutoTrader();}
+  S.ticks[sym]=[]; S.candles[sym]=[];
+  delete S.tickTimes[sym];
+}
 function receiveDerivTick(tick,ws){
   if(ws!==S.ws || S.feed!=='deriv' || !tick || !SYMBOLS.some(s=>s.sym===tick.symbol) || (REAL_DATA_ONLY && (!Array.isArray(S.activeMarkets) || !S.activeMarkets.includes(tick.symbol)))) return;
   const sym=tick.symbol, meta=SYMBOLS.find(s=>s.sym===sym);
@@ -408,13 +419,7 @@ function receiveDerivTick(tick,ws){
   }
   const previousTick=S.tickTimes[sym], gap=Number.isFinite(previousTick)?Date.now()-previousTick:0;
   if(Number.isFinite(previousTick) && (gap>MARKET_FRESH_MS || gap<0)){
-    if(digitRecorder.running && digitRecorder.symbol===sym) stopDigitRecorder('Tick feed interrupted or clock changed; recording ended.');
-    if(pairQuote?.symbol===sym) invalidatePairQuote('Tick feed interrupted; request new quotes.');
-    expireSymbolPredictions(sym,'Tick feed interrupted');
-    if(S.monitor.running && S.monitor.symbol===sym) stopQuoteMonitor('Tick feed interrupted; observation incomplete.');
-    if(S.auto.running && S.auto.mode==='account' && S.auto.symbol===sym){autoLog('Market tick feed interrupted; stopping the demo bot. Check any open contract in Deriv.','warn'); stopAutoTrader();}
-    // Do not join observations on opposite sides of a feed interruption.
-    S.ticks[sym]=[]; S.candles[sym]=[];
+    handleTickFeedGap(sym);
   }
   S.ticks[sym].push(quote); if(S.ticks[sym].length>1500) S.ticks[sym].shift();
   S.tickCount++; S.tickCounts[sym]=(S.tickCounts[sym]||0)+1; S.tickTimes[sym]=Date.now();
@@ -2196,6 +2201,13 @@ function startAutoTraderAttempt(permit,revision){
   }
   const startedAt=Date.now();
   if(!Number.isFinite(startedAt) || startedAt<0) return autoStartError('Browser clock is invalid; bot was not started.');
+  // A gap that predates this session is not a new interruption of this bot.
+  // Discard old observations before marking it running; it must warm up again.
+  if(accountMode && REAL_DATA_ONLY && Number.isFinite(S.tickTimes[c.symbol])){
+    const age=startedAt-S.tickTimes[c.symbol];
+    if(age<0) return autoStartError('Browser clock changed; wait for a valid market feed before starting.');
+    if(age>MARKET_FRESH_MS) handleTickFeedGap(c.symbol);
+  }
   S.auto={...S.auto,running:true,mode:accountMode?'account':'simulation',accountId:accountMode?S.accountId:'',currency:accountMode?S.currency:'USD',sessionId:`${startedAt}-${Math.random().toString(36).slice(2)}`,lastDecisionTick:-1,startedAt,lastClockAt:startedAt,startBalance:S.balance,strategy:c.strategy,symbol:c.symbol,stake:c.stake,minProfit:c.minProfit,quoteSearch:c.quoteSearch,guard:c.guard,blocks:c.blocks,maxTrades:c.maxTrades,tp:c.tp,sl:c.sl,conf:c.conf,recovery:c.recovery,trades:0,wins:0,losses:0,breakEven:0,grossWins:0,grossLosses:0,pnl:0,totalStake:0,totalPayout:0,recoveryState:{},curStake:c.stake,lossStreak:0};
   $('autoBadge').textContent=accountMode?'DEMO ACCOUNT RUNNING':'SIMULATOR RUNNING'; $('autoBadge').style.background='rgba(0,208,156,.2)';
   $('autoPill').textContent='ON'; $('autoStartBtn').textContent='■ RUNNING…';
