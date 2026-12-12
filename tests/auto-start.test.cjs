@@ -330,7 +330,7 @@ for(const [field,value,pattern] of [['autoStake','0.99',/at least USD 1\.00/],['
 for(const [ask,payout] of [[1,1.02],[1,1.10],[1,1.49],[0.35,1]]){
  const h=harness();h.run("S.balanceReceivedAt=Date.now(); S.ticks.R_75=Array(50).fill(100.01); S.tickCounts.R_75=50; S.tickTimes.R_75=Date.now(); S.precisionKnown.R_75=2; startAutoTrader(); autoTick()");
  h.ctx.testQuote={req_id:h.run('S.manualOrder.req'),proposal:{id:'small',ask_price:ask,payout}};h.run('handleManualOrderMessage(testQuote,socket)');
- assert.equal(h.socket.sent.some(x=>x.buy),false,`USD ${ask} -> ${payout} must not buy`);assert.equal(h.run('S.auto.running'),false);
+ assert.equal(h.socket.sent.some(x=>x.buy),false,`USD ${ask} -> ${payout} must not buy`);assert.equal(h.run('S.auto.running'),ask>=1,'low profit resumes; sub-minimum stake still stops');
 }
 {
  const h=harness();h.run("S.balanceReceivedAt=Date.now(); S.ticks.R_75=Array(50).fill(100.01); S.tickCounts.R_75=50; S.tickTimes.R_75=Date.now(); S.precisionKnown.R_75=2; startAutoTrader(); autoTick(); handleManualOrderMessage({req_id:S.manualOrder.req,proposal:{id:'at-floor',ask_price:1,payout:1.5}},socket)");
@@ -339,4 +339,32 @@ for(const [ask,payout] of [[1,1.02],[1,1.10],[1,1.49],[0.35,1]]){
 {
  const h=harness();h.el('autoMinProfit').value='1';h.run("S.balanceReceivedAt=Date.now(); S.ticks.R_75=Array(50).fill(100.01); S.tickCounts.R_75=50; S.tickTimes.R_75=Date.now(); S.precisionKnown.R_75=2; startAutoTrader(); autoTick(); S.manualOrder.phase='locking'; submitCoordinatedBuy(S.manualOrder,socket,{id:'fake',payout:1.5},1,Date.now())");
  assert.equal(h.socket.sent.some(x=>x.buy),false,'final buy boundary rechecks the configured minimum, not just the global floor');
+}
+// Low profit is not an error or a fixed payout: the session waits for new
+// data, rescans and can accept a higher quote, never repeating the same tick.
+{
+ const h=harness();h.run("S.balanceReceivedAt=Date.now(); S.ticks.R_75=Array(50).fill(100.01); S.tickCounts.R_75=50; S.tickTimes.R_75=Date.now(); S.precisionKnown.R_75=2; startAutoTrader(); autoTick(); handleManualOrderMessage({req_id:S.manualOrder.req,proposal:{id:'too-low',ask_price:1,payout:1.1}},socket)");
+ assert.equal(h.run('S.auto.running'),true);assert.equal(h.run('S.manualOrder'),null);assert.equal(h.socket.sent.some(x=>x.buy),false);
+ h.run('autoTick()');assert.equal(h.socket.sent.filter(x=>x.proposal).length,1,'no repeat on unchanged data');
+ h.run("S.tickCounts.R_75++; S.tickTimes.R_75=Date.now(); autoTick(); handleManualOrderMessage({req_id:S.manualOrder.req,proposal:{id:'higher',ask_price:1,payout:1.75}},socket)");
+ assert.equal(h.socket.sent.filter(x=>x.proposal).length,2);assert.equal(h.socket.sent.find(x=>x.buy).buy,'higher','profit above 50 cents is accepted on the fake socket');
+}
+// The final buy check must rescan the actual strategy after the proposal; a
+// changed signal is skipped without an order or an unintended stop.
+{
+ const h=harness();h.el('autoStrategy').value='even_odd';
+ h.run("S.balanceReceivedAt=Date.now(); S.ticks.R_75=Array(50).fill(100.02); S.tickCounts.R_75=50; S.tickTimes.R_75=Date.now(); S.precisionKnown.R_75=2; startAutoTrader(); autoTick()");
+ assert.equal(h.socket.sent.find(x=>x.proposal).contract_type,'DIGITEVEN');
+ h.run("S.ticks.R_75=Array(50).fill(100.01); S.tickCounts.R_75++; handleManualOrderMessage({req_id:S.manualOrder.req,proposal:{id:'changed',ask_price:1,payout:1.75}},socket)");
+ assert.equal(h.socket.sent.some(x=>x.buy),false);assert.equal(h.run('S.auto.running'),true);assert.equal(h.run('S.manualOrder'),null);assert.match(h.el('autoRunStatus').textContent,/condition or score changed/);
+ h.run('autoTick()');assert.equal(h.socket.sent.filter(x=>x.proposal).length,1);
+ h.run('S.tickCounts.R_75++; autoTick()');assert.equal(h.socket.sent.filter(x=>x.proposal).length,2);assert.equal(h.socket.sent.filter(x=>x.proposal).at(-1).contract_type,'DIGITODD');
+}
+// In multi-market mode a low quote resumes the approved scanner. A different
+// approved market with a new observation can be evaluated next.
+{
+ const h=scanHarness();h.run("S.balanceReceivedAt=Date.now(); startAutoTrader(); autoTick(); handleManualOrderMessage({req_id:S.manualOrder.req,proposal:{id:'low',ask_price:1,payout:1.02}},socket)");
+ assert.equal(h.run('S.auto.running'),true);assert.equal(h.socket.sent.some(x=>x.buy),false);assert.equal(h.run('S.manualOrder'),null);
+ h.run('autoTick()');assert.equal(h.socket.sent.filter(x=>x.proposal).length,1);
+ h.run('S.tickCounts.R_75++; autoTick()');assert.equal(h.socket.sent.filter(x=>x.proposal).length,2);assert.equal(h.socket.sent.filter(x=>x.proposal).at(-1).underlying_symbol,'R_75');
 }
