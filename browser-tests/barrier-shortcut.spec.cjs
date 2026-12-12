@@ -74,3 +74,22 @@ test('tick refresh preserves focus and an in-progress barrier click',async({page
  await expect(page.locator('#view-trade')).toHaveClass(/active/);await expect(page.locator('#observedTradeNotice')).toContainText('22/52 (42.3%)');
  const sent=await page.evaluate(()=>window.testMessages);expect(sent.filter(x=>x.proposal)).toHaveLength(1);expect(sent.some(x=>x.buy)).toBe(false);
 });
+
+test('visual auto scanner shows observed movement and excludes stale data without trading',async({page})=>{
+ await page.setViewportSize({width:390,height:844});
+ await page.evaluate(()=>{
+  S.tickRequests={123:'R_75'};S.ticks.R_75=[100,101,101,100];S.tickTimes.R_75=Date.now();
+  renderMarketSelectors();document.getElementById('autoSymbol').value='R_75';showView('autotrader');
+ });
+ await expect(page.locator('#autoScanRings')).toContainText('33.3%');
+ await expect(page.locator('#autoScanSample')).toContainText('4 / 50 ticks · 3 observed moves');
+ await expect(page.locator('#autoScanCoverage')).toHaveText('1 / 1');
+ await expect(page.locator('#autoScanMarkets')).toContainText('Volatility 75');
+ const overflow=await page.evaluate(()=>document.documentElement.scrollWidth>window.innerWidth);
+ expect(overflow).toBe(false);
+ await page.evaluate(()=>{S.tickTimes.R_75=Date.now()-11000;renderAutoVisualScanner()});
+ await expect(page.locator('#autoScanCoverage')).toHaveText('0 / 1');
+ await expect(page.locator('#autoScanMarkets')).toContainText('WAITING / STALE');
+ await expect(page.locator('#autoScanRings')).not.toContainText('33.3%');
+ expect((await page.evaluate(()=>window.testMessages)).some(x=>x.buy||x.proposal)).toBe(false);
+});

@@ -1459,3 +1459,21 @@ for(const blocker of ['stale','tooFew','wrongSymbol','badBarrier','badDirection'
  h.run('Date.now=()=>110001; refreshObservedTradeCurrent()');assert.match(h.el('observedTradeCurrent').textContent,/unavailable or stale/);
  h.run("$('barrier').value='4'; updateProposal()");assert.equal(h.el('observedTradeCurrent').hidden,true);assert.equal(ws.sent.some(x=>x.buy),false);
 }
+
+// Read-only visual scanner uses only fresh, subscribed real markets and never trades.
+{
+ const h=harness(); h.el('autoSymbol').value='R_75';
+ h.run("Date.now=()=>100000; S.connected=true; S.feed='deriv'; S.activeMarkets=['R_75','R_50','R_10']; S.tickRequests={1:'R_75',2:'R_50'}; S.tickTimes.R_75=100000; S.tickTimes.R_50=89999; S.ticks.R_75=[100,101,101,100]; S.ticks.R_50=[10,11]; renderAutoVisualScanner()");
+ assert.equal(h.el('autoScanCoverage').textContent,'1 / 2');
+ assert.match(h.el('autoScanRings').innerHTML,/33\.3%/);assert.match(h.el('autoScanSample').textContent,/4 \/ 50 ticks · 3 observed moves/);
+ assert.match(h.el('autoScanMarkets').innerHTML,/WAITING \/ STALE/);assert.doesNotMatch(h.el('autoScanMarkets').innerHTML,/Volatility 10/);
+ h.run("Date.now=()=>110001; renderAutoVisualScanner()");
+ assert.equal(h.el('autoScanCoverage').textContent,'0 / 2');assert.match(h.el('autoScanRings').innerHTML,/No fresh data/);assert.doesNotMatch(h.el('autoScanRings').innerHTML,/33\.3%/);
+ h.run("S.connected=false; renderAutoVisualScanner()");assert.equal(h.el('autoScanCoverage').textContent,'0 / 0');assert.match(h.el('autoScanMarkets').innerHTML,/Connect to Deriv/);
+}
+{
+ const h=harness();h.run("openNewDerivWS('wss://api.derivws.com/ws?otp=demo',{account_id:'VRTC1',account_type:'demo',currency:'USD',balance:1000})");const ws=h.sockets[0];ws.open();
+ const req=ws.sent.find(x=>x.active_symbols);ws.message({req_id:req.req_id,active_symbols:[{symbol:'R_75'},{symbol:'frxEURUSD'}]});
+ const before=ws.sent.length;h.run('renderAutoVisualScanner(); renderAutoVisualScanner()');
+ assert.equal(ws.sent.length,before,'visual scanner never subscribes or requests quotes');assert.equal(ws.sent.some(x=>x.buy||x.proposal),false);
+}

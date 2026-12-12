@@ -304,11 +304,17 @@
 
     <!-- ============ AUTO TRADER ============ -->
     <section class="view" id="view-autotrader">
+      <div class="card scan-panel">
+        <div class="scan-heading"><div><span class="scan-eyebrow">LIVE MARKET SCANNER</span><h3>See the market move</h3><p class="muted small">Observed browser ticks · latest 50 per market</p></div><span class="scan-feed" id="autoScanFeed">WAITING FOR DATA</span></div>
+        <div class="scan-overview"><div><div class="scan-selected-label">BOT MARKET · <strong id="autoScanSymbol">—</strong></div><div id="autoScanRings" class="scan-rings"></div><p id="autoScanSample" class="scan-caption">Waiting for a connected market.</p></div><div class="scan-side"><span class="scan-eyebrow">MARKET COVERAGE</span><strong id="autoScanCoverage">0 / 0</strong><p class="muted small">Fresh markets / displayed markets</p><div id="autoScanProgress" class="scan-progress"><span></span></div><p class="scan-caption">Read-only scan. The bot trades only its selected market; scanning does not place orders.</p></div></div>
+        <div class="scan-list-head"><b>Market activity</b><span>Up / flat / down · last 50 ticks</span></div><div id="autoScanMarkets" class="scan-market-grid"></div>
+        <p class="scan-caption">Percentages describe past price moves, not predictions or win probabilities. Stale markets are excluded. Up to 12 existing subscriptions are shown; other markets load when selected.</p>
+      </div>
       <div class="grid-2">
         <div class="card">
           <div class="card-head"><h4>Auto-trader</h4><span class="badge" id="autoBadge">STOPPED</span></div>
           <label class="lbl" for="autoStrategy">Strategy</label><select class="select full" id="autoStrategy"></select>
-          <label class="lbl" for="autoSymbol">Symbol</label><select class="select full" id="autoSymbol"></select>
+          <label class="lbl" for="autoSymbol">Symbol</label><select class="select full" id="autoSymbol" onchange="renderAutoVisualScanner()"></select>
           <div class="form-grid">
             <div><label class="lbl" for="autoStake">Base Stake / Kelly Cap (currency units)</label><input class="input full" type="number" id="autoStake" value="0.35" step="0.05" min="0.35"></div>
             <div><label class="lbl" for="autoMaxTrades">Max Trades</label><input class="input full" type="number" id="autoMaxTrades" value="15"></div>
