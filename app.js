@@ -1712,7 +1712,8 @@ function submitCoordinatedBuy(order,ws,quote,ask,quoteReceivedAt){
     const guard=checkAccountBotRisk(ask); if(guard) return failManualOrder(guard);
     // Re-evaluate against current accepted ticks immediately before purchase,
     // including after any balance refresh or lock wait.
-    if(!demoOrderSignalStillValid(order)) return skipDemoBotQuote(order,'Market condition or score changed.');
+    recordDemoScanMetric('rechecks',order.botSessionId);
+    if(!demoOrderSignalStillValid(order)){recordDemoScanMetric('changed',order.botSessionId); return skipDemoBotQuote(order,'Market condition or score changed.');}
   }else{
     const cap=Number(S.risk && S.risk.maxStakePct);
     const quoteAge=Date.now()-quoteReceivedAt;
@@ -1839,6 +1840,7 @@ function handleManualOrderMessage(d, ws){
       if(!Number.isFinite(minimum) || minimum<0) return failManualOrder('Invalid minimum quoted profit; no purchase sent.');
       if(order.scanStartedAt!=null && !timestampWithin(order.scanStartedAt,10000)) return failManualOrder('Quote search expired or the clock changed; no purchase sent.');
       if(payout-ask+amountTolerance(payout,ask,minimum)<minimum){
+        recordDemoScanMetric('below',order.botSessionId);
         const currentRisk=checkAccountBotRisk(order.stake);
         if(currentRisk) return failManualOrder(currentRisk);
         if(order.remainingCandidates && order.remainingCandidates.length){
@@ -1852,6 +1854,7 @@ function handleManualOrderMessage(d, ws){
         }
         return skipDemoBotQuote(order,`Quote skipped: approximate potential profit ${order.currency} ${fmtApproxAmount(payout-ask)} is below your minimum ${order.currency} ${fmtAccountAmount(minimum)}.`);
       }
+      recordDemoScanMetric('meets',order.botSessionId);
       autoLog(`Quote: cost ${order.currency} ${fmtAccountAmount(ask)}, approximate potential profit ${order.currency} ${fmtApproxAmount(payout-ask)}, break-even win rate ${(ask/payout*100).toFixed(1)}%. Not a profit forecast.`, 'info');
       const guard=checkAccountBotRisk(ask);
       if(guard) return failManualOrder(guard);
@@ -2274,6 +2277,22 @@ function maybeStartArmedDemo(sym){
 }
 function setAutoRunStatus(message){ if($('autoRunStatus')) $('autoRunStatus').textContent=message; }
 function autoStartError(message){ setAutoRunStatus('Not started: '+message); toast(message); }
+// Session-local operational counters; never inferred from price movements or
+// written as broker trade/settlement data.
+function newDemoScanMetrics(){return {evaluations:0,requests:0,below:0,meets:0,rechecks:0,changed:0};}
+function renderDemoScanMetrics(){
+  const out=$('autoScanMetrics'); if(!out) return;
+  const m=S.auto.mode==='account' && S.auto.sessionId?S.auto.scanMetrics:null;
+  if(!m){out.innerHTML='<p class="scan-caption">No demo session yet.</p>';return;}
+  const fields=[['evaluations','Strategy checks'],['requests','Quote requests'],['below','Below minimum'],['meets','Met profit minimum'],['rechecks','Pre-buy rechecks'],['changed','Condition changed']];
+  out.innerHTML=fields.map(([key,label])=>`<div><strong>${Number.isSafeInteger(m[key]) && m[key]>=0?m[key].toLocaleString():'—'}</strong><span>${label}</span></div>`).join('');
+}
+function recordDemoScanMetric(key,sessionId){
+  const m=S.auto.scanMetrics;
+  if(!S.auto.running || S.auto.mode!=='account' || S.auto.sessionId!==sessionId || !m || !Object.hasOwn(m,key)) return;
+  m[key]=Math.min(Number.MAX_SAFE_INTEGER,m[key]+1);
+  try{renderDemoScanMetrics();}catch(e){ /* Diagnostics must never affect order flow. */ }
+}
 function autoLog(msg,cls='info'){ S.auto.latestMessage=msg; if(S.auto.running) setAutoRunStatus(msg); const style=['info','win','loss','warn'].includes(cls)?cls:'info'; S.auto.log.unshift(`<div class="${style}">[${new Date().toLocaleTimeString()}] ${htmlEscape(msg)}</div>`); if(S.auto.log.length>120)S.auto.log.pop(); $('autoLog').innerHTML=S.auto.log.join(''); }
 function clearAutoLog(){ S.auto.log=[]; $('autoLog').innerHTML=''; }
 function toggleAutoTrader(){ S.auto.running? stopAutoTrader() : startAutoTrader(); }
@@ -2330,10 +2349,11 @@ function startAutoTraderAttempt(permit,revision){
     if(age<0) return autoStartError('Browser clock changed; wait for a valid market feed before starting.');
     if(age>MARKET_FRESH_MS) handleTickFeedGap(c.symbol);
   }
-  S.auto={...S.auto,running:true,mode:accountMode?'account':'simulation',accountId:accountMode?S.accountId:'',currency:accountMode?S.currency:'USD',sessionId:`${startedAt}-${Math.random().toString(36).slice(2)}`,lastDecisionTick:-1,scanTrade:c.scanTrade,scanSymbols,scanCounts:{},scanEvaluations:{},lastScanSymbol:'',startedAt,lastClockAt:startedAt,startBalance:S.balance,strategy:c.strategy,symbol:c.symbol,stake:c.stake,minProfit:c.minProfit,quoteSearch:c.quoteSearch,guard:c.guard,blocks:c.blocks,maxTrades:c.maxTrades,tp:c.tp,sl:c.sl,conf:c.conf,recovery:c.recovery,trades:0,wins:0,losses:0,breakEven:0,grossWins:0,grossLosses:0,pnl:0,totalStake:0,totalPayout:0,recoveryState:{},curStake:c.stake,lossStreak:0};
+  S.auto={...S.auto,running:true,mode:accountMode?'account':'simulation',accountId:accountMode?S.accountId:'',currency:accountMode?S.currency:'USD',sessionId:`${startedAt}-${Math.random().toString(36).slice(2)}`,lastDecisionTick:-1,scanTrade:c.scanTrade,scanSymbols,scanCounts:{},scanEvaluations:{},scanMetrics:accountMode?newDemoScanMetrics():null,lastScanSymbol:'',startedAt,lastClockAt:startedAt,startBalance:S.balance,strategy:c.strategy,symbol:c.symbol,stake:c.stake,minProfit:c.minProfit,quoteSearch:c.quoteSearch,guard:c.guard,blocks:c.blocks,maxTrades:c.maxTrades,tp:c.tp,sl:c.sl,conf:c.conf,recovery:c.recovery,trades:0,wins:0,losses:0,breakEven:0,grossWins:0,grossLosses:0,pnl:0,totalStake:0,totalPayout:0,recoveryState:{},curStake:c.stake,lossStreak:0};
   $('autoBadge').textContent=accountMode?'DEMO ACCOUNT RUNNING':'SIMULATOR RUNNING'; $('autoBadge').style.background='rgba(0,208,156,.2)';
   $('autoPill').textContent='ON'; $('autoStartBtn').textContent='■ RUNNING…';
   if(c.scanTrade && $('autoScanDetails')) $('autoScanDetails').open=true;
+  renderDemoScanMetrics();
   autoLog(`▶ ${accountMode?'DERIV DEMO':'SIMULATOR'} Auto-Trader started — ${STRATEGIES[S.auto.strategy]} on ${S.auto.scanTrade?'approved markets '+S.auto.scanSymbols.join(', '):S.auto.symbol}, stake ${S.auto.stake}, recovery ${S.auto.recovery}`,'warn');
   setAutoRunStatus('Running: waiting for recent verified ticks and a qualifying signal.');
   toast(accountMode?'▶ Deriv demo Auto-Trader running':'▶ Simulated Auto-Trader running');
@@ -2468,9 +2488,9 @@ function checkAccountBotRisk(stake){
 }
 function requestDemoBotOrder(dec,sym,remainingCandidates=[],scanStartedAt=null){
   if(S.manualOrder || S.uncertainOrder || !S.auto.running) return;
-  const req=++S.orderSeq, ws=S.ws, stake=S.auto.curStake, dur=dec.duration||5;
+  const req=++S.orderSeq, ws=S.ws, stake=S.auto.curStake, dur=dec.duration||5, sessionId=S.auto.sessionId;
   S.manualOrder={kind:'auto',phase:'proposal',req,symbol:sym,accountId:S.accountId,currency:S.currency,type:dec.type,barrier:dec.barrier,stake,dur,botSessionId:S.auto.sessionId,createdAt:Date.now(),remainingCandidates,scanStartedAt};
-  try{ ws.send(JSON.stringify({proposal:1,amount:stake,basis:'stake',contract_type:dec.type,currency:S.currency,duration:dur,duration_unit:'t',underlying_symbol:sym,...(['DIGITOVER','DIGITUNDER','DIGITMATCH','DIGITDIFF'].includes(dec.type)?{barrier:String(dec.barrier)}:{}),req_id:req})); }
+  try{ ws.send(JSON.stringify({proposal:1,amount:stake,basis:'stake',contract_type:dec.type,currency:S.currency,duration:dur,duration_unit:'t',underlying_symbol:sym,...(['DIGITOVER','DIGITUNDER','DIGITMATCH','DIGITDIFF'].includes(dec.type)?{barrier:String(dec.barrier)}:{}),req_id:req})); recordDemoScanMetric('requests',sessionId); }
   catch(e){ failManualOrder('Could not request demo bot quote.'); return; }
   setTimeout(()=>{ if(S.manualOrder && S.manualOrder.kind==='auto' && S.manualOrder.phase==='proposal' && S.manualOrder.req===req) failManualOrder('Demo bot quote timed out; no purchase sent.'); },15000);
   renderAccountTracking(); autoLog(`Demo quote requested: ${dec.type}${['DIGITOVER','DIGITUNDER','DIGITMATCH','DIGITDIFF'].includes(dec.type)?' '+dec.barrier:''} ${sym} ${S.currency} ${fmtAccountAmount(stake)}.`, 'info');
@@ -2659,6 +2679,7 @@ function autoTick(){
       if(count===S.auto.scanCounts[symbol]) continue;
       S.auto.scanCounts[symbol]=count;
       const candidate=autoDecision(symbol,'over_under',S.ticks[symbol]);
+      recordDemoScanMetric('evaluations',S.auto.sessionId);
       // Retain only the latest actual evaluation for this session; never infer
       // a trade or a quote from the historical score.
       S.auto.scanEvaluations[symbol]=candidate && Number.isFinite(candidate.win) && ['DIGITOVER','DIGITUNDER'].includes(candidate.type) && Number.isInteger(candidate.barrier)
@@ -2669,7 +2690,10 @@ function autoTick(){
     if(!best){setAutoRunStatus(`Scanning ${eligible}/${S.auto.scanSymbols.length} ready markets; waiting for a qualifying new observation. No order sent.`);return;}
     dec=best; S.auto.lastScanSymbol=best.symbol;
     autoLog(`Scan selected ${best.symbol}: observed score ${best.win.toFixed(1)}%; not a forecast.`, 'info');
-  }else dec=S.auto.strategy==='multi_market'?scanMarkets(S.ticks):autoDecision(configuredSym,S.auto.strategy,ticks,S.auto.blocks||[]);
+  }else {
+    dec=S.auto.strategy==='multi_market'?scanMarkets(S.ticks):autoDecision(configuredSym,S.auto.strategy,ticks,S.auto.blocks||[]);
+    if(accountMode) recordDemoScanMetric('evaluations',S.auto.sessionId);
+  }
   if(!dec){setAutoRunStatus(`Waiting: strategy conditions not met or additional history needed (${ticks.length} observed ticks). No order sent.`);return;}
   const sym=dec.symbol||configuredSym;
   if(S.openContracts.some(c=>c.symbol===sym)) return; // one at a time per symbol
@@ -2707,9 +2731,9 @@ function onAutoSettle(entry){
 }
 function resetAutoStats(){
   if(S.auto.running || S.uncertainOrder || S.openContracts.some(c=>c.auto) || (S.manualOrder && S.manualOrder.kind==='auto') || (Array.isArray(S.accountContracts) && S.accountContracts.some(c=>c.botSessionId && c.botSessionId===S.auto.sessionId && c.status==='OPEN'))) return toast('Stop the bot and wait for settlement before resetting.');
-  S.auto={...S.auto,trades:0,wins:0,losses:0,breakEven:0,grossWins:0,grossLosses:0,pnl:0,totalStake:0,totalPayout:0,recoveryState:{},lossStreak:0,startBalance:S.balance,curStake:S.auto.stake||0.35};
+  S.auto={...S.auto,trades:0,wins:0,losses:0,breakEven:0,grossWins:0,grossLosses:0,pnl:0,totalStake:0,totalPayout:0,recoveryState:{},scanMetrics:S.auto.mode==='account'?newDemoScanMetrics():null,lossStreak:0,startBalance:S.balance,curStake:S.auto.stake||0.35};
   if($('autoLog')) $('autoLog').innerHTML='';
-  renderAutoStats();
+  renderAutoStats(); renderDemoScanMetrics();
   toast('Auto-Trader stats reset');
 }
 // Session records are partial local data, never a broker statement.
@@ -3496,7 +3520,7 @@ function showView(v){
   if(v==='trade'){ updateProposal(); renderOpenContracts(); }
   if(v==='bots') renderBots();
   if(v==='builder') renderBuilder();
-  if(v==='autotrader'){ renderAutoStats(); renderAutoVisualScanner(); }
+  if(v==='autotrader'){ renderAutoStats(); renderDemoScanMetrics(); renderAutoVisualScanner(); }
   if(v==='copy') renderFollowers();
   if(v==='ai') renderAI();
   if(v==='journal') renderJournal();

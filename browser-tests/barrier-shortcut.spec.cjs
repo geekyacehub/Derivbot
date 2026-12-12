@@ -197,5 +197,9 @@ test('demo bot defaults to requested USD floors and rejects small quote without 
  await page.evaluate(req=>handleManualOrderMessage({req_id:req,proposal:{id:'fake-small',ask_price:1,payout:1.02}},S.ws),proposal.req_id);
  await expect(page.locator('#autoBadge')).toHaveText('DEMO ACCOUNT RUNNING');
  await expect(page.locator('#autoRunStatus')).toContainText('below your minimum');
+ await expect(page.locator('#autoScanMetrics > div').filter({hasText:'Strategy checks'}).locator('strong')).toHaveText('1');
+ await expect(page.locator('#autoScanMetrics > div').filter({hasText:'Quote requests'}).locator('strong')).toHaveText('1');
+ await expect(page.locator('#autoScanMetrics > div').filter({hasText:'Below minimum'}).locator('strong')).toHaveText('1');
+ await expect(page.locator('#autoScanMetrics > div').filter({hasText:'Met profit minimum'}).locator('strong')).toHaveText('0');
  expect((await page.evaluate(()=>window.testMessages)).some(x=>x.buy)).toBe(false);
 });
