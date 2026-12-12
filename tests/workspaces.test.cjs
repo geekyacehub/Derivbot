@@ -86,7 +86,8 @@ ctx.window.confirm=()=>true;run("deleteWorkspaceBot('custom-100000')");assert.eq
 el('bwName').value='';run('saveWorkspaceBot()');assert.match(el('bwSaveStatus').textContent,/flow name/);
 // Library previews inspect saved configuration, not the mutable builder or market outcomes.
 // Simulation-only choices are not offered as runnable real-data bots.
-assert.match(run('autoStrategyOptions()'),/^<option value="over_under">/);
+assert.match(run('autoStrategyOptions()'),/^<option value="unified">/);
+assert.match(run('autoStrategyOptions()'),/value="over_under" hidden/);
 assert.doesNotMatch(run('autoStrategyOptions()'),/value="multi_market"/);
 run('S.bots=normalizeBots([]); renderBots()');
 assert.doesNotMatch(el('botGrid').innerHTML,/Half-Kelly Simulator|Multi-Market Scanner/);
