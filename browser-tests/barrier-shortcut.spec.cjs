@@ -128,3 +128,22 @@ test('multi-market demo scan is opt-in and discloses its frozen markets before s
  await expect(page.locator('#autoBadge')).toHaveText('STOPPED');
  expect((await page.evaluate(()=>window.testMessages)).some(x=>x.buy||x.proposal)).toBe(false);
 });
+
+test('movement rings count correlated ticks and selected-market freshness accurately',async({page})=>{
+ await page.evaluate(()=>{
+  S.activeMarkets=['R_75','R_50'];S.tickRequests={123:'R_75',124:'R_50'};S.tickSubscriptions=new Map();
+  S.ticks.R_75=[];S.ticks.R_50=[];S.candles.R_75=[];S.candles.R_50=[];S.tickCounts.R_75=0;S.tickCounts.R_50=0;
+  delete S.tickEpochs.R_75;delete S.tickEpochs.R_50;delete S.tickTimes.R_75;delete S.tickTimes.R_50;
+  renderMarketSelectors();document.getElementById('autoSymbol').value='R_75';showView('autotrader');
+  [100,101,102,103,104,103,102,101,100,99,98,97,96].forEach((quote,i)=>handleTickMessage({req_id:123,tick:{symbol:'R_75',quote,pip_size:2,epoch:100+i}},S.ws));
+  handleTickMessage({req_id:124,tick:{symbol:'R_50',quote:100,pip_size:2,epoch:200}},S.ws);
+  renderAutoVisualScanner();
+ });
+ const rings=page.locator('#autoScanRings .scan-ring');
+ await expect(rings.nth(0)).toContainText('33.3%');await expect(rings.nth(0)).toContainText('4 moves');
+ await expect(rings.nth(1)).toContainText('0.0%');await expect(rings.nth(2)).toContainText('66.7%');await expect(rings.nth(2)).toContainText('8 moves');
+ await expect(page.locator('#autoScanSample')).toContainText('13 / 50 ticks · 12 observed moves');
+ await page.evaluate(()=>{S.tickTimes.R_75=Date.now()-11000;renderAutoVisualScanner()});
+ await expect(page.locator('#autoScanFeed')).toHaveText('WAITING FOR DATA');await expect(rings.nth(2)).toContainText('No fresh data');
+ expect((await page.evaluate(()=>window.testMessages)).some(x=>x.buy||x.proposal)).toBe(false);
+});
