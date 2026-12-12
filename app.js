@@ -1542,6 +1542,15 @@ function acknowledgeUncertainOrder(){
   catch(e){ toast('Could not coordinate with other tabs; warning not cleared.'); }
 
 }
+// Decline a pre-buy demo quote without ending the authorized session. Only
+// new observations may trigger another decision for this market.
+function skipDemoBotQuote(order,message){
+  if(S.manualOrder!==order || order.kind!=='auto' || !['proposal','locking'].includes(order.phase)) return;
+  if(S.auto.scanTrade && S.auto.scanCounts) S.auto.scanCounts[order.symbol]=S.tickCounts[order.symbol]||0;
+  else S.auto.lastDecisionTick=S.tickCounts[order.symbol]||0;
+  releaseBuyLock(order); S.manualOrder=null; renderAccountTracking();
+  autoLog(`${message} No purchase sent; waiting for new observations.`, 'info');
+}
 function failManualOrder(message,definitive=false){
   if(!S.manualOrder) return;
   const isBot=S.manualOrder.kind==='auto';
@@ -1701,6 +1710,9 @@ function submitCoordinatedBuy(order,ws,quote,ask,quoteReceivedAt){
     if(!S.auto.running || S.auto.sessionId!==order.botSessionId || !S.isDemo || !timestampWithin(order.createdAt,10000) || (order.scanStartedAt!=null && !timestampWithin(order.scanStartedAt,10000)) || (REAL_DATA_ONLY && (!timestampWithin(S.tickTimes[order.symbol],MARKET_FRESH_MS) || S.precisionKnown[order.symbol]===undefined))) return failManualOrder('Bot or market data changed; no purchase sent.');
     if((S.accountContracts||[]).some(c=>c.accountId===S.accountId && c.status==='OPEN')) return failManualOrder('A locally tracked contract is open; no bot purchase sent.');
     const guard=checkAccountBotRisk(ask); if(guard) return failManualOrder(guard);
+    // Re-evaluate against current accepted ticks immediately before purchase,
+    // including after any balance refresh or lock wait.
+    if(!demoOrderSignalStillValid(order)) return skipDemoBotQuote(order,'Market condition or score changed.');
   }else{
     const cap=Number(S.risk && S.risk.maxStakePct);
     const quoteAge=Date.now()-quoteReceivedAt;
@@ -1827,6 +1839,8 @@ function handleManualOrderMessage(d, ws){
       if(!Number.isFinite(minimum) || minimum<0) return failManualOrder('Invalid minimum quoted profit; no purchase sent.');
       if(order.scanStartedAt!=null && !timestampWithin(order.scanStartedAt,10000)) return failManualOrder('Quote search expired or the clock changed; no purchase sent.');
       if(payout-ask+amountTolerance(payout,ask,minimum)<minimum){
+        const currentRisk=checkAccountBotRisk(order.stake);
+        if(currentRisk) return failManualOrder(currentRisk);
         if(order.remainingCandidates && order.remainingCandidates.length){
           const guard=checkAccountBotRisk(order.stake);
           if(guard) return failManualOrder(guard);
@@ -1836,7 +1850,7 @@ function handleManualOrderMessage(d, ws){
           S.manualOrder=null; renderAccountTracking();
           return requestDemoBotOrder(next,order.symbol,remaining,order.scanStartedAt);
         }
-        return failManualOrder(`Quote skipped: approximate potential profit ${order.currency} ${fmtApproxAmount(payout-ask)} is below your minimum ${order.currency} ${fmtAccountAmount(minimum)}; no purchase sent.`);
+        return skipDemoBotQuote(order,`Quote skipped: approximate potential profit ${order.currency} ${fmtApproxAmount(payout-ask)} is below your minimum ${order.currency} ${fmtAccountAmount(minimum)}.`);
       }
       autoLog(`Quote: cost ${order.currency} ${fmtAccountAmount(ask)}, approximate potential profit ${order.currency} ${fmtApproxAmount(payout-ask)}, break-even win rate ${(ask/payout*100).toFixed(1)}%. Not a profit forecast.`, 'info');
       const guard=checkAccountBotRisk(ask);
@@ -2460,6 +2474,19 @@ function requestDemoBotOrder(dec,sym,remainingCandidates=[],scanStartedAt=null){
   catch(e){ failManualOrder('Could not request demo bot quote.'); return; }
   setTimeout(()=>{ if(S.manualOrder && S.manualOrder.kind==='auto' && S.manualOrder.phase==='proposal' && S.manualOrder.req===req) failManualOrder('Demo bot quote timed out; no purchase sent.'); },15000);
   renderAccountTracking(); autoLog(`Demo quote requested: ${dec.type}${['DIGITOVER','DIGITUNDER','DIGITMATCH','DIGITDIFF'].includes(dec.type)?' '+dec.barrier:''} ${sym} ${S.currency} ${fmtAccountAmount(stake)}.`, 'info');
+}
+// This is a condition check, not a forecast or guarantee. Quote search may
+// choose any currently score-qualified barrier; ordinary mode must still match
+// the configured strategy's current decision.
+function demoOrderSignalStillValid(order){
+  const ticks=S.ticks[order.symbol]||[];
+  if(!marketHasRecentTick(order.symbol) || S.precisionKnown[order.symbol]===undefined || ticks.length<50 || !Number.isFinite(S.auto.conf)) return false;
+  if(S.auto.quoteSearch){
+    return overUnderQuoteCandidates(order.symbol,ticks,S.auto.conf).some(c=>c.type===order.type && c.barrier===order.barrier);
+  }
+  const decision=autoDecision(order.symbol,S.auto.strategy,ticks,S.auto.blocks||[]);
+  if(!decision || !Number.isFinite(decision.win) || decision.win<S.auto.conf || decision.type!==order.type || (decision.duration||5)!==order.dur) return false;
+  return !['DIGITOVER','DIGITUNDER','DIGITMATCH','DIGITDIFF'].includes(order.type) || decision.barrier===order.barrier;
 }
 // Rank a bounded set by observed digit frequency, never as a forecast or edge.
 function overUnderQuoteCandidates(sym,ticks,minScore){

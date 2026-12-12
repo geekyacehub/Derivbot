@@ -357,7 +357,8 @@ function searchHarness(){
   ws.message({req_id:q.req_id,proposal:{id:'low'+i,ask_price:1,payout:1.09}});
  }
  assert.equal(ws.sent.filter(x=>x.proposal).length,18,'bounded search');
- assert.equal(ws.sent.filter(x=>x.buy).length,0); assert.equal(h.run('S.auto.running'),false);
+ assert.equal(ws.sent.filter(x=>x.buy).length,0); assert.equal(h.run('S.auto.running'),true);
+ assert.equal(h.run('S.manualOrder'),null); h.run('autoTick()'); assert.equal(ws.sent.filter(x=>x.proposal).length,18,'do not repeat without a new tick');
  assert.match(h.el('autoLog').innerHTML,/Quote skipped: approximate potential profit/,'final rejection must be visible');
 }
 // A candidate beyond the previous six-quote limit can qualify.
@@ -1509,4 +1510,14 @@ for(const blocker of ['stale','tooFew','wrongSymbol','badBarrier','badDirection'
  assert.match(h.el('autoDecisionPreview').textContent,/Over 0 · observed score 90\.0% across 50 ticks · below 95% score filter/);
  h.el('autoConf').value='80';h.run('renderAutoVisualScanner()');assert.match(h.el('autoDecisionPreview').textContent,/meets 80% score filter/);
  h.run("S.tickTimes.R_75=89999; renderAutoVisualScanner()");assert.equal(h.el('autoDigitChart').innerHTML,'');assert.match(h.el('autoDecisionPreview').textContent,/Waiting for fresh ticks/);
+}
+// An alternate quote-search barrier must still meet the score at the final
+// buy boundary, even when the broker returns a high enough quoted profit.
+{
+ const {h,ws}=searchHarness();const q=ws.sent.filter(x=>x.proposal).at(-1);
+ const digit=Number(q.barrier);h.ctx.barrierDigit=digit;
+ h.run("S.ticks.R_75=Array(100).fill(100+barrierDigit/100); S.tickCounts.R_75++; S.tickTimes.R_75=Date.now(); S.auto.conf=1");
+ ws.message({req_id:q.req_id,proposal:{id:'score-changed',ask_price:1,payout:1.75}});
+ assert.equal(ws.sent.some(x=>x.buy),false);assert.equal(h.run('S.auto.running'),true);assert.equal(h.run('S.manualOrder'),null);
+ assert.match(h.el('autoRunStatus').textContent,/condition or score changed/);
 }
