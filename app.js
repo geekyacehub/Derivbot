@@ -1110,7 +1110,7 @@ function renderAutoVisualScanner(){
   const rows=markets.map(m=>({m,data:autoScanSnapshot(m.sym)}));
   const fresh=rows.filter(r=>r.data).length;
   $('autoScanSymbol').textContent=sym||'Choose a bot market';
-  $('autoScanFeed').textContent=fresh?'LIVE OBSERVATIONS':'WAITING FOR DATA';
+  $('autoScanFeed').textContent=selected?'LIVE OBSERVATIONS':'WAITING FOR DATA';
   $('autoScanCoverage').textContent=`${fresh} / ${rows.length}`;
   $('autoScanProgress').innerHTML=`<span style="width:${rows.length?fresh/rows.length*100:0}%"></span>`;
   const ring=(name,count,pct,color)=>`<div class="scan-ring" style="--scan-value:${selected && selected.moves?pct:0}%;--scan-color:${color}"><div><span>${name}</span><strong>${selected && selected.moves?pct.toFixed(1)+'%':'—'}</strong><small>${selected?count+' moves':'No fresh data'}</small></div></div>`;

@@ -1477,3 +1477,16 @@ for(const blocker of ['stale','tooFew','wrongSymbol','badBarrier','badDirection'
  const before=ws.sent.length;h.run('renderAutoVisualScanner(); renderAutoVisualScanner()');
  assert.equal(ws.sent.length,before,'visual scanner never subscribes or requests quotes');assert.equal(ws.sent.some(x=>x.buy||x.proposal),false);
 }
+
+// Selected-market freshness is independent of other live markets; percentages
+// are computed from actual consecutive movements, including flat observations.
+{
+ const h=harness();h.el('autoSymbol').value='R_75';
+ h.run("Date.now=()=>100000; S.connected=true; S.feed='deriv'; S.activeMarkets=['R_75','R_50']; S.tickRequests={1:'R_75',2:'R_50'}; S.tickTimes.R_75=100000; S.tickTimes.R_50=100000; S.ticks.R_75=[100,101,102,103,104,103,102,101,100,99,98,97,96]; S.ticks.R_50=[10,11]; renderAutoVisualScanner()");
+ assert.match(h.el('autoScanRings').innerHTML,/33\.3%/);assert.match(h.el('autoScanRings').innerHTML,/66\.7%/);assert.match(h.el('autoScanRings').innerHTML,/0\.0%/);
+ assert.match(h.el('autoScanSample').textContent,/13 \/ 50 ticks · 12 observed moves/);
+ assert.equal(h.el('autoScanFeed').textContent,'LIVE OBSERVATIONS');
+ h.run("S.tickTimes.R_75=89999; renderAutoVisualScanner()");
+ assert.equal(h.el('autoScanFeed').textContent,'WAITING FOR DATA');assert.equal(h.el('autoScanCoverage').textContent,'1 / 2');
+ assert.doesNotMatch(h.el('autoScanRings').innerHTML,/66\.7%/);
+}
