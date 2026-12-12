@@ -164,3 +164,21 @@ test('Auto-Trader shows real digit counts and loads a newly selected market with
  expect(sent.filter(x=>x.ticks==='R_50')).toHaveLength(1);expect(sent.some(x=>x.proposal||x.buy)).toBe(false);
  expect(await page.evaluate(()=>document.documentElement.scrollWidth>window.innerWidth)).toBe(false);
 });
+
+test('demo scanner shows only actual checks and does not invent a trade',async({page})=>{
+ await page.setViewportSize({width:390,height:844});
+ await page.evaluate(()=>{
+  S.activeMarkets=['R_75','R_50'];S.tickRequests={123:'R_75',124:'R_50'};
+  S.risk={dailyLoss:20,maxStakePct:5,maxLossStreak:3,timer:0};
+  for(const sym of ['R_75','R_50']){symByCode(sym).pip=2;S.precisionKnown[sym]=2;S.tickTimes[sym]=Date.now();S.tickCounts[sym]=50;S.ticks[sym]=Array.from({length:50},(_,i)=>100+(i%10)/100)}
+  renderMarketSelectors();document.getElementById('autoSymbol').value='R_75';document.getElementById('autoStrategy').value='over_under';showView('autotrader');
+ });
+ await page.locator('#autoSettingsPanel > summary').click();await page.locator('#autoScanTrade').check();await page.locator('#autoConf').fill('100');
+ page.once('dialog',dialog=>dialog.accept());await page.locator('#autoStartBtn').click();
+ await expect(page.locator('#autoScanEvaluated')).toContainText('0/2 approved markets');
+ await page.evaluate(()=>{autoTick();renderAutoVisualScanner()});
+ await expect(page.locator('#autoScanEvaluated')).toContainText('2/2 approved markets · 0 met');
+ await expect(page.locator('#autoScanMarkets')).toContainText('Over 0 · 90.0%');
+ await expect(page.locator('#autoScanMarkets')).toContainText('BELOW FILTER');
+ expect((await page.evaluate(()=>window.testMessages)).some(x=>x.buy||x.proposal)).toBe(false);
+});

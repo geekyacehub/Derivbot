@@ -369,6 +369,7 @@ function invalidateDigitFeed(sym,reason='Tick precision or quote is invalid',cat
   expireSymbolPredictions(sym,reason);
   S.ticks[sym]=[]; S.candles[sym]=[]; S.tickCounts[sym]=0;
   if(S.auto.scanCounts) delete S.auto.scanCounts[sym];
+  if(S.auto.scanEvaluations) delete S.auto.scanEvaluations[sym];
   delete S.precisionKnown[sym]; delete S.tickTimes[sym]; delete S.tickEpochs[sym];
   refreshLiveTradeConfirmation();
   if(sym===S.selected){
@@ -388,6 +389,7 @@ function handleTickFeedGap(sym){
   if(S.auto.running && S.auto.mode==='account' && botTracksMarket(sym)){autoLog('Market tick feed interrupted; stopping the demo bot. Check any open contract in Deriv.','warn'); stopAutoTrader();}
   S.ticks[sym]=[]; S.candles[sym]=[];
   if(S.auto.scanCounts) delete S.auto.scanCounts[sym];
+  if(S.auto.scanEvaluations) delete S.auto.scanEvaluations[sym];
   delete S.tickTimes[sym];
 }
 function receiveDerivTick(tick,ws){
@@ -418,6 +420,7 @@ function receiveDerivTick(tick,ws){
       if(S.auto.running && S.auto.mode==='account' && botTracksMarket(sym)){ autoLog('Deriv precision changed; stopping bot. Check any submitted or open contract in Deriv.','warn'); stopAutoTrader(); }
       S.ticks[sym]=[]; S.candles[sym]=[]; S.tickCounts[sym]=0;
       if(S.auto.scanCounts) delete S.auto.scanCounts[sym];
+      if(S.auto.scanEvaluations) delete S.auto.scanEvaluations[sym];
     }
     // Do not mix observations collected before precision was verified into digit analysis.
     if(previous===undefined && S.ticks[sym].length){ S.ticks[sym]=[]; S.candles[sym]=[]; S.tickCounts[sym]=0; }
@@ -1143,6 +1146,12 @@ function renderAutoVisualScanner(){
   $('autoScanFeed').textContent=selected?'LIVE OBSERVATIONS':'WAITING FOR DATA';
   $('autoScanCoverage').textContent=`${fresh} / ${rows.length}`;
   $('autoScanProgress').innerHTML=`<span style="width:${rows.length?fresh/rows.length*100:0}%"></span>`;
+  if($('autoScanEvaluated')){
+    const approved=S.auto.running && S.auto.mode==='account' && S.auto.scanTrade?S.auto.scanSymbols:[];
+    const checked=approved.filter(symbol=>marketHasRecentTick(symbol) && S.activeMarkets?.includes(symbol) && subscribed.has(symbol) && S.auto.scanEvaluations?.[symbol]);
+    const passed=checked.filter(symbol=>S.auto.scanEvaluations[symbol].passed).length;
+    $('autoScanEvaluated').textContent=approved.length?`Last checks: ${checked.length}/${approved.length} approved markets · ${passed} met the score filter. Not quotes or predictions.`:'Start a confirmed demo scan to see actual evaluations.';
+  }
   const ring=(name,count,pct,color)=>`<div class="scan-ring" style="--scan-value:${selected && selected.moves?pct:0}%;--scan-color:${color}"><div><span>${name}</span><strong>${selected && selected.moves?pct.toFixed(1)+'%':'—'}</strong><small>${selected?count+' moves':'No fresh data'}</small></div></div>`;
   $('autoScanRings').innerHTML=ring('↑ Up',selected?.up,selected?.upPct,'#38cf9b')+ring('→ Flat',selected?.flat,selected?.flatPct,'#8190a4')+ring('↓ Down',selected?.down,selected?.downPct,'#ff6875');
   $('autoScanSample').textContent=selected?`${selected.n} / 50 ticks · ${selected.moves} observed moves${selected.n<50?' · collecting':''}`:'Waiting for fresh ticks on the bot market.';
@@ -1153,7 +1162,11 @@ function renderAutoVisualScanner(){
     const approved=S.auto.running && S.auto.scanTrade && S.auto.scanSymbols.includes(m.sym);
     const busy=!!(S.manualOrder || S.uncertainOrder || (S.accountContracts||[]).some(c=>c.accountId===S.accountId && c.status==='OPEN'));
     const scanStatus=approved?(busy?'PAUSED':data.n>=50 && S.precisionKnown[m.sym]!==undefined?'SCANNING':'COLLECTING'):'LIVE';
-    return `<div class="scan-market${m.sym===sym?' is-selected':''}"><div class="scan-market-name"><b>${title}</b><span>${scanStatus}</span></div><small>${code} · ${data.n}/50 ticks · ${detail}</small><div class="scan-bars" role="img" aria-label="${data.up} up, ${data.flat} flat, ${data.down} down moves"><i style="width:${data.upPct}%"></i><i style="width:${data.flatPct}%"></i><i style="width:${data.downPct}%"></i></div></div>`;
+    const evaluation=approved?S.auto.scanEvaluations?.[m.sym]:null;
+    const lastCheck=evaluation && Number.isFinite(evaluation.score) && ['DIGITOVER','DIGITUNDER'].includes(evaluation.type) && Number.isInteger(evaluation.barrier) && Number.isFinite(evaluation.at)
+      ?`<div class="scan-evaluation"><span>LAST CHECK · ${evaluation.passed?'FILTER MET':'BELOW FILTER'}</span><b>${evaluation.type==='DIGITOVER'?'Over':'Under'} ${evaluation.barrier} · ${evaluation.score.toFixed(1)}%</b><small>${evaluation.sample} observed ticks · ${new Date(evaluation.at).toLocaleTimeString()}</small></div>`
+      :approved?'<div class="scan-evaluation"><span>NO STRATEGY CHECK YET</span></div>':'';
+    return `<div class="scan-market${m.sym===sym?' is-selected':''}"><div class="scan-market-name"><b>${title}</b><span>${scanStatus}</span></div><small>${code} · ${data.n}/50 ticks · ${detail}</small><div class="scan-bars" role="img" aria-label="${data.up} up, ${data.flat} flat, ${data.down} down moves"><i style="width:${data.upPct}%"></i><i style="width:${data.flatPct}%"></i><i style="width:${data.downPct}%"></i></div>${lastCheck}</div>`;
   }).join(''):'<p class="scan-caption">Connect to Deriv and wait for market subscriptions.</p>';
 }
 // Keep equal observed frequencies together; a tie is not a unique leader.
@@ -2289,7 +2302,7 @@ function startAutoTraderAttempt(permit,revision){
     if(age<0) return autoStartError('Browser clock changed; wait for a valid market feed before starting.');
     if(age>MARKET_FRESH_MS) handleTickFeedGap(c.symbol);
   }
-  S.auto={...S.auto,running:true,mode:accountMode?'account':'simulation',accountId:accountMode?S.accountId:'',currency:accountMode?S.currency:'USD',sessionId:`${startedAt}-${Math.random().toString(36).slice(2)}`,lastDecisionTick:-1,scanTrade:c.scanTrade,scanSymbols,scanCounts:{},lastScanSymbol:'',startedAt,lastClockAt:startedAt,startBalance:S.balance,strategy:c.strategy,symbol:c.symbol,stake:c.stake,minProfit:c.minProfit,quoteSearch:c.quoteSearch,guard:c.guard,blocks:c.blocks,maxTrades:c.maxTrades,tp:c.tp,sl:c.sl,conf:c.conf,recovery:c.recovery,trades:0,wins:0,losses:0,breakEven:0,grossWins:0,grossLosses:0,pnl:0,totalStake:0,totalPayout:0,recoveryState:{},curStake:c.stake,lossStreak:0};
+  S.auto={...S.auto,running:true,mode:accountMode?'account':'simulation',accountId:accountMode?S.accountId:'',currency:accountMode?S.currency:'USD',sessionId:`${startedAt}-${Math.random().toString(36).slice(2)}`,lastDecisionTick:-1,scanTrade:c.scanTrade,scanSymbols,scanCounts:{},scanEvaluations:{},lastScanSymbol:'',startedAt,lastClockAt:startedAt,startBalance:S.balance,strategy:c.strategy,symbol:c.symbol,stake:c.stake,minProfit:c.minProfit,quoteSearch:c.quoteSearch,guard:c.guard,blocks:c.blocks,maxTrades:c.maxTrades,tp:c.tp,sl:c.sl,conf:c.conf,recovery:c.recovery,trades:0,wins:0,losses:0,breakEven:0,grossWins:0,grossLosses:0,pnl:0,totalStake:0,totalPayout:0,recoveryState:{},curStake:c.stake,lossStreak:0};
   $('autoBadge').textContent=accountMode?'DEMO ACCOUNT RUNNING':'SIMULATOR RUNNING'; $('autoBadge').style.background='rgba(0,208,156,.2)';
   $('autoPill').textContent='ON'; $('autoStartBtn').textContent='■ RUNNING…';
   if(c.scanTrade && $('autoScanDetails')) $('autoScanDetails').open=true;
@@ -2604,6 +2617,11 @@ function autoTick(){
       if(count===S.auto.scanCounts[symbol]) continue;
       S.auto.scanCounts[symbol]=count;
       const candidate=autoDecision(symbol,'over_under',S.ticks[symbol]);
+      // Retain only the latest actual evaluation for this session; never infer
+      // a trade or a quote from the historical score.
+      S.auto.scanEvaluations[symbol]=candidate && Number.isFinite(candidate.win) && ['DIGITOVER','DIGITUNDER'].includes(candidate.type) && Number.isInteger(candidate.barrier)
+        ?{type:candidate.type,barrier:candidate.barrier,score:candidate.win,sample:S.ticks[symbol].length,at:Date.now(),passed:candidate.win>=S.auto.conf}
+        :{at:Date.now(),sample:S.ticks[symbol].length,passed:false};
       if(candidate && Number.isFinite(candidate.win) && candidate.win>=S.auto.conf && (!best || candidate.win>best.win)) best={...candidate,symbol};
     }
     if(!best){setAutoRunStatus(`Scanning ${eligible}/${S.auto.scanSymbols.length} ready markets; waiting for a qualifying new observation. No order sent.`);return;}
@@ -3580,11 +3598,11 @@ function onTick(sym){
     if(active==='view-markets'){ renderWatchlist($('.search')?.value||''); renderMainChart(); renderIndicators(); }
     if(active==='view-digits') renderDigits();
     if(active==='view-digit-workspace') renderDigitWorkspace();
-    if(active==='view-autotrader') renderAutoVisualScanner();
     if(active==='view-dashboard'){ renderSnapshot(); }
     if(active==='view-ai') renderAI();
     if(active==='view-risk') renderRisk();
     settleMock(); autoTick();
+    if(active==='view-autotrader') renderAutoVisualScanner();
     // copy trading on settle
     S.openContracts.forEach(c=>{ if(c.auto) return; });
   }
