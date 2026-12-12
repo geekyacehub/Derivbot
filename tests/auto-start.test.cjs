@@ -430,3 +430,26 @@ for(const [ask,payout] of [[1,1.02],[1,1.10],[1,1.49],[0.35,1]]){
  h.run("agree=true;S.tickCounts.R_75++;autoTick();handleManualOrderMessage({req_id:S.manualOrder.req,proposal:{id:'high2',ask_price:1,payout:1.75}},socket)");
  assert.equal(h.socket.sent.filter(x=>x.buy).length,1,'mock qualifying quote and current agreement can buy');
 }
+// A valid custom signal is included as one frozen voting group; no flow means no vote.
+{
+ const h=harness();h.run(`globalThis.evalCustom=(_s,k,_t,blocks)=>k==='over_under'?{type:'DIGITOVER',barrier:5,win:75}:k==='custom' && blocks.includes('buy_over')?{type:'DIGITOVER',barrier:5,win:70}:null`);
+ assert.equal(h.run("unifiedStrategyDecision('R_75',Array(50).fill(100.01),0,evalCustom,[])"),null);
+ assert.match(h.run("unifiedStrategyDecision('R_75',Array(50).fill(100.01),0,evalCustom,['buy_over']).reason"),/custom/);
+}
+{
+ const h=scanHarness();h.el('autoStrategy').value='unified';
+ h.run(`S.builderBlocks=['buy_over']; S.balanceReceivedAt=Date.now();
+ const originalDecision=autoDecision; globalThis.allow=true;
+ autoDecision=(sym,strat,ticks,blocks)=>strat==='unified'?originalDecision(sym,strat,ticks,blocks):
+ (sym==='R_50' && allow && (strat==='over_under'||(strat==='custom'&&blocks.includes('buy_over')))?{type:'DIGITOVER',barrier:5,win:80}:null);
+ startAutoTrader(); S.builderBlocks=['buy_under']; autoTick();`);
+ assert.equal(h.run('S.auto.blocks.join()'),'buy_over','session freezes approved custom flow');
+ assert.equal(h.socket.sent.find(x=>x.proposal).underlying_symbol,'R_50');
+ h.run("allow=false; handleManualOrderMessage({req_id:S.manualOrder.req,proposal:{id:'q',ask_price:1,payout:1.75}},socket)");
+ assert.equal(h.socket.sent.some(x=>x.buy),false,'market agreement rechecked at purchase');
+ assert.equal(h.run('S.auto.running'),true);
+}
+{
+ const h=harness();h.el('autoStrategy').value='unified';h.run("S.builderBlocks=['buy_over','martingale'];startAutoTrader()");assert.equal(h.run('S.auto.running'),false,'unsupported custom recovery cannot be silently ignored');
+ h.run("S.builderBlocks=['buy_over'];armDemoAutoStart()");assert.equal(h.tab.size,0,'custom flow cannot be armed without frozen consent');
+}

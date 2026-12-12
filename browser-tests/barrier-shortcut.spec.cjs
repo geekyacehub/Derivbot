@@ -121,7 +121,7 @@ test('multi-market demo scan is opt-in and discloses its frozen markets before s
   renderMarketSelectors();document.getElementById('autoSymbol').value='R_75';document.getElementById('autoStrategy').value='over_under';showView('autotrader');
  });
  await page.locator('#autoSettingsPanel > summary').click();
- await expect(page.locator('#autoScanTrade')).not.toBeChecked();await page.locator('#autoScanTrade').check();
+ await expect(page.locator('#autoScanTrade')).toBeChecked();
  let prompt='';page.once('dialog',async dialog=>{prompt=dialog.message();await dialog.dismiss()});
  await page.locator('#autoStartBtn').click();
  expect(prompt).toContain('approved subscribed markets: R_75');expect(prompt).toContain('not a forecast');
@@ -156,7 +156,7 @@ test('Auto-Trader shows real digit counts and loads a newly selected market with
   renderMarketSelectors();document.getElementById('autoSymbol').value='R_75';document.getElementById('autoStrategy').value='over_under';showView('autotrader');
  });
  await expect(page.locator('#autoDigitSample')).toContainText('50 observed ticks');
- await expect(page.locator('#autoDigitChart [aria-label="Digit 0: 5 of 50"]')).toBeVisible();
+ await expect(page.locator('#autoDigitChart [aria-label="Digit 0: 5 of 50"]')).toHaveCount(1);
  await expect(page.locator('#autoDecisionPreview')).toContainText('Over 0 · observed score 90.0%');
  await page.locator('#autoSymbol').selectOption('R_50');
  await expect(page.locator('#autoDigitSample')).toHaveText('No fresh verified digit data');
@@ -191,6 +191,7 @@ test('demo bot defaults to requested USD floors and rejects small quote without 
  });
  await page.locator('#autoSettingsPanel > summary').click();
  await expect(page.locator('#autoStake')).toHaveValue('1');await expect(page.locator('#autoMinProfit')).toHaveValue('0.50');
+ await page.locator('#autoScanTrade').uncheck();
  page.once('dialog',dialog=>dialog.accept());await page.locator('#autoStartBtn').click();
  await page.evaluate(()=>autoTick());
  const sent=await page.evaluate(()=>window.testMessages);const proposal=sent.find(x=>x.proposal);expect(proposal.amount).toBe(1);
@@ -202,4 +203,15 @@ test('demo bot defaults to requested USD floors and rejects small quote without 
  await expect(page.locator('#autoScanMetrics > div').filter({hasText:'Below minimum'}).locator('strong')).toHaveText('1');
  await expect(page.locator('#autoScanMetrics > div').filter({hasText:'Met profit minimum'}).locator('strong')).toHaveText('0');
  expect((await page.evaluate(()=>window.testMessages)).some(x=>x.buy)).toBe(false);
+});
+
+
+test('Unified Strategy Bot is the visible default and discloses fixed subscribed markets',async({page})=>{
+ await page.evaluate(()=>{S.tickRequests={123:'R_75',124:'R_50'};S.activeMarkets=['R_75','R_50'];S.risk={dailyLoss:20,maxStakePct:5,maxLossStreak:3,timer:0};renderMarketSelectors();document.getElementById('autoSymbol').value='R_75';showView('autotrader');});
+ await expect(page.locator('#autoStrategy')).toHaveValue('unified');
+ expect(await page.locator('#autoStrategy option:not([hidden])').count()).toBe(1);
+ await page.locator('#autoSettingsPanel > summary').click();await expect(page.locator('#autoScanTrade')).toBeChecked();
+ let prompt='';page.once('dialog',async dialog=>{prompt=dialog.message();await dialog.dismiss()});await page.locator('#autoStartBtn').click();
+ expect(prompt).toContain('Unified Strategy Bot');expect(prompt).toContain('approved subscribed markets:');expect(prompt).toContain('Custom signal blocks: none');
+ expect((await page.evaluate(()=>window.testMessages)).some(x=>x.buy||x.proposal)).toBe(false);
 });

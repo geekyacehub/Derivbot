@@ -1163,8 +1163,8 @@ function renderAutoVisualScanner(){
     const busy=!!(S.manualOrder || S.uncertainOrder || (S.accountContracts||[]).some(c=>c.accountId===S.accountId && c.status==='OPEN'));
     const scanStatus=approved?(busy?'PAUSED':data.n>=50 && S.precisionKnown[m.sym]!==undefined?'SCANNING':'COLLECTING'):'LIVE';
     const evaluation=approved?S.auto.scanEvaluations?.[m.sym]:null;
-    const lastCheck=evaluation && Number.isFinite(evaluation.score) && ['DIGITOVER','DIGITUNDER'].includes(evaluation.type) && Number.isInteger(evaluation.barrier) && Number.isFinite(evaluation.at)
-      ?`<div class="scan-evaluation"><span>LAST CHECK · ${evaluation.passed?'FILTER MET':'BELOW FILTER'}</span><b>${evaluation.type==='DIGITOVER'?'Over':'Under'} ${evaluation.barrier} · ${evaluation.score.toFixed(1)}%</b><small>${evaluation.sample} observed ticks · ${new Date(evaluation.at).toLocaleTimeString()}</small></div>`
+    const lastCheck=evaluation && Number.isFinite(evaluation.at)
+      ?`<div class="scan-evaluation"><span>LAST CHECK · ${evaluation.passed?(S.auto.strategy==='unified'?'SIGNAL MET':'FILTER MET'):(Number.isFinite(evaluation.score)?'BELOW FILTER':'NO QUALIFYING SIGNAL')}</span>${Number.isFinite(evaluation.score)?`<b>${evaluation.type==='DIGITOVER'?'Over':evaluation.type==='DIGITUNDER'?'Under':htmlEscape(evaluation.type)}${['DIGITOVER','DIGITUNDER','DIGITDIFF','DIGITMATCH'].includes(evaluation.type)?' '+evaluation.barrier:''} · ${evaluation.score.toFixed(1)}%</b>`:''}<small>${evaluation.sample} observed ticks · ${new Date(evaluation.at).toLocaleTimeString()}</small></div>`
       :approved?'<div class="scan-evaluation"><span>NO STRATEGY CHECK YET</span></div>':'';
     return `<div class="scan-market${m.sym===sym?' is-selected':''}"><div class="scan-market-name"><b>${title}</b><span>${scanStatus}</span></div><small>${code} · ${data.n}/50 ticks · ${detail}</small><div class="scan-bars" role="img" aria-label="${data.up} up, ${data.flat} flat, ${data.down} down moves"><i style="width:${data.upPct}%"></i><i style="width:${data.flatPct}%"></i><i style="width:${data.downPct}%"></i></div>${lastCheck}</div>`;
   }).join(''):'<p class="scan-caption">Connect to Deriv and wait for market subscriptions.</p>';
@@ -2176,7 +2176,7 @@ function demoUsdMinimumError(c,currency){
 const DEMO_AUTO_KEY='dbx_demo_auto_once_v1', DEMO_AUTO_PERMIT={};
 let autoIntentInProgress=false, autoIntentRevision=0;
 function validDemoAutoStart(c){
-    if(!c || c.version!==3 || !validRiskSettings(c.risk) || typeof c.accountId!=='string' || !c.accountId || typeof c.currency!=='string' || !c.currency || !Number.isFinite(c.expiresAt) || c.expiresAt<=Date.now() || c.expiresAt>Date.now()+8*3600000 || typeof c.strategy!=='string' || !Object.hasOwn(STRATEGIES,c.strategy) || ['custom','multi_market'].includes(c.strategy) || typeof c.symbol!=='string' || !/^[A-Za-z0-9_.-]{1,64}$/.test(c.symbol) || !['none','dalembert','ai','martingale','fibonacci','oscar','paroli'].includes(c.recovery) || !Number.isFinite(c.stake) || c.stake<=0 || !Number.isInteger(c.maxTrades) || c.maxTrades<1 || c.maxTrades>100 || !Number.isFinite(c.tp) || c.tp<=0 || !Number.isFinite(c.sl) || c.sl<=0 || !Number.isFinite(c.conf) || c.conf<0 || c.conf>100 || !Number.isFinite(c.minProfit) || c.minProfit<0 || typeof c.quoteSearch!=='boolean' || (c.quoteSearch && (c.strategy!=='over_under' || c.minProfit<=0)) || typeof c.guard!=='boolean') return false;
+    if(!c || (c.version!==3 && c.version!==4) || (c.strategy==='unified' && c.version!==4) || !validRiskSettings(c.risk) || typeof c.accountId!=='string' || !c.accountId || typeof c.currency!=='string' || !c.currency || !Number.isFinite(c.expiresAt) || c.expiresAt<=Date.now() || c.expiresAt>Date.now()+8*3600000 || typeof c.strategy!=='string' || !Object.hasOwn(STRATEGIES,c.strategy) || ['custom','multi_market'].includes(c.strategy) || typeof c.symbol!=='string' || !/^[A-Za-z0-9_.-]{1,64}$/.test(c.symbol) || !['none','dalembert','ai','martingale','fibonacci','oscar','paroli'].includes(c.recovery) || !Number.isFinite(c.stake) || c.stake<=0 || !Number.isInteger(c.maxTrades) || c.maxTrades<1 || c.maxTrades>100 || !Number.isFinite(c.tp) || c.tp<=0 || !Number.isFinite(c.sl) || c.sl<=0 || !Number.isFinite(c.conf) || c.conf<0 || c.conf>100 || !Number.isFinite(c.minProfit) || c.minProfit<0 || typeof c.quoteSearch!=='boolean' || (c.quoteSearch && (c.strategy!=='over_under' || c.minProfit<=0)) || typeof c.guard!=='boolean') return false;
     return !demoUsdMinimumError(c,c.currency);
 }
 function readDemoAutoStart(){
@@ -2242,7 +2242,8 @@ function armDemoAutoStartAttempt(revision){
   if(S.monitor.running) return reportDemoAutoStartError('Stop the read-only monitor before arming demo automation.');
   if(!S.connected || !S.isDemo || S.feed!=='deriv' || !S.ws || S.ws.readyState!==1 || !S.accountId) return reportDemoAutoStartError('Connect a demo account before arming auto-start.');
   if(S.auto.running || S.manualOrder || S.uncertainOrder || (S.accountContracts||[]).some(c=>c.accountId===S.accountId && c.status==='OPEN')) return reportDemoAutoStartError('Stop the bot and resolve pending or locally tracked open orders first.');
-  const c={version:3,risk:{dailyLoss:S.risk.dailyLoss,maxStakePct:S.risk.maxStakePct,maxLossStreak:S.risk.maxLossStreak,timer:S.risk.timer},accountId:S.accountId,currency:S.currency,expiresAt:Date.now()+8*3600000,strategy:$('autoStrategy').value,symbol:$('autoSymbol').value,stake:Number($('autoStake').value),maxTrades:Number($('autoMaxTrades').value),tp:Number($('autoTP').value),sl:Number($('autoSL').value),conf:Number($('autoConf').value),minProfit:Number($('autoMinProfit').value),recovery:$('autoRecovery').value,quoteSearch:!!$('autoQuoteSearch').checked,guard:!!$('autoGuard').checked};
+  const c={version:$('autoStrategy').value==='unified'?4:3,risk:{dailyLoss:S.risk.dailyLoss,maxStakePct:S.risk.maxStakePct,maxLossStreak:S.risk.maxLossStreak,timer:S.risk.timer},accountId:S.accountId,currency:S.currency,expiresAt:Date.now()+8*3600000,strategy:$('autoStrategy').value,symbol:$('autoSymbol').value,stake:Number($('autoStake').value),maxTrades:Number($('autoMaxTrades').value),tp:Number($('autoTP').value),sl:Number($('autoSL').value),conf:Number($('autoConf').value),minProfit:Number($('autoMinProfit').value),recovery:$('autoRecovery').value,quoteSearch:!!$('autoQuoteSearch').checked,guard:!!$('autoGuard').checked};
+  if(c.strategy==='unified' && S.builderBlocks.length) return reportDemoAutoStartError('A configured custom flow requires a manually confirmed session.');
   const settingsError=demoAutoStartSettingsError(c);
   if(settingsError) return reportDemoAutoStartError(settingsError);
   const minimumError=demoUsdMinimumError(c,S.currency); if(minimumError) return reportDemoAutoStartError(minimumError);
@@ -2310,13 +2311,16 @@ function startAutoTraderAttempt(permit,revision){
   // Freeze every trading control before consent; later UI edits apply only to a new session.
   const c={scanTrade:!!$('autoScanTrade')?.checked,strategy:$('autoStrategy').value,symbol:$('autoSymbol').value,stake:Number($('autoStake').value),maxTrades:Number($('autoMaxTrades').value),tp:Number($('autoTP').value),sl:Number($('autoSL').value),conf:Number($('autoConf').value),minProfit:Number($('autoMinProfit').value),recovery:$('autoRecovery').value,quoteSearch:!!$('autoQuoteSearch').checked,guard:!!$('autoGuard').checked,blocks:[...S.builderBlocks]};
   if(c.strategy==='custom' && c.blocks.includes('martingale')) c.recovery='martingale';
+  if(c.strategy==='unified' && permit===DEMO_AUTO_PERMIT) c.blocks=[];
+  if(c.strategy==='unified' && c.blocks.length && !validHandoffBlocks(c.blocks)) return autoStartError('Custom flow is incomplete. Complete it or clear the builder before starting.');
+  if(c.strategy==='unified' && c.blocks.some(k=>k==='martingale' || k==='stop')) return autoStartError('Unified custom signals cannot include recovery or stop blocks; use session recovery and risk settings instead.');
   const settingsError=demoAutoStartSettingsError(c,true);
   if(settingsError) return autoStartError(settingsError);
   if(c.strategy==='custom' && !validHandoffBlocks(c.blocks)) return autoStartError('Builder needs supported blocks and exactly one buy action.');
   if(!validRiskSettings(S.risk)) return autoStartError('Save valid risk settings before starting.');
   const accountMode=S.connected;
   if(accountMode){const minimumError=demoUsdMinimumError(c,S.currency); if(minimumError) return autoStartError(minimumError);}
-  if(c.scanTrade && (!accountMode || permit===DEMO_AUTO_PERMIT || c.strategy!=='over_under')) return autoStartError('Market scanning requires a manually confirmed demo session using Over/Under Sniper.');
+  if(c.scanTrade && (!accountMode || permit===DEMO_AUTO_PERMIT || !['over_under','unified'].includes(c.strategy))) return autoStartError('Market scanning requires a manually confirmed demo session using Unified Strategy Bot or Over/Under Sniper.');
   let scanSymbols=[];
   if(accountMode){
     if(!S.isDemo) return autoStartError('Real-account bot execution is not available. Switch to a Deriv demo account.');
@@ -2332,7 +2336,7 @@ function startAutoTraderAttempt(permit,revision){
       if(!scanSymbols.length) return autoStartError('No subscribed markets are available to scan.');
     }
     const accountAtConfirm=S.accountId, currencyAtConfirm=S.currency, wsAtConfirm=S.ws, riskAtConfirm=JSON.stringify(S.risk);
-    const confirmed=permit===DEMO_AUTO_PERMIT || window.confirm(`START AUTOMATED DERIV DEMO TRADING?\nAccount: ${accountAtConfirm} (${currencyAtConfirm})\nStrategy: ${STRATEGIES[c.strategy]} on ${c.scanTrade?'approved subscribed markets: '+scanSymbols.join(', '):c.symbol}\n${c.scanTrade?'Highest eligible historical frequency is chosen; it is not a forecast. Markets are fixed for this session.\n':''}Initial stake: ${c.stake}; max trades: ${c.maxTrades}; take profit: ${c.tp}; stop loss: ${c.sl}; minimum strategy score: ${c.conf}%; recovery: ${c.recovery}; minimum quoted win profit: ${c.minProfit}; quote search: ${c.quoteSearch?'up to 18 Over/Under quotes':'off'}; drawdown guard: ${c.guard?'on':'off'}.${c.strategy==='custom'?'\nBuilder blocks: '+c.blocks.map(k=>BLOCKS[k]?.label||'unknown').join(' → '):''}${c.strategy==='unified'?'\nUnified: at least two distinct logic groups must agree on the same contract and duration. Related presets share a vote; conflicts abstain. Simulator-only multi-market, custom builder and recovery presets are not separate votes. One selected market; no quote search. Agreement is not a prediction.':''}\nRisk settings: session loss ${S.risk.dailyLoss}, max stake ${S.risk.maxStakePct}% of balance, max loss streak ${S.risk.maxLossStreak}, timer ${S.risk.timer} minutes.\n\n${hasBuyLock()?'':'Cross-tab coordination is unavailable in this browser; avoid other tabs.\n'}Orders will be placed automatically. Limits only track this browser session and cannot guarantee protection; other account activity is not included. This experimental flow needs further live verification. Continue?`);
+    const confirmed=permit===DEMO_AUTO_PERMIT || window.confirm(`START AUTOMATED DERIV DEMO TRADING?\nAccount: ${accountAtConfirm} (${currencyAtConfirm})\nStrategy: ${STRATEGIES[c.strategy]} on ${c.scanTrade?'approved subscribed markets: '+scanSymbols.join(', '):c.symbol}\n${c.scanTrade?(c.strategy==='unified'?'First agreeing market in fixed subscription order is checked; no score ranking. Markets are fixed for this session.\n':'Highest eligible historical frequency is chosen; it is not a forecast. Markets are fixed for this session.\n'):''}Initial stake: ${c.stake}; max trades: ${c.maxTrades}; take profit: ${c.tp}; stop loss: ${c.sl}; minimum strategy score: ${c.conf}%; recovery: ${c.recovery}; minimum quoted win profit: ${c.minProfit}; quote search: ${c.quoteSearch?'up to 18 Over/Under quotes':'off'}; drawdown guard: ${c.guard?'on':'off'}.${c.strategy==='custom'?'\nBuilder blocks: '+c.blocks.map(k=>BLOCKS[k]?.label||'unknown').join(' → '):''}${c.strategy==='unified'?'\nUnified: at least two distinct logic groups must agree on the same contract and duration. Related presets share a vote; conflicts abstain. Recovery presets share related votes; simulator-only scanner is excluded. Custom signal blocks: '+(c.blocks.length?c.blocks.map(k=>BLOCKS[k]?.label||'unknown').join(' → '):'none')+'. Recovery and stop blocks are not supported here. No quote search. Agreement is not a prediction.':''}\nRisk settings: session loss ${S.risk.dailyLoss}, max stake ${S.risk.maxStakePct}% of balance, max loss streak ${S.risk.maxLossStreak}, timer ${S.risk.timer} minutes.\n\n${hasBuyLock()?'':'Cross-tab coordination is unavailable in this browser; avoid other tabs.\n'}Orders will be placed automatically. Limits only track this browser session and cannot guarantee protection; other account activity is not included. This experimental flow needs further live verification. Continue?`);
     if(!confirmed){setAutoRunStatus('Not started: confirmation cancelled.'); return;}
     if(revision!==autoIntentRevision || S.auto.running || S.monitor.running || readDemoAutoStart()) return autoStartError('Session or automation consent changed; bot was not started.');
     if(c.scanTrade && scanSymbols.some(sym=>!S.activeMarkets?.includes(sym) || !Object.values(S.tickRequests||{}).includes(sym))) return autoStartError('Approved market subscriptions changed; review and start again.');
@@ -2369,7 +2373,7 @@ function checkAutoTimer(){
 }
 function stopAutoTrader(){ autoIntentRevision++; const wasRunning=S.auto.running, lastEvent=S.auto.latestMessage; const disarmed=disarmDemoAutoStart(false); if(!disarmed) toast('Could not clear auto-start consent; close this tab or clear site data.'); S.auto.running=false; if(S.manualOrder && S.manualOrder.kind==='auto' && ['proposal','balance','locking'].includes(S.manualOrder.phase)){ releaseBuyLock(S.manualOrder); S.manualOrder=null; renderAccountTracking(); } const outstanding=(S.manualOrder && S.manualOrder.kind==='auto' && S.manualOrder.phase==='buy') || (Array.isArray(S.accountContracts) && S.accountContracts.some(c=>c.botSessionId && c.botSessionId===S.auto.sessionId && c.status==='OPEN')); $('autoBadge').textContent='STOPPED'; $('autoBadge').style.background=''; $('autoPill').textContent='OFF'; $('autoStartBtn').textContent='▶ START AUTO-TRADER'; autoLog(outstanding?'■ Bot stopped. A submitted or open account contract may still settle.':'■ Auto-Trader stopped','warn'); setAutoRunStatus((outstanding?'Stopped. A submitted or open contract may still settle. ':'Stopped. ')+(wasRunning && lastEvent?'Last event: '+lastEvent:'')); }
 function autoDecision(sym, strat=S.auto.strategy, ticks=S.ticks[sym]||[], blocks=S.builderBlocks){
-  if(strat==='unified') return unifiedStrategyDecision(sym,ticks,S.auto.conf);
+  if(strat==='unified') return unifiedStrategyDecision(sym,ticks,S.auto.conf,autoDecision,blocks);
   const st=digitStats(sym,ticks);
   if(ticks.length<50 || (REAL_DATA_ONLY && S.feed==='deriv' && S.precisionKnown[sym]===undefined)) return null;
   if(strat==='titan_ai'){
@@ -2378,7 +2382,7 @@ function autoDecision(sym, strat=S.auto.strategy, ticks=S.ticks[sym]||[], blocks
     let best=null;
     for(let b=1;b<=8;b++){
       for(const candidate of [{type:'DIGITOVER',barrier:b,win:st.over[b]},{type:'DIGITUNDER',barrier:b,win:st.under[b]}]){
-        if(!best || candidate.win>best.win) best=candidate;
+        if(!best || (S.auto.strategy!=='unified' && candidate.win>best.win)) best=candidate;
       }
     }
     return {...best, reason:`Titan frequency scan on ${sym} (${st.n} ticks; not a forecast)`};
@@ -2456,14 +2460,15 @@ const UNIFIED_GROUPS=[
   ['rise_fall','step'], ['one_tick_momentum'], ['macd_cross'],
   ['bb_squeeze'], ['rsi'], ['over1_under8'], ['boom_crash']
 ];
-function unifiedStrategyDecision(sym,ticks,minimum,evaluate=autoDecision){
+function unifiedStrategyDecision(sym,ticks,minimum,evaluate=autoDecision,blocks=[]){
   if(!Number.isFinite(minimum) || minimum<0 || minimum>100) return null;
   const votes=new Map();
-  for(const group of UNIFIED_GROUPS){
+  const groups=validHandoffBlocks(blocks)?[...UNIFIED_GROUPS,['custom']]:UNIFIED_GROUPS;
+  for(const group of groups){
     const groupVotes=new Map();
     for(const strategy of group){
       if(strategy==='boom_crash' && !/^(BOOM|CRASH)/.test(sym)) continue;
-      const d=evaluate(sym,strategy,ticks,[]);
+      const d=evaluate(sym,strategy,ticks,strategy==='custom'?blocks:[]);
       if(!d || !Number.isFinite(d.win) || d.win<minimum || !['DIGITOVER','DIGITUNDER','DIGITDIFF','DIGITMATCH','DIGITEVEN','DIGITODD','CALL','PUT'].includes(d.type)) continue;
       const barrier=['DIGITOVER','DIGITUNDER','DIGITDIFF','DIGITMATCH'].includes(d.type)?d.barrier:null;
       if(barrier!==null && (!Number.isInteger(barrier) || barrier<0 || barrier>9)) continue;
@@ -2717,18 +2722,18 @@ function autoTick(){
       const count=S.tickCounts[symbol]||0;
       if(count===S.auto.scanCounts[symbol]) continue;
       S.auto.scanCounts[symbol]=count;
-      const candidate=autoDecision(symbol,'over_under',S.ticks[symbol]);
+      const candidate=autoDecision(symbol,S.auto.strategy==='unified'?'unified':'over_under',S.ticks[symbol],S.auto.blocks||[]);
       recordDemoScanMetric('evaluations',S.auto.sessionId);
       // Retain only the latest actual evaluation for this session; never infer
       // a trade or a quote from the historical score.
-      S.auto.scanEvaluations[symbol]=candidate && Number.isFinite(candidate.win) && ['DIGITOVER','DIGITUNDER'].includes(candidate.type) && Number.isInteger(candidate.barrier)
+      S.auto.scanEvaluations[symbol]=candidate && Number.isFinite(candidate.win) && typeof candidate.type==='string'
         ?{type:candidate.type,barrier:candidate.barrier,score:candidate.win,sample:S.ticks[symbol].length,at:Date.now(),passed:candidate.win>=S.auto.conf}
         :{at:Date.now(),sample:S.ticks[symbol].length,passed:false};
       if(candidate && Number.isFinite(candidate.win) && candidate.win>=S.auto.conf && (!best || candidate.win>best.win)) best={...candidate,symbol};
     }
     if(!best){setAutoRunStatus(`Scanning ${eligible}/${S.auto.scanSymbols.length} ready markets; waiting for a qualifying new observation. No order sent.`);return;}
     dec=best; S.auto.lastScanSymbol=best.symbol;
-    autoLog(`Scan selected ${best.symbol}: observed score ${best.win.toFixed(1)}%; not a forecast.`, 'info');
+    autoLog(`Scan selected ${best.symbol}: ${S.auto.strategy==='unified'?best.reason:'observed score '+best.win.toFixed(1)+'%; not a forecast.'}`, 'info');
   }else {
     dec=S.auto.strategy==='multi_market'?scanMarkets(S.ticks):autoDecision(configuredSym,S.auto.strategy,ticks,S.auto.blocks||[]);
     if(accountMode) recordDemoScanMetric('evaluations',S.auto.sessionId);
@@ -3082,8 +3087,8 @@ function runBacktest(){
 // Do not offer the simulator-only scanner in the real-data trading selector.
 function autoStrategyOptions(){
   const entries=Object.entries(STRATEGIES).filter(([key])=>!REAL_DATA_ONLY || key!=='multi_market');
-  if(REAL_DATA_ONLY) entries.sort(([a],[b])=>a==='over_under'?-1:b==='over_under'?1:0);
-  return entries.map(([key,name])=>`<option value="${htmlEscape(key)}">${htmlEscape(name)}</option>`).join('');
+  entries.sort(([a],[b])=>a==='unified'?-1:b==='unified'?1:0);
+  return entries.map(([key,name])=>`<option value="${htmlEscape(key)}"${key==='unified'?'':' hidden'}>${htmlEscape(name)}</option>`).join('');
 }
 
 function validRiskSettings(r){
