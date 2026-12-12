@@ -391,3 +391,42 @@ for(const [ask,payout] of [[1,1.02],[1,1.10],[1,1.49],[0.35,1]]){
  const h=harness();h.run("S.ticks.R_75=Array(50).fill(100.01); S.tickCounts.R_75=50; S.tickTimes.R_75=Date.now(); S.precisionKnown.R_75=2; startAutoTrader(); socket.send=()=>{throw Error('failed')}; autoTick()");
  assert.equal(h.run('S.auto.scanMetrics.evaluations'),1);assert.equal(h.run('S.auto.scanMetrics.requests'),0,'a failed send is not counted as sent');assert.equal(h.run('S.auto.running'),false);
 }
+// Unified votes on exact contract/duration, with related presets sharing a vote.
+{
+ const h=harness();
+ h.run(`globalThis.signals={}; globalThis.evalUnified=(_s,k)=>signals[k]||null;
+   globalThis.vote=()=>unifiedStrategyDecision('R_75',Array(50).fill(100.01),50,evalUnified);
+   signals.over_under={type:'DIGITOVER',barrier:1,win:80}; signals.titan_ai={type:'DIGITOVER',barrier:1,win:80};`);
+ assert.equal(h.run('vote()'),null,'related presets cannot vote twice');
+ h.run("signals.over1_under8={type:'DIGITOVER',barrier:1,win:75}");
+ assert.equal(h.run('vote().type'),'DIGITOVER');assert.equal(h.run('vote().win'),75);
+ h.run("signals.over1_under8.barrier=2");assert.equal(h.run('vote()'),null,'barriers must match');
+ h.run("signals.over1_under8.barrier=1; signals.over1_under8.duration=1");assert.equal(h.run('vote()'),null,'durations must match');
+ h.run("signals.over1_under8.duration=5; signals.titan_ai={type:'DIGITUNDER',barrier:8,win:80}");assert.equal(h.run('vote()'),null,'conflicting related presets abstain');
+ h.run("delete signals.titan_ai; signals.rise_fall={type:'CALL',win:70}; signals.rsi={type:'CALL',win:70}");assert.equal(h.run('vote()'),null,'multiple competing agreements abstain');
+ h.run("delete signals.rsi; signals.over1_under8.win=49");assert.equal(h.run('vote()'),null,'score floor applies to each group');
+}
+{
+ const h=harness(); h.el('autoStrategy').value='unified';
+ h.run("S.balanceReceivedAt=Date.now(); S.ticks.R_75=Array(50).fill(100.01); S.tickCounts.R_75=50; S.tickTimes.R_75=Date.now(); S.precisionKnown.R_75=2; startAutoTrader(); autoTick()");
+ assert.equal(h.run('S.auto.running'),true);assert.equal(h.socket.sent.some(x=>x.proposal),false,'duplicate frequency and cold presets alone do not agree across groups');
+ assert.equal(h.socket.sent.some(x=>x.buy),false);
+}
+{
+ const h=harness();h.el('autoStrategy').value='unified';h.el('autoStake').value='0.35';h.run('startAutoTrader()');assert.equal(h.run('S.auto.running'),false,'unified retains stake floor');
+ h.el('autoStake').value='1';h.el('autoMinProfit').value='0.10';h.run('startAutoTrader()');assert.equal(h.run('S.auto.running'),false,'unified retains profit floor');
+}
+{
+ const h=harness();h.el('autoStrategy').value='unified';
+ h.run(`S.balanceReceivedAt=Date.now(); S.ticks.R_75=Array(50).fill(100.01); S.tickCounts.R_75=50; S.tickTimes.R_75=Date.now(); S.precisionKnown.R_75=2;
+ const originalDecision=autoDecision; globalThis.agree=true;
+ autoDecision=(sym,strat,ticks,blocks)=>strat==='unified'?originalDecision(sym,strat,ticks,blocks):(['over_under','over1_under8'].includes(strat)&&agree?{type:'DIGITOVER',barrier:1,win:80}:null);
+ startAutoTrader();autoTick();`);
+ assert.equal(h.socket.sent.filter(x=>x.proposal).length,1);
+ h.run("handleManualOrderMessage({req_id:S.manualOrder.req,proposal:{id:'small',ask_price:1,payout:1.10}},socket)");
+ assert.equal(h.socket.sent.some(x=>x.buy),false);assert.equal(h.run('S.auto.running'),true);
+ h.run("S.tickCounts.R_75++;autoTick();agree=false;handleManualOrderMessage({req_id:S.manualOrder.req,proposal:{id:'high',ask_price:1,payout:1.75}},socket)");
+ assert.equal(h.socket.sent.some(x=>x.buy),false,'changed agreement checked before buy');assert.equal(h.run('S.auto.running'),true);
+ h.run("agree=true;S.tickCounts.R_75++;autoTick();handleManualOrderMessage({req_id:S.manualOrder.req,proposal:{id:'high2',ask_price:1,payout:1.75}},socket)");
+ assert.equal(h.socket.sent.filter(x=>x.buy).length,1,'mock qualifying quote and current agreement can buy');
+}
