@@ -130,7 +130,7 @@ for(const mutation of ["S.risk.maxStakePct=4", "S.currency='EUR'", "S.balance=0.
 }
 {
  const h=harness();h.run("startAutoTrader(); S.tickTimes.R_75=Date.now(); S.precisionKnown.R_75=2; S.ticks.R_75=Array(10).fill(100.01); S.tickCounts.R_75=10; autoTick()");
- assert.match(h.el('autoRunStatus').textContent,/insufficient verified ticks or no strategy signal/); assert.equal(h.socket.sent.some(x=>x.proposal),false);
+ assert.match(h.el('autoRunStatus').textContent,/collecting verified ticks for R_75 \(10\/50\)/); assert.equal(h.socket.sent.some(x=>x.proposal),false);
 }
 {
  const h=harness(); h.run('armDemoAutoStart()'); const stored=[...h.tab.values()][0];
@@ -138,6 +138,13 @@ for(const mutation of ["S.risk.maxStakePct=4", "S.currency='EUR'", "S.balance=0.
  assert.equal([...h.tab.values()][0],stored,'existing consent remains unchanged');
  assert.match(h.el('autoStartStatus').textContent,/^Armed:/);
  assert.match(h.el('toast').textContent,/Already armed/);
+}
+// Waiting diagnostics distinguish warm-up from strategy conditions, without sending orders.
+{
+ const h=harness();h.el('autoStrategy').value='rise_fall';
+ h.run("startAutoTrader(); S.tickTimes.R_75=Date.now(); S.precisionKnown.R_75=2; S.ticks.R_75=Array(50).fill(100.01); S.tickCounts.R_75=50; autoTick()");
+ assert.match(h.el('autoRunStatus').textContent,/strategy conditions not met or additional history needed \(50 observed ticks\)/);
+ assert.equal(h.run('S.auto.running'),true);assert.equal(h.socket.sent.some(x=>x.proposal||x.buy),false);
 }
 // Duplicate starts cannot reset session counters, and nested confirmation cannot start twice.
 {
