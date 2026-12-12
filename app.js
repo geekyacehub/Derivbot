@@ -368,6 +368,7 @@ function invalidateDigitFeed(sym,reason='Tick precision or quote is invalid',cat
   if(S.auto.running && S.auto.mode==='account' && botTracksMarket(sym)){autoLog(`${reason}; stopping bot. Check any open contract in Deriv.`,'warn'); stopAutoTrader();}
   expireSymbolPredictions(sym,reason);
   S.ticks[sym]=[]; S.candles[sym]=[]; S.tickCounts[sym]=0;
+  if(S.auto.scanCounts) delete S.auto.scanCounts[sym];
   delete S.precisionKnown[sym]; delete S.tickTimes[sym]; delete S.tickEpochs[sym];
   refreshLiveTradeConfirmation();
   if(sym===S.selected){
@@ -386,6 +387,7 @@ function handleTickFeedGap(sym){
   if(S.monitor.running && S.monitor.symbol===sym) stopQuoteMonitor('Tick feed interrupted; observation incomplete.');
   if(S.auto.running && S.auto.mode==='account' && botTracksMarket(sym)){autoLog('Market tick feed interrupted; stopping the demo bot. Check any open contract in Deriv.','warn'); stopAutoTrader();}
   S.ticks[sym]=[]; S.candles[sym]=[];
+  if(S.auto.scanCounts) delete S.auto.scanCounts[sym];
   delete S.tickTimes[sym];
 }
 function receiveDerivTick(tick,ws){
@@ -415,6 +417,7 @@ function receiveDerivTick(tick,ws){
       if(S.monitor.running && S.monitor.symbol===sym) stopQuoteMonitor('Market precision changed; observation incomplete.');
       if(S.auto.running && S.auto.mode==='account' && botTracksMarket(sym)){ autoLog('Deriv precision changed; stopping bot. Check any submitted or open contract in Deriv.','warn'); stopAutoTrader(); }
       S.ticks[sym]=[]; S.candles[sym]=[]; S.tickCounts[sym]=0;
+      if(S.auto.scanCounts) delete S.auto.scanCounts[sym];
     }
     // Do not mix observations collected before precision was verified into digit analysis.
     if(previous===undefined && S.ticks[sym].length){ S.ticks[sym]=[]; S.candles[sym]=[]; S.tickCounts[sym]=0; }
@@ -1101,6 +1104,32 @@ function autoScanSnapshot(sym){
   const moves=up+flat+down;
   return {n:ticks.length,moves,up,flat,down,upPct:moves?up/moves*100:0,flatPct:moves?flat/moves*100:0,downPct:moves?down/moves*100:0};
 }
+// Market selection can load a feed but cannot authorize a trade or alter a running session.
+function autoTraderMarketChanged(){
+  const sym=$('autoSymbol')?.value;
+  if(S.auto.running){toast('A running session keeps its approved market settings. Changes apply next session.');}
+  else if(S.connected && S.feed==='deriv' && sym && S.activeMarkets?.includes(sym) && !subscribeLiveSymbol(sym)) toast('Could not subscribe to the selected market.');
+  renderAutoVisualScanner();
+}
+function renderAutoDigitInsight(sym){
+  const chart=$('autoDigitChart'), sample=$('autoDigitSample'), preview=$('autoDecisionPreview');
+  if(!chart || !sample || !preview) return;
+  const fresh=!!sym && S.feed==='deriv' && marketHasRecentTick(sym);
+  const verified=fresh && Number.isInteger(S.precisionKnown[sym]);
+  if(!verified){chart.innerHTML=''; sample.textContent='No fresh verified digit data'; preview.textContent='Waiting for fresh ticks and verified precision. No order requested.'; return;}
+  const ticks=S.ticks[sym]||[], stats=digitStats(sym,ticks);
+  sample.textContent=`${stats.n} observed ticks · ${sym}`;
+  chart.innerHTML=stats.n?stats.freq.map((n,d)=>`<div class="auto-digit-column" aria-label="Digit ${d}: ${n} of ${stats.n}"><span class="auto-digit-count">${n}</span><div class="auto-digit-track"><i style="height:${n/stats.n*100}%"></i></div><b>${d}</b></div>`).join(''):'';
+  if(stats.n<50){preview.textContent=`Collecting verified ticks: ${stats.n}/50. No order requested by this snapshot.`;return;}
+  const strategy=S.auto.running?S.auto.strategy:$('autoStrategy')?.value;
+  if(strategy!=='over_under'){preview.textContent='Over/Under snapshot is available when that strategy is selected. Digit counts remain read-only.';return;}
+  const decision=autoDecision(sym,'over_under',ticks), raw=$('autoConf')?.value;
+  const threshold=S.auto.running?S.auto.conf:(typeof raw==='string' && raw.trim()?Number(raw):NaN);
+  if(!decision || !Number.isFinite(decision.win)){preview.textContent='No strategy snapshot available.';return;}
+  const type=decision.type==='DIGITOVER'?'Over':'Under';
+  const filter=Number.isFinite(threshold) && threshold>=0 && threshold<=100?(decision.win>=threshold?`meets ${threshold}% score filter`:`below ${threshold}% score filter`):'set a valid score filter';
+  preview.textContent=`${type} ${decision.barrier} · observed score ${decision.win.toFixed(1)}% across ${stats.n} ticks · ${filter}. No order requested by this snapshot.`;
+}
 function renderAutoVisualScanner(){
   if(!$('autoScanMarkets')) return;
   const sym=S.auto.running && S.auto.mode==='account'?(S.auto.lastScanSymbol||S.auto.symbol):$('autoSymbol')?.value;
@@ -1110,6 +1139,7 @@ function renderAutoVisualScanner(){
   const rows=markets.map(m=>({m,data:autoScanSnapshot(m.sym)}));
   const fresh=rows.filter(r=>r.data).length;
   $('autoScanSymbol').textContent=sym||'Choose a bot market';
+  renderAutoDigitInsight(sym);
   $('autoScanFeed').textContent=selected?'LIVE OBSERVATIONS':'WAITING FOR DATA';
   $('autoScanCoverage').textContent=`${fresh} / ${rows.length}`;
   $('autoScanProgress').innerHTML=`<span style="width:${rows.length?fresh/rows.length*100:0}%"></span>`;

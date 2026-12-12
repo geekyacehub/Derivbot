@@ -147,3 +147,20 @@ test('movement rings count correlated ticks and selected-market freshness accura
  await expect(page.locator('#autoScanFeed')).toHaveText('WAITING FOR DATA');await expect(rings.nth(2)).toContainText('No fresh data');
  expect((await page.evaluate(()=>window.testMessages)).some(x=>x.buy||x.proposal)).toBe(false);
 });
+
+test('Auto-Trader shows real digit counts and loads a newly selected market without trading',async({page})=>{
+ await page.setViewportSize({width:390,height:844});
+ await page.evaluate(()=>{
+  S.activeMarkets=['R_75','R_50'];S.tickRequests={123:'R_75'};S.tickTimes.R_75=Date.now();S.precisionKnown.R_75=2;
+  S.ticks.R_75=Array.from({length:50},(_,i)=>100+(i%10)/100);
+  renderMarketSelectors();document.getElementById('autoSymbol').value='R_75';document.getElementById('autoStrategy').value='over_under';showView('autotrader');
+ });
+ await expect(page.locator('#autoDigitSample')).toContainText('50 observed ticks');
+ await expect(page.locator('#autoDigitChart [aria-label="Digit 0: 5 of 50"]')).toBeVisible();
+ await expect(page.locator('#autoDecisionPreview')).toContainText('Over 0 · observed score 90.0%');
+ await page.locator('#autoSymbol').selectOption('R_50');
+ await expect(page.locator('#autoDigitSample')).toHaveText('No fresh verified digit data');
+ const sent=await page.evaluate(()=>window.testMessages);
+ expect(sent.filter(x=>x.ticks==='R_50')).toHaveLength(1);expect(sent.some(x=>x.proposal||x.buy)).toBe(false);
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth>window.innerWidth)).toBe(false);
+});
