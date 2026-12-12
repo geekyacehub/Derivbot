@@ -8,7 +8,7 @@ function harness(){
  class WS{constructor(url){this.url=url;this.readyState=0;this.sent=[];sockets.push(this)}send(x){this.sent.push(JSON.parse(x))}open(){this.readyState=1;this.onopen?.()}close(){this.readyState=3;this.onclose?.({code:1006,reason:''})}message(d){this.onmessage?.({data:JSON.stringify(d)})}}
  const ctx=vm.createContext({console,URL,WebSocket:WS,localStorage:storage(local),sessionStorage:storage(tab),document:{getElementById:el,createElement:()=>({}),addEventListener(){}},window:{confirm:()=>true},setTimeout(fn,ms){const id=++seq;timers.set(id,{fn,ms});return id},clearTimeout(id){timers.delete(id)}});
  vm.runInContext(fs.readFileSync('app.js','utf8'),ctx);const run=s=>vm.runInContext(s,ctx);
- const values={appIdInput:'1089',autoStake:'1',autoMaxTrades:'1',autoTP:'1',autoSL:'1',autoConf:'0',autoMinProfit:'0',autoRecovery:'none',autoStrategy:'even_odd',autoSymbol:'R_75'};
+ const values={appIdInput:'1089',autoStake:'1',autoMaxTrades:'1',autoTP:'1',autoSL:'1',autoConf:'0',autoMinProfit:'0.50',autoRecovery:'none',autoStrategy:'even_odd',autoSymbol:'R_75'};
  for(const [id,v] of Object.entries(values))el(id).value=v;
  el('rememberTab').checked=true;
  let calls=0,account={account_id:'VRTC1',account_type:'demo',currency:'USD',balance:1000};

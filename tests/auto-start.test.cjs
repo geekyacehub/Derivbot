@@ -312,3 +312,31 @@ function scanHarness(){
  h.run("S.tickTimes.R_50=89999; renderAutoVisualScanner()");assert.match(h.el('autoScanEvaluated').textContent,/1\/2 approved markets/);
  h.run("handleTickFeedGap('R_50')");assert.equal(h.run('S.auto.scanEvaluations.R_50'),undefined,'gap clears the previous evaluation');
 }
+// User-requested USD floors apply at direct start, arming, quote response and
+// the final buy boundary. These fake sockets never submit real orders.
+for(const [field,value,pattern] of [['autoStake','0.99',/at least USD 1\.00/],['autoMinProfit','0.49',/at least USD 0\.50/],['autoMinProfit','0',/at least USD 0\.50/]]){
+ const h=harness();h.el(field).value=value;h.run('startAutoTrader()');assert.equal(h.run('S.auto.running'),false);assert.match(h.el('autoRunStatus').textContent,pattern);
+ h.run('armDemoAutoStart()');assert.equal(h.tab.size,0);assert.match(h.el('autoStartStatus').textContent,pattern);assert.equal(h.socket.sent.some(x=>x.proposal||x.buy),false);
+}
+{
+ const h=harness();h.run("S.currency='EUR'; startAutoTrader(); armDemoAutoStart()");
+ assert.equal(h.run('S.auto.running'),false);assert.equal(h.tab.size,0);assert.match(h.el('autoRunStatus').textContent,/requires a USD demo account/);assert.equal(h.socket.sent.some(x=>x.proposal||x.buy),false);
+}
+{
+ const h=harness();h.run('armDemoAutoStart()');const key=[...h.tab.keys()][0],old=JSON.parse(h.tab.get(key));old.stake=0.35;old.minProfit=0;h.tab.set(key,JSON.stringify(old));
+ h.run("S.ticks.R_75=Array(50).fill(100.01); S.precisionKnown.R_75=2; S.tickTimes.R_75=Date.now(); maybeStartArmedDemo('R_75')");
+ assert.equal(h.run('S.auto.running'),false,'old low-minimum consent cannot start under new policy');assert.equal(h.socket.sent.some(x=>x.proposal||x.buy),false);
+}
+for(const [ask,payout] of [[1,1.02],[1,1.10],[1,1.49],[0.35,1]]){
+ const h=harness();h.run("S.balanceReceivedAt=Date.now(); S.ticks.R_75=Array(50).fill(100.01); S.tickCounts.R_75=50; S.tickTimes.R_75=Date.now(); S.precisionKnown.R_75=2; startAutoTrader(); autoTick()");
+ h.ctx.testQuote={req_id:h.run('S.manualOrder.req'),proposal:{id:'small',ask_price:ask,payout}};h.run('handleManualOrderMessage(testQuote,socket)');
+ assert.equal(h.socket.sent.some(x=>x.buy),false,`USD ${ask} -> ${payout} must not buy`);assert.equal(h.run('S.auto.running'),false);
+}
+{
+ const h=harness();h.run("S.balanceReceivedAt=Date.now(); S.ticks.R_75=Array(50).fill(100.01); S.tickCounts.R_75=50; S.tickTimes.R_75=Date.now(); S.precisionKnown.R_75=2; startAutoTrader(); autoTick(); handleManualOrderMessage({req_id:S.manualOrder.req,proposal:{id:'at-floor',ask_price:1,payout:1.5}},socket)");
+ assert.equal(h.socket.sent.filter(x=>x.buy).length,1,'quote at USD floors may proceed on the fake socket');
+}
+{
+ const h=harness();h.el('autoMinProfit').value='1';h.run("S.balanceReceivedAt=Date.now(); S.ticks.R_75=Array(50).fill(100.01); S.tickCounts.R_75=50; S.tickTimes.R_75=Date.now(); S.precisionKnown.R_75=2; startAutoTrader(); autoTick(); S.manualOrder.phase='locking'; submitCoordinatedBuy(S.manualOrder,socket,{id:'fake',payout:1.5},1,Date.now())");
+ assert.equal(h.socket.sent.some(x=>x.buy),false,'final buy boundary rechecks the configured minimum, not just the global floor');
+}

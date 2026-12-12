@@ -1695,6 +1695,8 @@ function submitCoordinatedBuy(order,ws,quote,ask,quoteReceivedAt){
   if(order.kind==='auto'){
     checkAutoTimer();
     if(S.manualOrder!==order) return;
+    const quotedPayout=Number(quote?.payout), minimum=S.auto.minProfit;
+    if(order.currency!=='USD' || !Number.isFinite(ask) || ask<DEMO_MIN_USD_STAKE || !Number.isFinite(minimum) || minimum<DEMO_MIN_USD_WIN_PROFIT || !Number.isFinite(quotedPayout) || quotedPayout-ask+amountTolerance(quotedPayout,ask,minimum)<minimum) return failManualOrder('Quote does not meet the USD stake and profit minimums; no purchase sent.');
     if(S.auto.scanTrade && (!S.auto.scanSymbols.includes(order.symbol) || !Object.values(S.tickRequests||{}).includes(order.symbol) || (S.ticks[order.symbol]||[]).length<50)) return failManualOrder('Scanned market is no longer eligible; no purchase sent.');
     if(!S.auto.running || S.auto.sessionId!==order.botSessionId || !S.isDemo || !timestampWithin(order.createdAt,10000) || (order.scanStartedAt!=null && !timestampWithin(order.scanStartedAt,10000)) || (REAL_DATA_ONLY && (!timestampWithin(S.tickTimes[order.symbol],MARKET_FRESH_MS) || S.precisionKnown[order.symbol]===undefined))) return failManualOrder('Bot or market data changed; no purchase sent.');
     if((S.accountContracts||[]).some(c=>c.accountId===S.accountId && c.status==='OPEN')) return failManualOrder('A locally tracked contract is open; no bot purchase sent.');
@@ -1814,6 +1816,7 @@ function handleManualOrderMessage(d, ws){
     const quote=d.proposal, numeric=v=>(typeof v==='number' || (typeof v==='string' && v.trim()!=='')) && Number.isFinite(Number(v));
     if(typeof quote.id!=='string' || !quote.id.trim() || !numeric(quote.ask_price) || !numeric(quote.payout) || Number(quote.ask_price)<=0 || Number(quote.ask_price)>order.stake || Number(quote.payout)<=0) return failManualOrder('Invalid or higher-than-requested quote; no purchase sent.');
     const ask=Number(quote.ask_price), payout=Number(quote.payout), quoteReceivedAt=Date.now();
+    if(order.kind==='auto' && (order.currency!=='USD' || ask<DEMO_MIN_USD_STAKE)) return failManualOrder('Quoted stake is below USD 1.00 or the currency is not USD; no purchase sent.');
     if(order.kind!=='auto') renderProposal(quote,order);
     if(order.kind==='auto'){
       checkAutoTimer();
@@ -2144,11 +2147,20 @@ function runBuilderBot(){
 /* ================= AUTO-TRADER ================= */
 const STRATEGIES={multi_market:'Multi-Market Frequency Scanner',digit_ensemble:'Digit Transition Ensemble',one_tick_momentum:'One-Tick Momentum',macd_cross:'MACD Crossover',bb_squeeze:'Bollinger Squeeze',diff_cold:'Cold Digit Differs',over1_under8:'Over 1 / Under 8',parity_reversal:'Parity Streak Reversal',titan_ai:'Titan AI Multi-Market Pro',over_under:'Over/Under Sniper',even_odd:'Even/Odd Hunter',matches:'Matches/Differs Pro',martingale:'Martingale Classic',dalembert:"D'Alembert Bot",boom_crash:'Boom/Crash Spike',step:'Step Index Walker',rsi:'RSI Mean-Reversion',dcircles:'D-Circles Bot',rise_fall:'Rise/Fall Momentum',ai_recovery:'Apex Bot 2026 (AI Recovery)',speedbot:'Speedbot',custom:'Custom Builder Bot'};
 // Explicit, short-lived, one-session consent; no credentials are stored here.
+// USD-only demo automation preserves the requested dollar floors without
+// guessing exchange rates. Manual account orders are unaffected.
+const DEMO_MIN_USD_STAKE=1, DEMO_MIN_USD_WIN_PROFIT=0.5;
+function demoUsdMinimumError(c,currency){
+  if(currency!=='USD') return 'Demo automation requires a USD demo account for the dollar minimums; manual trading is unchanged.';
+  if(!Number.isFinite(c.stake) || c.stake<DEMO_MIN_USD_STAKE) return 'Demo bot base stake must be at least USD 1.00.';
+  if(!Number.isFinite(c.minProfit) || c.minProfit<DEMO_MIN_USD_WIN_PROFIT) return 'Demo bot minimum quoted win profit must be at least USD 0.50.';
+  return null;
+}
 const DEMO_AUTO_KEY='dbx_demo_auto_once_v1', DEMO_AUTO_PERMIT={};
 let autoIntentInProgress=false, autoIntentRevision=0;
 function validDemoAutoStart(c){
     if(!c || c.version!==3 || !validRiskSettings(c.risk) || typeof c.accountId!=='string' || !c.accountId || typeof c.currency!=='string' || !c.currency || !Number.isFinite(c.expiresAt) || c.expiresAt<=Date.now() || c.expiresAt>Date.now()+8*3600000 || typeof c.strategy!=='string' || !Object.hasOwn(STRATEGIES,c.strategy) || ['custom','multi_market'].includes(c.strategy) || typeof c.symbol!=='string' || !/^[A-Za-z0-9_.-]{1,64}$/.test(c.symbol) || !['none','dalembert','ai','martingale','fibonacci','oscar','paroli'].includes(c.recovery) || !Number.isFinite(c.stake) || c.stake<=0 || !Number.isInteger(c.maxTrades) || c.maxTrades<1 || c.maxTrades>100 || !Number.isFinite(c.tp) || c.tp<=0 || !Number.isFinite(c.sl) || c.sl<=0 || !Number.isFinite(c.conf) || c.conf<0 || c.conf>100 || !Number.isFinite(c.minProfit) || c.minProfit<0 || typeof c.quoteSearch!=='boolean' || (c.quoteSearch && (c.strategy!=='over_under' || c.minProfit<=0)) || typeof c.guard!=='boolean') return false;
-    return true;
+    return !demoUsdMinimumError(c,c.currency);
 }
 function readDemoAutoStart(){
   try{const c=JSON.parse(sessionStorage.getItem(DEMO_AUTO_KEY)||'null'); return validDemoAutoStart(c)?c:null;}catch(e){return null;}
@@ -2216,6 +2228,7 @@ function armDemoAutoStartAttempt(revision){
   const c={version:3,risk:{dailyLoss:S.risk.dailyLoss,maxStakePct:S.risk.maxStakePct,maxLossStreak:S.risk.maxLossStreak,timer:S.risk.timer},accountId:S.accountId,currency:S.currency,expiresAt:Date.now()+8*3600000,strategy:$('autoStrategy').value,symbol:$('autoSymbol').value,stake:Number($('autoStake').value),maxTrades:Number($('autoMaxTrades').value),tp:Number($('autoTP').value),sl:Number($('autoSL').value),conf:Number($('autoConf').value),minProfit:Number($('autoMinProfit').value),recovery:$('autoRecovery').value,quoteSearch:!!$('autoQuoteSearch').checked,guard:!!$('autoGuard').checked};
   const settingsError=demoAutoStartSettingsError(c);
   if(settingsError) return reportDemoAutoStartError(settingsError);
+  const minimumError=demoUsdMinimumError(c,S.currency); if(minimumError) return reportDemoAutoStartError(minimumError);
   if(!Array.isArray(S.activeMarkets) || !S.activeMarkets.includes(c.symbol)) return reportDemoAutoStartError('Wait for the selected Deriv market to become available.');
   if(!validRiskSettings(S.risk)) return reportDemoAutoStartError('Save valid Risk Manager settings before arming.');
   if(!Number.isFinite(S.balance) || c.stake>S.balance) return reportDemoAutoStartError('Base stake exceeds the available account balance.');
@@ -2269,6 +2282,7 @@ function startAutoTraderAttempt(permit,revision){
   if(c.strategy==='custom' && !validHandoffBlocks(c.blocks)) return autoStartError('Builder needs supported blocks and exactly one buy action.');
   if(!validRiskSettings(S.risk)) return autoStartError('Save valid risk settings before starting.');
   const accountMode=S.connected;
+  if(accountMode){const minimumError=demoUsdMinimumError(c,S.currency); if(minimumError) return autoStartError(minimumError);}
   if(c.scanTrade && (!accountMode || permit===DEMO_AUTO_PERMIT || c.strategy!=='over_under')) return autoStartError('Market scanning requires a manually confirmed demo session using Over/Under Sniper.');
   let scanSymbols=[];
   if(accountMode){
@@ -2431,6 +2445,7 @@ function evalBuilder(st, blocks=S.builderBlocks, ticks=S.ticks[S.selected]||[]){
   return null;
 }
 function checkAccountBotRisk(stake){
+  if(S.currency!=='USD' || !Number.isFinite(stake) || stake<DEMO_MIN_USD_STAKE || !Number.isFinite(S.auto.minProfit) || S.auto.minProfit<DEMO_MIN_USD_WIN_PROFIT) return 'Demo bot requires USD stake of at least 1.00 and minimum quoted profit of at least 0.50.';
   if(!S.connected || !S.isDemo || S.feed!=='deriv' || !S.ws || S.ws.readyState!==1 || S.accountId!==S.auto.accountId) return 'Demo account connection changed.';
   if(S.auto.trades>=S.auto.maxTrades || S.auto.pnl>=S.auto.tp || S.auto.pnl<=-S.auto.sl || S.auto.lossStreak>=S.risk.maxLossStreak || (S.auto.guard && S.auto.pnl<=-S.auto.startBalance*0.1)) return 'Bot session limit reached.';
   if(!validRiskSettings(S.risk) || !Number.isFinite(stake) || stake<=0 || !Number.isFinite(S.balance) || stake>S.balance || stake>S.balance*S.risk.maxStakePct/100) return 'Account stake exceeds the configured balance or percentage limit.';
@@ -3315,6 +3330,7 @@ function renderBotWorkspace(){
   else if((S.ticks[S.selected]||[]).length<50) messages.push(`Collecting ticks: ${(S.ticks[S.selected]||[]).length}/50.`);
   if(strategy==='custom' && !validHandoffBlocks(S.builderBlocks)) messages.push('Custom flow requires supported blocks and exactly one buy action.');
   const settingsError=demoAutoStartSettingsError(c,true); if(settingsError) messages.push(settingsError);
+  if(S.connected && S.isDemo){const minimumError=demoUsdMinimumError(c,S.currency); if(minimumError) messages.push(minimumError);}
   if(!validRiskSettings(S.risk)) messages.push('Save valid Risk Manager settings.');
   else if(Number.isFinite(stake) && Number.isFinite(S.balance) && (stake>S.balance || stake>S.balance*S.risk.maxStakePct/100 || stake>c.sl || stake>S.risk.dailyLoss)) messages.push('Stake exceeds a balance, maximum stake or loss limit.');
   const show=id=>value(id)||'not set';
