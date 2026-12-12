@@ -30,6 +30,11 @@ test('barrier preview and confirmation follow the chosen observations without a 
  await expect(page.locator('#view-trade')).toHaveClass(/active/);
  await expect(page.locator('#contractType')).toHaveValue('DIGITOVER');await expect(page.locator('#barrier')).toHaveValue('5');await expect(page.locator('#duration')).toHaveValue('1');
  await expect(page.locator('#observedTradeNotice')).toContainText('20/50 (40.0%)');
+ await expect(page.locator('#observedTradeCurrent')).toContainText('Latest browser-received R_75 price: 100.09');
+ await expect(page.locator('#observedTradeCurrent')).toContainText('OVER 5 now: 20/50 observations (40.0%)');
+ await page.evaluate(()=>receiveDerivTick({symbol:'R_75',quote:100.08,pip_size:2},S.ws));
+ await expect(page.locator('#observedTradeCurrent')).toContainText('price: 100.08');
+ await expect(page.locator('#observedTradeCurrent')).toContainText('OVER 5 now: 21/51 observations (41.2%)');
  let sent=await page.evaluate(()=>window.testMessages);let preview=sent.filter(x=>x.proposal).at(-1);
  expect(preview).toMatchObject({proposal:1,contract_type:'DIGITOVER',barrier:'5',duration:1,underlying_symbol:'R_75'});expect(sent.some(x=>x.buy)).toBe(false);
  await page.evaluate(req=>handleManualQuotePreviewMessage({req_id:req,proposal:{id:'preview-test',ask_price:1,payout:1.8}},S.ws),preview.req_id);
@@ -39,11 +44,11 @@ test('barrier preview and confirmation follow the chosen observations without a 
  await page.evaluate(req=>handleManualOrderMessage({req_id:req,proposal:{id:'confirm-test',ask_price:1,payout:1.8}},S.ws),quote.req_id);
  await expect(page.locator('#tradeConfirmDialog')).toBeVisible();
  await expect(page.locator('#tradeConfirmTerms')).toContainText('Quote cost: USD 1.00');
- await expect(page.locator('#tradeConfirmMarket')).toContainText('100.09');
- await expect(page.locator('#tradeConfirmCondition')).toContainText('Current observations: 20/50 (40.0%)');
- await page.evaluate(()=>{S.ticks.R_75.push(100.08);S.tickTimes.R_75=Date.now();refreshLiveTradeConfirmation();});
  await expect(page.locator('#tradeConfirmMarket')).toContainText('100.08');
  await expect(page.locator('#tradeConfirmCondition')).toContainText('Current observations: 21/51 (41.2%)');
+ await page.evaluate(()=>receiveDerivTick({symbol:'R_75',quote:100.07,pip_size:2},S.ws));
+ await expect(page.locator('#tradeConfirmMarket')).toContainText('100.07');
+ await expect(page.locator('#tradeConfirmCondition')).toContainText('Current observations: 22/52 (42.3%)');
  await page.getByRole('button',{name:'Cancel',exact:true}).click();
  await expect(page.locator('#tradeConfirmDialog')).toBeHidden();expect((await page.evaluate(()=>window.testMessages)).some(x=>x.buy)).toBe(false);
 });

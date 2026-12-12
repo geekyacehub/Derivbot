@@ -305,6 +305,7 @@ function updateFeedUI(){
   invalidatePairQuote('Feed changed; request new quotes.');
   invalidateManualQuotePreview('Connection changed; request another quote.');
   clearManualQuoteHistory();
+  refreshObservedTradeCurrent();
   if($('feedStatus')) $('feedStatus').textContent=S.feed==='deriv'?'DATA: DERIV LIVE (awaiting subscribed ticks)':(REAL_DATA_ONLY?'DATA: DISCONNECTED':'DATA: SIMULATED');
   if($('priceChip')) $('priceChip').textContent='Waiting for price…';
   if(REAL_DATA_ONLY && S.feed!=='deriv' && $('sessionStats')) $('sessionStats').textContent='Connect to Deriv to see your account balance.';
@@ -328,6 +329,7 @@ function refreshFeedStatus(){
 function refreshMarketFreshness(){
   refreshFeedStatus();
   refreshLiveTradeConfirmation();
+  refreshObservedTradeCurrent();
   refreshPairQuote();
   refreshManualQuotePreview();
   refreshDigitRecorder();
@@ -419,6 +421,7 @@ function receiveDerivTick(tick,ws){
   recordDigitTick(sym,quote,epoch,ws);
   if(sym===S.selected) refreshFeedStatus();
   if(liveTradeConfirmation?.order.symbol===sym) refreshLiveTradeConfirmation();
+  if(observedTradeIntent?.symbol===sym) refreshObservedTradeCurrent();
   resolveAI(sym,quote);
   buildCandles(sym,S.tf); monitorObservedTick(sym,quote); maybeStartArmedDemo(sym); onTick(sym);
 }
@@ -1202,6 +1205,25 @@ function prepareObservedBarrier(sym,direction,barrier){
   prepareObservedQuote(sym,`${direction} ${barrier}`,'barrier');
 }
 let observedTradeIntent=null;
+// Keep the pre-confirmation view current without changing the prepared terms.
+function refreshObservedTradeCurrent(){
+  const out=$('observedTradeCurrent'),i=observedTradeIntent;
+  if(!out)return;
+  const matches=i && S.connected && S.feed==='deriv' && i.ws===S.ws && i.ws?.readyState===1 && i.accountId===S.accountId && i.currency===S.currency && i.generation===S.feedGeneration && i.symbol===S.selected && $('contractType')?.value===i.type && Number($('barrier')?.value)===i.barrier && Number($('duration')?.value)===i.duration;
+  if(!matches){out.hidden=true;out.textContent='';return;}
+  out.hidden=false;
+  const price=(S.ticks[i.symbol]||[]).at(-1),precision=S.precisionKnown[i.symbol];
+  const priceText=marketHasRecentTick(i.symbol) && Number.isInteger(precision) && Number.isFinite(price)?`Latest browser-received ${i.symbol} price: ${fmtPrice(price,precision)}.`:'Latest market price unavailable or stale.';
+  let observation;
+  if(i.barrierObservation){
+    const direction=i.type==='DIGITOVER'?'OVER':'UNDER',now=observedBarrierStats(i.symbol,direction,i.barrier);
+    observation=now?`${i.signal} now: ${now.count}/${now.sample} observations (${now.percent.toFixed(1)}%).`:`${i.signal} observations unavailable or stale.`;
+  }else{
+    const now=computeSignals(i.symbol).find(s=>s.sym===i.symbol);
+    observation=now && Number.isFinite(now.win) && Number.isFinite(now.sample)?`Current scanner condition: ${now.signal} · ${now.win.toFixed(1)}% · ${signalSample(now)}.`:'Current scanner condition unavailable or stale.';
+  }
+  out.textContent=`${priceText} ${observation} Prepared terms stay the same. Execution may differ; past frequency is not a win probability.`;
+}
 // The click carries only a displayed condition, never consent to trade. Recompute
 // it before preparing terms so a stale card cannot silently select another trade.
 function prepareObservedQuote(sym,displayedSignal,source='scanner'){
@@ -1228,6 +1250,7 @@ function prepareObservedQuote(sym,displayedSignal,source='scanner'){
   showView('trade');
   observedTradeIntent={symbol:sym,signal:displayedSignal,type,barrier:Number($('barrier').value),duration:1,ws,accountId:S.accountId,currency:S.currency,generation:S.feedGeneration,barrierObservation};
   if($('observedTradeNotice')) $('observedTradeNotice').textContent=`Prepared ${displayedSignal} on ${sym} for 1 tick using your existing stake.${barrierObservation?` Observed: ${barrierObservation.count}/${barrierObservation.sample} (${barrierObservation.percent.toFixed(1)}%).`:''} Past frequency is not a win probability; rise/fall excludes unchanged prices. Review terms and the quote. A purchase requires a separate fresh quote and confirmation.`;
+  refreshObservedTradeCurrent();
   requestManualQuotePreview();
 }
 
@@ -1238,6 +1261,7 @@ function updateProposal(){
   if($('observedTradeNotice')) $('observedTradeNotice').textContent='Review market, contract, stake and duration before requesting a quote.';
   refreshManualQuotePreview();
   const type=$('contractType').value, barrier=+$('barrier').value, stake=+$('stake').value, dur=+$('duration').value;
+  refreshObservedTradeCurrent();
   if(!MANUAL_TICK_TYPES.has(type)){ $('proposalBox').textContent='This contract type is not supported by the tick-contract form. Multipliers require a different contract configuration.'; return {type,barrier,stake,dur}; }
   if(REAL_DATA_ONLY && !S.connected){ $('proposalBox').textContent='Connect to Deriv to request an actual quote.'; return {type,barrier,stake,dur}; }
   if(S.connected){

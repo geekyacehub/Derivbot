@@ -1449,3 +1449,13 @@ for(const blocker of ['stale','tooFew','wrongSymbol','badBarrier','badDirection'
  h.run("S.ticks.R_75.push(100.09); refreshLiveTradeConfirmation()");assert.match(h.el('tradeConfirmCondition').textContent,/Current observations: 21\/51 \(41\.2%\)/);assert.match(h.el('tradeConfirmTerms').textContent,/DIGITOVER on R_75/);assert.equal(ws.sent.some(x=>x.buy),false);
  h.run('cancelLiveTradeConfirmation()');assert.equal(ws.sent.some(x=>x.buy),false);
 }
+
+// Before confirmation, prepared-barrier context follows real received ticks,
+// becomes explicitly stale, and is hidden when contract terms change.
+{
+ const {h,ws}=staleBalanceHarness();h.run("Date.now=()=>100000; S.tickTimes.R_75=Date.now(); S.precisionKnown.R_75=2; S.ticks.R_75=Array.from({length:50},(_,i)=>100+(i%10)/100); selectSymbol=sym=>{S.selected=sym}; showView=()=>{}; prepareObservedBarrier('R_75','OVER',5)");
+ assert.equal(h.el('observedTradeCurrent').hidden,false);assert.match(h.el('observedTradeCurrent').textContent,/price: 100\.09.*OVER 5 now: 20\/50/);
+ h.run("receiveDerivTick({symbol:'R_75',quote:100.08,pip_size:2},S.ws)");assert.match(h.el('observedTradeCurrent').textContent,/price: 100\.08.*OVER 5 now: 21\/51/);
+ h.run('Date.now=()=>110001; refreshObservedTradeCurrent()');assert.match(h.el('observedTradeCurrent').textContent,/unavailable or stale/);
+ h.run("$('barrier').value='4'; updateProposal()");assert.equal(h.el('observedTradeCurrent').hidden,true);assert.equal(ws.sent.some(x=>x.buy),false);
+}
