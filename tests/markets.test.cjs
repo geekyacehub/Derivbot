@@ -1490,3 +1490,24 @@ for(const blocker of ['stale','tooFew','wrongSymbol','badBarrier','badDirection'
  assert.equal(h.el('autoScanFeed').textContent,'WAITING FOR DATA');assert.equal(h.el('autoScanCoverage').textContent,'1 / 2');
  assert.doesNotMatch(h.el('autoScanRings').innerHTML,/66\.7%/);
 }
+// Choosing an Auto-Trader market subscribes to its feed without a quote or buy;
+// a running session keeps its frozen market and does not add subscriptions.
+{
+ const h=harness();h.run("openNewDerivWS('wss://api.derivws.com/ws?otp=demo',{account_id:'VRTC1',account_type:'demo',currency:'USD',balance:1000})");
+ const ws=h.sockets[0];ws.open();const req=ws.sent.find(x=>x.active_symbols);ws.message({req_id:req.req_id,active_symbols:[{symbol:'R_75'},{symbol:'frxEURUSD'},{symbol:'frxGBPUSD'}]});
+ h.el('autoSymbol').value='frxEURUSD';h.run('autoTraderMarketChanged(); autoTraderMarketChanged()');
+ assert.equal(ws.sent.filter(x=>x.ticks==='frxEURUSD').length,1);assert.equal(ws.sent.some(x=>x.proposal||x.buy),false);
+ h.el('autoSymbol').value='frxGBPUSD';h.run("S.auto.running=true; S.auto.mode='account'; S.auto.symbol='R_75'; autoTraderMarketChanged()");
+ assert.equal(ws.sent.filter(x=>x.ticks==='frxGBPUSD').length,0);assert.equal(ws.sent.some(x=>x.proposal||x.buy),false);
+}
+// The visible digit snapshot uses actual verified data, the actual strategy
+// function and score filter; stale values are cleared rather than fabricated.
+{
+ const h=harness();h.el('autoStrategy').value='over_under';h.el('autoConf').value='95';h.el('autoSymbol').value='R_75';
+ h.run("Date.now=()=>100000; S.connected=true; S.feed='deriv'; S.activeMarkets=['R_75']; S.tickRequests={1:'R_75'}; S.tickTimes.R_75=Date.now(); S.precisionKnown.R_75=2; S.ticks.R_75=Array.from({length:50},(_,i)=>100+(i%10)/100); renderAutoVisualScanner()");
+ assert.match(h.el('autoDigitSample').textContent,/50 observed ticks/);
+ assert.match(h.el('autoDigitChart').innerHTML,/Digit 0: 5 of 50/);assert.match(h.el('autoDigitChart').innerHTML,/Digit 9: 5 of 50/);
+ assert.match(h.el('autoDecisionPreview').textContent,/Over 0 · observed score 90\.0% across 50 ticks · below 95% score filter/);
+ h.el('autoConf').value='80';h.run('renderAutoVisualScanner()');assert.match(h.el('autoDecisionPreview').textContent,/meets 80% score filter/);
+ h.run("S.tickTimes.R_75=89999; renderAutoVisualScanner()");assert.equal(h.el('autoDigitChart').innerHTML,'');assert.match(h.el('autoDecisionPreview').textContent,/Waiting for fresh ticks/);
+}

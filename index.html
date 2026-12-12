@@ -307,13 +307,19 @@
       <div class="auto-terminal">
         <div class="auto-terminal-head"><div><span class="scan-eyebrow">DEMO AUTOMATION</span><h2>Auto-Trader</h2><p>Live movement &amp; bot controls</p></div><span class="auto-demo-chip">DEMO ONLY</span></div>
         <div class="auto-selectors">
-          <div><label class="lbl" for="autoSymbol">BOT MARKET</label><select class="select full" id="autoSymbol" onchange="renderAutoVisualScanner()"></select></div>
-          <div><label class="lbl" for="autoStrategy">STRATEGY</label><select class="select full" id="autoStrategy"></select></div>
+          <div><label class="lbl" for="autoSymbol">BOT MARKET</label><select class="select full" id="autoSymbol" onchange="autoTraderMarketChanged()"></select></div>
+          <div><label class="lbl" for="autoStrategy">STRATEGY</label><select class="select full" id="autoStrategy" onchange="renderAutoVisualScanner()"></select></div>
         </div>
         <div class="auto-market-head"><div><span class="scan-eyebrow">MARKET MOVEMENT</span><strong id="autoScanSymbol">Choose a bot market</strong></div><span class="scan-feed" id="autoScanFeed">WAITING FOR DATA</span></div>
         <div id="autoScanRings" class="scan-rings"></div>
         <p id="autoScanSample" class="scan-caption">Waiting for a connected market.</p>
         <p class="scan-caption">Rings show price movement, not the strategy score. Over/Under uses last-digit frequencies from up to 1,500 observed ticks.</p>
+        <div class="auto-insight" aria-label="Observed strategy data">
+          <div class="auto-insight-head"><div><span class="scan-eyebrow">OBSERVED LAST DIGITS</span><h3>Inside the strategy</h3></div><span id="autoDigitSample" class="scan-caption">Waiting for verified ticks</span></div>
+          <div id="autoDigitChart" class="auto-digit-chart" aria-label="Observed digit counts"></div>
+          <div class="auto-preview"><span class="scan-eyebrow">OVER / UNDER SNAPSHOT · NO ORDER</span><p id="autoDecisionPreview">Waiting for fresh verified market data.</p></div>
+          <p class="scan-caption">Snapshot only, not a prediction, quote, or guarantee. A multi-market scan or quote search may choose another candidate. Orders still require the session checks.</p>
+        </div>
         <div class="auto-signal"><div><span class="scan-eyebrow">BOT STATUS</span><div class="auto-status-head"><h3>Auto-Trader</h3><span class="badge" id="autoBadge">STOPPED</span></div><p id="autoRunStatus" role="status" aria-live="polite">Stopped. Start or arm a demo session to begin.</p></div><span class="auto-status-note">Demo account only</span></div>
         <details class="auto-fold" id="autoSettingsPanel"><summary><span><b>Bot settings</b><small>Stake, limits &amp; recovery</small></span><span class="auto-chevron" aria-hidden="true">⌄</span></summary><div class="auto-fold-body">
           <div class="form-grid">
@@ -322,7 +328,7 @@
             <div><label class="lbl" for="autoTP">Take Profit (currency units)</label><input class="input full" type="number" id="autoTP" value="1.50" step="0.1"></div>
             <div><label class="lbl" for="autoSL">Stop Loss (currency units)</label><input class="input full" type="number" id="autoSL" value="1.50" step="0.1"></div>
             <div><label class="lbl" for="autoMinProfit">Minimum quoted profit per win (currency units)</label><input class="input full" type="number" id="autoMinProfit" value="0" min="0" step="0.01"></div>
-            <div><label class="lbl" for="autoConf">Minimum strategy score %</label><input class="input full" type="number" id="autoConf" value="70"></div>
+            <div><label class="lbl" for="autoConf">Minimum strategy score %</label><input class="input full" type="number" id="autoConf" value="70" oninput="renderAutoVisualScanner()"></div>
             <div><label class="lbl" for="autoRecovery">Recovery Mode</label><select class="select full" id="autoRecovery"><option value="none">None (Fixed Stake — Safest)</option><option value="dalembert">D'Alembert +1</option><option value="ai">Fixed 1.5× after loss</option><option value="martingale">Martingale ×2</option><option value="fibonacci">Fibonacci</option><option value="oscar">Oscar-style cycle</option><option value="paroli">Paroli (3-win cap)</option></select></div>
           </div>
           <p class="muted small">Demo only. Without quote search, a quote below the minimum stops the bot; it does not limit losses or ensure profitability. Scores are uncalibrated; recovery can increase losses. Most contracts use five ticks; One-Tick Momentum uses one. Session statistics use locally tracked settlements; past results are not forecasts. Stop cannot cancel an open contract.</p>

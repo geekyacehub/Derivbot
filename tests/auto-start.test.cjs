@@ -283,3 +283,14 @@ function scanHarness(){
  assert.equal(h.run('S.auto.trades'),1);assert.equal(h.run('S.accountContracts[0].symbol'),'R_50');
  assert.equal(h.socket.sent.filter(x=>x.buy).length,1);assert.equal(h.socket.sent.filter(x=>x.proposal).length,1,'open contract blocks next proposal');
 }
+// A reset clears per-market scan checkpoints so a rebuilt sample with the
+// same tick count is not incorrectly mistaken for an already-evaluated sample.
+{
+ const h=scanHarness();h.run("startAutoTrader(); S.auto.scanCounts.R_50=50; S.auto.scanCounts.R_75=40; handleTickFeedGap('R_50')");
+ assert.equal(h.run('S.auto.scanCounts.R_50'),undefined);assert.equal(h.run('S.auto.scanCounts.R_75'),40);
+ h.run("S.ticks.R_50=Array(50).fill(100.05); S.tickCounts.R_50=50; S.tickTimes.R_50=Date.now(); S.ticks.R_75=[]; autoTick()");
+ assert.equal(h.socket.sent.filter(x=>x.proposal).length,1);assert.equal(h.socket.sent.find(x=>x.proposal).underlying_symbol,'R_50');assert.equal(h.socket.sent.some(x=>x.buy),false);
+}
+{
+ const h=scanHarness();h.run("startAutoTrader(); S.auto.scanCounts.R_50=50; invalidateDigitFeed('R_50')");assert.equal(h.run('S.auto.scanCounts.R_50'),undefined);assert.equal(h.run('S.auto.running'),true);
+}
