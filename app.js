@@ -349,6 +349,7 @@ function refreshMarketFreshness(){
   if(active==='view-digits') renderDigits();
   if(active==='view-digit-workspace') renderDigitWorkspace();
   if(active==='view-bot-workspace') renderBotWorkspace();
+  if(active==='view-autotrader') renderAutoVisualScanner();
   if(active==='view-ai') renderAI();
 }
 // A parsed number must fit its advertised precision and safe integer scaling.
@@ -1085,6 +1086,40 @@ function digitStats(sym, ticks=S.ticks[sym]||[]){
   digits.forEach((d,i)=>{ lastSeen[d]=i; });
   for(let d=0;d<10;d++) gaps[d]= lastSeen[d]===-1? n : n-1-lastSeen[d];
   return {digits,freq,movements:rise+fall,flat:Math.max(0,ticks.length-1-rise-fall),evenPct:even/divisor*100,oddPct:odd/divisor*100,over,under,match,risePct:rise/((rise+fall)||1)*100,fallPct:fall/((rise+fall)||1)*100,riseAllPct:rise/(Math.max(1,ticks.length-1))*100,fallAllPct:fall/(Math.max(1,ticks.length-1))*100,trans,transPct,gaps,streaks,n};
+}
+// Visual, read-only movement scanner. Only accepted, fresh Deriv observations
+// are used; rendering never subscribes, requests quotes, or submits orders.
+function autoScanSnapshot(sym){
+  if(S.feed!=='deriv' || !marketHasRecentTick(sym)) return null;
+  const ticks=(S.ticks[sym]||[]).slice(-50);
+  let up=0,down=0,flat=0;
+  for(let i=1;i<ticks.length;i++){
+    if(ticks[i]>ticks[i-1]) up++; else if(ticks[i]<ticks[i-1]) down++; else flat++;
+  }
+  const moves=up+flat+down;
+  return {n:ticks.length,moves,up,flat,down,upPct:moves?up/moves*100:0,flatPct:moves?flat/moves*100:0,downPct:moves?down/moves*100:0};
+}
+function renderAutoVisualScanner(){
+  if(!$('autoScanMarkets')) return;
+  const sym=S.auto.running && S.auto.mode==='account'?S.auto.symbol:$('autoSymbol')?.value;
+  const selected=autoScanSnapshot(sym);
+  const subscribed=new Set(Object.values(S.tickRequests||{}));
+  const markets=S.feed==='deriv' && S.connected && Array.isArray(S.activeMarkets)?SYMBOLS.filter(m=>S.activeMarkets.includes(m.sym) && subscribed.has(m.sym)).slice(0,12):[];
+  const rows=markets.map(m=>({m,data:autoScanSnapshot(m.sym)}));
+  const fresh=rows.filter(r=>r.data).length;
+  $('autoScanSymbol').textContent=sym||'Choose a bot market';
+  $('autoScanFeed').textContent=fresh?'LIVE OBSERVATIONS':'WAITING FOR DATA';
+  $('autoScanCoverage').textContent=`${fresh} / ${rows.length}`;
+  $('autoScanProgress').innerHTML=`<span style="width:${rows.length?fresh/rows.length*100:0}%"></span>`;
+  const ring=(name,count,pct,color)=>`<div class="scan-ring" style="--scan-value:${selected && selected.moves?pct:0}%;--scan-color:${color}"><div><span>${name}</span><strong>${selected && selected.moves?pct.toFixed(1)+'%':'—'}</strong><small>${selected?count+' moves':'No fresh data'}</small></div></div>`;
+  $('autoScanRings').innerHTML=ring('↑ Up',selected?.up,selected?.upPct,'#38cf9b')+ring('→ Flat',selected?.flat,selected?.flatPct,'#8190a4')+ring('↓ Down',selected?.down,selected?.downPct,'#ff6875');
+  $('autoScanSample').textContent=selected?`${selected.n} / 50 ticks · ${selected.moves} observed moves${selected.n<50?' · collecting':''}`:'Waiting for fresh ticks on the bot market.';
+  $('autoScanMarkets').innerHTML=rows.length?rows.map(({m,data})=>{
+    const title=htmlEscape(m.name), code=htmlEscape(m.sym);
+    if(!data) return `<div class="scan-market is-waiting"><div class="scan-market-name"><b>${title}</b><span>WAITING / STALE</span></div><small>${code} · no recent tick</small><div class="scan-bars"><i></i></div></div>`;
+    const detail=data.moves?`${data.upPct.toFixed(0)}% / ${data.flatPct.toFixed(0)}% / ${data.downPct.toFixed(0)}%`:'Waiting for a second tick';
+    return `<div class="scan-market${m.sym===sym?' is-selected':''}"><div class="scan-market-name"><b>${title}</b><span>LIVE</span></div><small>${code} · ${data.n}/50 ticks · ${detail}</small><div class="scan-bars" role="img" aria-label="${data.up} up, ${data.flat} flat, ${data.down} down moves"><i style="width:${data.upPct}%"></i><i style="width:${data.flatPct}%"></i><i style="width:${data.downPct}%"></i></div></div>`;
+  }).join(''):'<p class="scan-caption">Connect to Deriv and wait for market subscriptions.</p>';
 }
 // Keep equal observed frequencies together; a tie is not a unique leader.
 function observedDigitExtremes(freq,n){
@@ -3338,7 +3373,7 @@ function showView(v){
   if(v==='trade'){ updateProposal(); renderOpenContracts(); }
   if(v==='bots') renderBots();
   if(v==='builder') renderBuilder();
-  if(v==='autotrader') renderAutoStats();
+  if(v==='autotrader'){ renderAutoStats(); renderAutoVisualScanner(); }
   if(v==='copy') renderFollowers();
   if(v==='ai') renderAI();
   if(v==='journal') renderJournal();
@@ -3483,6 +3518,7 @@ function onTick(sym){
     if(active==='view-markets'){ renderWatchlist($('.search')?.value||''); renderMainChart(); renderIndicators(); }
     if(active==='view-digits') renderDigits();
     if(active==='view-digit-workspace') renderDigitWorkspace();
+    if(active==='view-autotrader') renderAutoVisualScanner();
     if(active==='view-dashboard'){ renderSnapshot(); }
     if(active==='view-ai') renderAI();
     if(active==='view-risk') renderRisk();
