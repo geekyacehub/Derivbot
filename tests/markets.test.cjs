@@ -357,6 +357,7 @@ function searchHarness(){
   ws.message({req_id:q.req_id,proposal:{id:'low'+i,ask_price:1,payout:1.09}});
  }
  assert.equal(ws.sent.filter(x=>x.proposal).length,18,'bounded search');
+ assert.equal(h.run('S.auto.scanMetrics.requests'),18);assert.equal(h.run('S.auto.scanMetrics.below'),18);assert.equal(h.run('S.auto.scanMetrics.meets'),0);
  assert.equal(ws.sent.filter(x=>x.buy).length,0); assert.equal(h.run('S.auto.running'),true);
  assert.equal(h.run('S.manualOrder'),null); h.run('autoTick()'); assert.equal(ws.sent.filter(x=>x.proposal).length,18,'do not repeat without a new tick');
  assert.match(h.el('autoLog').innerHTML,/Quote skipped: approximate potential profit/,'final rejection must be visible');
