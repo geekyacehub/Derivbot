@@ -453,3 +453,14 @@ for(const [ask,payout] of [[1,1.02],[1,1.10],[1,1.49],[0.35,1]]){
  const h=harness();h.el('autoStrategy').value='unified';h.run("S.builderBlocks=['buy_over','martingale'];startAutoTrader()");assert.equal(h.run('S.auto.running'),false,'unsupported custom recovery cannot be silently ignored');
  h.run("S.builderBlocks=['buy_over'];armDemoAutoStart()");assert.equal(h.tab.size,0,'custom flow cannot be armed without frozen consent');
 }
+// Quote failures remain safety stops, with a small public-code allowlist and no
+// arbitrary broker text, credentials or purchase-status guess for buy errors.
+{
+ const h=harness();h.run("S.balanceReceivedAt=Date.now(); S.ticks.R_75=Array(50).fill(100.01); S.tickCounts.R_75=50; S.tickTimes.R_75=Date.now(); S.precisionKnown.R_75=2; startAutoTrader();autoTick();handleManualOrderMessage({req_id:S.manualOrder.req,error:{code:'InvalidContractProposal',message:'secret-token-123'}},socket)");
+ assert.equal(h.run('S.auto.running'),false);assert.equal(h.socket.sent.some(x=>x.buy),false);
+ assert.match(h.el('autoLog').innerHTML,/InvalidContractProposal/);assert.match(h.el('autoLog').innerHTML,/Quote request rejected; no purchase sent/);assert.doesNotMatch(h.el('autoLog').innerHTML,/secret-token/);
+}
+{
+ const h=harness();h.run("S.balanceReceivedAt=Date.now(); S.ticks.R_75=Array(50).fill(100.01); S.tickCounts.R_75=50; S.tickTimes.R_75=Date.now(); S.precisionKnown.R_75=2; startAutoTrader();autoTick();handleManualOrderMessage({req_id:S.manualOrder.req,error:{code:'private-token',message:'private-token'}},socket)");
+ assert.equal(h.run('S.auto.running'),false);assert.match(h.el('autoLog').innerHTML,/unclassified broker error/);assert.doesNotMatch(h.el('autoLog').innerHTML,/private-token/);assert.equal(h.socket.sent.some(x=>x.buy),false);
+}

@@ -784,7 +784,10 @@ function handleBalanceMessage(d,ws){
 function invalidatePortfolio(){ S.portfolioRequest=null; S.accountPortfolio=null; S.portfolioStatus='not requested'; S.portfolioDiagnostic=''; S.statementRequest=null; S.accountStatement=null; S.statementPages=null; S.statementStatus='not requested'; S.statementDiagnostic=''; if($('openContracts')) renderOpenContracts(); renderStatement(); }
 // Never display arbitrary broker error text or credentials in snapshot diagnostics.
 function safeBrokerErrorCode(error){
-  const known=['AuthorizationRequired','PermissionDenied','InvalidToken','InputValidationFailed','RateLimit','InternalServerError'];
+  // Explicit public error codes only; broker messages, arguments, and unknown
+  // codes can contain sensitive data and must not be rendered or logged.
+  const known=['AuthorizationRequired','PermissionDenied','InvalidToken','InputValidationFailed','RateLimit','InternalServerError',
+    'InvalidContractProposal','DurationValidationFailed','AmountValidationFailed','BarrierNotAllowed','BarrierNotInRange','BarrierOutOfRange','CannotValidateContract','ContractExpiryNotAllowed','DigitOutOfRange','GeneralError','InsufficientBalance','IncorrectStakeDecimals','UnrecognisedRequest'];
   return error && known.includes(error.code)?error.code:'unclassified broker error';
 }
 function snapshotError(error,req){
@@ -1823,7 +1826,13 @@ function handleManualOrderMessage(d, ws){
   const order=S.manualOrder;
   if(!order || ws!==S.ws) return;
   // A buy error is not proof of non-execution; retain the persisted marker.
-  if(d.error && d.req_id===order.req){ failManualOrder('Deriv order error: '+safeBrokerErrorCode(d.error)+'. Check Deriv.',order.phase!=='buy'); return; }
+  if(d.error && d.req_id===order.req){
+    const code=safeBrokerErrorCode(d.error);
+    // A proposal error occurs before any buy is sent. Do not infer its cause
+    // or silently retry: the broker's untrusted message is intentionally hidden.
+    const detail=order.kind==='auto' && order.phase==='proposal'?' Quote request rejected; no purchase sent. Check contract availability, duration, account and connection in Deriv before restarting.':'';
+    failManualOrder('Deriv order error: '+code+'. Check Deriv.'+detail,order.phase!=='buy'); return;
+  }
   if(order.phase==='proposal' && d.req_id===order.req && d.proposal){
     if(!proposalEchoMatches(d,order)) return failManualOrder('Quote request details mismatch; no purchase sent.');
     const quote=d.proposal, numeric=v=>(typeof v==='number' || (typeof v==='string' && v.trim()!=='')) && Number.isFinite(Number(v));
