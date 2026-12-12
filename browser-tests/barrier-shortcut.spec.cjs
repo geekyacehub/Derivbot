@@ -114,3 +114,17 @@ test('auto trader settings and safeguards remain accessible in redesigned mobile
  expect(await page.evaluate(()=>document.documentElement.scrollWidth>window.innerWidth)).toBe(false);
  expect((await page.evaluate(()=>window.testMessages)).some(x=>x.buy||x.proposal)).toBe(false);
 });
+
+test('multi-market demo scan is opt-in and discloses its frozen markets before starting',async({page})=>{
+ await page.evaluate(()=>{
+  S.tickRequests={123:'R_75'};S.activeMarkets=['R_75'];S.risk={dailyLoss:20,maxStakePct:5,maxLossStreak:3,timer:0};
+  renderMarketSelectors();document.getElementById('autoSymbol').value='R_75';document.getElementById('autoStrategy').value='over_under';showView('autotrader');
+ });
+ await page.locator('#autoSettingsPanel > summary').click();
+ await expect(page.locator('#autoScanTrade')).not.toBeChecked();await page.locator('#autoScanTrade').check();
+ let prompt='';page.once('dialog',async dialog=>{prompt=dialog.message();await dialog.dismiss()});
+ await page.locator('#autoStartBtn').click();
+ expect(prompt).toContain('approved subscribed markets: R_75');expect(prompt).toContain('not a forecast');
+ await expect(page.locator('#autoBadge')).toHaveText('STOPPED');
+ expect((await page.evaluate(()=>window.testMessages)).some(x=>x.buy||x.proposal)).toBe(false);
+});

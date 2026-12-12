@@ -229,3 +229,57 @@ for(const change of ["S.risk.dailyLoss=21","S.risk.maxStakePct=6","S.risk.maxLos
  const tab=new Map(),h=harness(tab);h.run('armDemoAutoStart()');const key=[...tab.keys()][0],old=JSON.parse(tab.get(key));old.version=2;delete old.risk;tab.set(key,JSON.stringify(old));
  h.run("S.ticks.R_75=Array(50).fill(100.01); S.precisionKnown.R_75=2; S.tickTimes.R_75=Date.now(); maybeStartArmedDemo('R_75')");assert.equal(h.run('S.auto.running'),false);assert.equal(h.socket.sent.length,0);
 }
+
+// Opt-in subscribed-market scan: frozen consent, fresh samples, single proposal, no direct buy.
+function scanHarness(){
+ const h=harness();h.el('autoScanTrade').checked=true;
+ h.run("S.activeMarkets=['R_75','R_50','R_10']; S.tickRequests={1:'R_75',2:'R_50'}; S.ticks.R_75=Array.from({length:50},(_,i)=>100+(i%10)/100); S.ticks.R_50=Array(50).fill(100.05); S.precisionKnown.R_75=2; S.precisionKnown.R_50=2; S.tickTimes.R_75=Date.now(); S.tickTimes.R_50=Date.now(); S.tickCounts.R_75=50; S.tickCounts.R_50=50");
+ return h;
+}
+{
+ const h=scanHarness();let prompt='';h.ctx.window.confirm=msg=>{prompt=msg;return true};h.run('startAutoTrader()');
+ assert.match(prompt,/approved subscribed markets: R_75, R_50/);assert.doesNotMatch(prompt,/R_10/);assert.match(prompt,/not a forecast/);
+ assert.deepEqual(Array.from(h.run('S.auto.scanSymbols')),['R_75','R_50']);
+ h.run("S.tickRequests[3]='R_10'; S.ticks.R_10=Array(50).fill(100.05); S.precisionKnown.R_10=2; S.tickTimes.R_10=Date.now(); S.tickCounts.R_10=50; autoTick()");
+ assert.equal(h.socket.sent.filter(x=>x.proposal).length,1);assert.equal(h.socket.sent.find(x=>x.proposal).underlying_symbol,'R_50');assert.equal(h.socket.sent.some(x=>x.buy),false);
+ h.run('autoTick()');assert.equal(h.socket.sent.filter(x=>x.proposal).length,1,'pending order prevents duplicates');
+ h.run("delete S.tickRequests[2]; handleManualOrderMessage({req_id:S.manualOrder.req,proposal:{id:'q',ask_price:1,payout:2}},socket)");
+ assert.equal(h.run('S.auto.running'),false);assert.equal(h.socket.sent.some(x=>x.buy),false,'removed subscription blocks purchase');
+}
+{
+ const h=scanHarness();h.ctx.window.confirm=()=>false;h.run('startAutoTrader(); autoTick()');assert.equal(h.run('S.auto.running'),false);assert.equal(h.socket.sent.some(x=>x.proposal||x.buy),false);
+}
+{
+ const h=scanHarness();h.ctx.window.confirm=()=>{h.run('delete S.tickRequests[2]');return true};h.run('startAutoTrader()');assert.equal(h.run('S.auto.running'),false);assert.match(h.el('autoRunStatus').textContent,/subscriptions changed/);
+}
+{
+ const h=scanHarness();h.run('armDemoAutoStart()');assert.match(h.el('autoStartStatus').textContent,/manually confirmed/);assert.equal(h.tab.size,0);
+ h.el('autoStrategy').value='even_odd';h.run('startAutoTrader()');assert.match(h.el('autoRunStatus').textContent,/Over\/Under Sniper/);assert.equal(h.socket.sent.some(x=>x.buy),false);
+}
+{
+ const h=scanHarness();h.run("S.tickTimes.R_50=89999; S.ticks.R_75=[]; startAutoTrader(); autoTick()");
+ assert.equal(h.socket.sent.some(x=>x.proposal||x.buy),false);assert.match(h.el('autoRunStatus').textContent,/Scanning 0\/2/);
+}
+{
+ const h=scanHarness();h.run('startAutoTrader(); autoTick(); S.tickTimes.R_50=89999; refreshMarketFreshness=()=>{}; onTick=()=>{}; S.candles.R_50=[]; receiveDerivTick({symbol:"R_50",quote:100.05,pip_size:2,epoch:10},socket)');
+ assert.equal(h.run('S.auto.running'),false,'gap in market with pending quote stops bot');assert.equal(h.socket.sent.some(x=>x.buy),false);
+}
+{
+ const h=scanHarness();h.run('S.isDemo=false; startAutoTrader(); autoTick()');assert.equal(h.run('S.auto.running'),false);assert.equal(h.socket.sent.some(x=>x.proposal||x.buy),false);
+}
+{
+ const h=scanHarness();h.run("startAutoTrader(); autoTick(); S.manualOrder.phase='locking'; S.balanceReceivedAt=Date.now(); delete S.tickRequests[2]; submitCoordinatedBuy(S.manualOrder,socket,{id:'fake'},1,Date.now())");
+ assert.equal(h.socket.sent.some(x=>x.buy),false,'final pre-buy guard rejects removed market');assert.equal(h.run('S.auto.running'),false);
+}
+{
+ const h=scanHarness();h.run("startAutoTrader(); autoTick(); S.manualOrder.phase='locking'; S.balanceReceivedAt=Date.now(); S.risk.dailyLoss=0.5; submitCoordinatedBuy(S.manualOrder,socket,{id:'fake'},1,Date.now())");
+ assert.equal(h.socket.sent.some(x=>x.buy),false,'final pre-buy risk guard still applies');assert.equal(h.run('S.auto.running'),false);
+}
+// End-to-end order lifecycle uses only the in-memory socket and store.
+{
+ const h=scanHarness();h.run("S.balanceReceivedAt=Date.now(); startAutoTrader(); autoTick(); handleManualOrderMessage({req_id:S.manualOrder.req,proposal:{id:'fake-demo-quote',ask_price:1,payout:2}},socket)");
+ assert.equal(h.socket.sent.filter(x=>x.buy).length,1,'mock quote triggers one mock demo buy');assert.equal(h.socket.sent.find(x=>x.buy).buy,'fake-demo-quote');
+ h.run("handleManualOrderMessage({req_id:S.manualOrder.req,buy:{contract_id:98765}},socket); autoTick()");
+ assert.equal(h.run('S.auto.trades'),1);assert.equal(h.run('S.accountContracts[0].symbol'),'R_50');
+ assert.equal(h.socket.sent.filter(x=>x.buy).length,1);assert.equal(h.socket.sent.filter(x=>x.proposal).length,1,'open contract blocks next proposal');
+}
