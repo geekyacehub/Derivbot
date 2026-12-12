@@ -325,6 +325,8 @@
             <div><label class="lbl" for="autoRecovery">Recovery Mode</label><select class="select full" id="autoRecovery"><option value="none">None (Fixed Stake — Safest)</option><option value="dalembert">D'Alembert +1</option><option value="ai">Fixed 1.5× after loss</option><option value="martingale">Martingale ×2</option><option value="fibonacci">Fibonacci</option><option value="oscar">Oscar-style cycle</option><option value="paroli">Paroli (3-win cap)</option></select></div>
           </div>
           <p class="muted small">Demo only. Without quote search, a quote below the minimum stops the bot; it does not limit losses or ensure profitability. Scores are uncalibrated; recovery can increase losses. Most contracts use five ticks; One-Tick Momentum uses one. Session statistics use locally tracked settlements; past results are not forecasts. Stop cannot cancel an open contract.</p>
+          <label class="check"><input type="checkbox" id="autoScanTrade"> Scan subscribed markets for demo trades (Over/Under Sniper only)</label>
+          <p class="muted small">Manual session start only. At confirmation, up to 12 currently subscribed markets are fixed for the session. The highest qualifying observed-frequency score is checked first; it is not a prediction. Stale or incomplete markets are skipped. One order at a time; normal limits and quote checks apply.</p>
           <label class="check"><input type="checkbox" id="autoQuoteSearch"> Over/Under only: check up to 18 quotes for the minimum win profit</label>
           <p class="muted small">Checks candidates meeting the score filter; the first quote meeting the minimum may be bought. The search can stop on errors or after 10 seconds. Past frequencies do not predict wins or guarantee profit.</p>
           <label class="check"><input type="checkbox" id="autoGuard" checked> Drawdown guard — stop if session P/L reaches −10% of starting balance</label><p class="muted small">Trading settings and drawdown guard are fixed for the session; edits apply next time. Saved Risk Manager limits can change while running.</p>
@@ -338,7 +340,7 @@
         <details class="auto-fold" id="autoScanDetails"><summary><span><b>Market scanner</b><small>Read-only live observations</small></span><span class="auto-chevron" aria-hidden="true">⌄</span></summary><div class="auto-fold-body">
           <div class="auto-scan-summary"><div><span class="scan-eyebrow">FRESH MARKETS / DISPLAYED</span><strong id="autoScanCoverage">0 / 0</strong></div><div id="autoScanProgress" class="scan-progress"><span></span></div></div>
           <div class="scan-list-head"><b>Market activity</b><span>Up / flat / down · last 50 ticks</span></div><div id="autoScanMarkets" class="scan-market-grid"></div>
-          <p class="scan-caption">Read-only scan: the bot trades only its selected market. Up to 12 existing subscriptions are shown; other markets load when selected. Stale markets are excluded.</p>
+          <p class="scan-caption">Visual observations are read-only. A separately confirmed demo scan session may trade its approved markets. Up to 12 existing subscriptions are shown; other markets load when selected. Stale markets are excluded.</p>
         </div></details>
         <p class="auto-important">Movement percentages describe past ticks, not predictions or win probabilities.</p>
         <details class="auto-fold"><summary><span><b>Session results</b><small>Locally tracked</small></span><span class="auto-chevron" aria-hidden="true">⌄</span></summary><div class="auto-fold-body">
