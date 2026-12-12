@@ -254,7 +254,7 @@ for(const change of ["S.tickTimes.R_75=Date.now()-11000", "delete S.precisionKno
  const h=harness(); h.run("openNewDerivWS('wss://api.derivws.com/ws?otp=demo',{account_id:'VRTC1',account_type:'demo',currency:'USD',balance:1000})");
  const ws=h.sockets[0]; ws.open();const req=ws.sent.find(x=>x.active_symbols).req_id;
  ws.message({req_id:req,active_symbols:[{underlying_symbol:'R_75'}]});
- for(const [id,value] of Object.entries({autoStake:'1',autoMaxTrades:'3',autoTP:'10',autoSL:'10',autoConf:'0',autoMinProfit:'0',autoRecovery:'none',autoStrategy:'even_odd',autoSymbol:'R_75'}))h.el(id).value=value;
+ for(const [id,value] of Object.entries({autoStake:'1',autoMaxTrades:'3',autoTP:'10',autoSL:'10',autoConf:'0',autoMinProfit:'0.50',autoRecovery:'none',autoStrategy:'even_odd',autoSymbol:'R_75'}))h.el(id).value=value;
  h.run("S.ticks.R_75=Array.from({length:100},(_,i)=>100+i%10/100); S.tickCounts.R_75=100; S.tickTimes.R_75=Date.now(); S.precisionKnown.R_75=2; startAutoTrader(); autoTick()");
  const quote=ws.sent.find(x=>x.proposal); assert.ok(quote);
  h.run(change); ws.message({req_id:quote.req_id,proposal:{id:'stale-bot',ask_price:1,payout:1.9}});
@@ -319,7 +319,7 @@ for(const kind of ['new','legacy']){
  assert.equal(Object.hasOwn(manual,'symbol'),false);
  assert.equal(manual.barrier,'5');
  ws.message({req_id:manual.req_id,error:{message:'No quote'}});
- for(const [id,value] of Object.entries({autoStake:'1',autoMaxTrades:'3',autoTP:'10',autoSL:'10',autoConf:'0',autoMinProfit:'0',autoRecovery:'none',autoStrategy:'even_odd',autoSymbol:'R_75'}))h.el(id).value=value;
+ for(const [id,value] of Object.entries({autoStake:'1',autoMaxTrades:'3',autoTP:'10',autoSL:'10',autoConf:'0',autoMinProfit:'0.50',autoRecovery:'none',autoStrategy:'even_odd',autoSymbol:'R_75'}))h.el(id).value=value;
  h.run("S.ticks.R_75=Array.from({length:100},(_,i)=>100+(i%10)/100); S.tickCounts.R_75=100; S.tickTimes.R_75=Date.now(); S.precisionKnown.R_75=2; startAutoTrader(); autoTick()");
  const bot=ws.sent.filter(x=>x.proposal).at(-1);
  assert.notEqual(bot.req_id,manual.req_id);
@@ -661,10 +661,9 @@ for(const kind of ['portfolio','statement']){
  const ws=h.sockets[0];ws.open();const discovery=ws.sent.find(x=>x.active_symbols);ws.message({req_id:discovery.req_id,active_symbols:[{underlying_symbol:'R_75'}]});
  for(const [id,value] of Object.entries({autoStake:'0.00000001',autoMaxTrades:'1',autoTP:'0.001',autoSL:'0.001',autoConf:'0',autoMinProfit:'0.000000005',autoRecovery:'none',autoStrategy:'even_odd',autoSymbol:'R_75'}))h.el(id).value=value;
  h.run("S.ticks.R_75=Array.from({length:100},(_,i)=>100+i%10/100); S.tickCounts.R_75=100; S.tickTimes.R_75=Date.now(); S.precisionKnown.R_75=2; startAutoTrader(); autoTick()");
- const q=ws.sent.find(x=>x.proposal); assert.ok(q);
- ws.message({req_id:q.req_id,proposal:{id:'tiny-profit',ask_price:1e-8,payout:1.1e-8}});
- assert.equal(ws.sent.some(x=>x.buy),false,'small below-minimum profit cannot pass a fixed 1e-9 allowance');
- assert.equal(h.run('S.auto.running'),false);
+ assert.equal(ws.sent.some(x=>x.proposal||x.buy),false,'non-USD demo automation cannot silently treat BTC as USD');
+ assert.equal(h.run('S.auto.running'),false);assert.match(h.el('autoRunStatus').textContent,/USD demo account/);
+ assert.ok(h.run('amountTolerance(1e-8,1.1e-8,5e-9)')<1e-9,'small amounts must not use a fixed-cent tolerance');
 }
 // Account balance validation, read-only refresh, and stale response isolation.
 for(const kind of ['new','legacy']){
@@ -735,7 +734,7 @@ for(const failure of ['low','error','invalid','timeout','account','expired']){
 }
 {
  const {h,ws}=staleBalanceHarness();
- for(const [id,value] of Object.entries({autoStake:'1',autoMaxTrades:'1',autoTP:'10',autoSL:'10',autoConf:'0',autoMinProfit:'0',autoRecovery:'none',autoStrategy:'even_odd',autoSymbol:'R_75'}))h.el(id).value=value;
+ for(const [id,value] of Object.entries({autoStake:'1',autoMaxTrades:'1',autoTP:'10',autoSL:'10',autoConf:'0',autoMinProfit:'0.50',autoRecovery:'none',autoStrategy:'even_odd',autoSymbol:'R_75'}))h.el(id).value=value;
  h.run("S.ticks.R_75=Array.from({length:100},(_,i)=>100+i%10/100); S.tickCounts.R_75=100; S.tickTimes.R_75=Date.now(); S.precisionKnown.R_75=2; startAutoTrader(); autoTick()");
  const q=ws.sent.filter(x=>x.proposal).at(-1);ws.message({req_id:q.req_id,proposal:{id:'bot-refresh',ask_price:1,payout:1.9}});
  const refresh=ws.sent.filter(x=>x.balance===1 && x.req_id).at(-1);assert.ok(refresh);h.run('stopAutoTrader()');
@@ -744,7 +743,7 @@ for(const failure of ['low','error','invalid','timeout','account','expired']){
 }
 {
  const {h,ws}=staleBalanceHarness();
- for(const [id,value] of Object.entries({autoStake:'1',autoMaxTrades:'1',autoTP:'10',autoSL:'10',autoConf:'0',autoMinProfit:'0',autoRecovery:'none',autoStrategy:'even_odd',autoSymbol:'R_75'}))h.el(id).value=value;
+ for(const [id,value] of Object.entries({autoStake:'1',autoMaxTrades:'1',autoTP:'10',autoSL:'10',autoConf:'0',autoMinProfit:'0.50',autoRecovery:'none',autoStrategy:'even_odd',autoSymbol:'R_75'}))h.el(id).value=value;
  h.run("S.ticks.R_75=Array.from({length:100},(_,i)=>100+i%10/100); S.tickCounts.R_75=100; S.tickTimes.R_75=Date.now(); S.precisionKnown.R_75=2; startAutoTrader(); autoTick()");
  const q=ws.sent.filter(x=>x.proposal).at(-1);ws.message({req_id:q.req_id,proposal:{id:'expired-bot',ask_price:1,payout:1.9}});
  const refresh=ws.sent.filter(x=>x.balance===1 && x.req_id).at(-1);h.run('Date.now=()=>110001');
@@ -1291,7 +1290,7 @@ for(const reverse of [false,true]){
 // Discovery must not silently substitute another market in trading controls.
 {
  const h=harness();h.el('autoSymbol').value='R_75';h.el('builderSymbol').value='R_75';
- for(const [id,value] of Object.entries({autoStake:'1',autoMaxTrades:'1',autoTP:'1',autoSL:'1',autoConf:'0',autoMinProfit:'0',autoRecovery:'none',autoStrategy:'even_odd'}))h.el(id).value=value;
+ for(const [id,value] of Object.entries({autoStake:'1',autoMaxTrades:'1',autoTP:'1',autoSL:'1',autoConf:'0',autoMinProfit:'0.50',autoRecovery:'none',autoStrategy:'even_odd'}))h.el(id).value=value;
  h.run("openNewDerivWS('wss://api.derivws.com/ws?otp=mock',{account_id:'VRTC1',account_type:'demo',currency:'USD',balance:1000})");const ws=h.sockets[0];ws.open();const discovery=ws.sent.find(x=>x.active_symbols).req_id;
  ws.message({req_id:discovery,active_symbols:[{underlying_symbol:'R_50',exchange_is_open:1,is_trading_suspended:0}]});
  assert.equal(h.run('S.selected'),'R_75');assert.equal(h.el('symbolSelect').value,'');assert.equal(h.el('autoSymbol').value,'');assert.equal(h.el('builderSymbol').value,'');

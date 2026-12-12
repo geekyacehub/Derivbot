@@ -43,3 +43,10 @@ console.log('Manual confirmation reentrancy and freshness checks passed');
  assert.match(h.run("quoteEconomics(1e-8,1,'USD')"),/<0\.01%/);
  assert.match(h.run("quoteEconomics(1,0.999999,'USD')"),/>100%/);
 }
+// The USD demo bot floors must not disable or change explicit manual account trading.
+for(const demo of [true,false]){
+ const h=harness(demo);h.el('stake').value='0.35';h.ctx.window.confirm=()=>false;
+ h.run('buyContract()');const proposal=h.sent.find(x=>x.proposal);assert.equal(proposal.amount,0.35);
+ h.ctx.msg={req_id:proposal.req_id,proposal:{id:'manual-small',ask_price:0.35,payout:0.45}};h.run('handleManualOrderMessage(msg,socket)');
+ assert.equal(h.sent.some(x=>x.buy),false,'manual quote still needs explicit consent');assert.match(h.el('proposalBox').textContent,/Ask: USD 0\.35/);
+}

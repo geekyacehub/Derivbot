@@ -294,7 +294,7 @@ assert.equal(run("isVerifiedDemoAccount({account_type:'demo'})"),true);
 assert.equal(run("isVerifiedDemoAccount({account_type:'real',is_virtual:'0'})"),false);
 assert.equal(run("isVerifiedDemoAccount({account_type:'demo',is_virtual:'0'})"),false);
 assert.equal(run("isVerifiedDemoAccount({})"),false);
-const botControls={autoStake:'1',autoMaxTrades:'3',autoTP:'10',autoSL:'10',autoConf:'0',autoRecovery:'none',autoStrategy:'even_odd',autoSymbol:'R_75'};
+const botControls={autoStake:'1',autoMaxTrades:'3',autoTP:'10',autoSL:'10',autoConf:'0',autoMinProfit:'0.50',autoRecovery:'none',autoStrategy:'even_odd',autoSymbol:'R_75'};
 for(const [id,value] of Object.entries(botControls)) element(id).value=value;
 element('autoGuard').checked=false;
 ctx.window.confirm=()=>true;
@@ -379,7 +379,7 @@ ctx.botReq=sent.at(-1).req_id;
 run("handleManualOrderMessage({req_id:botReq,proposal:{id:'at-minimum',ask_price:1,payout:1.95}},socket)");
 assert.equal(sent.at(-1).buy,'at-minimum');
 run("failManualOrder('test cleanup',true); S.uncertainOrder=null; stopAutoTrader()");
-element('autoMinProfit').value='0';
+element('autoMinProfit').value='0.50';
 // A stale market price must not trigger an account proposal.
 run("S.accountContracts=[]; S.manualOrder=null; S.uncertainOrder=null; S.auto.running=false; S.tickTimes.R_75=Date.now()-11000; startAutoTrader()");
 const beforeStale=sent.length;

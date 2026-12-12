@@ -25,7 +25,7 @@ function harness(store=new Map(), tabStore=new Map()){
   const run=code=>vm.runInContext(code,ctx);
   // Rendering is not under test; keep the real transport and order handlers.
   run('onTick=()=>{}; initMock()');
-  const controls={autoStake:'1',autoMaxTrades:'3',autoTP:'10',autoSL:'10',autoConf:'0',autoRecovery:'none',autoStrategy:'even_odd',autoSymbol:'R_75'};
+  const controls={autoStake:'1',autoMaxTrades:'3',autoTP:'10',autoSL:'10',autoConf:'0',autoMinProfit:'0.50',autoRecovery:'none',autoStrategy:'even_odd',autoSymbol:'R_75'};
   for(const [id,value] of Object.entries(controls)) el(id).value=value;
   return {ctx,run,el,sockets,store};
 }
