@@ -2498,7 +2498,10 @@ function autoTick(){
     if(count===S.auto.lastDecisionTick) return;
     S.auto.lastDecisionTick=count;
   }
-  const dec=S.auto.strategy==='multi_market'?scanMarkets(S.ticks):autoDecision(configuredSym,S.auto.strategy,S.ticks[configuredSym]||[],S.auto.blocks||[]); if(!dec){ setAutoRunStatus('Waiting: insufficient verified ticks or no strategy signal.'); return; }
+  const ticks=S.ticks[configuredSym]||[];
+  if(accountMode && ticks.length<50){setAutoRunStatus(`Waiting: collecting verified ticks for ${configuredSym} (${ticks.length}/50). No order sent.`);return;}
+  const dec=S.auto.strategy==='multi_market'?scanMarkets(S.ticks):autoDecision(configuredSym,S.auto.strategy,ticks,S.auto.blocks||[]);
+  if(!dec){setAutoRunStatus(`Waiting: strategy conditions not met or additional history needed (${ticks.length} observed ticks). No order sent.`);return;}
   const sym=dec.symbol||configuredSym;
   if(S.openContracts.some(c=>c.symbol===sym)) return; // one at a time per symbol
   if(dec.win < S.auto.conf){ autoLog(`Skipped — strategy score ${dec.win.toFixed(1)}% < ${S.auto.conf}% (${dec.reason})`); return; }
