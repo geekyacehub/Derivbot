@@ -1630,3 +1630,17 @@ for(const kind of ['new','legacy']){
  ws.message({req_id:check.req_id,contracts_for:{available:[{underlying_symbol:first.underlying_symbol,contract_type:first.contract_type,expiry_type:'tick',min_contract_duration:'6t',max_contract_duration:'10t'}]}});
  assert.match(h.el('autoAvailabilityStatus').textContent,/outside the reported tick ranges/);assert.equal(ws.sent.filter(x=>x.proposal).length,1);assert.equal(ws.sent.some(x=>x.buy),false);
 }
+// Alternate durations are explicit one-at-a-time demo-only quote probes. They
+// never mutate the frozen bot duration or authorize an automated purchase.
+{
+ const {h,ws}=searchHarness();const first=ws.sent.filter(x=>x.proposal).at(-1);
+ ws.message({req_id:first.req_id,error:{code:'TradingDurationNotAllowed'}});
+ for(const ticks of ['1','10']){
+  h.el('autoProbeDuration').value=ticks;h.run('probeRejectedDemoQuote()');const probe=ws.sent.filter(x=>x.proposal).at(-1);
+  assert.equal(probe.duration,Number(ticks));assert.equal(probe.duration_unit,'t');assert.equal(probe.underlying_symbol,first.underlying_symbol);assert.equal(probe.contract_type,first.contract_type);assert.equal(probe.barrier,first.barrier);
+  ws.message({req_id:probe.req_id,echo_req:probe,proposal:{id:'read-only-only',ask_price:1,payout:1.75}});
+  assert.match(h.el('autoRejectedQuoteStatus').textContent,new RegExp(ticks+' ticks'));assert.match(h.el('autoRejectedQuoteStatus').textContent,/no purchase sent/i);
+  assert.equal(ws.sent.some(x=>x.buy),false);
+ }
+ const count=ws.sent.length;h.el('autoProbeDuration').value='999';h.run('probeRejectedDemoQuote()');assert.equal(ws.sent.length,count,'unsupported duration cannot create a request');
+}
