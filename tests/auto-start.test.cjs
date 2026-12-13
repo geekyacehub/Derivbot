@@ -518,23 +518,43 @@ for(const [code,echo,reqDelta] of [['GeneralError',null,0],['TradingDurationNotA
  h.run("S.tickCounts.R_50++;autoTick()");assert.equal(h.socket.sent.filter(x=>x.contracts_for).at(-1).contracts_for,'R_50');
  acceptUnifiedOfferings(h);assert.equal(h.socket.sent.find(x=>x.proposal).underlying_symbol,'R_50');assert.equal(h.socket.sent.some(x=>x.buy),false);
 }
-for(const variant of ['ambiguous','missing','bad-echo','error','changed-signal','cancelled']){
+for(const variant of ['bad-echo','error','changed-signal','cancelled']){
  const h=harness();h.el('autoStrategy').value='unified';
  h.run("S.ticks.R_75=Array(50).fill(100.01);S.tickCounts.R_75=50;S.tickTimes.R_75=Date.now();S.precisionKnown.R_75=2;globalThis.validSignal=true;autoDecision=()=>validSignal?{type:'CALL',win:80,barrier:0}:null;startAutoTrader();autoTick()");
- assert.equal(h.socket.sent.filter(x=>x.contracts_for).length,1);
  h.ctx.variant=variant;h.run(`globalThis.pre=S.manualOrder; if(variant==='changed-signal') validSignal=false; if(variant==='cancelled') stopAutoTrader();
- handleAutoOfferingsMessage({req_id:pre.req,...(variant==='error'?{error:{code:'PermissionDenied'}}:{contracts_for:{available:variant==='missing'?[]:[{underlying_symbol:'R_75',contract_type:'CALL',expiry_type:'tick',min_contract_duration:variant==='ambiguous'?'1':'1t',max_contract_duration:'10t'}]},...(variant==='bad-echo'?{echo_req:{contracts_for:'R_50'}}:{})})},socket)`);
+ handleAutoOfferingsMessage({req_id:pre.req,...(variant==='error'?{error:{code:'PermissionDenied'}}:{contracts_for:{available:[{underlying_symbol:'R_75',contract_type:'CALL',expiry_type:'tick',min_contract_duration:'1t',max_contract_duration:'10t'}]},...(variant==='bad-echo'?{echo_req:{contracts_for:'R_50'}}:{})})},socket)`);
  assert.equal(h.socket.sent.some(x=>x.proposal||x.buy),false,variant);
- if(['changed-signal','ambiguous','missing'].includes(variant))assert.equal(h.run('S.auto.running'),true,variant);else assert.equal(h.run('S.auto.running'),false,variant);
- if(['ambiguous','missing'].includes(variant)){assert.equal(h.run('rejectedDemoDurations.length'),1);assert.match(h.el('autoDurationBlocks').textContent,/duration unverified/);h.run('S.tickCounts.R_75++;autoTick()');assert.equal(h.socket.sent.filter(x=>x.contracts_for).length,1);}
+ assert.equal(h.run('S.auto.running'),variant==='changed-signal',variant);
 }
-// Ambiguous duration is skipped without quoting, while another approved market is scanned.
+// An unclear range requests a quote but never buys without complete exact terms.
+for(const variant of ['missing','partial','mismatch','below','valid']){
+ const h=harness();h.el('autoStrategy').value='unified';
+ h.run("S.balanceReceivedAt=Date.now();S.ticks.R_75=Array(50).fill(100.01);S.tickCounts.R_75=50;S.tickTimes.R_75=Date.now();S.precisionKnown.R_75=2;autoDecision=()=>({type:'CALL',win:80,barrier:0});startAutoTrader();autoTick();handleAutoOfferingsMessage({req_id:S.manualOrder.req,contracts_for:{available:[]}},socket)");
+ const q=h.socket.sent.find(x=>x.proposal);assert.ok(q,variant);assert.equal(h.socket.sent.some(x=>x.buy),false);
+ const echo=variant==='missing'?undefined:variant==='partial'?{req_id:q.req_id}:variant==='mismatch'?{...q,duration:1}:{...q};
+ h.ctx.msg={req_id:q.req_id,...(echo?{echo_req:echo}:{}),proposal:{id:'test-quote',ask_price:1,payout:variant==='below'?1.1:2}};
+ h.run('handleManualOrderMessage(msg,socket)');
+ assert.equal(h.socket.sent.some(x=>x.buy),variant==='valid',variant);
+ if(variant==='below')assert.equal(h.run('S.auto.running'),true);
+}
+// An exactly correlated duration rejection is skipped; scanning continues.
 {
  const h=scanHarness();h.el('autoStrategy').value='unified';
- h.run("autoDecision=()=>({type:'PUT',barrier:0,win:80});startAutoTrader();autoTick();globalThis.first=S.manualOrder;handleAutoOfferingsMessage({req_id:first.req,contracts_for:{available:[]}},socket)");
- assert.equal(h.run('S.auto.running'),true);assert.equal(h.socket.sent.some(x=>x.proposal||x.buy),false);
+ h.run("autoDecision=()=>({type:'PUT',barrier:0,win:80});startAutoTrader();autoTick();handleAutoOfferingsMessage({req_id:S.manualOrder.req,contracts_for:{available:[]}},socket)");
+ const q=h.socket.sent.find(x=>x.proposal);h.ctx.msg={req_id:q.req_id,echo_req:q,error:{code:'TradingDurationNotAllowed'}};h.run('handleManualOrderMessage(msg,socket)');
+ assert.equal(h.run('S.auto.running'),true);assert.equal(h.run('rejectedDemoDurations.length'),1);assert.equal(h.socket.sent.some(x=>x.buy),false);
  h.run('S.tickCounts.R_50++;autoTick()');assert.equal(h.socket.sent.filter(x=>x.contracts_for).at(-1).contracts_for,'R_50');
- acceptUnifiedOfferings(h);assert.equal(h.socket.sent.find(x=>x.proposal).underlying_symbol,'R_50');
+}
+// Live sessions use the same full-term and account checks in the fallback path.
+for(const variant of ['valid','account-change','socket-change','wrong-duration','stopped']){
+ const h=harness();h.el('autoStrategy').value='unified';
+ h.run("S.isDemo=false;verifiedRealConnection={ws:socket,accountId:S.accountId,currency:S.currency};S.balanceReceivedAt=Date.now();S.ticks.R_75=Array(50).fill(100.01);S.tickCounts.R_75=50;S.tickTimes.R_75=Date.now();S.precisionKnown.R_75=2;autoDecision=()=>({type:'CALL',win:80,barrier:0});startAutoTrader();autoTick();handleAutoOfferingsMessage({req_id:S.manualOrder.req,contracts_for:{available:[]}},socket)");
+ const q=h.socket.sent.find(x=>x.proposal);assert.ok(q,variant);
+ if(variant==='account-change')h.run("S.accountId='other'");
+ if(variant==='socket-change')h.run('verifiedRealConnection=null');
+ if(variant==='stopped')h.run('stopAutoTrader()');
+ h.ctx.msg={req_id:q.req_id,echo_req:variant==='wrong-duration'?{...q,duration:1}:q,proposal:{id:'real-mock',ask_price:1,payout:2}};h.run('handleManualOrderMessage(msg,socket)');
+ assert.equal(h.socket.sent.some(x=>x.buy),variant==='valid',variant);
 }
 // Invalid structures remain a safety stop, never an automatic exclusion.
 {
