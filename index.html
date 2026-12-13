@@ -306,10 +306,11 @@
     <section class="view" id="view-autotrader">
       <div class="auto-terminal">
         <div class="auto-terminal-head"><div><span class="scan-eyebrow">DEMO AUTOMATION</span><h2>Auto-Trader</h2><p>Live movement &amp; bot controls</p></div><span class="auto-demo-chip">DEMO ONLY</span></div>
+        <div class="auto-account-switch"><span id="autoAccountMode" role="status">Disconnected · choose and connect an account</span><div class="btn-row"><button class="btn btn-outline btn-sm" onclick="switchAutoAccount('demo')">Switch to demo</button><button class="btn btn-outline btn-sm" onclick="switchAutoAccount('real')">Switch to real</button></div><p class="muted small">Switching disconnects the current account and stops the bot; open contracts can still settle. Real-account automated trading is not yet enabled.</p></div>
         <div class="auto-selectors">
           <div><label class="lbl" for="autoSymbol">BOT MARKET</label><select class="select full" id="autoSymbol" onchange="autoTraderMarketChanged()"></select></div>
           <div><label class="lbl" for="autoStrategy">STRATEGY</label><select class="select full" id="autoStrategy" onchange="renderAutoVisualScanner()"></select></div>
-          <p class="scan-caption">Unified Strategy Bot checks available strategy groups for matching contracts. Related presets share a vote; conflicts wait. A completed Custom Builder signal is included. Agreement is not a forecast.</p>
+          <p class="scan-caption">Unified Strategy Bot checks Deriv tick-duration offerings before requesting a quote and checks available strategy groups for matching contracts. Related presets share a vote; conflicts wait. A completed Custom Builder signal is included. Agreement is not a forecast.</p>
         </div>
         <div class="auto-market-head"><div><span class="scan-eyebrow">MARKET MOVEMENT</span><strong id="autoScanSymbol">Choose a bot market</strong></div><span class="scan-feed" id="autoScanFeed">WAITING FOR DATA</span></div>
         <div id="autoScanRings" class="scan-rings"></div>
