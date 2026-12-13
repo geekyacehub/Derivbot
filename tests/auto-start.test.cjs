@@ -478,7 +478,7 @@ function acceptUnifiedOfferings(h){
  assert.equal(h.run('S.auto.running'),false);assert.equal(h.socket.sent.some(x=>x.buy),false);assert.match(h.el('autoDurationBlocks').textContent,/R_50/);
  assert.match(h.el('autoLog').innerHTML,/exact contract will be skipped/);assert.doesNotMatch(h.el('autoLog').innerHTML,/private/);
  let prompt='';h.ctx.window.confirm=message=>{prompt=message;return true};h.run('startAutoTrader();autoTick()');
- assert.match(prompt,/previously rejected for duration or outside reported ranges/);const next=h.socket.sent.filter(x=>x.proposal).at(-1);
+ assert.match(prompt,/previously rejected, outside reported ranges or unverified/);const next=h.socket.sent.filter(x=>x.proposal).at(-1);
  assert.equal(next.underlying_symbol,'R_75','scan continues to another eligible market on a newly confirmed session');
  assert.equal(h.run('S.auto.scanEvaluations.R_50.durationBlocked'),true);
  assert.equal(h.socket.sent.filter(x=>x.proposal).length,2);assert.equal(h.socket.sent.some(x=>x.buy),false);
@@ -525,7 +525,22 @@ for(const variant of ['ambiguous','missing','bad-echo','error','changed-signal',
  h.ctx.variant=variant;h.run(`globalThis.pre=S.manualOrder; if(variant==='changed-signal') validSignal=false; if(variant==='cancelled') stopAutoTrader();
  handleAutoOfferingsMessage({req_id:pre.req,...(variant==='error'?{error:{code:'PermissionDenied'}}:{contracts_for:{available:variant==='missing'?[]:[{underlying_symbol:'R_75',contract_type:'CALL',expiry_type:'tick',min_contract_duration:variant==='ambiguous'?'1':'1t',max_contract_duration:'10t'}]},...(variant==='bad-echo'?{echo_req:{contracts_for:'R_50'}}:{})})},socket)`);
  assert.equal(h.socket.sent.some(x=>x.proposal||x.buy),false,variant);
- if(variant==='changed-signal')assert.equal(h.run('S.auto.running'),true);else assert.equal(h.run('S.auto.running'),false,variant);
+ if(['changed-signal','ambiguous','missing'].includes(variant))assert.equal(h.run('S.auto.running'),true,variant);else assert.equal(h.run('S.auto.running'),false,variant);
+ if(['ambiguous','missing'].includes(variant)){assert.equal(h.run('rejectedDemoDurations.length'),1);assert.match(h.el('autoDurationBlocks').textContent,/duration unverified/);h.run('S.tickCounts.R_75++;autoTick()');assert.equal(h.socket.sent.filter(x=>x.contracts_for).length,1);}
+}
+// Ambiguous duration is skipped without quoting, while another approved market is scanned.
+{
+ const h=scanHarness();h.el('autoStrategy').value='unified';
+ h.run("autoDecision=()=>({type:'PUT',barrier:0,win:80});startAutoTrader();autoTick();globalThis.first=S.manualOrder;handleAutoOfferingsMessage({req_id:first.req,contracts_for:{available:[]}},socket)");
+ assert.equal(h.run('S.auto.running'),true);assert.equal(h.socket.sent.some(x=>x.proposal||x.buy),false);
+ h.run('S.tickCounts.R_50++;autoTick()');assert.equal(h.socket.sent.filter(x=>x.contracts_for).at(-1).contracts_for,'R_50');
+ acceptUnifiedOfferings(h);assert.equal(h.socket.sent.find(x=>x.proposal).underlying_symbol,'R_50');
+}
+// Invalid structures remain a safety stop, never an automatic exclusion.
+{
+ const h=scanHarness();h.el('autoStrategy').value='unified';
+ h.run("autoDecision=()=>({type:'PUT',barrier:0,win:80});startAutoTrader();autoTick();handleAutoOfferingsMessage({req_id:S.manualOrder.req,contracts_for:{available:[null]}},socket)");
+ assert.equal(h.run('S.auto.running'),false);assert.equal(h.run('rejectedDemoDurations.length'),0);assert.equal(h.socket.sent.some(x=>x.proposal||x.buy),false);
 }
 // A real account is not silently traded: an account-mode switch only connects.
 {
