@@ -296,12 +296,11 @@ test('unified bot checks duration offerings before requesting a demo quote',asyn
  await expect(page.locator('#autoRunStatus')).toContainText('outside the currently reported tick ranges');sent=await page.evaluate(()=>window.testMessages);expect(sent.some(x=>x.proposal||x.buy)).toBe(false);
 });
 
-test('unclear duration is skipped without stopping the scanner or buying',async({page})=>{
+test('unclear duration requests a quote without immediately buying',async({page})=>{
  await page.evaluate(()=>{S.activeMarkets=['R_75'];S.tickRequests={123:'R_75'};S.precisionKnown.R_75=2;S.tickTimes.R_75=Date.now();S.tickCounts.R_75=50;S.ticks.R_75=Array(50).fill(100.01);S.risk={dailyLoss:20,maxStakePct:5,maxLossStreak:3,timer:0};renderMarketSelectors();document.getElementById('autoSymbol').value='R_75';document.getElementById('autoStrategy').value='unified';document.getElementById('autoScanTrade').checked=false;autoDecision=()=>({type:'PUT',barrier:0,win:80});showView('autotrader')});
  page.once('dialog',dialog=>dialog.accept());await page.locator('#autoStartBtn').click();await page.evaluate(()=>autoTick());
  const check=(await page.evaluate(()=>window.testMessages)).find(x=>x.contracts_for==='R_75');expect(check).toBeTruthy();
  await page.evaluate(req=>handleAutoOfferingsMessage({req_id:req,contracts_for:{available:[{underlying_symbol:'R_75',contract_type:'PUT',expiry_type:'tick',min_contract_duration:'1',max_contract_duration:'10'}]}},S.ws),check.req_id);
  await expect(page.locator('#autoBadge')).toHaveText('DEMO ACCOUNT RUNNING');
- await expect(page.locator('#autoRunStatus')).toContainText('unverified');
- expect((await page.evaluate(()=>window.testMessages)).some(x=>x.proposal||x.buy)).toBe(false);
+ const messages=await page.evaluate(()=>window.testMessages);expect(messages.some(x=>x.proposal)).toBe(true);expect(messages.some(x=>x.buy)).toBe(false);
 });

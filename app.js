@@ -1356,7 +1356,7 @@ function renderAutoVisualScanner(){
     const approved=S.auto.running && S.auto.mode==='account' && S.auto.scanTrade?S.auto.scanSymbols:[];
     const checked=approved.filter(symbol=>marketHasRecentTick(symbol) && S.activeMarkets?.includes(symbol) && subscribed.has(symbol) && S.auto.scanEvaluations?.[symbol]);
     const passed=checked.filter(symbol=>S.auto.scanEvaluations[symbol].passed).length;
-    $('autoScanEvaluated').textContent=approved.length?`Last checks: ${checked.length}/${approved.length} approved markets · ${passed} met the score filter. Not quotes or predictions.`:'Start a confirmed demo scan to see actual evaluations.';
+    $('autoScanEvaluated').textContent=approved.length?`Last checks: ${checked.length}/${approved.length} approved markets · ${passed} met the score filter. Not quotes or predictions.`:'Start a confirmed scan to see actual evaluations.';
   }
   const ring=(name,count,pct,color)=>`<div class="scan-ring" style="--scan-value:${selected && selected.moves?pct:0}%;--scan-color:${color}"><div><span>${name}</span><strong>${selected && selected.moves?pct.toFixed(1)+'%':'—'}</strong><small>${selected?count+' moves':'No fresh data'}</small></div></div>`;
   $('autoScanRings').innerHTML=ring('↑ Up',selected?.up,selected?.upPct,'#38cf9b')+ring('→ Flat',selected?.flat,selected?.flatPct,'#8190a4')+ring('↓ Down',selected?.down,selected?.downPct,'#ff6875');
@@ -1644,6 +1644,15 @@ function proposalEchoMatches(message,expected){
   const sameNumber=(key,value)=>echo[key]===undefined || (Number.isFinite(parseAccountBalance(echo[key])) && parseAccountBalance(echo[key])===value);
   const usesBarrier=['DIGITOVER','DIGITUNDER','DIGITMATCH','DIGITDIFF'].includes(expected.type);
   return sameNumber('proposal',1) && sameNumber('req_id',message.req_id) && sameNumber('amount',expected.stake) && sameText('basis','stake') && sameText('contract_type',expected.type) && sameText('currency',expected.currency) && sameNumber('duration',expected.dur) && sameText('duration_unit','t') && sameText('symbol',expected.symbol) && sameText('underlying_symbol',expected.symbol) && (usesBarrier?sameNumber('barrier',expected.barrier):echo.barrier===undefined);
+}
+// An ambiguous offerings response is not approval. A successful proposal is
+// usable only if the broker echoes every term of the exact request.
+function completeProposalEcho(message,order){
+  const e=message.echo_req;
+  if(!e || typeof e!=='object' || Array.isArray(e)) return false;
+  const required=['proposal','req_id','amount','basis','contract_type','currency','duration','duration_unit','underlying_symbol'];
+  if(['DIGITOVER','DIGITUNDER','DIGITMATCH','DIGITDIFF'].includes(order.type)) required.push('barrier');
+  return required.every(k=>Object.hasOwn(e,k)) && proposalEchoMatches(message,order);
 }
 function handleManualQuotePreviewMessage(d,ws){
   if(!manualQuotePreviewRequests.has(d.req_id)) return false;
@@ -2034,13 +2043,16 @@ function handleManualOrderMessage(d, ws){
     let durationRejected=false;
     try{durationRejected=order.kind==='auto' && order.phase==='proposal' && d.error?.code==='TradingDurationNotAllowed' && proposalEchoMatches(d,order) && rememberRejectedDuration(order,ws);}catch(e){ /* Always stop even if diagnostics fail. */ }
     if(order.kind==='auto' && order.phase==='proposal') {try{rememberRejectedDemoQuote(order,ws);}catch(e){ /* Diagnostics must not affect order safety. */ }}
+    if(durationRejected && order.requireCompleteEcho && completeProposalEcho(d,order)){
+      skipDemoBotQuote(order,'Deriv rejected this duration; skipping this exact contract until reconnect.');return;
+    }
     // A proposal error occurs before any buy is sent. Do not infer its cause
     // or silently retry: the broker's untrusted message is intentionally hidden.
     const detail=order.kind==='auto' && order.phase==='proposal'?(durationRejected?' Quote rejected; no purchase sent. This exact contract will be skipped until reconnect.':' Quote request rejected; no purchase sent. Check contract availability, duration, account and connection in Deriv before restarting.'):'';
     failManualOrder('Deriv order error: '+code+'. Check Deriv.'+detail,order.phase!=='buy'); return;
   }
   if(order.phase==='proposal' && d.req_id===order.req && d.proposal){
-    if(!proposalEchoMatches(d,order)) return failManualOrder('Quote request details mismatch; no purchase sent.');
+    if(!proposalEchoMatches(d,order) || (order.requireCompleteEcho && !completeProposalEcho(d,order))) return failManualOrder('Quote request details missing or mismatched; no purchase sent.');
     const quote=d.proposal, numeric=v=>(typeof v==='number' || (typeof v==='string' && v.trim()!=='')) && Number.isFinite(Number(v));
     if(typeof quote.id!=='string' || !quote.id.trim() || !numeric(quote.ask_price) || !numeric(quote.payout) || Number(quote.ask_price)<=0 || Number(quote.ask_price)>order.stake || Number(quote.payout)<=0) return failManualOrder('Invalid or higher-than-requested quote; no purchase sent.');
     const ask=Number(quote.ask_price), payout=Number(quote.payout), quoteReceivedAt=Date.now();
@@ -2771,10 +2783,6 @@ function handleAutoOfferingsMessage(d,ws){
   // Malformed data remains a stop; missing or ambiguous ranges are not approval.
   if(!Array.isArray(rows) || rows.length>1000 || rows.some(r=>!r || typeof r!=='object' || Array.isArray(r) || (r.underlying_symbol!==undefined && r.underlying_symbol!==order.symbol))){failManualOrder('Invalid duration check response; no purchase sent.');return true;}
   const decision=classifyAutoTickOffering(rows,order);
-  if(decision==='unknown'){
-    if(!rememberRejectedDuration(order,ws,'unclear')){failManualOrder('Could not safely track the unverified duration; no purchase sent.');return true;}
-    skipDemoBotQuote(order,'Tick-duration limits are unverified; skipping this exact contract until reconnect.');return true;
-  }
   if(decision==='outside'){
     if(!rememberRejectedDuration(order,ws,'offerings')){failManualOrder('Could not safely track the unavailable duration; no purchase sent.');return true;}
     skipDemoBotQuote(order,'This contract duration is outside the currently reported tick ranges; skipping it for this connection.');return true;
@@ -2784,7 +2792,7 @@ function handleAutoOfferingsMessage(d,ws){
   if(!demoOrderSignalStillValid(order)){skipDemoBotQuote(order,'Market condition or score changed during the duration check.');return true;}
   const {candidate,remainingCandidates,scanStartedAt,symbol}=order;
   S.manualOrder=null; renderAccountTracking();
-  requestDemoBotOrder(candidate,symbol,remainingCandidates,scanStartedAt,true);
+  requestDemoBotOrder(candidate,symbol,remainingCandidates,scanStartedAt,decision==='unknown'?'require-echo':true);
   return true;
 }
 function requestDemoBotOrder(dec,sym,remainingCandidates=[],scanStartedAt=null,offeringsApproved=false){
@@ -2800,11 +2808,11 @@ function requestDemoBotOrder(dec,sym,remainingCandidates=[],scanStartedAt=null,o
     return;
   }
   const req=++S.orderSeq, ws=S.ws, stake=S.auto.curStake, dur=dec.duration||5, sessionId=S.auto.sessionId;
-  S.manualOrder={kind:'auto',phase:'proposal',req,symbol:sym,accountId:S.accountId,currency:S.currency,type:dec.type,barrier:dec.barrier,stake,dur,botSessionId:S.auto.sessionId,createdAt:Date.now(),remainingCandidates,scanStartedAt};
+  S.manualOrder={kind:'auto',phase:'proposal',req,symbol:sym,accountId:S.accountId,currency:S.currency,type:dec.type,barrier:dec.barrier,stake,dur,botSessionId:S.auto.sessionId,createdAt:Date.now(),remainingCandidates,scanStartedAt,requireCompleteEcho:offeringsApproved==='require-echo'};
   try{ ws.send(JSON.stringify({proposal:1,amount:stake,basis:'stake',contract_type:dec.type,currency:S.currency,duration:dur,duration_unit:'t',underlying_symbol:sym,...(['DIGITOVER','DIGITUNDER','DIGITMATCH','DIGITDIFF'].includes(dec.type)?{barrier:String(dec.barrier)}:{}),req_id:req})); recordDemoScanMetric('requests',sessionId); }
   catch(e){ failManualOrder('Could not request bot quote.'); return; }
   setTimeout(()=>{ if(S.manualOrder && S.manualOrder.kind==='auto' && S.manualOrder.phase==='proposal' && S.manualOrder.req===req) failManualOrder('Bot quote timed out; no purchase sent.'); },15000);
-  renderAccountTracking(); autoLog(`Account quote requested: ${dec.type}${['DIGITOVER','DIGITUNDER','DIGITMATCH','DIGITDIFF'].includes(dec.type)?' '+dec.barrier:''} ${sym} ${S.currency} ${fmtAccountAmount(stake)}.`, 'info');
+  renderAccountTracking(); autoLog(`${offeringsApproved==='require-echo'?'Unclear tick range; requesting exact-term broker quote':'Account quote requested'}: ${dec.type}${['DIGITOVER','DIGITUNDER','DIGITMATCH','DIGITDIFF'].includes(dec.type)?' '+dec.barrier:''} ${sym} ${S.currency} ${fmtAccountAmount(stake)}.`, 'info');
 }
 // This is a condition check, not a forecast or guarantee. Quote search may
 // choose any currently score-qualified barrier; ordinary mode must still match
