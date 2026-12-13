@@ -1261,6 +1261,22 @@ function checkContractAvailability(source='selected'){
   catch(e){return clearContractAvailability('Could not request offerings; check your connection.');}
   setTimeout(()=>{if(contractAvailabilityPending===pending) clearContractAvailability('Offerings request timed out. No purchase requested.');},15000);
 }
+// Compare only explicit tick units. Bare numbers and time-based units are
+// intentionally unknown rather than being guessed or converted to ticks.
+function compareRejectedTickDuration(rows,last){
+  if(!last || !Number.isInteger(last.duration) || last.duration<1) return '';
+  const matching=rows.filter(r=>r.contract_type===last.type && r.expiry_type==='tick');
+  if(!matching.length) return `No matching ${last.type} tick range was returned; availability cannot be determined.`;
+  let inside=false, unknown=false;
+  for(const row of matching){
+    const a=/^([1-9]\d{0,5})t$/.exec(row.min_contract_duration), b=/^([1-9]\d{0,5})t$/.exec(row.max_contract_duration);
+    if(!a || !b || Number(a[1])>Number(b[1])){unknown=true;continue;}
+    if(last.duration>=Number(a[1]) && last.duration<=Number(b[1])) inside=true;
+  }
+  if(inside) return `${last.type} at ${last.duration} ticks is within a reported tick range; this does not confirm barrier eligibility or a successful quote.`;
+  if(unknown) return `Cannot determine whether ${last.type} at ${last.duration} ticks is within range: some duration units or limits are unclear.`;
+  return `${last.type} at ${last.duration} ticks is outside the reported tick ranges for that type; offerings can change.`;
+}
 function handleContractAvailability(d,ws){
   const p=contractAvailabilityPending;
   if(!p || ws!==p.ws || d.req_id!==p.req || (!d.error && !d.contracts_for)) return false;
@@ -1274,7 +1290,9 @@ function handleContractAvailability(d,ws){
   if(relevant.some(r=>!safeDuration(r.min_contract_duration) || !safeDuration(r.max_contract_duration))){clearContractAvailability('Tick contract duration details were incomplete; check Deriv.');return true;}
   const entries=[...new Set(relevant.map(r=>`${r.contract_type}: ${r.min_contract_duration}–${r.max_contract_duration}`))].sort();
   contractAvailabilityPending=null;
-  $('autoAvailabilityStatus').textContent=entries.length?`${p.symbol} · tick offerings reported by Deriv: ${entries.join(' · ')}. Snapshot only; a quote or purchase may still be rejected.`:`${p.symbol}: no supported tick contract types were listed in this response. Offerings can change; check Deriv.`;
+  const comparison=p.source==='last'?compareRejectedTickDuration(relevant,p.last):'';
+  const summary=entries.length?`${p.symbol} · tick offerings reported by Deriv: ${entries.join(' · ')}. Snapshot only; a quote or purchase may still be rejected.`:`${p.symbol}: no supported tick contract types were listed in this response. Offerings can change; check Deriv.`;
+  $('autoAvailabilityStatus').textContent=summary+(comparison?' '+comparison:'');
   return true;
 }
 // Market selection can load a feed but cannot authorize a trade or alter a running session.

@@ -239,6 +239,9 @@ test('failed demo quote offers a read-only check of the rejected market',async({
  await page.getByRole('button',{name:'Check last rejected market'}).click();
  const sent=await page.evaluate(()=>window.testMessages);expect(sent.find(x=>x.contracts_for)).toMatchObject({contracts_for:'R_75'});
  expect(sent.some(x=>x.proposal||x.buy)).toBe(false);await expect(page.locator('#autoSymbol')).toHaveValue('R_50');
+ const req=sent.find(x=>x.contracts_for).req_id;
+ await page.evaluate(id=>handleContractAvailability({req_id:id,contracts_for:{available:[{underlying_symbol:'R_75',contract_type:'PUT',expiry_type:'tick',min_contract_duration:'6t',max_contract_duration:'10t'}]}},S.ws),req);
+ await expect(page.locator('#autoAvailabilityStatus')).toContainText('PUT at 5 ticks is outside the reported tick ranges');
 });
 
 test('recheck of a rejected demo quote is explicitly read-only',async({page})=>{
