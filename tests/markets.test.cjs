@@ -664,7 +664,7 @@ for(const kind of ['portfolio','statement']){
  for(const [id,value] of Object.entries({autoStake:'0.00000001',autoMaxTrades:'1',autoTP:'0.001',autoSL:'0.001',autoConf:'0',autoMinProfit:'0.000000005',autoRecovery:'none',autoStrategy:'even_odd',autoSymbol:'R_75'}))h.el(id).value=value;
  h.run("S.ticks.R_75=Array.from({length:100},(_,i)=>100+i%10/100); S.tickCounts.R_75=100; S.tickTimes.R_75=Date.now(); S.precisionKnown.R_75=2; startAutoTrader(); autoTick()");
  assert.equal(ws.sent.some(x=>x.proposal||x.buy),false,'non-USD demo automation cannot silently treat BTC as USD');
- assert.equal(h.run('S.auto.running'),false);assert.match(h.el('autoRunStatus').textContent,/USD demo account/);
+ assert.equal(h.run('S.auto.running'),false);assert.match(h.el('autoRunStatus').textContent,/USD account/);
  assert.ok(h.run('amountTolerance(1e-8,1.1e-8,5e-9)')<1e-9,'small amounts must not use a fixed-cent tolerance');
 }
 // Account balance validation, read-only refresh, and stale response isolation.

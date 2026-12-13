@@ -320,7 +320,7 @@ for(const [field,value,pattern] of [['autoStake','0.99',/at least USD 1\.00/],['
 }
 {
  const h=harness();h.run("S.currency='EUR'; startAutoTrader(); armDemoAutoStart()");
- assert.equal(h.run('S.auto.running'),false);assert.equal(h.tab.size,0);assert.match(h.el('autoRunStatus').textContent,/requires a USD demo account/);assert.equal(h.socket.sent.some(x=>x.proposal||x.buy),false);
+ assert.equal(h.run('S.auto.running'),false);assert.equal(h.tab.size,0);assert.match(h.el('autoRunStatus').textContent,/requires a USD account/);assert.equal(h.socket.sent.some(x=>x.proposal||x.buy),false);
 }
 {
  const h=harness();h.run('armDemoAutoStart()');const key=[...h.tab.keys()][0],old=JSON.parse(h.tab.get(key));old.stake=0.35;old.minProfit=0;h.tab.set(key,JSON.stringify(old));
@@ -535,8 +535,4 @@ for(const variant of ['ambiguous','missing','bad-echo','error','changed-signal',
 {
  const h=harness();h.run("S.precisionKnown.R_75=2;S.ticks.R_75=Array(50).fill(100.01);S.auto.strategy='unified';globalThis.u=autoDecision('R_75','titan_ai',S.ticks.R_75);S.auto.strategy='over_under';globalThis.v=autoDecision('R_75','titan_ai',S.ticks.R_75)");
  assert.equal(h.run('u.type'),h.run('v.type'));assert.equal(h.run('u.barrier'),h.run('v.barrier'));assert.equal(h.run('u.win'),h.run('v.win'));
-}
-{
- const h=harness();h.run("globalThis.switched='';switchAccountMode=m=>{switched=m}");h.ctx.window.confirm=()=>false;h.run("switchAutoAccount('real')");assert.equal(h.run('switched'),'');
- h.ctx.window.confirm=()=>true;h.run("switchAutoAccount('real')");assert.equal(h.run('switched'),'real');assert.equal(h.socket.sent.some(x=>x.buy),false);
 }

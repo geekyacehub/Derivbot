@@ -277,11 +277,15 @@ test('duration rejection is remembered without restarting or buying',async({page
  expect((await page.evaluate(()=>window.testMessages)).some(x=>x.buy||x.proposal)).toBe(false);
 });
 
-test('auto trader account selector requires confirmation and does not start a bot',async({page})=>{
- await page.evaluate(()=>{showView('autotrader');window.switchedMode='';switchAccountMode=mode=>{window.switchedMode=mode}});
- page.once('dialog',dialog=>dialog.dismiss());await page.getByRole('button',{name:'Switch to real'}).click();expect(await page.evaluate(()=>window.switchedMode)).toBe('');
- page.once('dialog',dialog=>dialog.accept());await page.getByRole('button',{name:'Switch to real'}).click();expect(await page.evaluate(()=>window.switchedMode)).toBe('real');
- await expect(page.locator('#autoBadge')).toHaveText('STOPPED');expect((await page.evaluate(()=>window.testMessages)).some(x=>x.buy||x.proposal)).toBe(false);
+test('auto trader reflects the connected sidebar account without duplicate switches',async({page})=>{
+ await page.evaluate(()=>{showView('autotrader');S.connected=true;S.isDemo=true;updateConnUI()});
+ await expect(page.locator('#autoAccountMode')).toHaveText('DEMO ACCOUNT');
+ await expect(page.getByRole('button',{name:'Switch to real'})).toHaveCount(0);
+ await page.evaluate(()=>{S.isDemo=false;verifiedRealConnection={ws:S.ws,accountId:S.accountId,currency:S.currency};updateConnUI()});
+ await expect(page.locator('#autoAccountMode')).toHaveText('REAL ACCOUNT');
+ await page.evaluate(()=>{S.connected=false;updateConnUI()});
+ await expect(page.locator('#autoAccountMode')).toHaveText('DISCONNECTED');
+ expect((await page.evaluate(()=>window.testMessages)).some(x=>x.buy)).toBe(false);
 });
 
 test('unified bot checks duration offerings before requesting a demo quote',async({page})=>{
