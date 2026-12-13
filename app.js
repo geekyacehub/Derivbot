@@ -619,6 +619,7 @@ function openNewDerivWS(wsUrl, acc){
     let d; try{d=JSON.parse(ev.data);}catch(e){return;}
     const marketHandled=handleMarketDiscovery(d,ws);
     const availabilityHandled=handleContractAvailability(d,ws);
+    const rejectedProbeHandled=handleRejectedQuoteProbe(d,ws);
     const portfolioHandled=handlePortfolioMessage(d,ws);
     const statementHandled=handleStatementMessage(d,ws);
     const monitorHandled=handleQuoteMonitorMessage(d,ws);
@@ -630,7 +631,7 @@ function openNewDerivWS(wsUrl, acc){
     handleManualOrderMessage(d, ws);
     if(!recoveryHandled) handleAccountContractMessage(d,ws);
     // Account settlement is not yet reconciled into simulator statistics.
-    if(d.error && !availabilityHandled && !marketHandled && !portfolioHandled && !statementHandled && !monitorHandled && !pairHandled && !previewHandled && !recoveryHandled && !balanceHandled){ logConn('Deriv error: '+safeBrokerErrorCode(d.error)+'. Check Deriv.'); toast('Deriv error: '+safeBrokerErrorCode(d.error)+'.'); }
+    if(d.error && !rejectedProbeHandled && !availabilityHandled && !marketHandled && !portfolioHandled && !statementHandled && !monitorHandled && !pairHandled && !previewHandled && !recoveryHandled && !balanceHandled){ logConn('Deriv error: '+safeBrokerErrorCode(d.error)+'. Check Deriv.'); toast('Deriv error: '+safeBrokerErrorCode(d.error)+'.'); }
   };
   ws.onclose=(ev)=>{ if(S.ws!==ws) return; clearTimeout(_connTimer); rememberDisconnect(); if(S.auto.running && S.auto.mode==='account') stopAutoTrader(); stopQuoteMonitor('Connection closed; observation incomplete.'); failManualOrder('Connection closed; check your Deriv account before placing another order.'); logConn(`WebSocket closed (code ${Number.isInteger(ev.code)?ev.code:'unknown'}).`); S.connected=false; setConnecting(false); S.accountId=''; S.ws=null; clearBalanceRequest(); S.balanceReceivedAt=null; clearRecoveryRequests(); invalidatePortfolio(); restoreSimulationFeed(); updateConnUI(); renderAccountTracking(); scheduleReconnect(); };
   ws.onerror=()=>{ logConn('WebSocket error.'); };
@@ -657,6 +658,7 @@ function tryConnect(token){
     let d; try{d=JSON.parse(ev.data);}catch(e){return;}
     const marketHandled=handleMarketDiscovery(d,ws);
     const availabilityHandled=handleContractAvailability(d,ws);
+    const rejectedProbeHandled=handleRejectedQuoteProbe(d,ws);
     const portfolioHandled=handlePortfolioMessage(d,ws);
     const statementHandled=handleStatementMessage(d,ws);
     const monitorHandled=handleQuoteMonitorMessage(d,ws);
@@ -667,7 +669,7 @@ function tryConnect(token){
     if(d.tick) handleTickMessage(d,ws);
     if(d.active_symbols && marketHandled){ logConn(`Received ${d.active_symbols.length} market entries from Deriv.`); }
     if(d.authorize && d.req_id===3 && !authorized){ if(!reconnectAccountMatches(d.authorize.loginid,d.authorize.currency,isVerifiedDemoAccount(d.authorize))){logConn('Reconnect account changed; reconnect manually.'); cancelReconnect(); _epIdx=DERIV_ENDPOINTS.length-1; ws.close(); return;} clearTimeout(_connTimer); reconnectSucceeded(); authorized=true; activateLiveFeed(ws); setConnecting(false); S.connected=true; S.balance=parseAccountBalance(d.authorize.balance); S.balanceReceivedAt=Number.isFinite(S.balance)?Date.now():null; S.currency=validAccountCurrency(d.authorize.currency)?d.authorize.currency:''; clearBalanceRequest(); S.isDemo=isVerifiedDemoAccount(d.authorize); S.accountId=String(d.authorize.loginid||''); S.accountName=S.accountId||'Deriv'; updateConnUI(); resumeAccountTracking(ws); saveTabConnection(); subscribeAccountBalance(ws); logConn(`✅ Authorized! Balance: ${S.currency} ${fmtAccountAmount(S.balance)} (${S.isDemo?'Demo':'Real'} account)`); toast('Connected to Deriv — balance '+fmtAccountAmount(S.balance)); fetchPortfolio(); }
-    if(d.error && !availabilityHandled && !marketHandled && !portfolioHandled && !statementHandled && !monitorHandled && !pairHandled && !previewHandled && !recoveryHandled && !balanceHandled){ logConn('Deriv error: '+safeBrokerErrorCode(d.error)+'. Check Deriv.'); toast('Deriv error: '+safeBrokerErrorCode(d.error)+'.'); if(d.req_id===3 && !authorized){ cancelReconnect(); _epIdx=DERIV_ENDPOINTS.length-1; ws.close(); return; } }
+    if(d.error && !rejectedProbeHandled && !availabilityHandled && !marketHandled && !portfolioHandled && !statementHandled && !monitorHandled && !pairHandled && !previewHandled && !recoveryHandled && !balanceHandled){ logConn('Deriv error: '+safeBrokerErrorCode(d.error)+'. Check Deriv.'); toast('Deriv error: '+safeBrokerErrorCode(d.error)+'.'); if(d.req_id===3 && !authorized){ cancelReconnect(); _epIdx=DERIV_ENDPOINTS.length-1; ws.close(); return; } }
     handleManualOrderMessage(d, ws);
     if(!recoveryHandled) handleAccountContractMessage(d,ws);
     if(d.history){ /* journal sync */ }
@@ -1116,18 +1118,53 @@ function autoScanSnapshot(sym){
 }
 // Read-only broker offerings diagnostic. Results never control automated
 // decisions and cannot establish that a quote or purchase will succeed.
-let contractAvailabilityPending=null, lastRejectedDemoQuote=null;
+let contractAvailabilityPending=null, lastRejectedDemoQuote=null, rejectedQuoteProbe=null;
 function clearRejectedDemoQuote(){
-  lastRejectedDemoQuote=null;
+  lastRejectedDemoQuote=null; rejectedQuoteProbe=null;
+  const probeButton=$('autoRejectedQuoteProbe'); if(probeButton) probeButton.hidden=true;
+  const probeStatus=$('autoRejectedQuoteStatus'); if(probeStatus) probeStatus.textContent='';
   const button=$('autoAvailabilityLast'); if(button) button.hidden=true;
   const note=$('autoAvailabilityLastInfo'); if(note) note.textContent='';
 }
 function rememberRejectedDemoQuote(order,ws){
   if(!order || order.kind!=='auto' || order.phase!=='proposal' || !S.connected || !S.isDemo || ws!==S.ws || order.accountId!==S.accountId || !/^[A-Za-z0-9_]{2,30}$/.test(order.symbol||'') || !['CALL','PUT','DIGITOVER','DIGITUNDER','DIGITMATCH','DIGITDIFF','DIGITEVEN','DIGITODD'].includes(order.type) || !Number.isInteger(order.dur) || order.dur<1 || order.dur>10) return;
   clearContractAvailability('A demo quote was rejected. Check its market without placing a trade.');
-  lastRejectedDemoQuote={symbol:order.symbol,type:order.type,duration:order.dur,accountId:order.accountId,ws};
+  rejectedQuoteProbe=null;
+  const barrierTypes=['DIGITOVER','DIGITUNDER','DIGITMATCH','DIGITDIFF'];
+  const canProbe=order.currency==='USD' && Number.isFinite(order.stake) && order.stake>=1 && (!barrierTypes.includes(order.type) || (Number.isInteger(order.barrier) && order.barrier>=0 && order.barrier<=9));
+  lastRejectedDemoQuote={symbol:order.symbol,type:order.type,duration:order.dur,accountId:order.accountId,ws,stake:order.stake,currency:order.currency,barrier:order.barrier,canProbe};
+  const probeButton=$('autoRejectedQuoteProbe'); if(probeButton) probeButton.hidden=!canProbe;
+  const probeStatus=$('autoRejectedQuoteStatus'); if(probeStatus) probeStatus.textContent='';
   const button=$('autoAvailabilityLast'); if(button) button.hidden=false;
   const note=$('autoAvailabilityLastInfo'); if(note) note.textContent=`Last rejected demo quote: ${order.type} ${order.symbol} · ${order.dur} ticks. No purchase sent for this quote.`;
+}
+// Explicit read-only proposal recheck. The proposal ID is never retained or
+// passed to buy; this path is isolated from manualOrder and auto execution.
+function probeRejectedDemoQuote(){
+  const last=lastRejectedDemoQuote, ws=S.ws, out=$('autoRejectedQuoteStatus');
+  if(!out) return;
+  if(rejectedQuoteProbe) return;
+  if(!last || !last.canProbe || !S.connected || !S.isDemo || S.feed!=='deriv' || !ws || ws!==last.ws || ws.readyState!==1 || S.accountId!==last.accountId || S.currency!==last.currency || !S.activeMarkets?.includes(last.symbol)) {out.textContent='Rejected quote details are no longer available; no request sent.';return;}
+  if(S.auto.running || S.manualOrder || S.uncertainOrder || S.monitor.running || readDemoAutoStart()) {out.textContent='Stop automation, cancel any armed start and resolve pending orders before a read-only recheck.';return;}
+  const q={req:++S.orderSeq,last,ws,symbol:last.symbol,type:last.type,barrier:last.barrier,stake:last.stake,dur:last.duration,currency:last.currency,accountId:last.accountId};
+  rejectedQuoteProbe=q;
+  out.textContent=`Requesting a read-only quote for ${q.type} ${q.symbol}. No purchase will be sent.`;
+  try {ws.send(JSON.stringify({proposal:1,amount:q.stake,basis:'stake',contract_type:q.type,currency:q.currency,duration:q.dur,duration_unit:'t',underlying_symbol:q.symbol,...(['DIGITOVER','DIGITUNDER','DIGITMATCH','DIGITDIFF'].includes(q.type)?{barrier:String(q.barrier)}:{}),req_id:q.req}));}
+  catch(e){rejectedQuoteProbe=null;out.textContent='Could not request a read-only quote. No purchase sent.';return;}
+  setTimeout(()=>{if(rejectedQuoteProbe===q){rejectedQuoteProbe=null;out.textContent='Read-only quote timed out. No purchase sent.';}},15000);
+}
+function handleRejectedQuoteProbe(d,ws){
+  const q=rejectedQuoteProbe;
+  if(!q || ws!==q.ws || d.req_id!==q.req || (!d.error && !d.proposal)) return false;
+  rejectedQuoteProbe=null; const out=$('autoRejectedQuoteStatus'); if(!out) return true;
+  if(lastRejectedDemoQuote!==q.last || !S.connected || !S.isDemo || S.ws!==ws || S.accountId!==q.accountId || S.currency!==q.currency || !S.activeMarkets?.includes(q.symbol) || S.auto.running || S.manualOrder || S.uncertainOrder || S.monitor.running || readDemoAutoStart()) {out.textContent='Account, market or order state changed; quote discarded. No purchase sent.';return true;}
+  if(d.error){out.textContent='Read-only quote rejected: '+safeBrokerErrorCode(d.error)+'. No purchase sent.';return true;}
+  if(!proposalEchoMatches(d,q)){out.textContent='Read-only quote response did not match the request. No purchase sent.';return true;}
+  const p=d.proposal, numeric=v=>(typeof v==='number' || (typeof v==='string' && v.trim()!=='')) && Number.isFinite(Number(v));
+  if(typeof p.id!=='string' || !p.id.trim() || !numeric(p.ask_price) || !numeric(p.payout) || Number(p.ask_price)<=0 || Number(p.ask_price)>q.stake || Number(p.payout)<=0){out.textContent='Read-only quote was invalid. No purchase sent.';return true;}
+  const ask=Number(p.ask_price), payout=Number(p.payout);
+  out.textContent=`${q.type} ${q.symbol} · cost ${q.currency} ${fmtAccountAmount(ask)} · payout ${q.currency} ${fmtAccountAmount(payout)} · approximate profit if won ${q.currency} ${fmtApproxAmount(payout-ask)}. Snapshot only; no purchase sent. Future quotes and settlement may differ.`;
+  return true;
 }
 function clearContractAvailability(message='Not checked.'){
   contractAvailabilityPending=null;
