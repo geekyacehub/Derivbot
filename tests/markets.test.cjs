@@ -1569,3 +1569,25 @@ for(const kind of ['new','legacy']){
  ws.close();ws.message({req_id:second.req_id,contracts_for:{available:[]}});
  assert.equal(h.el('autoAvailabilityLast').hidden,true);assert.doesNotMatch(h.el('autoAvailabilityStatus').textContent,/no supported tick/);
 }
+// Rechecking a rejected quote is opt-in and cannot submit, retain or retry a buy.
+{
+ const {h,ws}=searchHarness();const first=ws.sent.filter(x=>x.proposal).at(-1);
+ ws.message({req_id:first.req_id,error:{code:'InvalidContractProposal',message:'private'}});
+ assert.equal(h.el('autoRejectedQuoteProbe').hidden,false);h.run('probeRejectedDemoQuote();probeRejectedDemoQuote()');
+ const sent=ws.sent.filter(x=>x.proposal);assert.equal(sent.length,2);const probe=sent[1];
+ assert.equal(probe.underlying_symbol,first.underlying_symbol);assert.equal(probe.contract_type,first.contract_type);assert.equal(probe.amount,first.amount);assert.equal(probe.barrier,first.barrier);
+ ws.message({req_id:probe.req_id,echo_req:probe,proposal:{id:'never-show-or-buy',ask_price:1,payout:1.75}});
+ assert.match(h.el('autoRejectedQuoteStatus').textContent,/approximate profit if won USD 0\.75/);
+ assert.match(h.el('autoRejectedQuoteStatus').textContent,/No purchase sent/i);
+ assert.doesNotMatch(h.el('autoRejectedQuoteStatus').textContent,/never-show-or-buy/);assert.equal(ws.sent.some(x=>x.buy),false);
+ ws.message({req_id:probe.req_id,proposal:{id:'late',ask_price:1,payout:3}});assert.equal(ws.sent.some(x=>x.buy),false);
+ h.run('probeRejectedDemoQuote()');const bad=ws.sent.filter(x=>x.proposal).at(-1);
+ ws.message({req_id:bad.req_id,echo_req:{...bad,underlying_symbol:'R_50'},proposal:{id:'bad',ask_price:1,payout:3}});
+ assert.match(h.el('autoRejectedQuoteStatus').textContent,/did not match/);assert.equal(ws.sent.some(x=>x.buy),false);
+ h.run('probeRejectedDemoQuote()');const rejected=ws.sent.filter(x=>x.proposal).at(-1);
+ ws.message({req_id:rejected.req_id,error:{code:'PermissionDenied',message:'secret-private'}});
+ assert.match(h.el('autoRejectedQuoteStatus').textContent,/PermissionDenied/);assert.doesNotMatch(h.el('autoRejectedQuoteStatus').textContent,/secret-private/);
+ h.run('S.auto.running=true;probeRejectedDemoQuote()');assert.equal(ws.sent.filter(x=>x.proposal).length,4);assert.match(h.el('autoRejectedQuoteStatus').textContent,/Stop automation/);
+ h.run('S.auto.running=false;probeRejectedDemoQuote()');const pending=ws.sent.filter(x=>x.proposal).at(-1);h.run("S.accountId='VRTC2'");
+ ws.message({req_id:pending.req_id,proposal:{id:'wrong-account',ask_price:1,payout:3}});assert.match(h.el('autoRejectedQuoteStatus').textContent,/discarded/);assert.equal(ws.sent.some(x=>x.buy),false);
+}

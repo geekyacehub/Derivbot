@@ -240,3 +240,13 @@ test('failed demo quote offers a read-only check of the rejected market',async({
  const sent=await page.evaluate(()=>window.testMessages);expect(sent.find(x=>x.contracts_for)).toMatchObject({contracts_for:'R_75'});
  expect(sent.some(x=>x.proposal||x.buy)).toBe(false);await expect(page.locator('#autoSymbol')).toHaveValue('R_50');
 });
+
+test('recheck of a rejected demo quote is explicitly read-only',async({page})=>{
+ await page.evaluate(()=>{S.activeMarkets=['R_75'];renderMarketSelectors();document.getElementById('autoSymbol').value='R_75';showView('autotrader');S.manualOrder={kind:'auto',phase:'proposal',req:555,symbol:'R_75',accountId:S.accountId,currency:'USD',type:'PUT',dur:5,stake:1};handleManualOrderMessage({req_id:555,error:{code:'InvalidContractProposal'}},S.ws)});
+ await page.locator('summary').filter({hasText:'Check market contracts'}).click();
+ await page.getByRole('button',{name:'Recheck rejected quote (no buy)'}).click();
+ const sent=await page.evaluate(()=>window.testMessages);const probe=sent.find(x=>x.proposal);expect(probe).toMatchObject({contract_type:'PUT',duration:5,underlying_symbol:'R_75',amount:1});
+ await page.evaluate(req=>handleRejectedQuoteProbe({req_id:req,proposal:{id:'mock',ask_price:1,payout:1.75}},S.ws),probe.req_id);
+ await expect(page.locator('#autoRejectedQuoteStatus')).toContainText('approximate profit if won USD 0.75');await expect(page.locator('#autoRejectedQuoteStatus')).toContainText('no purchase sent');
+ expect((await page.evaluate(()=>window.testMessages)).some(x=>x.buy)).toBe(false);
+});
