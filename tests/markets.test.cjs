@@ -1644,3 +1644,11 @@ for(const kind of ['new','legacy']){
  }
  const count=ws.sent.length;h.el('autoProbeDuration').value='999';h.run('probeRejectedDemoQuote()');assert.equal(ws.sent.length,count,'unsupported duration cannot create a request');
 }
+// Diagnostic reports time-based and tick ranges separately without conversion,
+// and never renders untrusted or malformed limits.
+{
+ const h=harness();h.run("globalThis.last={type:'CALL'};globalThis.r=(type,expiry,min,max)=>({contract_type:type,expiry_type:expiry,min_contract_duration:min,max_contract_duration:max})");
+ const summary=h.run("describeRejectedContractRanges([r('CALL','intraday','1m','1d'),r('CALL','tick','1','10'),r('CALL','daily','<script>','2d'),r('PUT','tick','1t','10t')],last)");
+ assert.match(summary,/intraday: 1m–1d/);assert.match(summary,/tick: 1–10/);assert.match(summary,/Units not shown by Deriv are unknown/);assert.match(summary,/omitted/);assert.doesNotMatch(summary,/<script>|PUT/);
+ assert.match(h.run("describeRejectedContractRanges([r('PUT','tick','1t','10t')],last)"),/No CALL ranges/);
+}
