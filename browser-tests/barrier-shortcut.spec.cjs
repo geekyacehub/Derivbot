@@ -219,10 +219,24 @@ test('Unified Strategy Bot is the visible default and discloses fixed subscribed
 test('selected market contract check is read-only and displays broker response',async({page})=>{
  await page.evaluate(()=>{S.activeMarkets=['R_75'];renderMarketSelectors();document.getElementById('autoSymbol').value='R_75';showView('autotrader')});
  await page.locator('summary').filter({hasText:'Check market contracts'}).click();
+ await expect(page.locator('#autoAvailabilityLast')).toBeHidden();
  await page.getByRole('button',{name:'Check selected market'}).click();
  const request=(await page.evaluate(()=>window.testMessages)).find(x=>x.contracts_for==='R_75');expect(request).toBeTruthy();
  await page.evaluate(req=>handleContractAvailability({req_id:req,echo_req:{contracts_for:'R_75',req_id:req},contracts_for:{available:[{underlying_symbol:'R_75',contract_type:'PUT',expiry_type:'tick',min_contract_duration:'1t',max_contract_duration:'10t'}]}},S.ws),request.req_id);
  await expect(page.locator('#autoAvailabilityStatus')).toContainText('PUT: 1t–10t');
  await expect(page.locator('#autoAvailabilityStatus')).toContainText('Snapshot only');
  expect((await page.evaluate(()=>window.testMessages)).some(x=>x.proposal||x.buy)).toBe(false);
+});
+
+test('failed demo quote offers a read-only check of the rejected market',async({page})=>{
+ await page.evaluate(()=>{
+  S.activeMarkets=['R_75','R_50'];renderMarketSelectors();document.getElementById('autoSymbol').value='R_50';showView('autotrader');
+  S.manualOrder={kind:'auto',phase:'proposal',req:555,symbol:'R_75',accountId:S.accountId,currency:'USD',type:'PUT',dur:5,stake:1};
+  handleManualOrderMessage({req_id:555,error:{code:'InvalidContractProposal'}},S.ws);
+ });
+ await page.locator('summary').filter({hasText:'Check market contracts'}).click();
+ await expect(page.locator('#autoAvailabilityLastInfo')).toContainText('PUT R_75 · 5 ticks');
+ await page.getByRole('button',{name:'Check last rejected market'}).click();
+ const sent=await page.evaluate(()=>window.testMessages);expect(sent.find(x=>x.contracts_for)).toMatchObject({contracts_for:'R_75'});
+ expect(sent.some(x=>x.proposal||x.buy)).toBe(false);await expect(page.locator('#autoSymbol')).toHaveValue('R_50');
 });

@@ -132,6 +132,7 @@ function mockTick(){
 // Keep simulated and Deriv observations in separate buffers. A missing live tick
 // stays missing; never substitute synthetic data into a connected view.
 function activateLiveFeed(ws){
+  clearRejectedDemoQuote();
   clearContractAvailability('Connection changed. Run a new check.');
   if(S.feed!=='deriv'){
     expirePendingPredictions('Feed changed');
@@ -784,7 +785,7 @@ function handleBalanceMessage(d,ws){
   return true;
 }
 // Snapshot is read-only and is never used to clear uncertain orders or infer settlement.
-function invalidatePortfolio(){ clearContractAvailability('Disconnected or account changed. Run a new check.'); S.portfolioRequest=null; S.accountPortfolio=null; S.portfolioStatus='not requested'; S.portfolioDiagnostic=''; S.statementRequest=null; S.accountStatement=null; S.statementPages=null; S.statementStatus='not requested'; S.statementDiagnostic=''; if($('openContracts')) renderOpenContracts(); renderStatement(); }
+function invalidatePortfolio(){ clearRejectedDemoQuote(); clearContractAvailability('Account tracking changed. Run a new check.'); S.portfolioRequest=null; S.accountPortfolio=null; S.portfolioStatus='not requested'; S.portfolioDiagnostic=''; S.statementRequest=null; S.accountStatement=null; S.statementPages=null; S.statementStatus='not requested'; S.statementDiagnostic=''; if($('openContracts')) renderOpenContracts(); renderStatement(); }
 // Never display arbitrary broker error text or credentials in snapshot diagnostics.
 function safeBrokerErrorCode(error){
   // Explicit public error codes only; broker messages, arguments, and unknown
@@ -1115,18 +1116,33 @@ function autoScanSnapshot(sym){
 }
 // Read-only broker offerings diagnostic. Results never control automated
 // decisions and cannot establish that a quote or purchase will succeed.
-let contractAvailabilityPending=null;
+let contractAvailabilityPending=null, lastRejectedDemoQuote=null;
+function clearRejectedDemoQuote(){
+  lastRejectedDemoQuote=null;
+  const button=$('autoAvailabilityLast'); if(button) button.hidden=true;
+  const note=$('autoAvailabilityLastInfo'); if(note) note.textContent='';
+}
+function rememberRejectedDemoQuote(order,ws){
+  if(!order || order.kind!=='auto' || order.phase!=='proposal' || !S.connected || !S.isDemo || ws!==S.ws || order.accountId!==S.accountId || !/^[A-Za-z0-9_]{2,30}$/.test(order.symbol||'') || !['CALL','PUT','DIGITOVER','DIGITUNDER','DIGITMATCH','DIGITDIFF','DIGITEVEN','DIGITODD'].includes(order.type) || !Number.isInteger(order.dur) || order.dur<1 || order.dur>10) return;
+  clearContractAvailability('A demo quote was rejected. Check its market without placing a trade.');
+  lastRejectedDemoQuote={symbol:order.symbol,type:order.type,duration:order.dur,accountId:order.accountId,ws};
+  const button=$('autoAvailabilityLast'); if(button) button.hidden=false;
+  const note=$('autoAvailabilityLastInfo'); if(note) note.textContent=`Last rejected demo quote: ${order.type} ${order.symbol} · ${order.dur} ticks. No purchase sent for this quote.`;
+}
 function clearContractAvailability(message='Not checked.'){
   contractAvailabilityPending=null;
   const out=$('autoAvailabilityStatus'); if(out) out.textContent=message;
 }
-function checkContractAvailability(){
-  const out=$('autoAvailabilityStatus'), symbol=$('autoSymbol')?.value, ws=S.ws;
+function checkContractAvailability(source='selected'){
+  const out=$('autoAvailabilityStatus'), ws=S.ws, last=source==='last'?lastRejectedDemoQuote:null;
+  if(source!=='selected' && source!=='last') return;
+  if(source==='last' && (!last || last.ws!==ws || last.accountId!==S.accountId)) return clearContractAvailability('No rejected demo quote is available for this connection.');
+  const symbol=last?last.symbol:$('autoSymbol')?.value;
   if(!out) return;
   if(!S.connected || !S.accountId || S.feed!=='deriv' || !ws || ws.readyState!==1) return clearContractAvailability('Connect an account to check current offerings.');
   if(!/^[A-Za-z0-9_]{2,30}$/.test(symbol||'') || !Array.isArray(S.activeMarkets) || !S.activeMarkets.includes(symbol)) return clearContractAvailability('Choose a currently available market first.');
   if(contractAvailabilityPending) return;
-  const pending={req:++S.orderSeq,ws,symbol,accountId:S.accountId}; contractAvailabilityPending=pending;
+  const pending={req:++S.orderSeq,ws,symbol,accountId:S.accountId,source,last}; contractAvailabilityPending=pending;
   out.textContent=`Checking ${symbol} with Deriv. No quote or purchase requested.`;
   try{ws.send(JSON.stringify({contracts_for:symbol,req_id:pending.req}));}
   catch(e){return clearContractAvailability('Could not request offerings; check your connection.');}
@@ -1135,7 +1151,7 @@ function checkContractAvailability(){
 function handleContractAvailability(d,ws){
   const p=contractAvailabilityPending;
   if(!p || ws!==p.ws || d.req_id!==p.req || (!d.error && !d.contracts_for)) return false;
-  if(!S.connected || S.ws!==ws || S.accountId!==p.accountId || $('autoSymbol')?.value!==p.symbol || !S.activeMarkets?.includes(p.symbol)) {clearContractAvailability('Account or market changed; check again.');return true;}
+  if(!S.connected || S.ws!==ws || S.accountId!==p.accountId || (p.source==='selected' && $('autoSymbol')?.value!==p.symbol) || (p.source==='last' && lastRejectedDemoQuote!==p.last) || !S.activeMarkets?.includes(p.symbol)) {clearContractAvailability('Account or market changed; check again.');return true;}
   if(d.error){clearContractAvailability('Offerings check failed: '+safeBrokerErrorCode(d.error)+'. No purchase requested.');return true;}
   if(d.echo_req && (typeof d.echo_req!=='object' || d.echo_req.contracts_for!==p.symbol || (d.echo_req.req_id!==undefined && d.echo_req.req_id!==p.req))) {clearContractAvailability('Offerings response did not match the request.');return true;}
   const rows=d.contracts_for?.available, supported=new Set(['CALL','PUT','DIGITOVER','DIGITUNDER','DIGITMATCH','DIGITDIFF','DIGITEVEN','DIGITODD']);
@@ -1867,6 +1883,7 @@ function handleManualOrderMessage(d, ws){
   // A buy error is not proof of non-execution; retain the persisted marker.
   if(d.error && d.req_id===order.req){
     const code=safeBrokerErrorCode(d.error);
+    if(order.kind==='auto' && order.phase==='proposal') {try{rememberRejectedDemoQuote(order,ws);}catch(e){ /* Diagnostics must not affect order safety. */ }}
     // A proposal error occurs before any buy is sent. Do not infer its cause
     // or silently retry: the broker's untrusted message is intentionally hidden.
     const detail=order.kind==='auto' && order.phase==='proposal'?' Quote request rejected; no purchase sent. Check contract availability, duration, account and connection in Deriv before restarting.':'';
