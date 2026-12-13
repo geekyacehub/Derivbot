@@ -792,8 +792,50 @@ function invalidatePortfolio(){ clearRejectedDemoQuote(); clearContractAvailabil
 function safeBrokerErrorCode(error){
   // Explicit public error codes only; broker messages, arguments, and unknown
   // codes can contain sensitive data and must not be rendered or logged.
-  const known=['AuthorizationRequired','PermissionDenied','InvalidToken','InputValidationFailed','RateLimit','InternalServerError',
-    'InvalidContractProposal','DurationValidationFailed','AmountValidationFailed','BarrierNotAllowed','BarrierNotInRange','BarrierOutOfRange','CannotValidateContract','ContractExpiryNotAllowed','DigitOutOfRange','GeneralError','InsufficientBalance','IncorrectStakeDecimals','UnrecognisedRequest'];
+  // Public code names from Deriv's trading-bot error catalogue; no broker
+  // message, parameters, or unrecognised code is ever shown.
+  const known=[
+    'AuthorizationRequired','PermissionDenied','InvalidToken','InputValidationFailed','RateLimit',
+    'InternalServerError','InvalidContractProposal','DurationValidationFailed','AmountValidationFailed','BarrierNotAllowed',
+    'BarrierNotInRange','BarrierOutOfRange','CannotValidateContract','ContractExpiryNotAllowed','DigitOutOfRange',
+    'GeneralError','InsufficientBalance','IncorrectStakeDecimals','UnrecognisedRequest','DisconnectError',
+    'RequestFailed','ProposalsNotReady','SelectedProposalNotExist','ContractBuyValidationError','InvalidOfferings',
+    'InvalidSellContractProposal','NotInitialized','CallError','WrongResponse','GetProposalFailure',
+    'PositiveIntegerExpected','OptionError','LoginError','CandleExpected','CandleListExpected',
+    'CustomLimitsReached','AlreadySubscribed','MaxTradesReached','MaxLossReached','AccountBalanceExceedsLimit',
+    'AlreadyExpired','BarrierValidationError','BetExpired','CancelIsBetter','CannotCancelContract',
+    'ClientContractProfitLimitExceeded','ClientUnderlyingVolumeLimitReached','ClientUnwelcome','ClientVolumeLimitReached','CompanyWideLimitExceeded',
+    'ContractAlreadySold','ContractAlreadyStarted','ContractNotFound','ContractUpdateDisabled','ContractUpdateFailure',
+    'ContractUpdateNotAllowed','ContractUpdateTooFrequent','CrossMarketIntraday','DailyProfitLimitExceeded','DailyTurnoverLimitExceeded',
+    'DealCancellationBlackout','DealCancellationExpired','DealCancellationNotAvailable','DealCancellationNotBought','DuplicateExpiry',
+    'EitherStopLossOrCancel','EitherTakeProfitOrCancel','EntryTickMissing','FutureStartTime','GrowthRateOutOfRange',
+    'IncorrectBarrierOffsetDecimals','IncorrectPayoutDecimals','IntegerBarrierRequired','IntegerSelectedTickRequired','InvalidAmount',
+    'InvalidBarrier','InvalidBarrierDifferentType','InvalidBarrierDouble','InvalidBarrierForSpot','InvalidBarrierMixedBarrier',
+    'InvalidBarrierPredefined','InvalidBarrierRange','InvalidBarrierSingle','InvalidBarrierUndef','InvalidContractType',
+    'InvalidDatePricing','InvalidDealCancellation','InvalidExpiry','InvalidExpiryTime','InvalidHighBarrier',
+    'InvalidHighLowBarrierRange','InvalidInput','InvalidInputAsset','InvalidLowBarrierRange','InvalidMinStake',
+    'InvalidNonBinaryPrice','InvalidPayoutCurrency','InvalidPayoutPerPoint','InvalidPrice','InvalidRequest',
+    'InvalidStake','InvalidtoBuy','InvalidStakeMoreThanPrice','InvalidStartEnd','InvalidStopOut',
+    'InvalidStyle','InvalidSymbol','InvalidTickExpiry','InvalidUpdateArgument','InvalidUpdateValue',
+    'InvalidVolatility','LimitOrderAmountTooHigh','LimitOrderAmountTooLow','LimitOrderIncorrectDecimal','MarketIsClosed',
+    'MaxAggregateOpenStakeExceeded','MissingBasisSpot','MissingConfig','MissingContractId','MissingEither',
+    'MissingMarketData','MissingRequiredContractConfig','MissingRequiredContractParams','MissingRequiredDigit','MissingRequiredSelectedTick',
+    'MissingSpotMarketData','MissingTickMarketData','MissingVanillaFinancialConfig','MissingVolatilityMarketData','MultiplierOutOfRange',
+    'MultiplierRangeDisabled','NeedAbsoluteBarrier','NegativeContractBarrier','NegativeTakeProfit','NoBusiness',
+    'NoBusinessMultiplier','NoCurrencySet','NoOpenPosition','NoReturn','NonDeterminedBarriers',
+    'NotDefaultCurrency','OfferingsInvalidSymbol','OfferingsSymbolRequired','OldMarketData','OpenPositionLimit',
+    'OpenPositionLimitExceeded','OpenPositionPayoutLimit','OrderUpdateNotAllowed','OutdatedVolatilityData','PastExpiryTime',
+    'PastStartTime','PayoutLimitExceeded','PayoutLimits','PriceMoved','ProductSpecificTurnoverLimitExceeded',
+    'PromoCodeLimitExceeded','RateLimitExceeded','RefundBuyForMissingData','ResaleNotOffered','ResaleNotOfferedHolidays',
+    'ResalePathDependentNotAllowed','ResetBarrierError','ResetFixedExpiryError','RoundingExceedPermittedEpsilon','SameBarriersNotAllowed',
+    'SameExpiryStartTime','SameStartSellTime','SameTradingDayExpiry','SelectedTickNumberLimits','SellAtEntryTick',
+    'SellFailureDueToUpdate','SellPriceLowerThanStake','SpecificOpenPositionLimitExceeded','StakeLimitExceeded','StakeLimits',
+    'StakeTooLow','Suspendedlogin','SymbolMissingInBetMarketTable','SingleTickNumberLimits','TicksNumberLimits',
+    'TooManyHolidays','TradeTemporarilyUnavailable','TradingConfigError','TradingDayEndExpiry','TradingDayExpiry',
+    'TradingDisabled','TradingDurationNotAllowed','TradingHoursExpiry','TradingNotAvailable','TradingSuspendedSpecificHours',
+    'TransactionTimeTooOld','TransactionTimeTooYoung','UpdateStopLossNotAllowed','UpdateTakeProfitNotAllowed','WaitForContractSettlement',
+    'WrongAmountTypeOne','WrongAmountTypeTwo','ZeroAbsoluteBarrier'
+  ];
   return error && known.includes(error.code)?error.code:'unclassified broker error';
 }
 function snapshotError(error,req){
@@ -1140,13 +1182,16 @@ function rememberRejectedDemoQuote(order,ws){
 }
 // Explicit read-only proposal recheck. The proposal ID is never retained or
 // passed to buy; this path is isolated from manualOrder and auto execution.
-function probeRejectedDemoQuote(){
-  const last=lastRejectedDemoQuote, ws=S.ws, out=$('autoRejectedQuoteStatus');
+function probeRejectedDemoQuote(source='last'){
+  if(!['last','selected'].includes(source)) return;
+  const ws=S.ws, selectedType=$('autoProbeType')?.value;
+  const last=source==='last'?lastRejectedDemoQuote:{symbol:$('autoSymbol')?.value,type:selectedType,duration:5,accountId:S.accountId,ws,stake:1,currency:S.currency,barrier:0,canProbe:['CALL','PUT'].includes(selectedType) && S.currency==='USD'};
+  const out=$('autoRejectedQuoteStatus');
   if(!out) return;
   if(rejectedQuoteProbe) return;
-  if(!last || !last.canProbe || !S.connected || !S.isDemo || S.feed!=='deriv' || !ws || ws!==last.ws || ws.readyState!==1 || S.accountId!==last.accountId || S.currency!==last.currency || !S.activeMarkets?.includes(last.symbol)) {out.textContent='Rejected quote details are no longer available; no request sent.';return;}
+  if(!last || !last.canProbe || !S.connected || !S.isDemo || !S.accountId || S.feed!=='deriv' || !ws || ws!==last.ws || ws.readyState!==1 || S.accountId!==last.accountId || S.currency!==last.currency || !S.activeMarkets?.includes(last.symbol) || !/^[A-Za-z0-9_]{2,30}$/.test(last.symbol||'')) {out.textContent='Demo quote details are unavailable for this account or market; no request sent.';return;}
   if(S.auto.running || S.manualOrder || S.uncertainOrder || S.monitor.running || readDemoAutoStart()) {out.textContent='Stop automation, cancel any armed start and resolve pending orders before a read-only recheck.';return;}
-  const q={req:++S.orderSeq,last,ws,symbol:last.symbol,type:last.type,barrier:last.barrier,stake:last.stake,dur:last.duration,currency:last.currency,accountId:last.accountId};
+  const q={req:++S.orderSeq,last,source,ws,symbol:last.symbol,type:last.type,barrier:last.barrier,stake:last.stake,dur:last.duration,currency:last.currency,accountId:last.accountId};
   rejectedQuoteProbe=q;
   out.textContent=`Requesting a read-only quote for ${q.type} ${q.symbol}. No purchase will be sent.`;
   try {ws.send(JSON.stringify({proposal:1,amount:q.stake,basis:'stake',contract_type:q.type,currency:q.currency,duration:q.dur,duration_unit:'t',underlying_symbol:q.symbol,...(['DIGITOVER','DIGITUNDER','DIGITMATCH','DIGITDIFF'].includes(q.type)?{barrier:String(q.barrier)}:{}),req_id:q.req}));}
@@ -1157,7 +1202,7 @@ function handleRejectedQuoteProbe(d,ws){
   const q=rejectedQuoteProbe;
   if(!q || ws!==q.ws || d.req_id!==q.req || (!d.error && !d.proposal)) return false;
   rejectedQuoteProbe=null; const out=$('autoRejectedQuoteStatus'); if(!out) return true;
-  if(lastRejectedDemoQuote!==q.last || !S.connected || !S.isDemo || S.ws!==ws || S.accountId!==q.accountId || S.currency!==q.currency || !S.activeMarkets?.includes(q.symbol) || S.auto.running || S.manualOrder || S.uncertainOrder || S.monitor.running || readDemoAutoStart()) {out.textContent='Account, market or order state changed; quote discarded. No purchase sent.';return true;}
+  if((q.source==='last' && lastRejectedDemoQuote!==q.last) || (q.source==='selected' && $('autoSymbol')?.value!==q.symbol) || !S.connected || !S.isDemo || S.ws!==ws || S.accountId!==q.accountId || S.currency!==q.currency || !S.activeMarkets?.includes(q.symbol) || S.auto.running || S.manualOrder || S.uncertainOrder || S.monitor.running || readDemoAutoStart()) {out.textContent='Account, market or order state changed; quote discarded. No purchase sent.';return true;}
   if(d.error){out.textContent='Read-only quote rejected: '+safeBrokerErrorCode(d.error)+'. No purchase sent.';return true;}
   if(!proposalEchoMatches(d,q)){out.textContent='Read-only quote response did not match the request. No purchase sent.';return true;}
   const p=d.proposal, numeric=v=>(typeof v==='number' || (typeof v==='string' && v.trim()!=='')) && Number.isFinite(Number(v));
@@ -1203,6 +1248,7 @@ function handleContractAvailability(d,ws){
 }
 // Market selection can load a feed but cannot authorize a trade or alter a running session.
 function autoTraderMarketChanged(){
+  if(rejectedQuoteProbe?.source==='selected'){ rejectedQuoteProbe=null; const out=$('autoRejectedQuoteStatus'); if(out) out.textContent='Market changed; quote check cancelled. No purchase sent.'; }
   clearContractAvailability('Market changed. Run a new read-only check.');
   const sym=$('autoSymbol')?.value;
   if(S.auto.running){toast('A running session keeps its approved market settings. Changes apply next session.');}

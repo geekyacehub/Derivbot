@@ -250,3 +250,13 @@ test('recheck of a rejected demo quote is explicitly read-only',async({page})=>{
  await expect(page.locator('#autoRejectedQuoteStatus')).toContainText('approximate profit if won USD 0.75');await expect(page.locator('#autoRejectedQuoteStatus')).toContainText('no purchase sent');
  expect((await page.evaluate(()=>window.testMessages)).some(x=>x.buy)).toBe(false);
 });
+
+test('selected market read-only five tick probe requires no bot start or buy',async({page})=>{
+ await page.evaluate(()=>{S.activeMarkets=['BOOM1000'];renderMarketSelectors();document.getElementById('autoSymbol').value='BOOM1000';showView('autotrader')});
+ await page.locator('summary').filter({hasText:'Check market contracts'}).click();
+ await page.getByRole('button',{name:'Check selected market quote (no buy)'}).click();
+ const request=(await page.evaluate(()=>window.testMessages)).find(x=>x.proposal);expect(request).toMatchObject({contract_type:'PUT',duration:5,amount:1,underlying_symbol:'BOOM1000'});
+ await page.evaluate(req=>handleRejectedQuoteProbe({req_id:req,error:{code:'TradingDurationNotAllowed',message:'must-not-show'}},S.ws),request.req_id);
+ await expect(page.locator('#autoRejectedQuoteStatus')).toContainText('TradingDurationNotAllowed');await expect(page.locator('#autoRejectedQuoteStatus')).not.toContainText('must-not-show');
+ expect((await page.evaluate(()=>window.testMessages)).some(x=>x.buy)).toBe(false);await expect(page.locator('#autoBadge')).toHaveText('STOPPED');
+});

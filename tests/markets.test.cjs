@@ -1591,3 +1591,23 @@ for(const kind of ['new','legacy']){
  h.run('S.auto.running=false;probeRejectedDemoQuote()');const pending=ws.sent.filter(x=>x.proposal).at(-1);h.run("S.accountId='VRTC2'");
  ws.message({req_id:pending.req_id,proposal:{id:'wrong-account',ask_price:1,payout:3}});assert.match(h.el('autoRejectedQuoteStatus').textContent,/discarded/);assert.equal(ws.sent.some(x=>x.buy),false);
 }
+// Selected-market proposal probe is explicitly initiated, demo-only, read-only,
+// and independent of a remembered rejection or an active automation session.
+for(const kind of ['new','legacy']){
+ const h=harness();h.el('autoSymbol').value='BOOM1000';h.el('autoProbeType').value='PUT';
+ if(kind==='new') h.run("openNewDerivWS('wss://api.derivws.com/ws?otp=demo',{account_id:'VRTC1',account_type:'demo',currency:'USD',balance:1000})");else h.run("tryConnect('token')");
+ const ws=h.sockets[0];ws.open();if(kind==='legacy')ws.message({req_id:3,authorize:{loginid:'VRTC1',is_virtual:1,currency:'USD',balance:1000}});
+ const discovery=ws.sent.filter(x=>x.active_symbols&&x.req_id!==2).at(-1);ws.message({req_id:discovery.req_id,active_symbols:[{symbol:'BOOM1000'},{symbol:'R_75'}]});
+ h.run("probeRejectedDemoQuote('selected');probeRejectedDemoQuote('selected')");const proposals=ws.sent.filter(x=>x.proposal);assert.equal(proposals.length,1);const req=proposals[0];
+ assert.equal(req.contract_type,'PUT');assert.equal(req.amount,1);assert.equal(req.duration,5);assert.equal(req.underlying_symbol,'BOOM1000');assert.equal(ws.sent.some(x=>x.buy),false);
+ ws.message({req_id:req.req_id,error:{code:'TradingDurationNotAllowed',message:'private-token'}});
+ assert.match(h.el('autoRejectedQuoteStatus').textContent,/TradingDurationNotAllowed/);assert.doesNotMatch(h.el('autoRejectedQuoteStatus').textContent,/private-token/);
+ h.run("probeRejectedDemoQuote('selected')");const req2=ws.sent.filter(x=>x.proposal).at(-1);
+ h.el('autoSymbol').value='R_75';ws.message({req_id:req2.req_id,proposal:{id:'quote-id-secret',ask_price:1,payout:1.75}});
+ assert.match(h.el('autoRejectedQuoteStatus').textContent,/discarded/);assert.doesNotMatch(h.el('autoRejectedQuoteStatus').textContent,/quote-id-secret/);assert.equal(ws.sent.some(x=>x.buy),false);
+ h.run("S.isDemo=false;probeRejectedDemoQuote('selected')");assert.equal(ws.sent.filter(x=>x.proposal).length,2,'real account cannot probe');
+}
+{
+ const h=harness();assert.equal(h.run("safeBrokerErrorCode({code:'InvalidContractType',message:'private'})"),'InvalidContractType');
+ assert.equal(h.run("safeBrokerErrorCode({code:'unknownSecret',message:'private'})"),'unclassified broker error');
+}
