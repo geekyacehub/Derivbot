@@ -464,3 +464,40 @@ for(const [ask,payout] of [[1,1.02],[1,1.10],[1,1.49],[0.35,1]]){
  const h=harness();h.run("S.balanceReceivedAt=Date.now(); S.ticks.R_75=Array(50).fill(100.01); S.tickCounts.R_75=50; S.tickTimes.R_75=Date.now(); S.precisionKnown.R_75=2; startAutoTrader();autoTick();handleManualOrderMessage({req_id:S.manualOrder.req,error:{code:'private-token',message:'private-token'}},socket)");
  assert.equal(h.run('S.auto.running'),false);assert.match(h.el('autoLog').innerHTML,/unclassified broker error/);assert.doesNotMatch(h.el('autoLog').innerHTML,/private-token/);assert.equal(h.socket.sent.some(x=>x.buy),false);
 }
+// A correlated duration rejection still stops the bot. A later manually
+// confirmed session avoids only that exact contract in the same connection.
+{
+ const h=scanHarness();h.run('startAutoTrader();autoTick()');const first=h.socket.sent.filter(x=>x.proposal).at(-1);
+ assert.equal(first.underlying_symbol,'R_50');
+ h.ctx.first=first;h.run("handleManualOrderMessage({req_id:first.req_id,error:{code:'TradingDurationNotAllowed',message:'private'}},socket)");
+ assert.equal(h.run('S.auto.running'),false);assert.equal(h.socket.sent.some(x=>x.buy),false);assert.match(h.el('autoDurationBlocks').textContent,/R_50/);
+ assert.match(h.el('autoLog').innerHTML,/exact contract will be skipped/);assert.doesNotMatch(h.el('autoLog').innerHTML,/private/);
+ let prompt='';h.ctx.window.confirm=message=>{prompt=message;return true};h.run('startAutoTrader();autoTick()');
+ assert.match(prompt,/previously rejected for duration/);const next=h.socket.sent.filter(x=>x.proposal).at(-1);
+ assert.equal(next.underlying_symbol,'R_75','scan continues to another eligible market on a newly confirmed session');
+ assert.equal(h.run('S.auto.scanEvaluations.R_50.durationBlocked'),true);
+ assert.equal(h.socket.sent.filter(x=>x.proposal).length,2);assert.equal(h.socket.sent.some(x=>x.buy),false);
+ h.run('stopAutoTrader()');
+ assert.equal(h.run("durationPreviouslyRejected(first.underlying_symbol,{type:first.contract_type,barrier:Number(first.barrier),duration:first.duration})"),true);
+ assert.equal(h.run("durationPreviouslyRejected(first.underlying_symbol,{type:first.contract_type,barrier:(Number(first.barrier)+1)%10,duration:first.duration})"),false,'different barrier is not blacklisted');
+ assert.equal(h.run("durationPreviouslyRejected(first.underlying_symbol,{type:first.contract_type,barrier:Number(first.barrier),duration:1})"),false,'different duration is not blacklisted');
+ h.run('clearRejectedDemoDurations()');assert.equal(h.run('rejectedDemoDurations.length'),0);
+}
+// Unknown, stale and mismatched broker errors must never create a skip.
+for(const [code,echo,reqDelta] of [['GeneralError',null,0],['TradingDurationNotAllowed',{underlying_symbol:'R_10'},0],['TradingDurationNotAllowed',null,1]]){
+ const h=scanHarness();h.run('startAutoTrader();autoTick()');h.ctx.errCode=code;h.ctx.badEcho=echo;h.ctx.delta=reqDelta;
+ h.run("handleManualOrderMessage({req_id:S.manualOrder.req+delta,error:{code:errCode},...(badEcho?{echo_req:badEcho}:{})},socket)");
+ assert.equal(h.run('rejectedDemoDurations.length'),0,`${code}, ${JSON.stringify(echo)}, ${reqDelta}`);assert.equal(h.socket.sent.some(x=>x.buy),false);
+}
+// Single-market automation will wait rather than resend an exact rejected tuple.
+{
+ const h=harness();h.run("S.ticks.R_75=Array(50).fill(100.01);S.tickCounts.R_75=50;S.tickTimes.R_75=Date.now();S.precisionKnown.R_75=2;startAutoTrader();autoTick();handleManualOrderMessage({req_id:S.manualOrder.req,error:{code:'TradingDurationNotAllowed'}},socket);startAutoTrader();autoTick()");
+ assert.equal(h.socket.sent.filter(x=>x.proposal).length,1);assert.equal(h.run('S.auto.running'),true);assert.match(h.el('autoRunStatus').textContent,/previously rejected/);
+}
+// Unified multi-market choice follows the disclosed fixed order, not a false
+// ranking between uncalibrated strategy scores.
+{
+ const h=scanHarness();h.el('autoStrategy').value='unified';
+ h.run("autoDecision=(sym)=>({type:'DIGITEVEN',barrier:0,win:sym==='R_75'?60:95,reason:'mock agreement'});startAutoTrader();autoTick()");
+ assert.equal(h.socket.sent.find(x=>x.proposal).underlying_symbol,'R_75');
+}
