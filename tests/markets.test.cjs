@@ -1611,3 +1611,22 @@ for(const kind of ['new','legacy']){
  const h=harness();assert.equal(h.run("safeBrokerErrorCode({code:'InvalidContractType',message:'private'})"),'InvalidContractType');
  assert.equal(h.run("safeBrokerErrorCode({code:'unknownSecret',message:'private'})"),'unclassified broker error');
 }
+// Diagnostic comparison only uses explicit tick units. It does not authorize
+// trades or claim barrier eligibility, and mixed/ambiguous ranges stay unknown.
+{
+ const h=harness();h.run("globalThis.target={type:'DIGITUNDER',duration:5};globalThis.row=(a,b)=>({contract_type:'DIGITUNDER',expiry_type:'tick',min_contract_duration:a,max_contract_duration:b})");
+ assert.match(h.run("compareRejectedTickDuration([row('1t','10t')],target)"),/within a reported tick range/);
+ assert.match(h.run("compareRejectedTickDuration([row('6t','10t')],target)"),/outside the reported tick ranges/);
+ assert.match(h.run("compareRejectedTickDuration([row('6t','10t'),row('5','10')],target)"),/Cannot determine/);
+ assert.match(h.run("compareRejectedTickDuration([row('1t','10t'),row('5','10')],target)"),/within a reported tick range/);
+ assert.match(h.run("compareRejectedTickDuration([row('10t','1t')],target)"),/Cannot determine/);
+ assert.match(h.run("compareRejectedTickDuration([row('1m','10m')],target)"),/Cannot determine/);
+ assert.match(h.run('compareRejectedTickDuration([],target)'),/No matching/);
+}
+{
+ const {h,ws}=searchHarness();const first=ws.sent.filter(x=>x.proposal).at(-1);
+ ws.message({req_id:first.req_id,error:{code:'TradingDurationNotAllowed'}});
+ h.run("checkContractAvailability('last')");const check=ws.sent.filter(x=>x.contracts_for).at(-1);
+ ws.message({req_id:check.req_id,contracts_for:{available:[{underlying_symbol:first.underlying_symbol,contract_type:first.contract_type,expiry_type:'tick',min_contract_duration:'6t',max_contract_duration:'10t'}]}});
+ assert.match(h.el('autoAvailabilityStatus').textContent,/outside the reported tick ranges/);assert.equal(ws.sent.filter(x=>x.proposal).length,1);assert.equal(ws.sent.some(x=>x.buy),false);
+}
