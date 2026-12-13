@@ -220,7 +220,7 @@ test('selected market contract check is read-only and displays broker response',
  await page.evaluate(()=>{S.activeMarkets=['R_75'];renderMarketSelectors();document.getElementById('autoSymbol').value='R_75';showView('autotrader')});
  await page.locator('summary').filter({hasText:'Check market contracts'}).click();
  await expect(page.locator('#autoAvailabilityLast')).toBeHidden();
- await page.getByRole('button',{name:'Check selected market'}).click();
+ await page.getByRole('button',{name:'Check selected market',exact:true}).click();
  const request=(await page.evaluate(()=>window.testMessages)).find(x=>x.contracts_for==='R_75');expect(request).toBeTruthy();
  await page.evaluate(req=>handleContractAvailability({req_id:req,echo_req:{contracts_for:'R_75',req_id:req},contracts_for:{available:[{underlying_symbol:'R_75',contract_type:'PUT',expiry_type:'tick',min_contract_duration:'1t',max_contract_duration:'10t'}]}},S.ws),request.req_id);
  await expect(page.locator('#autoAvailabilityStatus')).toContainText('PUT: 1t–10t');
