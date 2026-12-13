@@ -112,13 +112,37 @@ for(const mode of ['manual','auto']){
 {
   const h=harness(), ws=authenticateLegacy(h,0);feed(ws);
   h.run('startAutoTrader()');
-  assert.equal(h.run('S.auto.running'),false,'real accounts must not start automated bot orders');
+  assert.equal(h.run('S.auto.running'),true,'verified real session starts only after confirmation');
+  assert.equal(h.run('S.auto.confirmedReal'),true);
+  h.run('autoTick()'); const quote=ws.sent.at(-1); assert.equal(quote.proposal,1);
+  ws.message({req_id:quote.req_id,proposal:{id:'real-mock',ask_price:1,payout:1.95}});
+  assert.equal(ws.sent.at(-1).buy,'real-mock','mock buy uses the verified account socket');
+  h.run('switchAccountMode("demo")'); assert.equal(h.run('S.auto.running'),false);
+  assert.ok(h.run('S.uncertainOrder'),'switch after submitted buy preserves uncertain order');
   assert.equal(h.run("isTrustedDerivSocketURL('wss://api.derivws.com/path?otp=x')"),true);
   assert.equal(h.run("isTrustedDerivSocketURL('wss://derivws.com.evil.example/path')"),false);
   assert.equal(h.run("isTrustedDerivSocketURL('ws://api.derivws.com/path')"),false);
   assert.equal(h.run("isTrustedDerivSocketURL('wss://user:pass@api.derivws.com/path')"),false);
   assert.throws(()=>h.run("openNewDerivWS('wss://evil.example/path',{account_type:'demo'})"),/Untrusted/);
-  assert.equal(ws.readyState,1,'rejecting an untrusted URL must not close the current socket');
+  assert.equal(ws.readyState,3,'switch closed the original real account socket');
+}
+// Declined consent and changed account identity cannot produce a buy.
+{
+ const h=harness(), ws=authenticateLegacy(h,0); feed(ws);
+ h.ctx.window.confirm=()=>false; h.run('startAutoTrader(); autoTick()');
+ assert.equal(h.run('S.auto.running'),false); assert.equal(ws.sent.some(x=>x.buy||x.proposal),false);
+ h.ctx.window.confirm=()=>true; h.run('startAutoTrader(); autoTick()'); const quote=ws.sent.at(-1);
+ h.run("S.accountId='CR_CHANGED'"); ws.message({req_id:quote.req_id,proposal:{id:'stale',ask_price:1,payout:2}});
+ assert.equal(ws.sent.some(x=>x.buy),false);
+}
+{
+ const h=harness(), ws=authenticateLegacy(h,0);feed(ws);
+ h.run('startAutoTrader(); autoTick()');const quote=ws.sent.at(-1);
+ h.run('verifiedRealConnection=null');ws.message({req_id:quote.req_id,proposal:{id:'stale',ask_price:1,payout:2}});
+ assert.equal(ws.sent.some(x=>x.buy),false);
+ assert.equal(h.run("isVerifiedRealAccount({account_type:'demo',is_virtual:0})"),false);
+ assert.equal(h.run("isVerifiedRealAccount({})"),false);
+ assert.equal(h.run("isVerifiedRealAccount({account_type:'real',is_virtual:1})"),false);
 }
 console.log('Mock WebSocket integration checks passed');
 // REST responses can arrive after disconnect. They must not initiate an OTP or socket.

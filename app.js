@@ -344,7 +344,7 @@ function refreshMarketFreshness(){
   for(const sym of Object.keys(S.tickTimes)) if(!marketHasRecentTick(sym)) expireSymbolPredictions(sym,'Tick feed stale');
   const botFeedSymbol=S.auto.scanTrade?(S.manualOrder?.kind==='auto'?S.manualOrder.symbol:null):S.auto.symbol;
   if(S.auto.running && S.auto.mode==='account' && botFeedSymbol && Number.isFinite(S.tickTimes[botFeedSymbol]) && !marketHasRecentTick(botFeedSymbol)){
-    autoLog('Market tick feed is stale; stopping the demo bot. Check any open contract in Deriv.','warn'); stopAutoTrader();
+    autoLog('Market tick feed is stale; stopping the bot. Check any open contract in Deriv.','warn'); stopAutoTrader();
   }
   if(S.monitor.running && !marketHasRecentTick(S.monitor.symbol)) stopQuoteMonitor('Tick feed stale; observation incomplete.');
   updatePriceChip(); if(!marketHasRecentTick(S.selected)) ['heroDigit','heroEdge','heroParity','heroAI'].forEach(id=>{ if($(id)) $(id).textContent='—'; }); renderSignals(); renderTicker();
@@ -390,7 +390,7 @@ function handleTickFeedGap(sym){
   if(pairQuote?.symbol===sym) invalidatePairQuote('Tick feed interrupted; request new quotes.');
   expireSymbolPredictions(sym,'Tick feed interrupted');
   if(S.monitor.running && S.monitor.symbol===sym) stopQuoteMonitor('Tick feed interrupted; observation incomplete.');
-  if(S.auto.running && S.auto.mode==='account' && botTracksMarket(sym)){autoLog('Market tick feed interrupted; stopping the demo bot. Check any open contract in Deriv.','warn'); stopAutoTrader();}
+  if(S.auto.running && S.auto.mode==='account' && botTracksMarket(sym)){autoLog('Market tick feed interrupted; stopping the bot. Check any open contract in Deriv.','warn'); stopAutoTrader();}
   S.ticks[sym]=[]; S.candles[sym]=[];
   if(S.auto.scanCounts) delete S.auto.scanCounts[sym];
   if(S.auto.scanEvaluations) delete S.auto.scanEvaluations[sym];
@@ -457,6 +457,19 @@ function isVerifiedDemoAccount(account){
   if(type && type!=='demo') return false;
   if(v!==undefined && v!==null && v!==1 && v!==true) return false;
   return v===1 || v===true || (type==='demo' && (v===undefined || v===null));
+}
+// Capture broker metadata separately from the selected UI mode. An absent or
+// conflicting flag is never evidence that an account is real.
+function isVerifiedRealAccount(a){
+  if(!a) return false;
+  const v=a.is_virtual, t=a.account_type;
+  return (!t || t==='real') && (v===0 || v===false || (t==='real' && (v===undefined || v===null)));
+}
+let verifiedRealConnection=null;
+function autoAccountValid(){
+  if(!S.connected || !S.auto.running || S.auto.mode!=='account' || S.feed!=='deriv' || !S.ws || S.ws.readyState!==1 || S.accountId!==S.auto.accountId || S.currency!==S.auto.currency) return false;
+  if(S.auto.confirmedReal) return !S.isDemo && verifiedRealConnection?.ws===S.ws && verifiedRealConnection.accountId===S.accountId && verifiedRealConnection.currency===S.currency && S.auto.confirmedWs===S.ws;
+  return S.isDemo===true;
 }
 function isTrustedDerivSocketURL(value){
   try{ const url=new URL(value); return url.protocol==='wss:' && !url.username && !url.password && !url.port && (url.hostname==='derivws.com' || url.hostname.endsWith('.derivws.com')); }catch(e){ return false; }
@@ -609,7 +622,7 @@ function openNewDerivWS(wsUrl, acc){
     if(!reconnectAccountMatches(acc.account_id||acc.loginid||acc.id,acc.currency,isVerifiedDemoAccount(acc))){ logConn('Reconnect account changed; reconnect manually.'); cancelReconnect(); ws.close(); return; }
     reconnectSucceeded(); activateLiveFeed(ws);
     setConnecting(false); S.connected=true; S.balance=parseAccountBalance(acc.balance); S.balanceReceivedAt=Number.isFinite(S.balance)?Date.now():null; S.currency=validAccountCurrency(acc.currency)?acc.currency:''; clearBalanceRequest();
-    S.isDemo=isVerifiedDemoAccount(acc); S.accountId=String(acc.account_id||acc.loginid||acc.id||''); S.accountName=S.accountId||'Deriv';
+    S.isDemo=isVerifiedDemoAccount(acc); S.accountId=String(acc.account_id||acc.loginid||acc.id||''); verifiedRealConnection=isVerifiedRealAccount(acc)?{ws,accountId:S.accountId,currency:S.currency}:null; S.accountName=S.accountId||'Deriv';
     updateConnUI(); resumeAccountTracking(ws); saveTabConnection();
     logConn(`✅ Connected & Authorized! Balance: ${S.currency} ${fmtAccountAmount(S.balance)} (${S.isDemo?'Demo':'Real'})`);
     toast(`Connected to Deriv — ${S.currency} ${fmtAccountAmount(S.balance)}`);
@@ -672,7 +685,7 @@ function tryConnect(token){
     const balanceHandled=handleBalanceMessage(d,ws);
     if(d.tick) handleTickMessage(d,ws);
     if(d.active_symbols && marketHandled){ logConn(`Received ${d.active_symbols.length} market entries from Deriv.`); }
-    if(d.authorize && d.req_id===3 && !authorized){ if(!reconnectAccountMatches(d.authorize.loginid,d.authorize.currency,isVerifiedDemoAccount(d.authorize))){logConn('Reconnect account changed; reconnect manually.'); cancelReconnect(); _epIdx=DERIV_ENDPOINTS.length-1; ws.close(); return;} clearTimeout(_connTimer); reconnectSucceeded(); authorized=true; activateLiveFeed(ws); setConnecting(false); S.connected=true; S.balance=parseAccountBalance(d.authorize.balance); S.balanceReceivedAt=Number.isFinite(S.balance)?Date.now():null; S.currency=validAccountCurrency(d.authorize.currency)?d.authorize.currency:''; clearBalanceRequest(); S.isDemo=isVerifiedDemoAccount(d.authorize); S.accountId=String(d.authorize.loginid||''); S.accountName=S.accountId||'Deriv'; updateConnUI(); resumeAccountTracking(ws); saveTabConnection(); subscribeAccountBalance(ws); logConn(`✅ Authorized! Balance: ${S.currency} ${fmtAccountAmount(S.balance)} (${S.isDemo?'Demo':'Real'} account)`); toast('Connected to Deriv — balance '+fmtAccountAmount(S.balance)); fetchPortfolio(); }
+    if(d.authorize && d.req_id===3 && !authorized){ if(!reconnectAccountMatches(d.authorize.loginid,d.authorize.currency,isVerifiedDemoAccount(d.authorize))){logConn('Reconnect account changed; reconnect manually.'); cancelReconnect(); _epIdx=DERIV_ENDPOINTS.length-1; ws.close(); return;} clearTimeout(_connTimer); reconnectSucceeded(); authorized=true; activateLiveFeed(ws); setConnecting(false); S.connected=true; S.balance=parseAccountBalance(d.authorize.balance); S.balanceReceivedAt=Number.isFinite(S.balance)?Date.now():null; S.currency=validAccountCurrency(d.authorize.currency)?d.authorize.currency:''; clearBalanceRequest(); S.isDemo=isVerifiedDemoAccount(d.authorize); S.accountId=String(d.authorize.loginid||''); verifiedRealConnection=isVerifiedRealAccount(d.authorize)?{ws,accountId:S.accountId,currency:S.currency}:null; S.accountName=S.accountId||'Deriv'; updateConnUI(); resumeAccountTracking(ws); saveTabConnection(); subscribeAccountBalance(ws); logConn(`✅ Authorized! Balance: ${S.currency} ${fmtAccountAmount(S.balance)} (${S.isDemo?'Demo':'Real'} account)`); toast('Connected to Deriv — balance '+fmtAccountAmount(S.balance)); fetchPortfolio(); }
     if(d.error && !autoOfferingsHandled && !rejectedProbeHandled && !availabilityHandled && !marketHandled && !portfolioHandled && !statementHandled && !monitorHandled && !pairHandled && !previewHandled && !recoveryHandled && !balanceHandled){ logConn('Deriv error: '+safeBrokerErrorCode(d.error)+'. Check Deriv.'); toast('Deriv error: '+safeBrokerErrorCode(d.error)+'.'); if(d.req_id===3 && !authorized){ cancelReconnect(); _epIdx=DERIV_ENDPOINTS.length-1; ws.close(); return; } }
     handleManualOrderMessage(d, ws);
     if(!recoveryHandled) handleAccountContractMessage(d,ws);
@@ -695,13 +708,7 @@ function tryConnect(token){
   };
   ws.onerror=()=>{ logConn('WebSocket error — check app_id / network.'); };
 }
-function disconnectDeriv(options={}){ cancelReconnect(); stopQuoteMonitor('Disconnected; observation incomplete.'); const autoCleared=disarmDemoAutoStart(false); let storageCleared=true; ++_connectionGeneration; setConnecting(false); if(_restAbort){_restAbort.abort(); _restAbort=null;} clearTimeout(_connTimer); if(S.auto.running) stopAutoTrader(); const ws=S.ws; S.ws=null; try{ws&&ws.close();}catch(e){} failManualOrder('Disconnected; verify any pending order in Deriv.'); S.connected=false; S.accountId=''; clearBalanceRequest(); S.balanceReceivedAt=null; clearRecoveryRequests(); invalidatePortfolio(); if(!options.preserveToken){ storageCleared=clearTabConnection(); if($('rememberTab')) $('rememberTab').checked=false; S.token=''; if($('tokenInput')) $('tokenInput').value=''; if($('gateTokenInput')) $('gateTokenInput').value=''; try{localStorage.removeItem('dbx_token');}catch(e){} } restoreSimulationFeed(); updateConnUI(); renderAccountTracking(); logConn('Disconnected.'); toast(storageCleared && autoCleared?'Disconnected from Deriv':'Disconnected; could not clear tab storage. Close the tab or clear site data.'); }
-function switchAutoAccount(mode){
-  if(!['demo','real'].includes(mode)) return;
-  if(S.connected && S.isDemo===(mode==='demo')) return toast('That account mode is already connected.');
-  if(!window.confirm('Switch account mode? This disconnects the current account and stops the bot. An already submitted or open contract can still settle.')) return;
-  switchAccountMode(mode);
-}
+function disconnectDeriv(options={}){ verifiedRealConnection=null; cancelReconnect(); stopQuoteMonitor('Disconnected; observation incomplete.'); const autoCleared=disarmDemoAutoStart(false); let storageCleared=true; ++_connectionGeneration; setConnecting(false); if(_restAbort){_restAbort.abort(); _restAbort=null;} clearTimeout(_connTimer); if(S.auto.running) stopAutoTrader(); const ws=S.ws; S.ws=null; try{ws&&ws.close();}catch(e){} failManualOrder('Disconnected; verify any pending order in Deriv.'); S.connected=false; S.accountId=''; clearBalanceRequest(); S.balanceReceivedAt=null; clearRecoveryRequests(); invalidatePortfolio(); if(!options.preserveToken){ storageCleared=clearTabConnection(); if($('rememberTab')) $('rememberTab').checked=false; S.token=''; if($('tokenInput')) $('tokenInput').value=''; if($('gateTokenInput')) $('gateTokenInput').value=''; try{localStorage.removeItem('dbx_token');}catch(e){} } restoreSimulationFeed(); updateConnUI(); renderAccountTracking(); logConn('Disconnected.'); toast(storageCleared && autoCleared?'Disconnected from Deriv':'Disconnected; could not clear tab storage. Close the tab or clear site data.'); }
 function switchAccountMode(mode){
   cancelReconnect();
   if(S.connected || S.ws || _connecting) disconnectDeriv({preserveToken:true});
@@ -1026,7 +1033,7 @@ function handleStatementMessage(d,ws){
   S.statementStatus='loaded'; renderStatement(); return true;
 }
 function renderBalanceLabel(){
-  if($('autoAccountMode')) $('autoAccountMode').textContent=S.connected?(S.isDemo?'Connected demo account · automation available':'Connected real account · automated trading not yet enabled'):'Disconnected · choose and connect an account';
+  if($('autoAccountMode')) $('autoAccountMode').textContent=S.connected?(S.isDemo?'DEMO ACCOUNT':verifiedRealConnection?.ws===S.ws?'REAL ACCOUNT':'ACCOUNT UNVERIFIED'):'DISCONNECTED';
   $('connBalance').textContent = REAL_DATA_ONLY && !S.connected?'Account balance unavailable':`${S.currency||'Currency unavailable'} ${Number.isFinite(S.balance)?fmtAccountAmount(S.balance):'—'} · ${S.connected ? (S.isDemo?'Demo':'Real') : 'Simulated'} account${S.connected ? (Number.isFinite(S.balance) && balanceIsRecent()?' · recently received':' · stale or unavailable') : ''}`;
 }
 function updateConnUI(){
@@ -1186,7 +1193,7 @@ function durationPreviouslyRejected(symbol,decision){
   return !!key && rejectedDemoDurations.some(x=>x.ws===S.ws && x.accountId===S.accountId && x.currency===S.currency && x.key===key);
 }
 function rememberRejectedDuration(order,ws,source='rejected'){
-  if(!S.connected || !S.isDemo || S.feed!=='deriv' || ws!==S.ws || order.accountId!==S.accountId || order.currency!==S.currency || !S.auto.running || S.auto.sessionId!==order.botSessionId) return false;
+  if(!autoAccountValid() || ws!==S.ws || order.accountId!==S.accountId || order.currency!==S.currency || S.auto.sessionId!==order.botSessionId) return false;
   const key=rejectedDurationKey(order.symbol,order.type,order.barrier,order.dur); if(!key) return false;
   if(!rejectedDemoDurations.some(x=>x.ws===ws && x.accountId===S.accountId && x.currency===S.currency && x.key===key)){
     // Keep a bounded set. Once full, stop safely rather than forgetting a
@@ -1195,7 +1202,7 @@ function rememberRejectedDuration(order,ws,source='rejected'){
     rejectedDemoDurations.push({ws,accountId:S.accountId,currency:S.currency,key});
   }
   const el=$('autoDurationBlocks');
-  if(el){const barrier=['DIGITOVER','DIGITUNDER','DIGITMATCH','DIGITDIFF'].includes(order.type)?' '+order.barrier:''; el.textContent=`${rejectedDemoDurations.length} exact demo contract(s) skipped after a duration rejection or an offerings check on this connection. Latest: ${order.symbol} ${order.type}${barrier}, ${order.dur} ticks (${source==='offerings'?'outside reported ranges':'rejected'}). Offerings can change; reconnect to clear.`;}
+  if(el){const barrier=['DIGITOVER','DIGITUNDER','DIGITMATCH','DIGITDIFF'].includes(order.type)?' '+order.barrier:''; el.textContent=`${rejectedDemoDurations.length} exact contract(s) skipped after a duration rejection or an offerings check on this connection. Latest: ${order.symbol} ${order.type}${barrier}, ${order.dur} ticks (${source==='offerings'?'outside reported ranges':'rejected'}). Offerings can change; reconnect to clear.`;}
   return true;
 }
 // Read-only broker offerings diagnostic. Results never control automated
@@ -1906,7 +1913,7 @@ function submitCoordinatedBuy(order,ws,quote,ask,quoteReceivedAt){
     const quotedPayout=Number(quote?.payout), minimum=S.auto.minProfit;
     if(order.currency!=='USD' || !Number.isFinite(ask) || ask<DEMO_MIN_USD_STAKE || !Number.isFinite(minimum) || minimum<DEMO_MIN_USD_WIN_PROFIT || !Number.isFinite(quotedPayout) || quotedPayout-ask+amountTolerance(quotedPayout,ask,minimum)<minimum) return failManualOrder('Quote does not meet the USD stake and profit minimums; no purchase sent.');
     if(S.auto.scanTrade && (!S.auto.scanSymbols.includes(order.symbol) || !Object.values(S.tickRequests||{}).includes(order.symbol) || (S.ticks[order.symbol]||[]).length<50)) return failManualOrder('Scanned market is no longer eligible; no purchase sent.');
-    if(!S.auto.running || S.auto.sessionId!==order.botSessionId || !S.isDemo || !timestampWithin(order.createdAt,10000) || (order.scanStartedAt!=null && !timestampWithin(order.scanStartedAt,10000)) || (REAL_DATA_ONLY && (!timestampWithin(S.tickTimes[order.symbol],MARKET_FRESH_MS) || S.precisionKnown[order.symbol]===undefined))) return failManualOrder('Bot or market data changed; no purchase sent.');
+    if(!autoAccountValid() || S.auto.sessionId!==order.botSessionId || !timestampWithin(order.createdAt,10000) || (order.scanStartedAt!=null && !timestampWithin(order.scanStartedAt,10000)) || (REAL_DATA_ONLY && (!timestampWithin(S.tickTimes[order.symbol],MARKET_FRESH_MS) || S.precisionKnown[order.symbol]===undefined))) return failManualOrder('Bot or market data changed; no purchase sent.');
     if((S.accountContracts||[]).some(c=>c.accountId===S.accountId && c.status==='OPEN')) return failManualOrder('A locally tracked contract is open; no bot purchase sent.');
     const guard=checkAccountBotRisk(ask); if(guard) return failManualOrder(guard);
     // Re-evaluate against current accepted ticks immediately before purchase,
@@ -2041,7 +2048,7 @@ function handleManualOrderMessage(d, ws){
     if(order.kind!=='auto') renderProposal(quote,order);
     if(order.kind==='auto'){
       checkAutoTimer();
-      if(!S.auto.running || S.auto.mode!=='account' || S.auto.sessionId!==order.botSessionId || !S.isDemo || !timestampWithin(order.createdAt,10000)) return failManualOrder('Bot stopped, quote expired, or account changed; no purchase sent.');
+      if(!autoAccountValid() || S.auto.sessionId!==order.botSessionId || !timestampWithin(order.createdAt,10000)) return failManualOrder('Bot stopped, quote expired, or account changed; no purchase sent.');
       if(REAL_DATA_ONLY && (!timestampWithin(S.tickTimes[order.symbol],MARKET_FRESH_MS) || S.precisionKnown[order.symbol]===undefined)) return failManualOrder('Market data became stale or precision is unavailable; no purchase sent.');
       if(S.auto.scanTrade && (!S.auto.scanSymbols.includes(order.symbol) || !S.activeMarkets?.includes(order.symbol) || !Object.values(S.tickRequests||{}).includes(order.symbol) || (S.ticks[order.symbol]||[]).length<50)) return failManualOrder('Scanned market is no longer eligible; no purchase sent.');
       const minimum=S.auto.minProfit ?? 0;
@@ -2088,7 +2095,7 @@ function handleManualOrderMessage(d, ws){
     S.accountContracts=updated;
     if(!saveAccountData('dbx_uncertain_order',null)) return failManualOrder('Purchase confirmed but the safety marker could not be cleared.');
     S.uncertainOrder=null; S.manualOrder=null; releaseBuyLock(order); renderAccountTracking();
-    if(order.kind==='auto' && S.auto.sessionId===order.botSessionId){ S.auto.trades++; S.auto.totalStake=(S.auto.totalStake||0)+order.ask; autoLog(`Demo account BUY ${order.type} ${order.symbol} ${order.currency} ${fmtAccountAmount(order.ask)} · contract ${id}`,'info'); renderAutoStats(); }
+    if(order.kind==='auto' && S.auto.sessionId===order.botSessionId){ S.auto.trades++; S.auto.totalStake=(S.auto.totalStake||0)+order.ask; autoLog(`${S.auto.confirmedReal?'Real-money':'Demo'} account BUY ${order.type} ${order.symbol} ${order.currency} ${fmtAccountAmount(order.ask)} · contract ${id}`,'info'); renderAutoStats(); }
     subscribeAccountContract(ws,id);
     toast('Account contract purchased: '+id+'.'); logConn('Account contract purchased: '+id+'. Check Deriv for the authoritative status.');
   }
@@ -2376,9 +2383,9 @@ const STRATEGIES={unified:'Unified Strategy Bot',multi_market:'Multi-Market Freq
 // guessing exchange rates. Manual account orders are unaffected.
 const DEMO_MIN_USD_STAKE=1, DEMO_MIN_USD_WIN_PROFIT=0.5;
 function demoUsdMinimumError(c,currency){
-  if(currency!=='USD') return 'Demo automation requires a USD demo account for the dollar minimums; manual trading is unchanged.';
-  if(!Number.isFinite(c.stake) || c.stake<DEMO_MIN_USD_STAKE) return 'Demo bot base stake must be at least USD 1.00.';
-  if(!Number.isFinite(c.minProfit) || c.minProfit<DEMO_MIN_USD_WIN_PROFIT) return 'Demo bot minimum quoted win profit must be at least USD 0.50.';
+  if(currency!=='USD') return 'Automation requires a USD account for the dollar minimums; manual trading is unchanged.';
+  if(!Number.isFinite(c.stake) || c.stake<DEMO_MIN_USD_STAKE) return 'Bot base stake must be at least USD 1.00.';
+  if(!Number.isFinite(c.minProfit) || c.minProfit<DEMO_MIN_USD_WIN_PROFIT) return 'Bot minimum quoted win profit must be at least USD 0.50.';
   return null;
 }
 const DEMO_AUTO_KEY='dbx_demo_auto_once_v1', DEMO_AUTO_PERMIT={};
@@ -2514,7 +2521,7 @@ function startAutoTrader(permit){
 function startAutoTraderAttempt(permit,revision){
   if(S.monitor.running) return autoStartError('Stop the read-only monitor before starting the bot.');
   if(permit!==DEMO_AUTO_PERMIT && !disarmDemoAutoStart(false) && typeof sessionStorage!=='undefined') return autoStartError('Could not clear auto-start consent; close this tab or clear site data.');
-  if(REAL_DATA_ONLY && !S.connected) return autoStartError('Connect a Deriv demo account to use the bot.');
+  if(REAL_DATA_ONLY && !S.connected) return autoStartError('Connect a Deriv account to use the bot.');
   if(S.openContracts.some(c=>c.auto)) return autoStartError('Wait for the previous simulated bot contract to settle.');
   // Freeze every trading control before consent; later UI edits apply only to a new session.
   const c={scanTrade:!!$('autoScanTrade')?.checked,strategy:$('autoStrategy').value,symbol:$('autoSymbol').value,stake:Number($('autoStake').value),maxTrades:Number($('autoMaxTrades').value),tp:Number($('autoTP').value),sl:Number($('autoSL').value),conf:Number($('autoConf').value),minProfit:Number($('autoMinProfit').value),recovery:$('autoRecovery').value,quoteSearch:!!$('autoQuoteSearch').checked,guard:!!$('autoGuard').checked,blocks:[...S.builderBlocks]};
@@ -2528,13 +2535,13 @@ function startAutoTraderAttempt(permit,revision){
   if(!validRiskSettings(S.risk)) return autoStartError('Save valid risk settings before starting.');
   const accountMode=S.connected;
   if(accountMode){const minimumError=demoUsdMinimumError(c,S.currency); if(minimumError) return autoStartError(minimumError);}
-  if(c.scanTrade && (!accountMode || permit===DEMO_AUTO_PERMIT || !['over_under','unified'].includes(c.strategy))) return autoStartError('Market scanning requires a manually confirmed demo session using Unified Strategy Bot or Over/Under Sniper.');
+  if(c.scanTrade && (!accountMode || permit===DEMO_AUTO_PERMIT || !['over_under','unified'].includes(c.strategy))) return autoStartError('Market scanning requires a manually confirmed account session using Unified Strategy Bot or Over/Under Sniper.');
   let scanSymbols=[];
   if(accountMode){
-    if(!S.isDemo) return autoStartError('Real-account bot execution is not available. Switch to a Deriv demo account.');
+    if(!S.isDemo && (permit===DEMO_AUTO_PERMIT || !verifiedRealConnection || verifiedRealConnection.ws!==S.ws || verifiedRealConnection.accountId!==S.accountId || verifiedRealConnection.currency!==S.currency)) return autoStartError('Real account identity could not be verified. Reconnect before starting.');
     if(REAL_DATA_ONLY && (!Array.isArray(S.activeMarkets) || !S.activeMarkets.includes(c.symbol))) return autoStartError('Wait for an available Deriv market before starting the bot.');
     if(REAL_DATA_ONLY && !subscribeLiveSymbol(c.symbol)) return autoStartError('Could not subscribe to the selected market.');
-    if(S.feed!=='deriv' || !S.ws || S.ws.readyState!==1 || !S.accountId || !S.currency || !Number.isFinite(S.balance) || S.balance<=0) return autoStartError('Connect and authorize a demo account with a valid balance.');
+    if(S.feed!=='deriv' || !S.ws || S.ws.readyState!==1 || !S.accountId || !S.currency || !Number.isFinite(S.balance) || S.balance<=0) return autoStartError('Connect and authorize an account with a valid balance.');
     if(S.manualOrder || S.uncertainOrder || (Array.isArray(S.accountContracts) && S.accountContracts.some(x=>x.accountId===S.accountId && x.status==='OPEN'))) return autoStartError('Resolve pending or locally tracked open account contracts before starting.');
     if(c.strategy==='multi_market' || c.recovery==='kelly') return autoStartError('Multi-market and Kelly modes are simulator-only.');
     if(c.stake>S.balance*S.risk.maxStakePct/100 || c.stake>S.balance || c.stake>c.sl || c.stake>S.risk.dailyLoss) return autoStartError('Base stake exceeds an account balance, stake or session loss limit.');
@@ -2543,12 +2550,12 @@ function startAutoTraderAttempt(permit,revision){
       scanSymbols=SYMBOLS.filter(m=>S.activeMarkets?.includes(m.sym) && subscribed.has(m.sym)).slice(0,12).map(m=>m.sym);
       if(!scanSymbols.length) return autoStartError('No subscribed markets are available to scan.');
     }
-    const accountAtConfirm=S.accountId, currencyAtConfirm=S.currency, wsAtConfirm=S.ws, riskAtConfirm=JSON.stringify(S.risk);
-    const confirmed=permit===DEMO_AUTO_PERMIT || window.confirm(`START AUTOMATED DERIV DEMO TRADING?\nAccount: ${accountAtConfirm} (${currencyAtConfirm})\nStrategy: ${STRATEGIES[c.strategy]} on ${c.scanTrade?'approved subscribed markets: '+scanSymbols.join(', '):c.symbol}\n${c.scanTrade?(c.strategy==='unified'?'First agreeing market in fixed subscription order is checked; no score ranking. Markets are fixed for this session.\n':'Highest eligible historical frequency is chosen; it is not a forecast. Markets are fixed for this session.\n'):''}${rejectedDemoDurations.filter(x=>x.ws===S.ws && x.accountId===S.accountId && x.currency===S.currency).length?'Exact contracts previously rejected for duration or outside reported ranges will be skipped for this connection; see Check market contracts.\n':''}Initial stake: ${c.stake}; max trades: ${c.maxTrades}; take profit: ${c.tp}; stop loss: ${c.sl}; minimum strategy score: ${c.conf}%; recovery: ${c.recovery}; minimum quoted win profit: ${c.minProfit}; quote search: ${c.quoteSearch?'up to 18 Over/Under quotes':'off'}; drawdown guard: ${c.guard?'on':'off'}.${c.strategy==='custom'?'\nBuilder blocks: '+c.blocks.map(k=>BLOCKS[k]?.label||'unknown').join(' → '):''}${c.strategy==='unified'?'\nUnified: at least two distinct logic groups must agree on the same contract and duration. Related presets share a vote; conflicts abstain. Recovery presets share related votes; simulator-only scanner is excluded. Custom signal blocks: '+(c.blocks.length?c.blocks.map(k=>BLOCKS[k]?.label||'unknown').join(' → '):'none')+'. Recovery and stop blocks are not supported here. No quote search. Agreement is not a prediction.':''}\nRisk settings: session loss ${S.risk.dailyLoss}, max stake ${S.risk.maxStakePct}% of balance, max loss streak ${S.risk.maxLossStreak}, timer ${S.risk.timer} minutes.\n\n${hasBuyLock()?'':'Cross-tab coordination is unavailable in this browser; avoid other tabs.\n'}Orders will be placed automatically. Limits only track this browser session and cannot guarantee protection; other account activity is not included. This experimental flow needs further live verification. Continue?`);
+    const accountAtConfirm=S.accountId, currencyAtConfirm=S.currency, wsAtConfirm=S.ws, demoAtConfirm=S.isDemo, verifiedAtConfirm=verifiedRealConnection, riskAtConfirm=JSON.stringify(S.risk);
+    const confirmed=permit===DEMO_AUTO_PERMIT || window.confirm(`START AUTOMATED DERIV ${demoAtConfirm?'DEMO':'REAL-MONEY'} TRADING?${demoAtConfirm?'':'\nREAL MONEY IS AT RISK. Losses are possible and not limited by local controls.'}\nAccount: ${accountAtConfirm} (${currencyAtConfirm})\nStrategy: ${STRATEGIES[c.strategy]} on ${c.scanTrade?'approved subscribed markets: '+scanSymbols.join(', '):c.symbol}\n${c.scanTrade?(c.strategy==='unified'?'First agreeing market in fixed subscription order is checked; no score ranking. Markets are fixed for this session.\n':'Highest eligible historical frequency is chosen; it is not a forecast. Markets are fixed for this session.\n'):''}${rejectedDemoDurations.filter(x=>x.ws===S.ws && x.accountId===S.accountId && x.currency===S.currency).length?'Exact contracts previously rejected for duration or outside reported ranges will be skipped for this connection; see Check market contracts.\n':''}Initial stake: ${c.stake}; max trades: ${c.maxTrades}; take profit: ${c.tp}; stop loss: ${c.sl}; minimum strategy score: ${c.conf}%; recovery: ${c.recovery}; minimum quoted win profit: ${c.minProfit}; quote search: ${c.quoteSearch?'up to 18 Over/Under quotes':'off'}; drawdown guard: ${c.guard?'on':'off'}.${c.strategy==='custom'?'\nBuilder blocks: '+c.blocks.map(k=>BLOCKS[k]?.label||'unknown').join(' → '):''}${c.strategy==='unified'?'\nUnified: at least two distinct logic groups must agree on the same contract and duration. Related presets share a vote; conflicts abstain. Recovery presets share related votes; simulator-only scanner is excluded. Custom signal blocks: '+(c.blocks.length?c.blocks.map(k=>BLOCKS[k]?.label||'unknown').join(' → '):'none')+'. Recovery and stop blocks are not supported here. No quote search. Agreement is not a prediction.':''}\nRisk settings: session loss ${S.risk.dailyLoss}, max stake ${S.risk.maxStakePct}% of balance, max loss streak ${S.risk.maxLossStreak}, timer ${S.risk.timer} minutes.\n\n${hasBuyLock()?'':'Cross-tab coordination is unavailable in this browser; avoid other tabs.\n'}Orders will be placed automatically. Limits only track this browser session and cannot guarantee protection; other account activity is not included. This experimental flow needs further live verification. Continue?`);
     if(!confirmed){setAutoRunStatus('Not started: confirmation cancelled.'); return;}
     if(revision!==autoIntentRevision || S.auto.running || S.monitor.running || readDemoAutoStart()) return autoStartError('Session or automation consent changed; bot was not started.');
     if(c.scanTrade && scanSymbols.some(sym=>!S.activeMarkets?.includes(sym) || !Object.values(S.tickRequests||{}).includes(sym))) return autoStartError('Approved market subscriptions changed; review and start again.');
-    if(!S.connected || !S.isDemo || S.accountId!==accountAtConfirm || S.currency!==currencyAtConfirm || S.ws!==wsAtConfirm || wsAtConfirm.readyState!==1 || S.manualOrder || S.uncertainOrder || (S.accountContracts||[]).some(x=>x.accountId===accountAtConfirm && x.status==='OPEN') || JSON.stringify(S.risk)!==riskAtConfirm || !Number.isFinite(S.balance) || c.stake>S.balance || c.stake>S.balance*S.risk.maxStakePct/100 || (REAL_DATA_ONLY && !S.activeMarkets?.includes(c.symbol))) return autoStartError('Account, market, balance or risk settings changed; bot was not started.');
+    if(!S.connected || S.isDemo!==demoAtConfirm || (!demoAtConfirm && verifiedRealConnection!==verifiedAtConfirm) || S.accountId!==accountAtConfirm || S.currency!==currencyAtConfirm || S.ws!==wsAtConfirm || wsAtConfirm.readyState!==1 || S.manualOrder || S.uncertainOrder || (S.accountContracts||[]).some(x=>x.accountId===accountAtConfirm && x.status==='OPEN') || JSON.stringify(S.risk)!==riskAtConfirm || !Number.isFinite(S.balance) || c.stake>S.balance || c.stake>S.balance*S.risk.maxStakePct/100 || (REAL_DATA_ONLY && !S.activeMarkets?.includes(c.symbol))) return autoStartError('Account, market, balance or risk settings changed; bot was not started.');
   }else if(c.recovery!=='kelly'){
     const riskError=checkSimulationRisk(c.stake); if(riskError) return autoStartError(riskError);
   }
@@ -2561,14 +2568,14 @@ function startAutoTraderAttempt(permit,revision){
     if(age<0) return autoStartError('Browser clock changed; wait for a valid market feed before starting.');
     if(age>MARKET_FRESH_MS) handleTickFeedGap(c.symbol);
   }
-  S.auto={...S.auto,running:true,mode:accountMode?'account':'simulation',accountId:accountMode?S.accountId:'',currency:accountMode?S.currency:'USD',sessionId:`${startedAt}-${Math.random().toString(36).slice(2)}`,lastDecisionTick:-1,scanTrade:c.scanTrade,scanSymbols,scanCounts:{},scanEvaluations:{},scanMetrics:accountMode?newDemoScanMetrics():null,lastScanSymbol:'',startedAt,lastClockAt:startedAt,startBalance:S.balance,strategy:c.strategy,symbol:c.symbol,stake:c.stake,minProfit:c.minProfit,quoteSearch:c.quoteSearch,guard:c.guard,blocks:c.blocks,maxTrades:c.maxTrades,tp:c.tp,sl:c.sl,conf:c.conf,recovery:c.recovery,trades:0,wins:0,losses:0,breakEven:0,grossWins:0,grossLosses:0,pnl:0,totalStake:0,totalPayout:0,recoveryState:{},curStake:c.stake,lossStreak:0};
-  $('autoBadge').textContent=accountMode?'DEMO ACCOUNT RUNNING':'SIMULATOR RUNNING'; $('autoBadge').style.background='rgba(0,208,156,.2)';
+  S.auto={...S.auto,running:true,mode:accountMode?'account':'simulation',accountId:accountMode?S.accountId:'',currency:accountMode?S.currency:'USD',confirmedReal:accountMode && !S.isDemo,confirmedWs:accountMode?S.ws:null,sessionId:`${startedAt}-${Math.random().toString(36).slice(2)}`,lastDecisionTick:-1,scanTrade:c.scanTrade,scanSymbols,scanCounts:{},scanEvaluations:{},scanMetrics:accountMode?newDemoScanMetrics():null,lastScanSymbol:'',startedAt,lastClockAt:startedAt,startBalance:S.balance,strategy:c.strategy,symbol:c.symbol,stake:c.stake,minProfit:c.minProfit,quoteSearch:c.quoteSearch,guard:c.guard,blocks:c.blocks,maxTrades:c.maxTrades,tp:c.tp,sl:c.sl,conf:c.conf,recovery:c.recovery,trades:0,wins:0,losses:0,breakEven:0,grossWins:0,grossLosses:0,pnl:0,totalStake:0,totalPayout:0,recoveryState:{},curStake:c.stake,lossStreak:0};
+  $('autoBadge').textContent=accountMode?(S.isDemo?'DEMO ACCOUNT RUNNING':'REAL ACCOUNT RUNNING'):'SIMULATOR RUNNING'; $('autoBadge').style.background='rgba(0,208,156,.2)';
   $('autoPill').textContent='ON'; $('autoStartBtn').textContent='■ RUNNING…';
   if(c.scanTrade && $('autoScanDetails')) $('autoScanDetails').open=true;
   renderDemoScanMetrics();
-  autoLog(`▶ ${accountMode?'DERIV DEMO':'SIMULATOR'} Auto-Trader started — ${STRATEGIES[S.auto.strategy]} on ${S.auto.scanTrade?'approved markets '+S.auto.scanSymbols.join(', '):S.auto.symbol}, stake ${S.auto.stake}, recovery ${S.auto.recovery}`,'warn');
+  autoLog(`▶ ${accountMode?(S.isDemo?'DERIV DEMO':'DERIV REAL MONEY'):'SIMULATOR'} Auto-Trader started — ${STRATEGIES[S.auto.strategy]} on ${S.auto.scanTrade?'approved markets '+S.auto.scanSymbols.join(', '):S.auto.symbol}, stake ${S.auto.stake}, recovery ${S.auto.recovery}`,'warn');
   setAutoRunStatus('Running: waiting for recent verified ticks and a qualifying signal.');
-  toast(accountMode?'▶ Deriv demo Auto-Trader running':'▶ Simulated Auto-Trader running');
+  toast(accountMode?(S.isDemo?'▶ Deriv demo Auto-Trader running':'▶ Real-money Auto-Trader running'):'▶ Simulated Auto-Trader running');
 }
 function checkAutoTimer(){
   if(!S.auto.running) return;
@@ -2731,8 +2738,8 @@ function evalBuilder(st, blocks=S.builderBlocks, ticks=S.ticks[S.selected]||[]){
   return null;
 }
 function checkAccountBotRisk(stake){
-  if(S.currency!=='USD' || !Number.isFinite(stake) || stake<DEMO_MIN_USD_STAKE || !Number.isFinite(S.auto.minProfit) || S.auto.minProfit<DEMO_MIN_USD_WIN_PROFIT) return 'Demo bot requires USD stake of at least 1.00 and minimum quoted profit of at least 0.50.';
-  if(!S.connected || !S.isDemo || S.feed!=='deriv' || !S.ws || S.ws.readyState!==1 || S.accountId!==S.auto.accountId) return 'Demo account connection changed.';
+  if(S.currency!=='USD' || !Number.isFinite(stake) || stake<DEMO_MIN_USD_STAKE || !Number.isFinite(S.auto.minProfit) || S.auto.minProfit<DEMO_MIN_USD_WIN_PROFIT) return 'Bot requires USD stake of at least 1.00 and minimum quoted profit of at least 0.50.';
+  if(!autoAccountValid()) return 'Account connection or session changed.';
   if(S.auto.trades>=S.auto.maxTrades || S.auto.pnl>=S.auto.tp || S.auto.pnl<=-S.auto.sl || S.auto.lossStreak>=S.risk.maxLossStreak || (S.auto.guard && S.auto.pnl<=-S.auto.startBalance*0.1)) return 'Bot session limit reached.';
   if(!validRiskSettings(S.risk) || !Number.isFinite(stake) || stake<=0 || !Number.isFinite(S.balance) || stake>S.balance || stake>S.balance*S.risk.maxStakePct/100) return 'Account stake exceeds the configured balance or percentage limit.';
   if(stake>S.auto.sl+S.auto.pnl || stake>S.risk.dailyLoss+Math.min(0,S.auto.pnl)) return 'Next stake exceeds this bot session’s loss budget.';
@@ -2756,7 +2763,7 @@ function classifyAutoTickOffering(rows,order){
 function handleAutoOfferingsMessage(d,ws){
   const order=S.manualOrder;
   if(!order || order.kind!=='auto' || order.phase!=='offerings' || ws!==S.ws || d.req_id!==order.req || (!d.error && !d.contracts_for)) return false;
-  if(!S.connected || !S.isDemo || S.ws!==ws || ws.readyState!==1 || S.accountId!==order.accountId || S.currency!==order.currency || !S.auto.running || S.auto.sessionId!==order.botSessionId || !timestampWithin(order.createdAt,10000) || !S.activeMarkets?.includes(order.symbol) || (S.auto.scanTrade && (!S.auto.scanSymbols.includes(order.symbol) || !Object.values(S.tickRequests||{}).includes(order.symbol)))) {failManualOrder('Account, session or market changed during duration check; no purchase sent.');return true;}
+  if(!autoAccountValid() || S.ws!==ws || ws.readyState!==1 || S.accountId!==order.accountId || S.currency!==order.currency || !S.auto.running || S.auto.sessionId!==order.botSessionId || !timestampWithin(order.createdAt,10000) || !S.activeMarkets?.includes(order.symbol) || (S.auto.scanTrade && (!S.auto.scanSymbols.includes(order.symbol) || !Object.values(S.tickRequests||{}).includes(order.symbol)))) {failManualOrder('Account, session or market changed during duration check; no purchase sent.');return true;}
   if(d.error){failManualOrder('Duration check failed: '+safeBrokerErrorCode(d.error)+'. No purchase sent.');return true;}
   if(d.echo_req && (typeof d.echo_req!=='object' || Array.isArray(d.echo_req) || d.echo_req.contracts_for!==order.symbol || (d.echo_req.req_id!==undefined && d.echo_req.req_id!==order.req))) {failManualOrder('Duration check response mismatch; no purchase sent.');return true;}
   const decision=classifyAutoTickOffering(d.contracts_for?.available,order);
@@ -2775,6 +2782,7 @@ function handleAutoOfferingsMessage(d,ws){
 }
 function requestDemoBotOrder(dec,sym,remainingCandidates=[],scanStartedAt=null,offeringsApproved=false){
   if(S.manualOrder || S.uncertainOrder || !S.auto.running) return;
+  if(!autoAccountValid()){autoLog('Account connection changed; stopping.','warn');stopAutoTrader();return;}
   if(durationPreviouslyRejected(sym,dec)){setAutoRunStatus('Waiting: this exact contract duration was previously rejected or outside reported ranges in this connection. No order sent.');return;}
   if(S.auto.strategy==='unified' && !offeringsApproved){
     const ws=S.ws, req=++S.orderSeq, order={kind:'auto',phase:'offerings',req,symbol:sym,type:dec.type,barrier:dec.barrier,dur:dec.duration||5,stake:S.auto.curStake,currency:S.currency,accountId:S.accountId,botSessionId:S.auto.sessionId,createdAt:Date.now(),candidate:{...dec},remainingCandidates,scanStartedAt};
@@ -2787,9 +2795,9 @@ function requestDemoBotOrder(dec,sym,remainingCandidates=[],scanStartedAt=null,o
   const req=++S.orderSeq, ws=S.ws, stake=S.auto.curStake, dur=dec.duration||5, sessionId=S.auto.sessionId;
   S.manualOrder={kind:'auto',phase:'proposal',req,symbol:sym,accountId:S.accountId,currency:S.currency,type:dec.type,barrier:dec.barrier,stake,dur,botSessionId:S.auto.sessionId,createdAt:Date.now(),remainingCandidates,scanStartedAt};
   try{ ws.send(JSON.stringify({proposal:1,amount:stake,basis:'stake',contract_type:dec.type,currency:S.currency,duration:dur,duration_unit:'t',underlying_symbol:sym,...(['DIGITOVER','DIGITUNDER','DIGITMATCH','DIGITDIFF'].includes(dec.type)?{barrier:String(dec.barrier)}:{}),req_id:req})); recordDemoScanMetric('requests',sessionId); }
-  catch(e){ failManualOrder('Could not request demo bot quote.'); return; }
-  setTimeout(()=>{ if(S.manualOrder && S.manualOrder.kind==='auto' && S.manualOrder.phase==='proposal' && S.manualOrder.req===req) failManualOrder('Demo bot quote timed out; no purchase sent.'); },15000);
-  renderAccountTracking(); autoLog(`Demo quote requested: ${dec.type}${['DIGITOVER','DIGITUNDER','DIGITMATCH','DIGITDIFF'].includes(dec.type)?' '+dec.barrier:''} ${sym} ${S.currency} ${fmtAccountAmount(stake)}.`, 'info');
+  catch(e){ failManualOrder('Could not request bot quote.'); return; }
+  setTimeout(()=>{ if(S.manualOrder && S.manualOrder.kind==='auto' && S.manualOrder.phase==='proposal' && S.manualOrder.req===req) failManualOrder('Bot quote timed out; no purchase sent.'); },15000);
+  renderAccountTracking(); autoLog(`Account quote requested: ${dec.type}${['DIGITOVER','DIGITUNDER','DIGITMATCH','DIGITDIFF'].includes(dec.type)?' '+dec.barrier:''} ${sym} ${S.currency} ${fmtAccountAmount(stake)}.`, 'info');
 }
 // This is a condition check, not a forecast or guarantee. Quote search may
 // choose any currently score-qualified barrier; ordinary mode must still match
@@ -2942,7 +2950,7 @@ function autoTick(){
   if(!S.auto.running) return;
   checkAutoTimer(); if(!S.auto.running) return;
   const accountMode=S.auto.mode==='account';
-  if(accountMode && (!S.connected || !S.isDemo || S.accountId!==S.auto.accountId)){ autoLog('Demo account disconnected; stopping.','warn'); stopAutoTrader(); return; }
+  if(accountMode && !autoAccountValid()){ autoLog('Account connection or authorization changed; stopping.','warn'); stopAutoTrader(); return; }
   if(!accountMode && S.connected){ stopAutoTrader(); return; }
   const configuredSym=S.auto.symbol;
   if(S.auto.strategy==='multi_market' && (S.feed!=='simulation' || !alignedSimulationMarkets(S.ticks,S.tickCounts))){ autoLog('Multi-market scanner requires aligned simulated ticks.','warn'); return stopAutoTrader(); }
@@ -3382,7 +3390,7 @@ function saveRisk(){
 }
 function renderRisk(){
   if(REAL_DATA_ONLY && !S.connected){ $('riskStatus').textContent='Connect to Deriv to use account trading. Limits are local and not account-wide.'; $('riskStats').textContent='No account statistics available.'; return; }
-  if(S.connected){ $('riskStatus').textContent='Manual account orders check only maximum stake %. Demo bot orders also check session limits and a timer. Account-wide daily loss and activity on other devices are not tracked.'; $('riskStats').textContent='Simulator statistics are unavailable while connected.'; return; }
+  if(S.connected){ $('riskStatus').textContent='Manual account orders check only maximum stake %. Bot orders also check session limits and a timer. Account-wide daily loss and activity on other devices are not tracked.'; $('riskStats').textContent='Simulator statistics are unavailable while connected.'; return; }
   const day=currentSimulationDay();
   const exposure=S.openContracts.reduce((sum,c)=>sum+(Number.isFinite(c.stake)?c.stake:0),0);
   const remaining=Math.max(0,S.risk.dailyLoss+Math.min(0,day.pnl)-exposure);
@@ -3672,15 +3680,15 @@ function renderBotWorkspace(){
   if(S.auto.running) messages.push('Stop the running bot before preparing another.');
   if(_autoStartBlocked) messages.push('Auto-start consent storage is blocked; close the tab or clear site data.');
   else if(readDemoAutoStart()) messages.push('Cancel the armed session before changing settings.');
-  if(!S.connected || !S.isDemo || S.feed!=='deriv' || !S.ws || S.ws.readyState!==1) messages.push('Connect and authorize a Deriv demo account.');
-  if(S.connected && S.isDemo && (!Number.isFinite(S.balance) || !balanceIsRecent())) messages.push('Balance is stale or unavailable; a refresh is required before purchase.');
+  if(!S.connected || S.feed!=='deriv' || !S.ws || S.ws.readyState!==1 || (!S.isDemo && (verifiedRealConnection?.ws!==S.ws || verifiedRealConnection?.accountId!==S.accountId || verifiedRealConnection?.currency!==S.currency))) messages.push('Connect and authorize a verified Deriv account.');
+  if(S.connected && (!Number.isFinite(S.balance) || !balanceIsRecent())) messages.push('Balance is stale or unavailable; a refresh is required before purchase.');
   if(S.uncertainOrder || S.manualOrder || (S.accountContracts||[]).some(x=>x.accountId===S.accountId && x.status==='OPEN')) messages.push('Pending, uncertain or locally tracked open contract: verify in Deriv.');
   if(S.feed==='deriv' && !S.activeMarkets?.includes(S.selected)) messages.push('Selected market is unavailable.');
   else if(!marketHasRecentTick(S.selected) || S.precisionKnown[S.selected]===undefined) messages.push('Waiting for a recent tick and verified precision.');
   else if((S.ticks[S.selected]||[]).length<50) messages.push(`Collecting ticks: ${(S.ticks[S.selected]||[]).length}/50.`);
   if(strategy==='custom' && !validHandoffBlocks(S.builderBlocks)) messages.push('Custom flow requires supported blocks and exactly one buy action.');
   const settingsError=demoAutoStartSettingsError(c,true); if(settingsError) messages.push(settingsError);
-  if(S.connected && S.isDemo){const minimumError=demoUsdMinimumError(c,S.currency); if(minimumError) messages.push(minimumError);}
+  if(S.connected){const minimumError=demoUsdMinimumError(c,S.currency); if(minimumError) messages.push(minimumError);}
   if(!validRiskSettings(S.risk)) messages.push('Save valid Risk Manager settings.');
   else if(Number.isFinite(stake) && Number.isFinite(S.balance) && (stake>S.balance || stake>S.balance*S.risk.maxStakePct/100 || stake>c.sl || stake>S.risk.dailyLoss)) messages.push('Stake exceeds a balance, maximum stake or loss limit.');
   const show=id=>value(id)||'not set';
