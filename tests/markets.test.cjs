@@ -1553,3 +1553,19 @@ for(const kind of ['new','legacy']){
  ws.message({req_id:req6,contracts_for:{available:[]}});assert.match(h.el('autoAvailabilityStatus').textContent,/Disconnected|changed/);
  assert.equal(ws.sent.some(x=>x.proposal||x.buy),false);
 }
+// After a demo quote rejection, an explicitly requested offerings check targets
+// the rejected market, not the unrelated current selector, and never retries.
+{
+ const {h,ws}=searchHarness();const q=ws.sent.filter(x=>x.proposal).at(-1);
+ h.run("S.activeMarkets=['R_75','R_50']");h.el('autoSymbol').value='R_50';
+ ws.message({req_id:q.req_id,error:{code:'InvalidContractProposal',message:'sensitive'}});
+ assert.equal(h.run('S.auto.running'),false);assert.equal(h.el('autoAvailabilityLast').hidden,false);
+ assert.match(h.el('autoAvailabilityLastInfo').textContent,/R_75/);assert.doesNotMatch(h.el('autoAvailabilityLastInfo').textContent,/sensitive/);
+ h.run("checkContractAvailability('last')");const request=ws.sent.filter(x=>x.contracts_for).at(-1);assert.equal(request.contracts_for,'R_75');assert.equal(h.el('autoSymbol').value,'R_50');
+ ws.message({req_id:request.req_id,contracts_for:{available:[{underlying_symbol:'R_75',contract_type:q.contract_type,expiry_type:'tick',min_contract_duration:'1t',max_contract_duration:'10t'}]}});
+ assert.match(h.el('autoAvailabilityStatus').textContent,/R_75/);assert.match(h.el('autoAvailabilityStatus').textContent,/Snapshot only/);
+ assert.equal(ws.sent.filter(x=>x.proposal).length,1);assert.equal(ws.sent.some(x=>x.buy),false);
+ h.run("checkContractAvailability('last')");const second=ws.sent.filter(x=>x.contracts_for).at(-1);
+ ws.close();ws.message({req_id:second.req_id,contracts_for:{available:[]}});
+ assert.equal(h.el('autoAvailabilityLast').hidden,true);assert.doesNotMatch(h.el('autoAvailabilityStatus').textContent,/no supported tick/);
+}
