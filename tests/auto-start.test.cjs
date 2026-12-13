@@ -391,6 +391,9 @@ for(const [ask,payout] of [[1,1.02],[1,1.10],[1,1.49],[0.35,1]]){
  const h=harness();h.run("S.ticks.R_75=Array(50).fill(100.01); S.tickCounts.R_75=50; S.tickTimes.R_75=Date.now(); S.precisionKnown.R_75=2; startAutoTrader(); socket.send=()=>{throw Error('failed')}; autoTick()");
  assert.equal(h.run('S.auto.scanMetrics.evaluations'),1);assert.equal(h.run('S.auto.scanMetrics.requests'),0,'a failed send is not counted as sent');assert.equal(h.run('S.auto.running'),false);
 }
+function acceptUnifiedOfferings(h){
+ h.run(`globalThis.checkOrder=S.manualOrder;handleAutoOfferingsMessage({req_id:checkOrder.req,contracts_for:{available:[{underlying_symbol:checkOrder.symbol,contract_type:checkOrder.type,expiry_type:'tick',min_contract_duration:'1t',max_contract_duration:'10t'}]}},socket)`);
+}
 // Unified votes on exact contract/duration, with related presets sharing a vote.
 {
  const h=harness();
@@ -422,12 +425,13 @@ for(const [ask,payout] of [[1,1.02],[1,1.10],[1,1.49],[0.35,1]]){
  const originalDecision=autoDecision; globalThis.agree=true;
  autoDecision=(sym,strat,ticks,blocks)=>strat==='unified'?originalDecision(sym,strat,ticks,blocks):(['over_under','over1_under8'].includes(strat)&&agree?{type:'DIGITOVER',barrier:1,win:80}:null);
  startAutoTrader();autoTick();`);
+ acceptUnifiedOfferings(h);
  assert.equal(h.socket.sent.filter(x=>x.proposal).length,1);
  h.run("handleManualOrderMessage({req_id:S.manualOrder.req,proposal:{id:'small',ask_price:1,payout:1.10}},socket)");
  assert.equal(h.socket.sent.some(x=>x.buy),false);assert.equal(h.run('S.auto.running'),true);
- h.run("S.tickCounts.R_75++;autoTick();agree=false;handleManualOrderMessage({req_id:S.manualOrder.req,proposal:{id:'high',ask_price:1,payout:1.75}},socket)");
+ h.run("S.tickCounts.R_75++;autoTick()");acceptUnifiedOfferings(h);h.run("agree=false;handleManualOrderMessage({req_id:S.manualOrder.req,proposal:{id:'high',ask_price:1,payout:1.75}},socket)");
  assert.equal(h.socket.sent.some(x=>x.buy),false,'changed agreement checked before buy');assert.equal(h.run('S.auto.running'),true);
- h.run("agree=true;S.tickCounts.R_75++;autoTick();handleManualOrderMessage({req_id:S.manualOrder.req,proposal:{id:'high2',ask_price:1,payout:1.75}},socket)");
+ h.run("agree=true;S.tickCounts.R_75++;autoTick()");acceptUnifiedOfferings(h);h.run("handleManualOrderMessage({req_id:S.manualOrder.req,proposal:{id:'high2',ask_price:1,payout:1.75}},socket)");
  assert.equal(h.socket.sent.filter(x=>x.buy).length,1,'mock qualifying quote and current agreement can buy');
 }
 // A valid custom signal is included as one frozen voting group; no flow means no vote.
@@ -443,6 +447,7 @@ for(const [ask,payout] of [[1,1.02],[1,1.10],[1,1.49],[0.35,1]]){
  autoDecision=(sym,strat,ticks,blocks)=>strat==='unified'?originalDecision(sym,strat,ticks,blocks):
  (sym==='R_50' && allow && (strat==='over_under'||(strat==='custom'&&blocks.includes('buy_over')))?{type:'DIGITOVER',barrier:5,win:80}:null);
  startAutoTrader(); S.builderBlocks=['buy_under']; autoTick();`);
+ acceptUnifiedOfferings(h);
  assert.equal(h.run('S.auto.blocks.join()'),'buy_over','session freezes approved custom flow');
  assert.equal(h.socket.sent.find(x=>x.proposal).underlying_symbol,'R_50');
  h.run("allow=false; handleManualOrderMessage({req_id:S.manualOrder.req,proposal:{id:'q',ask_price:1,payout:1.75}},socket)");
@@ -473,7 +478,7 @@ for(const [ask,payout] of [[1,1.02],[1,1.10],[1,1.49],[0.35,1]]){
  assert.equal(h.run('S.auto.running'),false);assert.equal(h.socket.sent.some(x=>x.buy),false);assert.match(h.el('autoDurationBlocks').textContent,/R_50/);
  assert.match(h.el('autoLog').innerHTML,/exact contract will be skipped/);assert.doesNotMatch(h.el('autoLog').innerHTML,/private/);
  let prompt='';h.ctx.window.confirm=message=>{prompt=message;return true};h.run('startAutoTrader();autoTick()');
- assert.match(prompt,/previously rejected for duration/);const next=h.socket.sent.filter(x=>x.proposal).at(-1);
+ assert.match(prompt,/previously rejected for duration or outside reported ranges/);const next=h.socket.sent.filter(x=>x.proposal).at(-1);
  assert.equal(next.underlying_symbol,'R_75','scan continues to another eligible market on a newly confirmed session');
  assert.equal(h.run('S.auto.scanEvaluations.R_50.durationBlocked'),true);
  assert.equal(h.socket.sent.filter(x=>x.proposal).length,2);assert.equal(h.socket.sent.some(x=>x.buy),false);
@@ -499,5 +504,39 @@ for(const [code,echo,reqDelta] of [['GeneralError',null,0],['TradingDurationNotA
 {
  const h=scanHarness();h.el('autoStrategy').value='unified';
  h.run("autoDecision=(sym)=>({type:'DIGITEVEN',barrier:0,win:sym==='R_75'?60:95,reason:'mock agreement'});startAutoTrader();autoTick()");
+ acceptUnifiedOfferings(h);
  assert.equal(h.socket.sent.find(x=>x.proposal).underlying_symbol,'R_75');
+}
+// Unified bot must get an explicitly comparable broker tick range before a
+// proposal. A 5-tick contract outside the range is skipped without a buy.
+{
+ const h=scanHarness();h.el('autoStrategy').value='unified';
+ h.run("autoDecision=(sym)=>({type:'PUT',barrier:0,win:80,reason:'mock'});startAutoTrader();autoTick()");
+ assert.equal(h.socket.sent.filter(x=>x.proposal).length,0);assert.equal(h.socket.sent.filter(x=>x.contracts_for).length,1);
+ h.run("globalThis.offerReq=S.manualOrder.req;handleAutoOfferingsMessage({req_id:offerReq,contracts_for:{available:[{underlying_symbol:'R_75',contract_type:'PUT',expiry_type:'tick',min_contract_duration:'10t',max_contract_duration:'20t'}]}},socket)");
+ assert.equal(h.run('S.auto.running'),true);assert.equal(h.socket.sent.some(x=>x.proposal||x.buy),false);assert.equal(h.run('rejectedDemoDurations.length'),1);assert.match(h.el('autoDurationBlocks').textContent,/outside reported ranges/);
+ h.run("S.tickCounts.R_50++;autoTick()");assert.equal(h.socket.sent.filter(x=>x.contracts_for).at(-1).contracts_for,'R_50');
+ acceptUnifiedOfferings(h);assert.equal(h.socket.sent.find(x=>x.proposal).underlying_symbol,'R_50');assert.equal(h.socket.sent.some(x=>x.buy),false);
+}
+for(const variant of ['ambiguous','missing','bad-echo','error','changed-signal','cancelled']){
+ const h=harness();h.el('autoStrategy').value='unified';
+ h.run("S.ticks.R_75=Array(50).fill(100.01);S.tickCounts.R_75=50;S.tickTimes.R_75=Date.now();S.precisionKnown.R_75=2;globalThis.validSignal=true;autoDecision=()=>validSignal?{type:'CALL',win:80,barrier:0}:null;startAutoTrader();autoTick()");
+ assert.equal(h.socket.sent.filter(x=>x.contracts_for).length,1);
+ h.ctx.variant=variant;h.run(`globalThis.pre=S.manualOrder; if(variant==='changed-signal') validSignal=false; if(variant==='cancelled') stopAutoTrader();
+ handleAutoOfferingsMessage({req_id:pre.req,...(variant==='error'?{error:{code:'PermissionDenied'}}:{contracts_for:{available:variant==='missing'?[]:[{underlying_symbol:'R_75',contract_type:'CALL',expiry_type:'tick',min_contract_duration:variant==='ambiguous'?'1':'1t',max_contract_duration:'10t'}]},...(variant==='bad-echo'?{echo_req:{contracts_for:'R_50'}}:{})})},socket)`);
+ assert.equal(h.socket.sent.some(x=>x.proposal||x.buy),false,variant);
+ if(variant==='changed-signal')assert.equal(h.run('S.auto.running'),true);else assert.equal(h.run('S.auto.running'),false,variant);
+}
+// A real account is not silently traded: an account-mode switch only connects.
+{
+ const h=harness();h.run('S.isDemo=false; startAutoTrader(); autoTick()');assert.equal(h.run('S.auto.running'),false);assert.equal(h.socket.sent.some(x=>x.proposal||x.buy),false);
+}
+// Same frequency strategy produces the same decision when used by unified bot.
+{
+ const h=harness();h.run("S.precisionKnown.R_75=2;S.ticks.R_75=Array(50).fill(100.01);S.auto.strategy='unified';globalThis.u=autoDecision('R_75','titan_ai',S.ticks.R_75);S.auto.strategy='over_under';globalThis.v=autoDecision('R_75','titan_ai',S.ticks.R_75)");
+ assert.equal(h.run('u.type'),h.run('v.type'));assert.equal(h.run('u.barrier'),h.run('v.barrier'));assert.equal(h.run('u.win'),h.run('v.win'));
+}
+{
+ const h=harness();h.run("globalThis.switched='';switchAccountMode=m=>{switched=m}");h.ctx.window.confirm=()=>false;h.run("switchAutoAccount('real')");assert.equal(h.run('switched'),'');
+ h.ctx.window.confirm=()=>true;h.run("switchAutoAccount('real')");assert.equal(h.run('switched'),'real');assert.equal(h.socket.sent.some(x=>x.buy),false);
 }
