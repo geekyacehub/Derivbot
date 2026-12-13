@@ -320,3 +320,12 @@ test('rejected contract duration can be checked without buying',async({page})=>{
  await expect(page.locator('#autoRejectedQuoteStatus')).toContainText('1 ticks');await expect(page.locator('#autoRejectedQuoteStatus')).toContainText('No purchase sent');
  expect((await page.evaluate(()=>window.testMessages)).some(x=>x.buy)).toBe(false);
 });
+
+test('last rejected market check reports broker time ranges without buying',async({page})=>{
+ await page.evaluate(()=>{S.activeMarkets=['R_75'];renderMarketSelectors();document.getElementById('autoSymbol').value='R_75';showView('autotrader');S.manualOrder={kind:'auto',phase:'proposal',req:555,symbol:'R_75',accountId:S.accountId,currency:'USD',type:'CALL',dur:5,stake:1};handleManualOrderMessage({req_id:555,error:{code:'TradingDurationNotAllowed'}},S.ws)});
+ await page.locator('summary').filter({hasText:'Check market contracts'}).click();await page.getByRole('button',{name:'Check last rejected market'}).click();
+ const check=(await page.evaluate(()=>window.testMessages)).find(x=>x.contracts_for==='R_75');expect(check).toBeTruthy();
+ await page.evaluate(req=>handleContractAvailability({req_id:req,contracts_for:{available:[{underlying_symbol:'R_75',contract_type:'CALL',expiry_type:'intraday',min_contract_duration:'1m',max_contract_duration:'1d'}]}},S.ws),check.req_id);
+ await expect(page.locator('#autoAvailabilityStatus')).toContainText('CALL reported ranges: intraday: 1m–1d');await expect(page.locator('#autoAvailabilityStatus')).toContainText('do not infer tick support');
+ expect((await page.evaluate(()=>window.testMessages)).some(x=>x.proposal||x.buy)).toBe(false);
+});

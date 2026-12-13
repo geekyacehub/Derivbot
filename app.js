@@ -1317,6 +1317,18 @@ function compareRejectedTickDuration(rows,last){
   if(unknown) return `Cannot determine whether ${last.type} at ${last.duration} ticks is within range: some duration units or limits are unclear.`;
   return `${last.type} at ${last.duration} ticks is outside the reported tick ranges for that type; offerings can change.`;
 }
+// Display only broker-provided, well-formed range text for the rejected type.
+// This is a diagnostic, never an instruction to trade or a unit conversion.
+function describeRejectedContractRanges(rows,last){
+  if(!last || !Array.isArray(rows)) return '';
+  const types=new Set(['tick','intraday','daily']);
+  const valid=v=>typeof v==='string' && /^\d{1,6}[tsmhd]?$/.test(v);
+  const matches=rows.filter(r=>r && r.contract_type===last.type && types.has(r.expiry_type));
+  if(!matches.length) return `No ${last.type} ranges with a recognized expiry type were returned.`;
+  const ranges=[...new Set(matches.filter(r=>valid(r.min_contract_duration) && valid(r.max_contract_duration)).map(r=>`${r.expiry_type}: ${r.min_contract_duration}–${r.max_contract_duration}`))].sort().slice(0,20);
+  const incomplete=matches.some(r=>!valid(r.min_contract_duration) || !valid(r.max_contract_duration));
+  return `${last.type} reported ranges: ${ranges.length?ranges.join(' · '):'none with readable limits'}.${incomplete?' Some ranges were omitted because their limits were unclear.':''} Units not shown by Deriv are unknown; do not infer tick support.`;
+}
 function handleContractAvailability(d,ws){
   const p=contractAvailabilityPending;
   if(!p || ws!==p.ws || d.req_id!==p.req || (!d.error && !d.contracts_for)) return false;
@@ -1331,8 +1343,9 @@ function handleContractAvailability(d,ws){
   const entries=[...new Set(relevant.map(r=>`${r.contract_type}: ${r.min_contract_duration}–${r.max_contract_duration}`))].sort();
   contractAvailabilityPending=null;
   const comparison=p.source==='last'?compareRejectedTickDuration(relevant,p.last):'';
+  const reportedRanges=p.source==='last'?describeRejectedContractRanges(rows,p.last):'';
   const summary=entries.length?`${p.symbol} · tick offerings reported by Deriv: ${entries.join(' · ')}. Snapshot only; a quote or purchase may still be rejected.`:`${p.symbol}: no supported tick contract types were listed in this response. Offerings can change; check Deriv.`;
-  $('autoAvailabilityStatus').textContent=summary+(comparison?' '+comparison:'');
+  $('autoAvailabilityStatus').textContent=summary+(comparison?' '+comparison:'')+(reportedRanges?' '+reportedRanges:'');
   return true;
 }
 // Market selection can load a feed but cannot authorize a trade or alter a running session.
