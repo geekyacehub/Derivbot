@@ -1522,3 +1522,34 @@ for(const blocker of ['stale','tooFew','wrongSymbol','badBarrier','badDirection'
  assert.equal(ws.sent.some(x=>x.buy),false);assert.equal(h.run('S.auto.running'),true);assert.equal(h.run('S.manualOrder'),null);
  assert.match(h.el('autoRunStatus').textContent,/condition or score changed/);
 }
+// Read-only offerings checks correlate request, account, market and connection;
+// they never issue a quote/buy or influence demo automation.
+for(const kind of ['new','legacy']){
+ const h=harness();h.el('autoSymbol').value='R_75';
+ if(kind==='new') h.run("openNewDerivWS('wss://api.derivws.com/ws?otp=demo',{account_id:'VRTC1',account_type:'demo',currency:'USD',balance:1000})"); else h.run("tryConnect('token')");
+ const ws=h.sockets[0];ws.open();if(kind==='legacy')ws.message({req_id:3,authorize:{loginid:'VRTC1',is_virtual:1,currency:'USD',balance:1000}});
+ const discovery=ws.sent.filter(x=>x.active_symbols&&x.req_id!==2).at(-1);
+ ws.message({req_id:discovery.req_id,active_symbols:[{symbol:'R_75'},{symbol:'R_50'}]});
+ h.run('checkContractAvailability();checkContractAvailability()');
+ const sent=ws.sent.filter(x=>x.contracts_for);assert.equal(sent.length,1,'only one request while pending');assert.equal(sent[0].contracts_for,'R_75');
+ const req=sent[0].req_id, row={underlying_symbol:'R_75',contract_type:'PUT',expiry_type:'tick',min_contract_duration:'1t',max_contract_duration:'10t'};
+ ws.message({req_id:req+100,contracts_for:{available:[row]}});assert.match(h.el('autoAvailabilityStatus').textContent,/Checking/);
+ ws.message({req_id:req,echo_req:{contracts_for:'R_75',req_id:req},contracts_for:{available:[row]}});
+ assert.match(h.el('autoAvailabilityStatus').textContent,/PUT: 1t–10t/);assert.match(h.el('autoAvailabilityStatus').textContent,/Snapshot only/);
+ assert.equal(ws.sent.some(x=>x.proposal||x.buy),false);
+ h.run('checkContractAvailability()');const req2=ws.sent.filter(x=>x.contracts_for).at(-1).req_id;
+ h.el('autoSymbol').value='R_50';h.run('autoTraderMarketChanged()');ws.message({req_id:req2,contracts_for:{available:[row]}});
+ assert.match(h.el('autoAvailabilityStatus').textContent,/Market changed/,'late response cannot revive stale result');
+ h.run('checkContractAvailability()');const req3=ws.sent.filter(x=>x.contracts_for).at(-1).req_id;
+ ws.message({req_id:req3,error:{code:'PermissionDenied',message:'private-token'}});
+ assert.match(h.el('autoAvailabilityStatus').textContent,/PermissionDenied/);assert.doesNotMatch(h.el('autoAvailabilityStatus').textContent,/private-token/);
+ h.run('checkContractAvailability()');const req4=ws.sent.filter(x=>x.contracts_for).at(-1).req_id;
+ ws.message({req_id:req4,echo_req:{contracts_for:'R_75',req_id:req4},contracts_for:{available:[]}});
+ assert.match(h.el('autoAvailabilityStatus').textContent,/did not match/);
+ h.run('checkContractAvailability()');const req5=ws.sent.filter(x=>x.contracts_for).at(-1).req_id;
+ ws.message({req_id:req5,contracts_for:{available:[{...row,underlying_symbol:'R_50',min_contract_duration:'<script>'}]}});
+ assert.match(h.el('autoAvailabilityStatus').textContent,/duration details were incomplete/);assert.doesNotMatch(h.el('autoAvailabilityStatus').textContent,/script/);
+ h.run('checkContractAvailability()');const req6=ws.sent.filter(x=>x.contracts_for).at(-1).req_id;ws.close();
+ ws.message({req_id:req6,contracts_for:{available:[]}});assert.match(h.el('autoAvailabilityStatus').textContent,/Disconnected|changed/);
+ assert.equal(ws.sent.some(x=>x.proposal||x.buy),false);
+}

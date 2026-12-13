@@ -132,6 +132,7 @@ function mockTick(){
 // Keep simulated and Deriv observations in separate buffers. A missing live tick
 // stays missing; never substitute synthetic data into a connected view.
 function activateLiveFeed(ws){
+  clearContractAvailability('Connection changed. Run a new check.');
   if(S.feed!=='deriv'){
     expirePendingPredictions('Feed changed');
     S.simulationState={ticks:S.ticks,candles:S.candles,tickCounts:S.tickCounts,tickCount:S.tickCount,balance:S.balance,currency:S.currency,equity:S.equity,precisions:SYMBOLS.map(s=>s.pip)};
@@ -616,6 +617,7 @@ function openNewDerivWS(wsUrl, acc){
     if(S.ws!==ws) return;
     let d; try{d=JSON.parse(ev.data);}catch(e){return;}
     const marketHandled=handleMarketDiscovery(d,ws);
+    const availabilityHandled=handleContractAvailability(d,ws);
     const portfolioHandled=handlePortfolioMessage(d,ws);
     const statementHandled=handleStatementMessage(d,ws);
     const monitorHandled=handleQuoteMonitorMessage(d,ws);
@@ -627,7 +629,7 @@ function openNewDerivWS(wsUrl, acc){
     handleManualOrderMessage(d, ws);
     if(!recoveryHandled) handleAccountContractMessage(d,ws);
     // Account settlement is not yet reconciled into simulator statistics.
-    if(d.error && !marketHandled && !portfolioHandled && !statementHandled && !monitorHandled && !pairHandled && !previewHandled && !recoveryHandled && !balanceHandled){ logConn('Deriv error: '+safeBrokerErrorCode(d.error)+'. Check Deriv.'); toast('Deriv error: '+safeBrokerErrorCode(d.error)+'.'); }
+    if(d.error && !availabilityHandled && !marketHandled && !portfolioHandled && !statementHandled && !monitorHandled && !pairHandled && !previewHandled && !recoveryHandled && !balanceHandled){ logConn('Deriv error: '+safeBrokerErrorCode(d.error)+'. Check Deriv.'); toast('Deriv error: '+safeBrokerErrorCode(d.error)+'.'); }
   };
   ws.onclose=(ev)=>{ if(S.ws!==ws) return; clearTimeout(_connTimer); rememberDisconnect(); if(S.auto.running && S.auto.mode==='account') stopAutoTrader(); stopQuoteMonitor('Connection closed; observation incomplete.'); failManualOrder('Connection closed; check your Deriv account before placing another order.'); logConn(`WebSocket closed (code ${Number.isInteger(ev.code)?ev.code:'unknown'}).`); S.connected=false; setConnecting(false); S.accountId=''; S.ws=null; clearBalanceRequest(); S.balanceReceivedAt=null; clearRecoveryRequests(); invalidatePortfolio(); restoreSimulationFeed(); updateConnUI(); renderAccountTracking(); scheduleReconnect(); };
   ws.onerror=()=>{ logConn('WebSocket error.'); };
@@ -653,6 +655,7 @@ function tryConnect(token){
     if(S.ws!==ws) return;
     let d; try{d=JSON.parse(ev.data);}catch(e){return;}
     const marketHandled=handleMarketDiscovery(d,ws);
+    const availabilityHandled=handleContractAvailability(d,ws);
     const portfolioHandled=handlePortfolioMessage(d,ws);
     const statementHandled=handleStatementMessage(d,ws);
     const monitorHandled=handleQuoteMonitorMessage(d,ws);
@@ -663,7 +666,7 @@ function tryConnect(token){
     if(d.tick) handleTickMessage(d,ws);
     if(d.active_symbols && marketHandled){ logConn(`Received ${d.active_symbols.length} market entries from Deriv.`); }
     if(d.authorize && d.req_id===3 && !authorized){ if(!reconnectAccountMatches(d.authorize.loginid,d.authorize.currency,isVerifiedDemoAccount(d.authorize))){logConn('Reconnect account changed; reconnect manually.'); cancelReconnect(); _epIdx=DERIV_ENDPOINTS.length-1; ws.close(); return;} clearTimeout(_connTimer); reconnectSucceeded(); authorized=true; activateLiveFeed(ws); setConnecting(false); S.connected=true; S.balance=parseAccountBalance(d.authorize.balance); S.balanceReceivedAt=Number.isFinite(S.balance)?Date.now():null; S.currency=validAccountCurrency(d.authorize.currency)?d.authorize.currency:''; clearBalanceRequest(); S.isDemo=isVerifiedDemoAccount(d.authorize); S.accountId=String(d.authorize.loginid||''); S.accountName=S.accountId||'Deriv'; updateConnUI(); resumeAccountTracking(ws); saveTabConnection(); subscribeAccountBalance(ws); logConn(`✅ Authorized! Balance: ${S.currency} ${fmtAccountAmount(S.balance)} (${S.isDemo?'Demo':'Real'} account)`); toast('Connected to Deriv — balance '+fmtAccountAmount(S.balance)); fetchPortfolio(); }
-    if(d.error && !marketHandled && !portfolioHandled && !statementHandled && !monitorHandled && !pairHandled && !previewHandled && !recoveryHandled && !balanceHandled){ logConn('Deriv error: '+safeBrokerErrorCode(d.error)+'. Check Deriv.'); toast('Deriv error: '+safeBrokerErrorCode(d.error)+'.'); if(d.req_id===3 && !authorized){ cancelReconnect(); _epIdx=DERIV_ENDPOINTS.length-1; ws.close(); return; } }
+    if(d.error && !availabilityHandled && !marketHandled && !portfolioHandled && !statementHandled && !monitorHandled && !pairHandled && !previewHandled && !recoveryHandled && !balanceHandled){ logConn('Deriv error: '+safeBrokerErrorCode(d.error)+'. Check Deriv.'); toast('Deriv error: '+safeBrokerErrorCode(d.error)+'.'); if(d.req_id===3 && !authorized){ cancelReconnect(); _epIdx=DERIV_ENDPOINTS.length-1; ws.close(); return; } }
     handleManualOrderMessage(d, ws);
     if(!recoveryHandled) handleAccountContractMessage(d,ws);
     if(d.history){ /* journal sync */ }
@@ -781,7 +784,7 @@ function handleBalanceMessage(d,ws){
   return true;
 }
 // Snapshot is read-only and is never used to clear uncertain orders or infer settlement.
-function invalidatePortfolio(){ S.portfolioRequest=null; S.accountPortfolio=null; S.portfolioStatus='not requested'; S.portfolioDiagnostic=''; S.statementRequest=null; S.accountStatement=null; S.statementPages=null; S.statementStatus='not requested'; S.statementDiagnostic=''; if($('openContracts')) renderOpenContracts(); renderStatement(); }
+function invalidatePortfolio(){ clearContractAvailability('Disconnected or account changed. Run a new check.'); S.portfolioRequest=null; S.accountPortfolio=null; S.portfolioStatus='not requested'; S.portfolioDiagnostic=''; S.statementRequest=null; S.accountStatement=null; S.statementPages=null; S.statementStatus='not requested'; S.statementDiagnostic=''; if($('openContracts')) renderOpenContracts(); renderStatement(); }
 // Never display arbitrary broker error text or credentials in snapshot diagnostics.
 function safeBrokerErrorCode(error){
   // Explicit public error codes only; broker messages, arguments, and unknown
@@ -1110,8 +1113,44 @@ function autoScanSnapshot(sym){
   const moves=up+flat+down;
   return {n:ticks.length,moves,up,flat,down,upPct:moves?up/moves*100:0,flatPct:moves?flat/moves*100:0,downPct:moves?down/moves*100:0};
 }
+// Read-only broker offerings diagnostic. Results never control automated
+// decisions and cannot establish that a quote or purchase will succeed.
+let contractAvailabilityPending=null;
+function clearContractAvailability(message='Not checked.'){
+  contractAvailabilityPending=null;
+  const out=$('autoAvailabilityStatus'); if(out) out.textContent=message;
+}
+function checkContractAvailability(){
+  const out=$('autoAvailabilityStatus'), symbol=$('autoSymbol')?.value, ws=S.ws;
+  if(!out) return;
+  if(!S.connected || !S.accountId || S.feed!=='deriv' || !ws || ws.readyState!==1) return clearContractAvailability('Connect an account to check current offerings.');
+  if(!/^[A-Za-z0-9_]{2,30}$/.test(symbol||'') || !Array.isArray(S.activeMarkets) || !S.activeMarkets.includes(symbol)) return clearContractAvailability('Choose a currently available market first.');
+  if(contractAvailabilityPending) return;
+  const pending={req:++S.orderSeq,ws,symbol,accountId:S.accountId}; contractAvailabilityPending=pending;
+  out.textContent=`Checking ${symbol} with Deriv. No quote or purchase requested.`;
+  try{ws.send(JSON.stringify({contracts_for:symbol,req_id:pending.req}));}
+  catch(e){return clearContractAvailability('Could not request offerings; check your connection.');}
+  setTimeout(()=>{if(contractAvailabilityPending===pending) clearContractAvailability('Offerings request timed out. No purchase requested.');},15000);
+}
+function handleContractAvailability(d,ws){
+  const p=contractAvailabilityPending;
+  if(!p || ws!==p.ws || d.req_id!==p.req || (!d.error && !d.contracts_for)) return false;
+  if(!S.connected || S.ws!==ws || S.accountId!==p.accountId || $('autoSymbol')?.value!==p.symbol || !S.activeMarkets?.includes(p.symbol)) {clearContractAvailability('Account or market changed; check again.');return true;}
+  if(d.error){clearContractAvailability('Offerings check failed: '+safeBrokerErrorCode(d.error)+'. No purchase requested.');return true;}
+  if(d.echo_req && (typeof d.echo_req!=='object' || d.echo_req.contracts_for!==p.symbol || (d.echo_req.req_id!==undefined && d.echo_req.req_id!==p.req))) {clearContractAvailability('Offerings response did not match the request.');return true;}
+  const rows=d.contracts_for?.available, supported=new Set(['CALL','PUT','DIGITOVER','DIGITUNDER','DIGITMATCH','DIGITDIFF','DIGITEVEN','DIGITODD']);
+  if(!Array.isArray(rows) || rows.length>1000 || rows.some(r=>!r || typeof r!=='object' || r.underlying_symbol!==p.symbol || typeof r.contract_type!=='string' || typeof r.expiry_type!=='string')){clearContractAvailability('Offerings response was incomplete or invalid; check Deriv.');return true;}
+  const relevant=rows.filter(r=>supported.has(r.contract_type) && r.expiry_type==='tick');
+  const safeDuration=x=>typeof x==='string' && /^\d{1,6}[tsmhd]?$/.test(x);
+  if(relevant.some(r=>!safeDuration(r.min_contract_duration) || !safeDuration(r.max_contract_duration))){clearContractAvailability('Tick contract duration details were incomplete; check Deriv.');return true;}
+  const entries=[...new Set(relevant.map(r=>`${r.contract_type}: ${r.min_contract_duration}–${r.max_contract_duration}`))].sort();
+  contractAvailabilityPending=null;
+  $('autoAvailabilityStatus').textContent=entries.length?`${p.symbol} · tick offerings reported by Deriv: ${entries.join(' · ')}. Snapshot only; a quote or purchase may still be rejected.`:`${p.symbol}: no supported tick contract types were listed in this response. Offerings can change; check Deriv.`;
+  return true;
+}
 // Market selection can load a feed but cannot authorize a trade or alter a running session.
 function autoTraderMarketChanged(){
+  clearContractAvailability('Market changed. Run a new read-only check.');
   const sym=$('autoSymbol')?.value;
   if(S.auto.running){toast('A running session keeps its approved market settings. Changes apply next session.');}
   else if(S.connected && S.feed==='deriv' && sym && S.activeMarkets?.includes(sym) && !subscribeLiveSymbol(sym)) toast('Could not subscribe to the selected market.');
