@@ -571,3 +571,18 @@ for(const variant of ['valid','account-change','socket-change','wrong-duration',
  const h=harness();h.run("S.precisionKnown.R_75=2;S.ticks.R_75=Array(50).fill(100.01);S.auto.strategy='unified';globalThis.u=autoDecision('R_75','titan_ai',S.ticks.R_75);S.auto.strategy='over_under';globalThis.v=autoDecision('R_75','titan_ai',S.ticks.R_75)");
  assert.equal(h.run('u.type'),h.run('v.type'));assert.equal(h.run('u.barrier'),h.run('v.barrier'));assert.equal(h.run('u.win'),h.run('v.win'));
 }
+// Broker errors remain readable while scanning, without exposing broker text.
+{
+ const h=scanHarness();h.el('autoStrategy').value='unified';
+ h.run("autoDecision=()=>({type:'PUT',barrier:0,win:80});startAutoTrader();autoTick();handleAutoOfferingsMessage({req_id:S.manualOrder.req,contracts_for:{available:[]}},socket)");
+ const q=h.socket.sent.find(x=>x.proposal);h.ctx.msg={req_id:q.req_id,echo_req:q,error:{code:'TradingDurationNotAllowed',message:'private-token'}};h.run('handleManualOrderMessage(msg,socket)');
+ const el=h.el('autoBrokerEventList');assert.match(el.textContent,/TradingDurationNotAllowed/);assert.match(el.textContent,/R_75 PUT.*5 ticks/);assert.match(el.textContent,/No purchase sent/);assert.doesNotMatch(el.textContent,/private-token/);
+ h.run("autoLog('Later scan observation'); S.tickCounts.R_50++;autoTick()");assert.match(el.textContent,/TradingDurationNotAllowed/,'later scans do not overwrite the event');
+ const skipped=h.run('rejectedDemoDurations.length');h.run('clearAutoBrokerEvents()');assert.equal(h.el('autoBrokerEvents').hidden,true);assert.equal(h.run('rejectedDemoDurations.length'),skipped,'clearing display does not re-enable rejected contract');
+}
+// Unrecognized error codes and messages are never rendered; history is bounded.
+{
+ const h=harness();h.run("globalThis.o={kind:'auto',phase:'proposal',symbol:'R_75',type:'CALL',barrier:0,dur:5};for(let i=0;i<12;i++)recordAutoBrokerError(o,{code:'private-token',message:'private-token'});");
+ assert.equal(h.run('recentAutoBrokerEvents.length'),10);assert.match(h.el('autoBrokerEventList').textContent,/unclassified broker error/);assert.doesNotMatch(h.el('autoBrokerEventList').textContent,/private-token/);
+ h.run("o.phase='buy';recordAutoBrokerError(o,{code:'InternalServerError'})");assert.match(h.el('autoBrokerEventList').textContent,/Purchase status unknown; check Deriv/);
+}
