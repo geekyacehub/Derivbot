@@ -310,3 +310,13 @@ test('broker rejection details remain visible while the bot scans',async({page})
  const panel=page.locator('#autoBrokerEvents');await expect(panel).toBeVisible();await expect(panel).toContainText('TradingDurationNotAllowed');await expect(panel).toContainText('R_75 DIGITUNDER 8');await expect(panel).toContainText('No purchase sent');await expect(panel).not.toContainText('secret-value');
  await panel.getByRole('button',{name:'Clear list'}).click();await expect(panel).toBeHidden();expect(await page.evaluate(()=>rejectedDemoDurations.length)).toBe(1);expect((await page.evaluate(()=>window.testMessages)).some(x=>x.buy)).toBe(false);
 });
+
+test('rejected contract duration can be checked without buying',async({page})=>{
+ await page.evaluate(()=>{S.activeMarkets=['R_75'];renderMarketSelectors();document.getElementById('autoSymbol').value='R_75';showView('autotrader');S.manualOrder={kind:'auto',phase:'proposal',req:555,symbol:'R_75',accountId:S.accountId,currency:'USD',type:'PUT',dur:5,stake:1};handleManualOrderMessage({req_id:555,error:{code:'TradingDurationNotAllowed'}},S.ws)});
+ await page.locator('summary').filter({hasText:'Check market contracts'}).click();await page.locator('#autoProbeDuration').selectOption('1');
+ await page.getByRole('button',{name:'Recheck rejected quote (no buy)'}).click();
+ const probe=(await page.evaluate(()=>window.testMessages)).find(x=>x.proposal);expect(probe).toMatchObject({contract_type:'PUT',duration:1,duration_unit:'t',underlying_symbol:'R_75'});
+ await page.evaluate(req=>handleRejectedQuoteProbe({req_id:req,error:{code:'TradingDurationNotAllowed'}},S.ws),probe.req_id);
+ await expect(page.locator('#autoRejectedQuoteStatus')).toContainText('1 ticks');await expect(page.locator('#autoRejectedQuoteStatus')).toContainText('No purchase sent');
+ expect((await page.evaluate(()=>window.testMessages)).some(x=>x.buy)).toBe(false);
+});

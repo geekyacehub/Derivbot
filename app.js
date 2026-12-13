@@ -1253,16 +1253,18 @@ function rememberRejectedDemoQuote(order,ws){
 // passed to buy; this path is isolated from manualOrder and auto execution.
 function probeRejectedDemoQuote(source='last'){
   if(!['last','selected'].includes(source)) return;
-  const ws=S.ws, selectedType=$('autoProbeType')?.value;
+  const ws=S.ws, selectedType=$('autoProbeType')?.value, chosenDuration=$('autoProbeDuration')?.value || 'original';
+  if(!['original','1','5','10'].includes(chosenDuration)) return;
   const last=source==='last'?lastRejectedDemoQuote:{symbol:$('autoSymbol')?.value,type:selectedType,duration:5,accountId:S.accountId,ws,stake:1,currency:S.currency,barrier:0,canProbe:['CALL','PUT'].includes(selectedType) && S.currency==='USD'};
   const out=$('autoRejectedQuoteStatus');
   if(!out) return;
   if(rejectedQuoteProbe) return;
   if(!last || !last.canProbe || !S.connected || !S.isDemo || !S.accountId || S.feed!=='deriv' || !ws || ws!==last.ws || ws.readyState!==1 || S.accountId!==last.accountId || S.currency!==last.currency || !S.activeMarkets?.includes(last.symbol) || !/^[A-Za-z0-9_]{2,30}$/.test(last.symbol||'')) {out.textContent='Demo quote details are unavailable for this account or market; no request sent.';return;}
   if(S.auto.running || S.manualOrder || S.uncertainOrder || S.monitor.running || readDemoAutoStart()) {out.textContent='Stop automation, cancel any armed start and resolve pending orders before a read-only recheck.';return;}
-  const q={req:++S.orderSeq,last,source,ws,symbol:last.symbol,type:last.type,barrier:last.barrier,stake:last.stake,dur:last.duration,currency:last.currency,accountId:last.accountId};
+  const duration=chosenDuration==='original'?last.duration:Number(chosenDuration);
+  const q={req:++S.orderSeq,last,source,ws,symbol:last.symbol,type:last.type,barrier:last.barrier,stake:last.stake,dur:duration,currency:last.currency,accountId:last.accountId};
   rejectedQuoteProbe=q;
-  out.textContent=`Requesting a read-only quote for ${q.type} ${q.symbol}. No purchase will be sent.`;
+  out.textContent=`Requesting a read-only quote for ${q.type} ${q.symbol}, ${q.dur} ticks. No purchase will be sent.`;
   try {ws.send(JSON.stringify({proposal:1,amount:q.stake,basis:'stake',contract_type:q.type,currency:q.currency,duration:q.dur,duration_unit:'t',underlying_symbol:q.symbol,...(['DIGITOVER','DIGITUNDER','DIGITMATCH','DIGITDIFF'].includes(q.type)?{barrier:String(q.barrier)}:{}),req_id:q.req}));}
   catch(e){rejectedQuoteProbe=null;out.textContent='Could not request a read-only quote. No purchase sent.';return;}
   setTimeout(()=>{if(rejectedQuoteProbe===q){rejectedQuoteProbe=null;out.textContent='Read-only quote timed out. No purchase sent.';}},15000);
@@ -1272,12 +1274,12 @@ function handleRejectedQuoteProbe(d,ws){
   if(!q || ws!==q.ws || d.req_id!==q.req || (!d.error && !d.proposal)) return false;
   rejectedQuoteProbe=null; const out=$('autoRejectedQuoteStatus'); if(!out) return true;
   if((q.source==='last' && lastRejectedDemoQuote!==q.last) || (q.source==='selected' && $('autoSymbol')?.value!==q.symbol) || !S.connected || !S.isDemo || S.ws!==ws || S.accountId!==q.accountId || S.currency!==q.currency || !S.activeMarkets?.includes(q.symbol) || S.auto.running || S.manualOrder || S.uncertainOrder || S.monitor.running || readDemoAutoStart()) {out.textContent='Account, market or order state changed; quote discarded. No purchase sent.';return true;}
-  if(d.error){out.textContent='Read-only quote rejected: '+safeBrokerErrorCode(d.error)+'. No purchase sent.';return true;}
+  if(d.error){out.textContent=`${q.type} ${q.symbol} · ${q.dur} ticks · read-only quote rejected: ${safeBrokerErrorCode(d.error)}. No purchase sent.`;return true;}
   if(!proposalEchoMatches(d,q)){out.textContent='Read-only quote response did not match the request. No purchase sent.';return true;}
   const p=d.proposal, numeric=v=>(typeof v==='number' || (typeof v==='string' && v.trim()!=='')) && Number.isFinite(Number(v));
   if(typeof p.id!=='string' || !p.id.trim() || !numeric(p.ask_price) || !numeric(p.payout) || Number(p.ask_price)<=0 || Number(p.ask_price)>q.stake || Number(p.payout)<=0){out.textContent='Read-only quote was invalid. No purchase sent.';return true;}
   const ask=Number(p.ask_price), payout=Number(p.payout);
-  out.textContent=`${q.type} ${q.symbol} · cost ${q.currency} ${fmtAccountAmount(ask)} · payout ${q.currency} ${fmtAccountAmount(payout)} · approximate profit if won ${q.currency} ${fmtApproxAmount(payout-ask)}. Snapshot only; no purchase sent. Future quotes and settlement may differ.`;
+  out.textContent=`${q.type} ${q.symbol} · ${q.dur} ticks · cost ${q.currency} ${fmtAccountAmount(ask)} · payout ${q.currency} ${fmtAccountAmount(payout)} · approximate profit if won ${q.currency} ${fmtApproxAmount(payout-ask)}. Snapshot only; no purchase sent. Future quotes and settlement may differ.`;
   return true;
 }
 function clearContractAvailability(message='Not checked.'){
