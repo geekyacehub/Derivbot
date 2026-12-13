@@ -304,3 +304,9 @@ test('unclear duration requests a quote without immediately buying',async({page}
  await expect(page.locator('#autoBadge')).toHaveText('DEMO ACCOUNT RUNNING');
  const messages=await page.evaluate(()=>window.testMessages);expect(messages.some(x=>x.proposal)).toBe(true);expect(messages.some(x=>x.buy)).toBe(false);
 });
+
+test('broker rejection details remain visible while the bot scans',async({page})=>{
+ await page.evaluate(()=>{showView('autotrader');Object.assign(S.auto,{running:true,mode:'account',sessionId:'session-1',accountId:S.accountId,currency:S.currency});S.manualOrder={kind:'auto',phase:'proposal',req:555,symbol:'R_75',accountId:S.accountId,currency:S.currency,type:'DIGITUNDER',barrier:8,dur:5,stake:1,botSessionId:'session-1',requireCompleteEcho:true};const echo={proposal:1,req_id:555,amount:1,basis:'stake',contract_type:'DIGITUNDER',currency:'USD',duration:5,duration_unit:'t',underlying_symbol:'R_75',barrier:'8'};handleManualOrderMessage({req_id:555,echo_req:echo,error:{code:'TradingDurationNotAllowed',message:'secret-value'}},S.ws);autoLog('Scanning other markets.');});
+ const panel=page.locator('#autoBrokerEvents');await expect(panel).toBeVisible();await expect(panel).toContainText('TradingDurationNotAllowed');await expect(panel).toContainText('R_75 DIGITUNDER 8');await expect(panel).toContainText('No purchase sent');await expect(panel).not.toContainText('secret-value');
+ await panel.getByRole('button',{name:'Clear list'}).click();await expect(panel).toBeHidden();expect(await page.evaluate(()=>rejectedDemoDurations.length)).toBe(1);expect((await page.evaluate(()=>window.testMessages)).some(x=>x.buy)).toBe(false);
+});

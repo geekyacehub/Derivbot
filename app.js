@@ -1176,6 +1176,28 @@ function autoScanSnapshot(sym){
   const moves=up+flat+down;
   return {n:ticks.length,moves,up,flat,down,upPct:moves?up/moves*100:0,flatPct:moves?flat/moves*100:0,downPct:moves?down/moves*100:0};
 }
+// A bounded, in-memory diagnostic is separate from the scrolling session log
+// and duration-skip safety state. Never retain arbitrary broker messages.
+let recentAutoBrokerEvents=[];
+function renderAutoBrokerEvents(){
+  const panel=$('autoBrokerEvents'), out=$('autoBrokerEventList');
+  if(!panel || !out) return;
+  panel.hidden=recentAutoBrokerEvents.length===0;
+  out.textContent=recentAutoBrokerEvents.map(e=>{
+    const time=new Date(e.at).toLocaleTimeString();
+    return `${time} · ${e.mode} · ${e.phase} · ${e.symbol} ${e.type}${e.barrier} · ${e.duration} ticks\n${e.code} · ${e.outcome}`;
+  }).join('\n\n');
+}
+function clearAutoBrokerEvents(){recentAutoBrokerEvents=[];renderAutoBrokerEvents();}
+function recordAutoBrokerError(order,error){
+  if(!order || order.kind!=='auto' || !['offerings','proposal','buy'].includes(order.phase)) return;
+  const key=rejectedDurationKey(order.symbol,order.type,order.barrier,order.dur);
+  const digits=['DIGITOVER','DIGITUNDER','DIGITMATCH','DIGITDIFF'].includes(order.type);
+  const at=Date.now(); if(!Number.isFinite(at)) return;
+  recentAutoBrokerEvents.unshift({at,mode:S.isDemo?'DEMO':'REAL',phase:order.phase==='offerings'?'Duration check':order.phase==='proposal'?'Quote':'Buy',symbol:key?order.symbol:'Unknown market',type:key?order.type:'Unknown contract',barrier:key && digits?' '+order.barrier:'',duration:key?String(order.dur):'?',code:safeBrokerErrorCode(error),outcome:order.phase==='buy'?'Purchase status unknown; check Deriv.':'No purchase sent for this request.'});
+  if(recentAutoBrokerEvents.length>10) recentAutoBrokerEvents.length=10;
+  renderAutoBrokerEvents();
+}
 // Only an exact correlated pre-buy rejection or unverified duration is remembered. This is
 // a conservative per-connection skip, not a capability prediction or a retry.
 let rejectedDemoDurations=[];
@@ -2040,6 +2062,7 @@ function handleManualOrderMessage(d, ws){
   // A buy error is not proof of non-execution; retain the persisted marker.
   if(d.error && d.req_id===order.req){
     const code=safeBrokerErrorCode(d.error);
+    if(order.kind==='auto') recordAutoBrokerError(order,d.error);
     let durationRejected=false;
     try{durationRejected=order.kind==='auto' && order.phase==='proposal' && d.error?.code==='TradingDurationNotAllowed' && proposalEchoMatches(d,order) && rememberRejectedDuration(order,ws);}catch(e){ /* Always stop even if diagnostics fail. */ }
     if(order.kind==='auto' && order.phase==='proposal') {try{rememberRejectedDemoQuote(order,ws);}catch(e){ /* Diagnostics must not affect order safety. */ }}
@@ -2776,7 +2799,7 @@ function handleAutoOfferingsMessage(d,ws){
   const order=S.manualOrder;
   if(!order || order.kind!=='auto' || order.phase!=='offerings' || ws!==S.ws || d.req_id!==order.req || (!d.error && !d.contracts_for)) return false;
   if(!autoAccountValid() || S.ws!==ws || ws.readyState!==1 || S.accountId!==order.accountId || S.currency!==order.currency || !S.auto.running || S.auto.sessionId!==order.botSessionId || !timestampWithin(order.createdAt,10000) || !S.activeMarkets?.includes(order.symbol) || (S.auto.scanTrade && (!S.auto.scanSymbols.includes(order.symbol) || !Object.values(S.tickRequests||{}).includes(order.symbol)))) {failManualOrder('Account, session or market changed during duration check; no purchase sent.');return true;}
-  if(d.error){failManualOrder('Duration check failed: '+safeBrokerErrorCode(d.error)+'. No purchase sent.');return true;}
+  if(d.error){recordAutoBrokerError(order,d.error);failManualOrder('Duration check failed: '+safeBrokerErrorCode(d.error)+'. No purchase sent.');return true;}
   if(d.echo_req && (typeof d.echo_req!=='object' || Array.isArray(d.echo_req) || d.echo_req.contracts_for!==order.symbol || (d.echo_req.req_id!==undefined && d.echo_req.req_id!==order.req))) {failManualOrder('Duration check response mismatch; no purchase sent.');return true;}
   const rows=d.contracts_for?.available;
   // Only a structurally valid correlated response may exclude this exact tuple.
