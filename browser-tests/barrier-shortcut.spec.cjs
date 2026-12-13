@@ -266,7 +266,7 @@ test('selected market read-only five tick probe requires no bot start or buy',as
 
 test('duration rejection is remembered without restarting or buying',async({page})=>{
  await page.evaluate(()=>{S.activeMarkets=['R_75'];renderMarketSelectors();document.getElementById('autoSymbol').value='R_75';showView('autotrader');
-  Object.assign(S.auto,{running:true,mode:'account',sessionId:'session-1',accountId:S.accountId});
+  Object.assign(S.auto,{running:true,mode:'account',sessionId:'session-1',accountId:S.accountId,currency:S.currency});
   S.manualOrder={kind:'auto',phase:'proposal',req:555,symbol:'R_75',accountId:S.accountId,currency:'USD',type:'DIGITUNDER',barrier:8,dur:5,stake:1,botSessionId:'session-1'};
   handleManualOrderMessage({req_id:555,error:{code:'TradingDurationNotAllowed'}},S.ws);
  });
