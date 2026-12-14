@@ -586,3 +586,16 @@ for(const variant of ['valid','account-change','socket-change','wrong-duration',
  assert.equal(h.run('recentAutoBrokerEvents.length'),10);assert.match(h.el('autoBrokerEventList').textContent,/unclassified broker error/);assert.doesNotMatch(h.el('autoBrokerEventList').textContent,/private-token/);
  h.run("o.phase='buy';recordAutoBrokerError(o,{code:'InternalServerError'})");assert.match(h.el('autoBrokerEventList').textContent,/Purchase status unknown; check Deriv/);
 }
+// A dissenting distinct group must prevent a purchase even if two others agree.
+{
+ const h=harness();h.run("globalThis.signals={over_under:{type:'CALL',win:80},rsi:{type:'CALL',win:80},bb_squeeze:{type:'PUT',win:80}};globalThis.ev=(_s,k)=>signals[k]||null;globalThis.result=unifiedStrategyDecision('R_75',Array(50).fill(100),70,ev)");
+ assert.equal(h.run('result'),null);assert.match(h.run('lastUnifiedEvaluation.explanation'),/disagree/);
+ h.run('delete signals.bb_squeeze;result=unifiedStrategyDecision("R_75",Array(50).fill(100),70,ev)');assert.equal(h.run('result.type'),'CALL');
+}
+// Single-market waiting status uses the actual unified votes, rather than
+// presenting a generic error or inventing a quote or win probability.
+{
+ const h=harness();h.el('autoStrategy').value='unified';h.el('autoConf').value='70';
+ h.run("S.ticks.R_75=Array(50).fill(100.01);S.tickCounts.R_75=50;S.tickTimes.R_75=Date.now();S.precisionKnown.R_75=2;globalThis.orig=autoDecision;autoDecision=(sym,strategy,ticks,blocks)=>strategy==='unified'?orig(sym,strategy,ticks,blocks):strategy==='rsi'?{type:'CALL',win:60}:null;startAutoTrader();autoTick()");
+ const status=h.el('autoRunStatus').textContent;assert.match(status,/at least 2 distinct groups/);assert.match(status,/below the 70% score filter/);assert.match(status,/Scores are not probabilities/);assert.equal(h.socket.sent.some(x=>x.proposal||x.buy),false);assert.equal(h.run('S.auto.running'),true);
+}
