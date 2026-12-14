@@ -612,3 +612,27 @@ for(const variant of ['valid','account-change','socket-change','wrong-duration',
  const h=harness();h.run("S.ticks.R_75=Array(50).fill(100.01);S.tickCounts.R_75=50;S.tickTimes.R_75=100000;S.precisionKnown.R_75=2;startAutoTrader();Date.now=()=>110001;updatePriceChip=renderSignals=renderTicker=()=>{};document.querySelector=()=>null;refreshMarketFreshness()");
  assert.equal(h.run('S.auto.running'),false);assert.match(h.el('autoFeedIncidentText').textContent,/no recent tick at the last check/);assert.match(h.el('autoFeedIncidentText').textContent,/Broker timestamp gap unavailable/);assert.equal(h.socket.sent.some(x=>x.buy),false);
 }
+// Different contract families can coexist, but disagreement within a family
+// still blocks that family and multiple complete agreements are not ranked.
+{
+ const h=harness();h.run(`globalThis.signals={rise_fall:{type:'CALL',win:80},rsi:{type:'CALL',win:75},over_under:{type:'DIGITOVER',barrier:1,win:90}};globalThis.ev=(_s,k)=>signals[k]||null;globalThis.vote=()=>unifiedStrategyDecision('R_75',Array(50).fill(100),70,ev)`);
+ assert.equal(h.run('vote().type'),'CALL','unrelated single-group digit signal does not veto an agreeing rise/fall contract');
+ h.run("signals.bb_squeeze={type:'PUT',win:80}");assert.equal(h.run('vote()'),null,'opposite direction in same family vetoes');assert.match(h.run('lastUnifiedEvaluation.explanation'),/disagree within a contract family/);
+ h.run("signals.bb_squeeze={type:'CALL',duration:1,win:80}");assert.equal(h.run('vote()'),null,'different durations in same family veto');
+ h.run("delete signals.bb_squeeze;signals.over1_under8={type:'DIGITOVER',barrier:1,win:80}");assert.equal(h.run('vote()'),null,'multiple qualifying families abstain');assert.match(h.run('lastUnifiedEvaluation.explanation'),/Multiple contracts/);
+ h.run("signals.over1_under8.barrier=2;delete signals.rsi;delete signals.rise_fall");assert.equal(h.run('vote()'),null,'mismatched barriers do not form agreement');
+}
+// Previously armed unified auto-start consent must not silently authorize a
+// less restrictive policy after an app update.
+{
+ const h=harness();h.el('autoStrategy').value='unified';h.run('armDemoAutoStart()');const key=[...h.tab.keys()][0],c=JSON.parse(h.tab.get(key));assert.equal(c.version,5);c.version=4;h.tab.set(key,JSON.stringify(c));
+ h.run("S.ticks.R_75=Array(50).fill(100.01);S.precisionKnown.R_75=2;S.tickTimes.R_75=Date.now();maybeStartArmedDemo('R_75')");assert.equal(h.run('S.auto.running'),false);assert.equal(h.socket.sent.some(x=>x.buy||x.proposal),false);
+}
+// If same-family dissent appears while awaiting a proposal, it cannot buy.
+{
+ const h=harness();h.el('autoStrategy').value='unified';
+ h.run(`S.balanceReceivedAt=Date.now();S.ticks.R_75=Array(50).fill(100.01);S.tickCounts.R_75=50;S.tickTimes.R_75=Date.now();S.precisionKnown.R_75=2;globalThis.original=autoDecision;globalThis.signals={rise_fall:{type:'CALL',win:80},rsi:{type:'CALL',win:80},over_under:{type:'DIGITOVER',barrier:1,win:90}};autoDecision=(sym,strat,ticks,blocks)=>strat==='unified'?original(sym,strat,ticks,blocks):signals[strat]||null;startAutoTrader();autoTick()`);
+ acceptUnifiedOfferings(h);assert.equal(h.socket.sent.filter(x=>x.proposal).length,1);
+ h.run("signals.bb_squeeze={type:'PUT',win:80};handleManualOrderMessage({req_id:S.manualOrder.req,proposal:{id:'mock',ask_price:1,payout:2}},socket)");
+ assert.equal(h.socket.sent.some(x=>x.buy),false);assert.equal(h.run('S.auto.running'),true);
+}

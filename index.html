@@ -309,7 +309,7 @@
         <div class="auto-selectors">
           <div><label class="lbl" for="autoSymbol">BOT MARKET</label><select class="select full" id="autoSymbol" onchange="autoTraderMarketChanged()"></select></div>
           <div><label class="lbl" for="autoStrategy">STRATEGY</label><select class="select full" id="autoStrategy" onchange="renderAutoVisualScanner()"></select></div>
-          <p class="scan-caption">Unified Strategy Bot checks Deriv tick-duration offerings before requesting a quote and checks available strategy groups for matching contracts. Related presets share a vote; conflicts wait. A completed Custom Builder signal is included. Agreement is not a forecast.</p>
+          <p class="scan-caption">Unified Strategy Bot checks Deriv tick-duration offerings before requesting a quote and checks available strategy groups for matching contracts. Related presets share a vote. Conflicts within a contract family wait; unrelated single-group signals do not block it. Multiple qualifying contracts wait. A completed Custom Builder signal is included. Agreement is not a forecast.</p>
         </div>
         <div class="auto-market-head"><div><span class="scan-eyebrow">MARKET MOVEMENT</span><strong id="autoScanSymbol">Choose a bot market</strong></div><span class="scan-feed" id="autoScanFeed">WAITING FOR DATA</span></div>
         <div id="autoScanRings" class="scan-rings"></div>

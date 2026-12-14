@@ -344,3 +344,10 @@ test('feed interruption remains stopped and provides persistent timing details',
  await page.evaluate(()=>autoLog('Later activity'));await expect(page.locator('#autoFeedIncident')).toBeVisible();
  expect((await page.evaluate(()=>window.testMessages)).some(x=>x.proposal||x.buy)).toBe(false);
 });
+
+test('unified agreement ignores unrelated lone signals and discloses same-family conflicts',async({page})=>{
+ await page.evaluate(()=>showView('autotrader'));
+ await expect(page.locator('#view-autotrader')).toContainText('Conflicts within a contract family wait');
+ const result=await page.evaluate(()=>{const signals={rise_fall:{type:'CALL',win:80},rsi:{type:'CALL',win:75},over_under:{type:'DIGITOVER',barrier:1,win:90}};const evaluate=(_s,key)=>signals[key]||null;const first=unifiedStrategyDecision('R_75',Array(50).fill(100),70,evaluate);signals.bb_squeeze={type:'PUT',win:80};const opposed=unifiedStrategyDecision('R_75',Array(50).fill(100),70,evaluate);return {first:first?.type,opposed};});
+ expect(result.first).toBe('CALL');expect(result.opposed).toBeNull();expect((await page.evaluate(()=>window.testMessages)).some(x=>x.buy||x.proposal)).toBe(false);
+});
