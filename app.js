@@ -330,6 +330,20 @@ function refreshFeedStatus(){
   const status=$('feedStatus'); if(!status || S.feed!=='deriv' || !Array.isArray(S.activeMarkets) || !S.activeMarkets.length) return;
   status.textContent=!Number.isFinite(S.tickTimes[S.selected])?'DATA: WAITING FOR SELECTED MARKET':marketHasRecentTick(S.selected)?'DATA: DERIV LIVE':'DATA: NO RECENT SELECTED TICK';
 }
+// Local timing is diagnostic only: it cannot identify the cause of a gap or
+// prove that every broker tick arrived. Never use it to restart a bot.
+function recordAutoFeedInterruption(sym,phase,oldEpoch=null,newEpoch=null){
+  const now=Date.now(), last=S.tickTimes[sym], elapsed=Number.isFinite(now)&&Number.isFinite(last)?now-last:null;
+  const age=elapsed===null?'unknown':elapsed<0?'browser clock moved backwards':`${(elapsed/1000).toFixed(1)} seconds`;
+  const visibility=typeof document!=='undefined' && ['visible','hidden'].includes(document.visibilityState)?document.visibilityState:'unknown';
+  const socket=S.ws?.readyState===1?'open':'not open';
+  let broker='Broker timestamp gap unavailable.';
+  if(Number.isSafeInteger(oldEpoch) && Number.isSafeInteger(newEpoch) && newEpoch>=oldEpoch) broker=`Broker timestamp difference: ${newEpoch-oldEpoch} seconds.`;
+  const panel=$('autoFeedIncident'),out=$('autoFeedIncidentText');
+  if(!panel || !out) return;
+  panel.hidden=false;
+  out.textContent=`${sym} · ${phase==='arrival'?'gap detected when a new tick arrived':'no recent tick at the last check'} · browser receipt gap: ${age} (limit ${(MARKET_FRESH_MS/1000).toFixed(0)} seconds). Tab: ${visibility}; socket: ${socket}. ${broker} The cause is unknown. The bot stopped; it will not restart automatically. Check Deriv for any submitted or open contracts.`;
+}
 function refreshMarketFreshness(){
   refreshFeedStatus();
   refreshLiveTradeConfirmation();
@@ -344,6 +358,7 @@ function refreshMarketFreshness(){
   for(const sym of Object.keys(S.tickTimes)) if(!marketHasRecentTick(sym)) expireSymbolPredictions(sym,'Tick feed stale');
   const botFeedSymbol=S.auto.scanTrade?(S.manualOrder?.kind==='auto'?S.manualOrder.symbol:null):S.auto.symbol;
   if(S.auto.running && S.auto.mode==='account' && botFeedSymbol && Number.isFinite(S.tickTimes[botFeedSymbol]) && !marketHasRecentTick(botFeedSymbol)){
+    recordAutoFeedInterruption(botFeedSymbol,'stale');
     autoLog('Market tick feed is stale; stopping the bot. Check any open contract in Deriv.','warn'); stopAutoTrader();
   }
   if(S.monitor.running && !marketHasRecentTick(S.monitor.symbol)) stopQuoteMonitor('Tick feed stale; observation incomplete.');
@@ -385,12 +400,12 @@ function invalidateDigitFeed(sym,reason='Tick precision or quote is invalid',cat
 // Clear history on either side of a real feed gap. Never merge observations
 // across it, and stop active consumers before accepting new data.
 function botTracksMarket(sym){ return S.auto.scanTrade ? S.manualOrder?.kind==='auto' && S.manualOrder.symbol===sym : S.auto.symbol===sym; }
-function handleTickFeedGap(sym){
+function handleTickFeedGap(sym,oldEpoch=null,newEpoch=null){
   if(digitRecorder.running && digitRecorder.symbol===sym) stopDigitRecorder('Tick feed interrupted or clock changed; recording ended.');
   if(pairQuote?.symbol===sym) invalidatePairQuote('Tick feed interrupted; request new quotes.');
   expireSymbolPredictions(sym,'Tick feed interrupted');
   if(S.monitor.running && S.monitor.symbol===sym) stopQuoteMonitor('Tick feed interrupted; observation incomplete.');
-  if(S.auto.running && S.auto.mode==='account' && botTracksMarket(sym)){autoLog('Market tick feed interrupted; stopping the bot. Check any open contract in Deriv.','warn'); stopAutoTrader();}
+  if(S.auto.running && S.auto.mode==='account' && botTracksMarket(sym)){recordAutoFeedInterruption(sym,'arrival',oldEpoch,newEpoch);autoLog('Market tick feed interrupted; stopping the bot. Check any open contract in Deriv.','warn'); stopAutoTrader();}
   S.ticks[sym]=[]; S.candles[sym]=[];
   if(S.auto.scanCounts) delete S.auto.scanCounts[sym];
   if(S.auto.scanEvaluations) delete S.auto.scanEvaluations[sym];
@@ -411,7 +426,7 @@ function receiveDerivTick(tick,ws){
     if(REAL_DATA_ONLY) invalidateDigitFeed(sym,'Invalid broker timestamp received','invalidTimestamp');
     return;
   }
-  const epoch=tick.epoch===undefined?null:tick.epoch;
+  const epoch=tick.epoch===undefined?null:tick.epoch, previousEpoch=S.tickEpochs[sym];
   if(epoch!==null && Number.isFinite(S.tickEpochs[sym]) && epoch<S.tickEpochs[sym]){ if(REAL_DATA_ONLY) invalidateDigitFeed(sym,'Older broker timestamp received','outOfOrder'); return; }
   if(epoch!==null) S.tickEpochs[sym]=epoch;
   if(Number.isInteger(tick.pip_size) && tick.pip_size>=0 && tick.pip_size<=10){
@@ -432,7 +447,7 @@ function receiveDerivTick(tick,ws){
   }
   const previousTick=S.tickTimes[sym], gap=Number.isFinite(previousTick)?Date.now()-previousTick:0;
   if(Number.isFinite(previousTick) && (gap>MARKET_FRESH_MS || gap<0)){
-    handleTickFeedGap(sym);
+    handleTickFeedGap(sym,previousEpoch,epoch);
   }
   S.ticks[sym].push(quote); if(S.ticks[sym].length>1500) S.ticks[sym].shift();
   S.tickCount++; S.tickCounts[sym]=(S.tickCounts[sym]||0)+1; S.tickTimes[sym]=Date.now();

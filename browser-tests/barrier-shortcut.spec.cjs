@@ -336,3 +336,11 @@ test('unified bot shows why a single market is waiting without placing an order'
  await expect(page.locator('#autoRunStatus')).toContainText('at least 2 distinct groups');await expect(page.locator('#autoRunStatus')).toContainText('below the 70% score filter');
  expect((await page.evaluate(()=>window.testMessages)).some(x=>x.proposal||x.buy)).toBe(false);
 });
+
+test('feed interruption remains stopped and provides persistent timing details',async({page})=>{
+ await page.evaluate(()=>{showView('autotrader');Object.assign(S.auto,{running:true,mode:'account',sessionId:'test-session',accountId:S.accountId,currency:S.currency,symbol:'R_75',scanTrade:false});S.tickTimes.R_75=Date.now()-12000;handleTickFeedGap('R_75',100,112)});
+ await expect(page.locator('#autoBadge')).toHaveText('STOPPED');await expect(page.locator('#autoFeedIncident')).toBeVisible();
+ await expect(page.locator('#autoFeedIncidentText')).toContainText('R_75');await expect(page.locator('#autoFeedIncidentText')).toContainText('Broker timestamp difference: 12 seconds');await expect(page.locator('#autoFeedIncidentText')).toContainText('cause is unknown');
+ await page.evaluate(()=>autoLog('Later activity'));await expect(page.locator('#autoFeedIncident')).toBeVisible();
+ expect((await page.evaluate(()=>window.testMessages)).some(x=>x.proposal||x.buy)).toBe(false);
+});
