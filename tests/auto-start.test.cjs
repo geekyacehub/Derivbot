@@ -599,3 +599,16 @@ for(const variant of ['valid','account-change','socket-change','wrong-duration',
  h.run("S.ticks.R_75=Array(50).fill(100.01);S.tickCounts.R_75=50;S.tickTimes.R_75=Date.now();S.precisionKnown.R_75=2;globalThis.orig=autoDecision;autoDecision=(sym,strategy,ticks,blocks)=>strategy==='unified'?orig(sym,strategy,ticks,blocks):strategy==='rsi'?{type:'CALL',win:60}:null;startAutoTrader();autoTick()");
  const status=h.el('autoRunStatus').textContent;assert.match(status,/at least 2 distinct groups/);assert.match(status,/below the 70% score filter/);assert.match(status,/Scores are not probabilities/);assert.equal(h.socket.sent.some(x=>x.proposal||x.buy),false);assert.equal(h.run('S.auto.running'),true);
 }
+// A feed interruption remains a safety stop and records what the browser knows,
+// without assuming the network, Deriv or tab suspension caused it.
+{
+ const h=harness();h.ctx.document.visibilityState='hidden';
+ h.run("S.ticks.R_75=Array(50).fill(100.01);S.candles.R_75=[];S.tickCounts.R_75=50;S.tickTimes.R_75=100000;S.tickEpochs.R_75=100;S.precisionKnown.R_75=2;startAutoTrader();Date.now=()=>110001;onTick=()=>{};receiveDerivTick({symbol:'R_75',quote:100.02,pip_size:2,epoch:111},socket)");
+ assert.equal(h.run('S.auto.running'),false);assert.equal(h.socket.sent.some(x=>x.buy||x.proposal),false);
+ const report=h.el('autoFeedIncidentText').textContent;assert.match(report,/R_75/);assert.match(report,/10\.0 seconds/);assert.match(report,/Tab: hidden; socket: open/);assert.match(report,/Broker timestamp difference: 11 seconds/);assert.match(report,/cause is unknown/);assert.match(report,/will not restart automatically/);
+ assert.equal(h.run('S.ticks.R_75.length'),1,'observations across a gap are not combined');
+}
+{
+ const h=harness();h.run("S.ticks.R_75=Array(50).fill(100.01);S.tickCounts.R_75=50;S.tickTimes.R_75=100000;S.precisionKnown.R_75=2;startAutoTrader();Date.now=()=>110001;updatePriceChip=renderSignals=renderTicker=()=>{};document.querySelector=()=>null;refreshMarketFreshness()");
+ assert.equal(h.run('S.auto.running'),false);assert.match(h.el('autoFeedIncidentText').textContent,/no recent tick at the last check/);assert.match(h.el('autoFeedIncidentText').textContent,/Broker timestamp gap unavailable/);assert.equal(h.socket.sent.some(x=>x.buy),false);
+}
