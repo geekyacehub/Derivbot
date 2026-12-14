@@ -2725,31 +2725,48 @@ const UNIFIED_GROUPS=[
   ['rise_fall','step'], ['one_tick_momentum'], ['macd_cross'],
   ['bb_squeeze'], ['rsi'], ['over1_under8'], ['boom_crash']
 ];
+let lastUnifiedEvaluation=null;
 function unifiedStrategyDecision(sym,ticks,minimum,evaluate=autoDecision,blocks=[]){
-  if(!Number.isFinite(minimum) || minimum<0 || minimum>100) return null;
+  if(!Number.isFinite(minimum) || minimum<0 || minimum>100){lastUnifiedEvaluation=null;return null;}
   const votes=new Map();
   const groups=validHandoffBlocks(blocks)?[...UNIFIED_GROUPS,['custom']]:UNIFIED_GROUPS;
+  let below=0, inactive=0, conflicting=0;
   for(const group of groups){
-    const groupVotes=new Map();
+    const groupVotes=new Map(); let hadBelow=false, hadSignal=false;
     for(const strategy of group){
       if(strategy==='boom_crash' && !/^(BOOM|CRASH)/.test(sym)) continue;
       const d=evaluate(sym,strategy,ticks,strategy==='custom'?blocks:[]);
-      if(!d || !Number.isFinite(d.win) || d.win<minimum || !['DIGITOVER','DIGITUNDER','DIGITDIFF','DIGITMATCH','DIGITEVEN','DIGITODD','CALL','PUT'].includes(d.type)) continue;
+      if(!d || !Number.isFinite(d.win) || !['DIGITOVER','DIGITUNDER','DIGITDIFF','DIGITMATCH','DIGITEVEN','DIGITODD','CALL','PUT'].includes(d.type)) continue;
       const barrier=['DIGITOVER','DIGITUNDER','DIGITDIFF','DIGITMATCH'].includes(d.type)?d.barrier:null;
       if(barrier!==null && (!Number.isInteger(barrier) || barrier<0 || barrier>9)) continue;
       const duration=d.duration||5; if(!Number.isInteger(duration) || duration<1 || duration>5) continue;
+      hadSignal=true;
+      if(d.win<minimum){hadBelow=true;continue;}
       const key=JSON.stringify([d.type,barrier,duration]);
       const existing=groupVotes.get(key);
       if(!existing) groupVotes.set(key,{decision:d,score:d.win,strategies:[strategy]});
       else {existing.score=Math.min(existing.score,d.win);existing.strategies.push(strategy);}
     }
-    if(groupVotes.size!==1) continue;
+    if(groupVotes.size!==1){
+      if(groupVotes.size>1) conflicting++;
+      else if(hadBelow) below++;
+      else if(!hadSignal) inactive++;
+      continue;
+    }
     const [key,vote]=groupVotes.entries().next().value;
     if(!votes.has(key)) votes.set(key,[]);
     votes.get(key).push(vote);
   }
   const qualified=[...votes.values()].filter(v=>v.length>=2);
-  if(qualified.length!==1) return null;
+  const best=votes.size?Math.max(...[...votes.values()].map(v=>v.length)):0;
+  let explanation;
+  if(votes.size>1) explanation=`Qualifying groups disagree on contract, barrier or duration (${votes.size} different choices).`;
+  else if(!qualified.length) explanation=`At most ${best} group(s) agree; at least 2 distinct groups must agree.`;
+  else explanation=`${qualified[0].length} distinct groups agree on one contract.`;
+  lastUnifiedEvaluation={sym,sample:ticks.length,minimum,explanation,below,inactive,conflicting};
+  // Any distinct qualifying contract is a conflict, even if only one of them
+  // has two votes. Never silently ignore a dissenting group.
+  if(votes.size!==1 || qualified.length!==1) return null;
   const groupVotes=qualified[0], d=groupVotes[0].decision;
   return {...d,win:Math.min(...groupVotes.map(v=>v.score)),reason:`Unified agreement: ${groupVotes.length} distinct logic groups; ${groupVotes.flatMap(v=>v.strategies).join(', ')}. Not a forecast.`};
 }
@@ -3027,6 +3044,7 @@ function autoTick(){
   const ticks=S.ticks[configuredSym]||[];
   if(accountMode && !S.auto.scanTrade && ticks.length<50){setAutoRunStatus(`Waiting: collecting verified ticks for ${configuredSym} (${ticks.length}/50). No order sent.`);return;}
   let dec;
+  lastUnifiedEvaluation=null;
   if(accountMode && S.auto.scanTrade){
     let best=null, eligible=0, durationBlockedCount=0;
     for(const symbol of S.auto.scanSymbols){
@@ -3053,7 +3071,12 @@ function autoTick(){
     dec=S.auto.strategy==='multi_market'?scanMarkets(S.ticks):autoDecision(configuredSym,S.auto.strategy,ticks,S.auto.blocks||[]);
     if(accountMode) recordDemoScanMetric('evaluations',S.auto.sessionId);
   }
-  if(!dec){setAutoRunStatus(`Waiting: strategy conditions not met or additional history needed (${ticks.length} observed ticks). No order sent.`);return;}
+  if(!dec){
+    const u=accountMode && !S.auto.scanTrade && S.auto.strategy==='unified' && lastUnifiedEvaluation?.sym===configuredSym?lastUnifiedEvaluation:null;
+    if(u){setAutoRunStatus(`Waiting: ${u.explanation} ${u.below} group(s) below the ${u.minimum}% score filter; ${u.inactive} without a usable signal; ${u.conflicting} with internal conflicts. ${u.sample} observed ticks. Scores are not probabilities. No order sent.`);}
+    else setAutoRunStatus(`Waiting: strategy conditions not met or additional history needed (${ticks.length} observed ticks). No order sent.`);
+    return;
+  }
   const sym=dec.symbol||configuredSym;
   if(accountMode && !S.auto.quoteSearch && durationPreviouslyRejected(sym,dec)){ setAutoRunStatus('Waiting: this exact contract duration was previously rejected, outside reported ranges or unverified in this connection. No order sent.'); return; }
   if(S.openContracts.some(c=>c.symbol===sym)) return; // one at a time per symbol

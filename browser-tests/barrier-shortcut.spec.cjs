@@ -329,3 +329,10 @@ test('last rejected market check reports broker time ranges without buying',asyn
  await expect(page.locator('#autoAvailabilityStatus')).toContainText('CALL reported ranges: intraday: 1m–1d');await expect(page.locator('#autoAvailabilityStatus')).toContainText('do not infer tick support');
  expect((await page.evaluate(()=>window.testMessages)).some(x=>x.proposal||x.buy)).toBe(false);
 });
+
+test('unified bot shows why a single market is waiting without placing an order',async({page})=>{
+ await page.evaluate(()=>{S.activeMarkets=['R_75'];S.tickRequests={123:'R_75'};S.precisionKnown.R_75=2;S.tickTimes.R_75=Date.now();S.tickCounts.R_75=50;S.ticks.R_75=Array(50).fill(100.01);S.risk={dailyLoss:20,maxStakePct:5,maxLossStreak:3,timer:0};renderMarketSelectors();document.getElementById('autoSymbol').value='R_75';document.getElementById('autoStrategy').value='unified';document.getElementById('autoConf').value='70';document.getElementById('autoScanTrade').checked=false;const original=autoDecision;autoDecision=(sym,strategy,ticks,blocks)=>strategy==='unified'?original(sym,strategy,ticks,blocks):strategy==='rsi'?{type:'CALL',win:60}:null;showView('autotrader')});
+ page.once('dialog',dialog=>dialog.accept());await page.locator('#autoStartBtn').click();await page.evaluate(()=>autoTick());
+ await expect(page.locator('#autoRunStatus')).toContainText('at least 2 distinct groups');await expect(page.locator('#autoRunStatus')).toContainText('below the 70% score filter');
+ expect((await page.evaluate(()=>window.testMessages)).some(x=>x.proposal||x.buy)).toBe(false);
+});
