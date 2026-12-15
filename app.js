@@ -260,6 +260,7 @@ function handleMarketDiscovery(d,ws){
     if(S.monitor.running && S.monitor.symbol===symbol) stopQuoteMonitor('Market subscription failed; observation incomplete.');
     if(S.manualOrder && ['proposal','confirm','balance','locking'].includes(S.manualOrder.phase) && S.manualOrder.symbol===symbol) failManualOrder('Market subscription failed; no purchase sent.');
     if(S.auto.running && S.auto.mode==='account' && botTracksMarket(symbol)){ autoLog(`Market ${symbol} is unavailable; stopping the bot.`, 'warn'); stopAutoTrader(); }
+    recordAutoScanReset(symbol,'subscription');
     S.ticks[symbol]=[]; S.candles[symbol]=[]; delete S.precisionKnown[symbol]; delete S.tickTimes[symbol]; delete S.tickEpochs[symbol];
     renderMarketSelectors(); updatePriceChip(); renderDigitWorkspace();
     logConn(`Deriv rejected the ${symbol} tick subscription. That market is unavailable in this session.`);
@@ -344,6 +345,25 @@ function recordAutoFeedInterruption(sym,phase,oldEpoch=null,newEpoch=null){
   panel.hidden=false;
   out.textContent=`${sym} · ${phase==='arrival'?'gap detected when a new tick arrived':'no recent tick at the last check'} · browser receipt gap: ${age} (limit ${(MARKET_FRESH_MS/1000).toFixed(0)} seconds). Tab: ${visibility}; socket: ${socket}. ${broker} The cause is unknown. The bot stopped; it will not restart automatically. Check Deriv for any submitted or open contracts.`;
 }
+// Bounded, session-only feed reset diagnostics. A reset protects against mixing
+// disconnected or incompatible samples; it is not evidence of the cause.
+function recordAutoScanReset(sym,category){
+  if(!S.auto.running || S.auto.mode!=='account' || !S.auto.scanTrade || !S.auto.scanSymbols?.includes(sym)) return;
+  const reasons={gap:'Tick arrival gap or clock change',invalidQuote:'Invalid quote or precision',invalidTimestamp:'Invalid broker timestamp',outOfOrder:'Older broker timestamp',precision:'Precision changed',subscription:'Market subscription rejected'};
+  if(!Object.hasOwn(reasons,category) || !SYMBOLS.some(s=>s.sym===sym)) return;
+  const at=Date.now(), last=S.tickTimes[sym], age=Number.isFinite(last)&&Number.isFinite(at)?at-last:null;
+  if(!Number.isFinite(at) || at<0 || at>8640000000000000) return;
+  const visibility=typeof document!=='undefined' && ['visible','hidden'].includes(document.visibilityState)?document.visibilityState:'unknown';
+  const entry={sym,reason:reasons[category],at,age:age!==null && Number.isFinite(age)?age:null,visibility};
+  if(!Array.isArray(S.auto.scanResets)) S.auto.scanResets=[];
+  S.auto.scanResets.unshift(entry);S.auto.scanResets=S.auto.scanResets.slice(0,12);
+  renderAutoScanResets();
+}
+function renderAutoScanResets(){
+  const out=$('autoScanResetDetails');if(!out) return;
+  const entries=Array.isArray(S.auto.scanResets)?S.auto.scanResets:[];
+  out.textContent=entries.length?entries.map(e=>`${new Date(e.at).toLocaleTimeString()} · ${e.sym} · ${e.reason} · ${e.age===null?'previous arrival unavailable':e.age<0?'browser clock moved backwards':`last arrival ${(e.age/1000).toFixed(1)} seconds earlier`} · tab ${e.visibility}`).join('\n'):'No market sample resets recorded in this session.';
+}
 function refreshMarketFreshness(){
   refreshFeedStatus();
   refreshStaleBalanceAutomatically();
@@ -381,6 +401,7 @@ function reliableDigitQuote(quote,precision){
   return Number.isSafeInteger(Math.round(scaled)) && Number(quote.toFixed(precision))===quote;
 }
 function invalidateDigitFeed(sym,reason='Tick precision or quote is invalid',category='invalidQuote'){
+  recordAutoScanReset(sym,category);
   countTickDiagnostic(category);
   if(digitRecorder.running && digitRecorder.symbol===sym) stopDigitRecorder(`${reason}; recording ended.`);
   if(pairQuote?.symbol===sym) invalidatePairQuote(`${reason}; request new quotes.`);
@@ -402,6 +423,7 @@ function invalidateDigitFeed(sym,reason='Tick precision or quote is invalid',cat
 // across it, and stop active consumers before accepting new data.
 function botTracksMarket(sym){ return S.auto.scanTrade ? S.manualOrder?.kind==='auto' && S.manualOrder.symbol===sym : S.auto.symbol===sym; }
 function handleTickFeedGap(sym,oldEpoch=null,newEpoch=null){
+  recordAutoScanReset(sym,'gap');
   if(digitRecorder.running && digitRecorder.symbol===sym) stopDigitRecorder('Tick feed interrupted or clock changed; recording ended.');
   if(pairQuote?.symbol===sym) invalidatePairQuote('Tick feed interrupted; request new quotes.');
   expireSymbolPredictions(sym,'Tick feed interrupted');
@@ -433,6 +455,7 @@ function receiveDerivTick(tick,ws){
   if(Number.isInteger(tick.pip_size) && tick.pip_size>=0 && tick.pip_size<=10){
     const previous=S.precisionKnown[sym];
     if(previous!==undefined && previous!==tick.pip_size){
+      recordAutoScanReset(sym,'precision');
       if(digitRecorder.running && digitRecorder.symbol===sym) stopDigitRecorder('Market precision changed; recording ended.');
       if(pairQuote?.symbol===sym) invalidatePairQuote('Market precision changed; request new quotes.');
       expirePendingPredictions('Deriv precision changed');
@@ -1496,6 +1519,7 @@ function renderAutoVisualScanner(){
   const markets=S.feed==='deriv' && S.connected && Array.isArray(S.activeMarkets)?SYMBOLS.filter(m=>S.activeMarkets.includes(m.sym) && subscribed.has(m.sym)).slice(0,12):[];
   const rows=markets.map(m=>({m,data:autoScanSnapshot(m.sym)}));
   const fresh=rows.filter(r=>r.data).length;
+  renderAutoScanResets();
   $('autoScanSymbol').textContent=sym||'Choose a bot market';
   renderAutoDigitInsight(sym);
   $('autoScanFeed').textContent=selected?'LIVE OBSERVATIONS':'WAITING FOR DATA';
@@ -2735,7 +2759,7 @@ function startAutoTraderAttempt(permit,revision){
     if(age<0) return autoStartError('Browser clock changed; wait for a valid market feed before starting.');
     if(age>MARKET_FRESH_MS) handleTickFeedGap(c.symbol);
   }
-  S.auto={...S.auto,running:true,mode:accountMode?'account':'simulation',accountId:accountMode?S.accountId:'',currency:accountMode?S.currency:'USD',confirmedReal:accountMode && !S.isDemo,confirmedWs:accountMode?S.ws:null,sessionId:`${startedAt}-${Math.random().toString(36).slice(2)}`,lastDecisionTick:-1,scanTrade:c.scanTrade,scanSymbols,scanCounts:{},quoteCooldowns:[],scanEvaluations:{},scanMetrics:accountMode?newDemoScanMetrics():null,lastScanSymbol:'',startedAt,lastClockAt:startedAt,startBalance:S.balance,strategy:c.strategy,symbol:c.symbol,stake:c.stake,minProfit:c.minProfit,quoteSearch:c.quoteSearch,guard:c.guard,blocks:c.blocks,maxTrades:c.maxTrades,tp:c.tp,sl:c.sl,conf:c.conf,recovery:c.recovery,trades:0,wins:0,losses:0,breakEven:0,grossWins:0,grossLosses:0,pnl:0,totalStake:0,totalPayout:0,recoveryState:{},curStake:c.stake,lossStreak:0};
+  S.auto={...S.auto,running:true,mode:accountMode?'account':'simulation',accountId:accountMode?S.accountId:'',currency:accountMode?S.currency:'USD',confirmedReal:accountMode && !S.isDemo,confirmedWs:accountMode?S.ws:null,sessionId:`${startedAt}-${Math.random().toString(36).slice(2)}`,lastDecisionTick:-1,scanTrade:c.scanTrade,scanSymbols,scanCounts:{},scanResets:[],quoteCooldowns:[],scanEvaluations:{},scanMetrics:accountMode?newDemoScanMetrics():null,lastScanSymbol:'',startedAt,lastClockAt:startedAt,startBalance:S.balance,strategy:c.strategy,symbol:c.symbol,stake:c.stake,minProfit:c.minProfit,quoteSearch:c.quoteSearch,guard:c.guard,blocks:c.blocks,maxTrades:c.maxTrades,tp:c.tp,sl:c.sl,conf:c.conf,recovery:c.recovery,trades:0,wins:0,losses:0,breakEven:0,grossWins:0,grossLosses:0,pnl:0,totalStake:0,totalPayout:0,recoveryState:{},curStake:c.stake,lossStreak:0};
   $('autoBadge').textContent=accountMode?(S.isDemo?'DEMO ACCOUNT RUNNING':'REAL ACCOUNT RUNNING'):'SIMULATOR RUNNING'; $('autoBadge').style.background='rgba(0,208,156,.2)';
   $('autoPill').textContent='ON'; $('autoStartBtn').textContent='■ STOP AUTO-TRADER';
   if(c.scanTrade && $('autoScanDetails')) $('autoScanDetails').open=true;

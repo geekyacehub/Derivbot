@@ -922,3 +922,14 @@ for(const sl of [1.5,2]){
  assert.equal(h.run('S.auto.scanEvaluations.R_50.explanation'),'');
  h.run("S.auto.scanEvaluations.R_75.explanation='<script>bad</script>';renderAutoVisualScanner()");assert.doesNotMatch(h.el('autoScanMarkets').innerHTML,/<script>/);
 }
+// Multi-market feed gaps must clear old observations and show a bounded,
+// session-local factual diagnostic, without guessing their cause or buying.
+{
+ const h=scanHarness();h.ctx.document.visibilityState='hidden';h.run("startAutoTrader();Date.now=()=>112000;handleTickFeedGap('R_50',100,112)");
+ assert.equal(h.run('S.ticks.R_50.length'),0);assert.equal(h.run('S.auto.running'),true);
+ assert.match(h.el('autoScanResetDetails').textContent,/R_50.*Tick arrival gap or clock change.*12\.0 seconds earlier.*tab hidden/);
+ h.run("for(let i=0;i<20;i++)recordAutoScanReset('R_50','invalidQuote');recordAutoScanReset('R_50','<script>')");
+ assert.equal(h.run('S.auto.scanResets.length'),12);assert.match(h.el('autoScanResetDetails').textContent,/Invalid quote or precision/);assert.doesNotMatch(h.el('autoScanResetDetails').textContent,/<script>|VRTC1/);
+ assert.equal(h.socket.sent.some(x=>x.proposal||x.buy),false);
+ h.run("S.auto.running=false;recordAutoScanReset('R_50','gap')");assert.equal(h.run('S.auto.scanResets.length'),12);
+}
