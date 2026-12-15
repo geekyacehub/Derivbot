@@ -429,7 +429,7 @@ function acceptUnifiedOfferings(h){
  assert.equal(h.socket.sent.filter(x=>x.proposal).length,1);
  h.run("handleManualOrderMessage({req_id:S.manualOrder.req,proposal:{id:'small',ask_price:1,payout:1.10}},socket)");
  assert.equal(h.socket.sent.some(x=>x.buy),false);assert.equal(h.run('S.auto.running'),true);
- h.run("S.tickCounts.R_75++;autoTick()");acceptUnifiedOfferings(h);h.run("agree=false;handleManualOrderMessage({req_id:S.manualOrder.req,proposal:{id:'high',ask_price:1,payout:1.75}},socket)");
+ h.run("Date.now=()=>130001;S.tickTimes.R_75=Date.now();S.balanceReceivedAt=Date.now();S.tickCounts.R_75++;autoTick()");acceptUnifiedOfferings(h);h.run("agree=false;handleManualOrderMessage({req_id:S.manualOrder.req,proposal:{id:'high',ask_price:1,payout:1.75}},socket)");
  assert.equal(h.socket.sent.some(x=>x.buy),false,'changed agreement checked before buy');assert.equal(h.run('S.auto.running'),true);
  h.run("agree=true;S.tickCounts.R_75++;autoTick()");acceptUnifiedOfferings(h);h.run("handleManualOrderMessage({req_id:S.manualOrder.req,proposal:{id:'high2',ask_price:1,payout:1.75}},socket)");
  assert.equal(h.socket.sent.filter(x=>x.buy).length,1,'mock qualifying quote and current agreement can buy');
@@ -625,7 +625,7 @@ for(const variant of ['valid','account-change','socket-change','wrong-duration',
 // Previously armed unified auto-start consent must not silently authorize a
 // less restrictive policy after an app update.
 {
- const h=harness();h.el('autoStrategy').value='unified';h.run('armDemoAutoStart()');const key=[...h.tab.keys()][0],c=JSON.parse(h.tab.get(key));assert.equal(c.version,6);c.version=5;h.tab.set(key,JSON.stringify(c));
+ const h=harness();h.el('autoStrategy').value='unified';h.run('armDemoAutoStart()');const key=[...h.tab.keys()][0],c=JSON.parse(h.tab.get(key));assert.equal(c.version,7);c.version=6;h.tab.set(key,JSON.stringify(c));
  h.run("S.ticks.R_75=Array(50).fill(100.01);S.precisionKnown.R_75=2;S.tickTimes.R_75=Date.now();maybeStartArmedDemo('R_75')");assert.equal(h.run('S.auto.running'),false);assert.equal(h.socket.sent.some(x=>x.buy||x.proposal),false);
 }
 // If same-family dissent appears while awaiting a proposal, it cannot buy.
@@ -657,7 +657,7 @@ for(const variant of ['valid','account-change','socket-change','wrong-duration',
 }
 // Previous unified demo auto-start consent cannot authorize the new method.
 {
- const h=harness();h.el('autoStrategy').value='unified';h.run('armDemoAutoStart()');const key=[...h.tab.keys()][0],c=JSON.parse(h.tab.get(key));assert.equal(c.version,6);c.version=5;h.tab.set(key,JSON.stringify(c));
+ const h=harness();h.el('autoStrategy').value='unified';h.run('armDemoAutoStart()');const key=[...h.tab.keys()][0],c=JSON.parse(h.tab.get(key));assert.equal(c.version,7);c.version=6;h.tab.set(key,JSON.stringify(c));
  h.run("S.ticks.R_75=Array(50).fill(100.01);S.precisionKnown.R_75=2;S.tickTimes.R_75=Date.now();maybeStartArmedDemo('R_75')");assert.equal(h.run('S.auto.running'),false);assert.equal(h.socket.sent.some(x=>x.buy||x.proposal),false);
 }
 // Mock end-to-end: conditional and ordinary methods can agree, but the
@@ -692,4 +692,31 @@ for(const variant of ['unlisted','missing-echo','empty','unknown-expiry','missin
  h.run("S.isDemo=false;verifiedRealConnection={ws:socket,accountId:S.accountId,currency:S.currency};S.balanceReceivedAt=Date.now();S.ticks.R_75=Array(50).fill(100.01);S.tickCounts.R_75=50;S.tickTimes.R_75=Date.now();S.precisionKnown.R_75=2;autoDecision=()=>({type:'DIGITDIFF',barrier:3,win:80});startAutoTrader();autoTick()");
  const req=h.socket.sent.find(x=>x.contracts_for);h.ctx.reply={req_id:req.req_id,echo_req:req,contracts_for:{available:[{underlying_symbol:'R_75',contract_type:'PUT',expiry_type:'intraday'}]}};h.run('handleAutoOfferingsMessage(reply,socket)');
  assert.equal(h.socket.sent.some(x=>x.proposal||x.buy),false);assert.equal(h.run('S.auto.running'),true);assert.equal(h.run('rejectedDemoDurations.length'),1);
+}
+// Low-return exact terms pause briefly, allowing another subscribed market to
+// be checked; after the pause a fresh signal and quote are still required.
+{
+ const h=scanHarness();h.el('autoStrategy').value='unified';
+ h.run("autoDecision=()=>({type:'DIGITDIFF',barrier:3,win:90});startAutoTrader();autoTick()");
+ acceptUnifiedOfferings(h);let q=h.socket.sent.filter(x=>x.proposal).at(-1);h.ctx.reply={req_id:q.req_id,proposal:{id:'low',ask_price:1,payout:1.09}};h.run('handleManualOrderMessage(reply,socket)');
+ assert.equal(h.socket.sent.some(x=>x.buy),false);assert.match(h.run("unifiedCooldownReason('R_75',{type:'DIGITDIFF',barrier:3,duration:5})"),/below-minimum/);
+ assert.equal(h.run("unifiedCooldownReason('R_75',{type:'DIGITDIFF',barrier:4,duration:5})"),'');
+ h.run('S.tickCounts.R_75++;S.tickCounts.R_50++;autoTick()');assert.equal(h.socket.sent.filter(x=>x.contracts_for).at(-1).contracts_for,'R_50');
+ assert.equal(h.run('S.auto.scanEvaluations.R_75.passed'),false);assert.match(h.run('S.auto.scanEvaluations.R_75.cooldown'),/below-minimum/);
+ h.run('S.manualOrder=null;Date.now=()=>130001;S.tickTimes.R_75=Date.now();S.tickTimes.R_50=Date.now();S.balanceReceivedAt=Date.now();S.tickCounts.R_75++;S.tickCounts.R_50++;autoTick()');
+ assert.equal(h.socket.sent.filter(x=>x.contracts_for).at(-1).contracts_for,'R_75');assert.equal(h.socket.sent.some(x=>x.buy),false);
+}
+// Duration rejections pause the same market/type/duration across barriers but
+// not another duration, type or market; the exact rejection remains skipped.
+{
+ const h=scanHarness();h.el('autoStrategy').value='unified';
+ h.run("autoDecision=()=>({type:'DIGITDIFF',barrier:3,win:90});startAutoTrader();autoTick();handleAutoOfferingsMessage({req_id:S.manualOrder.req,contracts_for:{available:[]}},socket)");
+ const q=h.socket.sent.find(x=>x.proposal);h.ctx.reply={req_id:q.req_id,echo_req:q,error:{code:'TradingDurationNotAllowed'}};h.run('handleManualOrderMessage(reply,socket)');
+ assert.equal(h.run('S.auto.running'),true);assert.equal(h.socket.sent.some(x=>x.buy),false);
+ assert.match(h.run("unifiedCooldownReason('R_75',{type:'DIGITDIFF',barrier:4,duration:5})"),/duration/);
+ assert.equal(h.run("unifiedCooldownReason('R_75',{type:'DIGITDIFF',barrier:4,duration:1})"),'');
+ assert.equal(h.run("unifiedCooldownReason('R_50',{type:'DIGITDIFF',barrier:4,duration:5})"),'');
+ assert.equal(h.run("unifiedCooldownReason('R_75',{type:'DIGITOVER',barrier:4,duration:5})"),'');
+ h.run("Date.now=()=>130001");assert.equal(h.run("unifiedCooldownReason('R_75',{type:'DIGITDIFF',barrier:4,duration:5})"),'');
+ assert.equal(h.run("durationPreviouslyRejected('R_75',{type:'DIGITDIFF',barrier:3,duration:5})"),true);
 }
