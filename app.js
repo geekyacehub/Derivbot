@@ -1200,7 +1200,7 @@ function renderAutoBrokerEvents(){
   panel.hidden=recentAutoBrokerEvents.length===0;
   out.textContent=recentAutoBrokerEvents.map(e=>{
     const time=new Date(e.at).toLocaleTimeString();
-    return `${time} · ${e.mode} · ${e.phase} · ${e.symbol} ${e.type}${e.barrier} · ${e.duration} ticks\n${e.code} · ${e.outcome}`;
+    return `${time} · ${e.mode} · ${e.phase} · ${e.symbol} ${e.type}${e.barrier} · ${e.duration} ticks\n${e.code} · ${e.outcome}${e.offeringsInfo?'\nOfferings check: '+e.offeringsInfo:''}`;
   }).join('\n\n');
 }
 function clearAutoBrokerEvents(){recentAutoBrokerEvents=[];renderAutoBrokerEvents();}
@@ -1209,7 +1209,7 @@ function recordAutoBrokerError(order,error){
   const key=rejectedDurationKey(order.symbol,order.type,order.barrier,order.dur);
   const digits=['DIGITOVER','DIGITUNDER','DIGITMATCH','DIGITDIFF'].includes(order.type);
   const at=Date.now(); if(!Number.isFinite(at)) return;
-  recentAutoBrokerEvents.unshift({at,mode:S.isDemo?'DEMO':'REAL',phase:order.phase==='offerings'?'Duration check':order.phase==='proposal'?'Quote':'Buy',symbol:key?order.symbol:'Unknown market',type:key?order.type:'Unknown contract',barrier:key && digits?' '+order.barrier:'',duration:key?String(order.dur):'?',code:safeBrokerErrorCode(error),outcome:order.phase==='buy'?'Purchase status unknown; check Deriv.':'No purchase sent for this request.'});
+  recentAutoBrokerEvents.unshift({at,mode:S.isDemo?'DEMO':'REAL',phase:order.phase==='offerings'?'Duration check':order.phase==='proposal'?'Quote':'Buy',symbol:key?order.symbol:'Unknown market',type:key?order.type:'Unknown contract',barrier:key && digits?' '+order.barrier:'',duration:key?String(order.dur):'?',code:safeBrokerErrorCode(error),offeringsInfo:typeof order.offeringsInfo==='string' && ['tick range included requested duration','tick range unclear','no matching tick type listed','empty or incomplete listing'].includes(order.offeringsInfo)?order.offeringsInfo:'',outcome:order.phase==='buy'?'Purchase status unknown; check Deriv.':'No purchase sent for this request.'});
   if(recentAutoBrokerEvents.length>10) recentAutoBrokerEvents.length=10;
   renderAutoBrokerEvents();
 }
@@ -2485,7 +2485,7 @@ function demoUsdMinimumError(c,currency){
 const DEMO_AUTO_KEY='dbx_demo_auto_once_v1', DEMO_AUTO_PERMIT={};
 let autoIntentInProgress=false, autoIntentRevision=0;
 function validDemoAutoStart(c){
-    if(!c || (c.version!==3 && c.version!==4 && c.version!==5 && c.version!==6 && c.version!==7) || (c.strategy==='unified' && c.version!==7) || (c.strategy!=='unified' && (c.version===5 || c.version===6 || c.version===7)) || !validRiskSettings(c.risk) || typeof c.accountId!=='string' || !c.accountId || typeof c.currency!=='string' || !c.currency || !Number.isFinite(c.expiresAt) || c.expiresAt<=Date.now() || c.expiresAt>Date.now()+8*3600000 || typeof c.strategy!=='string' || !Object.hasOwn(STRATEGIES,c.strategy) || ['custom','multi_market'].includes(c.strategy) || typeof c.symbol!=='string' || !/^[A-Za-z0-9_.-]{1,64}$/.test(c.symbol) || !['none','dalembert','ai','martingale','fibonacci','oscar','paroli'].includes(c.recovery) || !Number.isFinite(c.stake) || c.stake<=0 || !Number.isInteger(c.maxTrades) || c.maxTrades<1 || c.maxTrades>100 || !Number.isFinite(c.tp) || c.tp<=0 || !Number.isFinite(c.sl) || c.sl<=0 || !Number.isFinite(c.conf) || c.conf<0 || c.conf>100 || !Number.isFinite(c.minProfit) || c.minProfit<0 || typeof c.quoteSearch!=='boolean' || (c.quoteSearch && (c.strategy!=='over_under' || c.minProfit<=0)) || typeof c.guard!=='boolean') return false;
+    if(!c || (c.version!==3 && c.version!==4 && c.version!==5 && c.version!==6 && c.version!==7 && c.version!==8) || (c.strategy==='unified' && c.version!==8) || (c.strategy!=='unified' && (c.version===5 || c.version===6 || c.version===7 || c.version===8)) || !validRiskSettings(c.risk) || typeof c.accountId!=='string' || !c.accountId || typeof c.currency!=='string' || !c.currency || !Number.isFinite(c.expiresAt) || c.expiresAt<=Date.now() || c.expiresAt>Date.now()+8*3600000 || typeof c.strategy!=='string' || !Object.hasOwn(STRATEGIES,c.strategy) || ['custom','multi_market'].includes(c.strategy) || typeof c.symbol!=='string' || !/^[A-Za-z0-9_.-]{1,64}$/.test(c.symbol) || !['none','dalembert','ai','martingale','fibonacci','oscar','paroli'].includes(c.recovery) || !Number.isFinite(c.stake) || c.stake<=0 || !Number.isInteger(c.maxTrades) || c.maxTrades<1 || c.maxTrades>100 || !Number.isFinite(c.tp) || c.tp<=0 || !Number.isFinite(c.sl) || c.sl<=0 || !Number.isFinite(c.conf) || c.conf<0 || c.conf>100 || !Number.isFinite(c.minProfit) || c.minProfit<0 || typeof c.quoteSearch!=='boolean' || (c.quoteSearch && (c.strategy!=='over_under' || c.minProfit<=0)) || typeof c.guard!=='boolean') return false;
     return !demoUsdMinimumError(c,c.currency);
 }
 function readDemoAutoStart(){
@@ -2551,7 +2551,7 @@ function armDemoAutoStartAttempt(revision){
   if(S.monitor.running) return reportDemoAutoStartError('Stop the read-only monitor before arming demo automation.');
   if(!S.connected || !S.isDemo || S.feed!=='deriv' || !S.ws || S.ws.readyState!==1 || !S.accountId) return reportDemoAutoStartError('Connect a demo account before arming auto-start.');
   if(S.auto.running || S.manualOrder || S.uncertainOrder || (S.accountContracts||[]).some(c=>c.accountId===S.accountId && c.status==='OPEN')) return reportDemoAutoStartError('Stop the bot and resolve pending or locally tracked open orders first.');
-  const c={version:$('autoStrategy').value==='unified'?7:3,risk:{dailyLoss:S.risk.dailyLoss,maxStakePct:S.risk.maxStakePct,maxLossStreak:S.risk.maxLossStreak,timer:S.risk.timer},accountId:S.accountId,currency:S.currency,expiresAt:Date.now()+8*3600000,strategy:$('autoStrategy').value,symbol:$('autoSymbol').value,stake:Number($('autoStake').value),maxTrades:Number($('autoMaxTrades').value),tp:Number($('autoTP').value),sl:Number($('autoSL').value),conf:Number($('autoConf').value),minProfit:Number($('autoMinProfit').value),recovery:$('autoRecovery').value,quoteSearch:!!$('autoQuoteSearch').checked,guard:!!$('autoGuard').checked};
+  const c={version:$('autoStrategy').value==='unified'?8:3,risk:{dailyLoss:S.risk.dailyLoss,maxStakePct:S.risk.maxStakePct,maxLossStreak:S.risk.maxLossStreak,timer:S.risk.timer},accountId:S.accountId,currency:S.currency,expiresAt:Date.now()+8*3600000,strategy:$('autoStrategy').value,symbol:$('autoSymbol').value,stake:Number($('autoStake').value),maxTrades:Number($('autoMaxTrades').value),tp:Number($('autoTP').value),sl:Number($('autoSL').value),conf:Number($('autoConf').value),minProfit:Number($('autoMinProfit').value),recovery:$('autoRecovery').value,quoteSearch:!!$('autoQuoteSearch').checked,guard:!!$('autoGuard').checked};
   if(c.strategy==='unified' && S.builderBlocks.length) return reportDemoAutoStartError('A configured custom flow requires a manually confirmed session.');
   const settingsError=demoAutoStartSettingsError(c);
   if(settingsError) return reportDemoAutoStartError(settingsError);
@@ -2817,6 +2817,7 @@ function unifiedStrategyDecision(sym,ticks,minimum,evaluate=autoDecision,blocks=
   const votes=new Map();
   const groups=validHandoffBlocks(blocks)?[...UNIFIED_GROUPS,['custom']]:UNIFIED_GROUPS;
   let below=0, inactive=0, conflicting=0;
+  const conflictingFamilies=new Set();
   for(const group of groups){
     const groupVotes=new Map(); let hadBelow=false, hadSignal=false;
     for(const strategy of group){
@@ -2840,8 +2841,8 @@ function unifiedStrategyDecision(sym,ticks,minimum,evaluate=autoDecision,blocks=
       if(!byFamily.has(family)) byFamily.set(family,[]);
       byFamily.get(family).push([key,vote]);
     }
-    for(const choices of byFamily.values()){
-      if(choices.length!==1){conflicting++;continue;}
+    for(const [family,choices] of byFamily){
+      if(choices.length!==1){conflicting++;conflictingFamilies.add(family);continue;}
       const [key,vote]=choices[0];
       if(!votes.has(key)) votes.set(key,[]);
       votes.get(key).push(vote);
@@ -2852,7 +2853,7 @@ function unifiedStrategyDecision(sym,ticks,minimum,evaluate=autoDecision,blocks=
   const familyOf=key=>unifiedContractFamily(JSON.parse(key)[0]);
   // A candidate needs exact agreement and no qualifying dissent in its own
   // contract family. A lone vote in another family is not a veto.
-  const eligible=qualified.filter(([key])=>!entries.some(([other])=>other!==key && familyOf(other)===familyOf(key)));
+  const eligible=qualified.filter(([key])=>!conflictingFamilies.has(familyOf(key)) && !entries.some(([other])=>other!==key && familyOf(other)===familyOf(key)));
   const best=votes.size?Math.max(...entries.map(([,v])=>v.length)):0;
   let explanation;
   if(qualified.length>1) explanation=`Multiple contracts have qualifying agreements (${qualified.length}); waiting without ranking.`;
@@ -2911,10 +2912,14 @@ function checkAccountBotRisk(stake){
 function classifyAutoTickOffering(rows,order){
   if(!Array.isArray(rows) || rows.length>1000 || rows.some(r=>!r || typeof r!=='object' || r.underlying_symbol!==order.symbol || typeof r.contract_type!=='string' || typeof r.expiry_type!=='string')) return 'unknown';
   const matching=rows.filter(r=>r.contract_type===order.type && r.expiry_type==='tick');
-  // Do not infer absence from an empty or malformed listing, or from an
-  // unfamiliar expiry category. A correlated, nonempty unfiltered listing
-  // can conservatively exclude an unlisted tick contract for this connection.
-  if(!matching.length) return rows.length && rows.every(r=>/^[A-Z0-9_]{2,30}$/.test(r.contract_type) && ['tick','intraday','daily'].includes(r.expiry_type))?'unlisted':'unknown';
+  // Only a nonempty, well-formed listing can show an absent type. Unknown
+  // expiry categories on unrelated contract types cannot make this type
+  // appear; an unknown category on the requested type remains ambiguous.
+  if(!matching.length){
+    if(!rows.length || rows.some(r=>!/^[A-Z0-9_]{2,30}$/.test(r.contract_type) || !r.expiry_type.trim())) return 'unknown';
+    const sameType=rows.filter(r=>r.contract_type===order.type);
+    return sameType.every(r=>['intraday','daily'].includes(r.expiry_type))?'unlisted':'unknown';
+  }
   let ambiguous=false;
   for(const r of matching){
     const min=typeof r.min_contract_duration==='string' && /^([1-9]\d{0,5})t$/.exec(r.min_contract_duration);
@@ -2923,6 +2928,13 @@ function classifyAutoTickOffering(rows,order){
     if(order.dur>=Number(min[1]) && order.dur<=Number(max[1])) return 'within';
   }
   return ambiguous?'unknown':'outside';
+}
+// Fixed, non-sensitive categories help explain why a fallback quote was sent.
+// They are diagnostic only and do not assert broker eligibility.
+function autoOfferingsDiagnostic(rows,order,decision){
+  if(!Array.isArray(rows) || !rows.length || rows.some(r=>!r || typeof r!=='object' || Array.isArray(r) || r.underlying_symbol!==order.symbol || typeof r.contract_type!=='string' || typeof r.expiry_type!=='string')) return 'empty or incomplete listing';
+  if(!rows.some(r=>r.contract_type===order.type && r.expiry_type==='tick')) return 'no matching tick type listed';
+  return decision==='within'?'tick range included requested duration':'tick range unclear';
 }
 function handleAutoOfferingsMessage(d,ws){
   const order=S.manualOrder;
@@ -2945,11 +2957,12 @@ function handleAutoOfferingsMessage(d,ws){
   if(risk){failManualOrder(risk);return true;}
   if(!demoOrderSignalStillValid(order)){skipDemoBotQuote(order,'Market condition or score changed during the duration check.');return true;}
   const {candidate,remainingCandidates,scanStartedAt,symbol}=order;
+  const offeringsInfo=autoOfferingsDiagnostic(rows,order,decision);
   S.manualOrder=null; renderAccountTracking();
-  requestDemoBotOrder(candidate,symbol,remainingCandidates,scanStartedAt,approval==='unknown'?'require-echo':true);
+  requestDemoBotOrder(candidate,symbol,remainingCandidates,scanStartedAt,approval==='unknown'?'require-echo':true,offeringsInfo);
   return true;
 }
-function requestDemoBotOrder(dec,sym,remainingCandidates=[],scanStartedAt=null,offeringsApproved=false){
+function requestDemoBotOrder(dec,sym,remainingCandidates=[],scanStartedAt=null,offeringsApproved=false,offeringsInfo=''){
   if(S.manualOrder || S.uncertainOrder || !S.auto.running) return;
   if(!autoAccountValid()){autoLog('Account connection changed; stopping.','warn');stopAutoTrader();return;}
   if(durationPreviouslyRejected(sym,dec)){setAutoRunStatus('Waiting: this exact contract duration was previously rejected, not listed, outside reported ranges or unverified in this connection. No order sent.');return;}
@@ -2962,7 +2975,7 @@ function requestDemoBotOrder(dec,sym,remainingCandidates=[],scanStartedAt=null,o
     return;
   }
   const req=++S.orderSeq, ws=S.ws, stake=S.auto.curStake, dur=dec.duration||5, sessionId=S.auto.sessionId;
-  S.manualOrder={kind:'auto',phase:'proposal',req,symbol:sym,accountId:S.accountId,currency:S.currency,type:dec.type,barrier:dec.barrier,stake,dur,botSessionId:S.auto.sessionId,createdAt:Date.now(),remainingCandidates,scanStartedAt,requireCompleteEcho:offeringsApproved==='require-echo'};
+  S.manualOrder={kind:'auto',phase:'proposal',req,symbol:sym,accountId:S.accountId,currency:S.currency,type:dec.type,barrier:dec.barrier,stake,dur,botSessionId:S.auto.sessionId,createdAt:Date.now(),remainingCandidates,scanStartedAt,requireCompleteEcho:offeringsApproved==='require-echo',offeringsInfo};
   try{ ws.send(JSON.stringify({proposal:1,amount:stake,basis:'stake',contract_type:dec.type,currency:S.currency,duration:dur,duration_unit:'t',underlying_symbol:sym,...(['DIGITOVER','DIGITUNDER','DIGITMATCH','DIGITDIFF'].includes(dec.type)?{barrier:String(dec.barrier)}:{}),req_id:req})); recordDemoScanMetric('requests',sessionId); }
   catch(e){ failManualOrder('Could not request bot quote.'); return; }
   setTimeout(()=>{ if(S.manualOrder && S.manualOrder.kind==='auto' && S.manualOrder.phase==='proposal' && S.manualOrder.req===req) failManualOrder('Bot quote timed out; no purchase sent.'); },15000);

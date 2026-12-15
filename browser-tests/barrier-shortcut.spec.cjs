@@ -363,3 +363,16 @@ test('unified session discloses conditional method before confirmation',async({p
  await page.locator('#autoStartBtn').click();await expect(page.locator('#autoBadge')).toHaveText('STOPPED');
  expect((await page.evaluate(()=>window.testMessages)).some(x=>x.proposal||x.buy)).toBe(false);
 });
+
+test('internal same-family dissent blocks a unified agreement',async({page})=>{
+ await page.evaluate(()=>showView('autotrader'));
+ const result=await page.evaluate(()=>{
+  const signals={rise_fall:{type:'CALL',win:80},step:{type:'PUT',win:80},rsi:{type:'CALL',win:80},bb_squeeze:{type:'CALL',win:80}};
+  const evaluate=(_s,key)=>signals[key]||null;
+  const contested=unifiedStrategyDecision('R_75',Array(50).fill(100),70,evaluate);
+  delete signals.step;const agreed=unifiedStrategyDecision('R_75',Array(50).fill(100),70,evaluate);
+  return {contested,agreed:agreed?.type};
+ });
+ expect(result.contested).toBeNull();expect(result.agreed).toBe('CALL');
+ expect((await page.evaluate(()=>window.testMessages)).some(x=>x.proposal||x.buy)).toBe(false);
+});
