@@ -454,3 +454,10 @@ test('stopped scanner distinguishes live observations from active strategy check
  await page.locator('#autoSettingsPanel > summary').click();
  await expect(page.locator('#autoSettingsPanel')).toContainText('Starting a new session resets session counters, not past losses');
 });
+
+test('unified scanner discloses wider low-Differs pause without changing profit minimum',async({page})=>{
+ await page.evaluate(()=>showView('autotrader'));
+ await expect(page.locator('#autoMinProfit')).toHaveValue('0.50');
+ await expect(page.locator('text=Below-minimum Differs quotes pause')).toBeVisible();
+ expect(await page.evaluate(()=>window.testMessages.some(x=>x.buy||x.proposal))).toBe(false);
+});
