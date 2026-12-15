@@ -478,7 +478,7 @@ function acceptUnifiedOfferings(h){
  assert.equal(h.run('S.auto.running'),false);assert.equal(h.socket.sent.some(x=>x.buy),false);assert.match(h.el('autoDurationBlocks').textContent,/R_50/);
  assert.match(h.el('autoLog').innerHTML,/exact contract will be skipped/);assert.doesNotMatch(h.el('autoLog').innerHTML,/private/);
  let prompt='';h.ctx.window.confirm=message=>{prompt=message;return true};h.run('startAutoTrader();autoTick()');
- assert.match(prompt,/previously rejected, outside reported ranges or unverified/);const next=h.socket.sent.filter(x=>x.proposal).at(-1);
+ assert.match(prompt,/previously rejected, not listed, outside reported ranges or unverified/);const next=h.socket.sent.filter(x=>x.proposal).at(-1);
  assert.equal(next.underlying_symbol,'R_75','scan continues to another eligible market on a newly confirmed session');
  assert.equal(h.run('S.auto.scanEvaluations.R_50.durationBlocked'),true);
  assert.equal(h.socket.sent.filter(x=>x.proposal).length,2);assert.equal(h.socket.sent.some(x=>x.buy),false);
@@ -669,4 +669,27 @@ for(const scenario of ['below-floor','changed-signal','qualifies']){
  if(scenario==='changed-signal')h.run('S.ticks.R_75=Array(50).fill(100.01)');
  h.ctx.reply={req_id:proposal.req_id,proposal:{id:'mock-only',ask_price:1,payout:scenario==='below-floor'?1.1:2}};h.run('handleManualOrderMessage(reply,socket)');
  assert.equal(h.socket.sent.some(x=>x.buy),scenario==='qualifies',scenario);
+}
+// A nonempty, correlated listing that omits the tick type skips only the exact
+// candidate; incomplete, empty, unfamiliar and uncorrelated listings remain unknown.
+for(const variant of ['unlisted','missing-echo','empty','unknown-expiry','missing-field','tick-present']){
+ const h=scanHarness();h.el('autoStrategy').value='unified';
+ h.run("autoDecision=()=>({type:'DIGITDIFF',barrier:3,win:80,reason:'mock'});startAutoTrader();autoTick()");
+ const req=h.socket.sent.find(x=>x.contracts_for);const row={underlying_symbol:req.contracts_for,contract_type:'CALL',expiry_type:'intraday',min_contract_duration:'1m',max_contract_duration:'1d'};
+ const rows=variant==='empty'?[]:variant==='unknown-expiry'?[{...row,expiry_type:'other'}]:variant==='missing-field'?[{...row,expiry_type:undefined}]:variant==='tick-present'?[{...row,contract_type:'DIGITDIFF',expiry_type:'tick',min_contract_duration:'1t',max_contract_duration:'10t'}]:[row];
+ h.ctx.msg={req_id:req.req_id,contracts_for:{available:rows},...(variant==='missing-echo'?{}:{echo_req:req})};h.run('handleAutoOfferingsMessage(msg,socket)');
+ assert.equal(h.socket.sent.some(x=>x.proposal),variant!=='unlisted',variant);
+ assert.equal(h.socket.sent.some(x=>x.buy),false,variant);
+ assert.equal(h.run('rejectedDemoDurations.length'),variant==='unlisted'?1:0,variant);
+ if(variant==='unlisted'){
+  assert.match(h.el('autoDurationBlocks').textContent,/tick contract not listed/);
+  h.run('S.tickCounts.R_50++;autoTick()');assert.equal(h.socket.sent.filter(x=>x.contracts_for).at(-1).contracts_for,'R_50');
+ }
+}
+// The same unlisted-contract protection applies to manually confirmed real sessions.
+{
+ const h=harness();h.el('autoStrategy').value='unified';
+ h.run("S.isDemo=false;verifiedRealConnection={ws:socket,accountId:S.accountId,currency:S.currency};S.balanceReceivedAt=Date.now();S.ticks.R_75=Array(50).fill(100.01);S.tickCounts.R_75=50;S.tickTimes.R_75=Date.now();S.precisionKnown.R_75=2;autoDecision=()=>({type:'DIGITDIFF',barrier:3,win:80});startAutoTrader();autoTick()");
+ const req=h.socket.sent.find(x=>x.contracts_for);h.ctx.reply={req_id:req.req_id,echo_req:req,contracts_for:{available:[{underlying_symbol:'R_75',contract_type:'PUT',expiry_type:'intraday'}]}};h.run('handleAutoOfferingsMessage(reply,socket)');
+ assert.equal(h.socket.sent.some(x=>x.proposal||x.buy),false);assert.equal(h.run('S.auto.running'),true);assert.equal(h.run('rejectedDemoDurations.length'),1);
 }
