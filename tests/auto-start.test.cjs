@@ -102,7 +102,7 @@ for(const [id,value,pattern] of [
  h.ctx.window.confirm=message=>{prompt=message;h.el('autoStake').value='9';h.el('autoTP').value='99';h.el('autoGuard').checked=false;return true};
  h.run('startAutoTrader()');
  assert.equal(h.run('S.auto.running'),true);assert.equal(h.run('S.auto.stake'),1);assert.equal(h.run('S.auto.tp'),1);assert.equal(h.run('S.auto.guard'),true);
- for(const text of ['take profit: 1','stop loss: 1','minimum strategy score: 0%','recovery: none','drawdown guard: on','max stake 5%']) assert.ok(prompt.includes(text),text);
+ for(const text of ['take profit: 1','maximum session loss: 1','minimum strategy score: 0%','recovery: none','drawdown guard: on','max stake 5%']) assert.ok(prompt.includes(text),text);
  h.run('S.auto.pnl=-100; autoTick()');assert.equal(h.run('S.auto.running'),false,'changing the checkbox cannot remove the approved guard');
 }
 for(const mutation of ["S.risk.maxStakePct=4", "S.currency='EUR'", "S.balance=0.5", "S.accountContracts.push({accountId:'VRTC1',status:'OPEN'})"]){
@@ -220,7 +220,7 @@ for(const mode of ['running','armed']){
 // Consent persists its approved risk snapshot; changes across reload cancel instead of starting.
 for(const change of ["S.risk.dailyLoss=21","S.risk.maxStakePct=6","S.risk.maxLossStreak=4","S.risk.timer=1"]){
  const tab=new Map(),h=harness(tab);let text='';h.ctx.window.confirm=x=>{text=x;return true};h.run('armDemoAutoStart()');assert.match(text,/Risk settings: session loss 20, max stake 5%/);
- const saved=JSON.parse([...tab.values()][0]);assert.equal(saved.version,12);assert.deepEqual(saved.risk,{dailyLoss:20,maxStakePct:5,maxLossStreak:3,timer:0});
+ const saved=JSON.parse([...tab.values()][0]);assert.equal(saved.version,13);assert.deepEqual(saved.risk,{dailyLoss:20,maxStakePct:5,maxLossStreak:3,timer:0});
  const restored=harness(tab);restored.run(`S.ticks.R_75=Array(50).fill(100.01); S.precisionKnown.R_75=2; S.tickTimes.R_75=Date.now(); ${change}; maybeStartArmedDemo('R_75')`);
  assert.equal(restored.run('S.auto.running'),false,change);assert.equal(tab.size,0,'changed risk cancels consent');assert.equal(restored.socket.sent.length,0);
 }
@@ -625,7 +625,7 @@ for(const variant of ['valid','account-change','socket-change','wrong-duration',
 // Previously armed unified auto-start consent must not silently authorize a
 // less restrictive policy after an app update.
 {
- const h=harness();h.el('autoStrategy').value='unified';h.run('armDemoAutoStart()');const key=[...h.tab.keys()][0],c=JSON.parse(h.tab.get(key));assert.equal(c.version,12);c.version=9;h.tab.set(key,JSON.stringify(c));
+ const h=harness();h.el('autoStrategy').value='unified';h.run('armDemoAutoStart()');const key=[...h.tab.keys()][0],c=JSON.parse(h.tab.get(key));assert.equal(c.version,13);c.version=9;h.tab.set(key,JSON.stringify(c));
  h.run("S.ticks.R_75=Array(50).fill(100.01);S.precisionKnown.R_75=2;S.tickTimes.R_75=Date.now();maybeStartArmedDemo('R_75')");assert.equal(h.run('S.auto.running'),false);assert.equal(h.socket.sent.some(x=>x.buy||x.proposal),false);
 }
 // If same-family dissent appears while awaiting a proposal, it cannot buy.
@@ -657,7 +657,7 @@ for(const variant of ['valid','account-change','socket-change','wrong-duration',
 }
 // Previous unified demo auto-start consent cannot authorize the new method.
 {
- const h=harness();h.el('autoStrategy').value='unified';h.run('armDemoAutoStart()');const key=[...h.tab.keys()][0],c=JSON.parse(h.tab.get(key));assert.equal(c.version,12);c.version=9;h.tab.set(key,JSON.stringify(c));
+ const h=harness();h.el('autoStrategy').value='unified';h.run('armDemoAutoStart()');const key=[...h.tab.keys()][0],c=JSON.parse(h.tab.get(key));assert.equal(c.version,13);c.version=9;h.tab.set(key,JSON.stringify(c));
  h.run("S.ticks.R_75=Array(50).fill(100.01);S.precisionKnown.R_75=2;S.tickTimes.R_75=Date.now();maybeStartArmedDemo('R_75')");assert.equal(h.run('S.auto.running'),false);assert.equal(h.socket.sent.some(x=>x.buy||x.proposal),false);
 }
 // Mock end-to-end: conditional and ordinary methods can agree, but the
@@ -817,7 +817,7 @@ for(const profit of ['0.09','0.49']){
 // cannot silently start under the revised demo policy.
 {
  const h=harness();h.el('autoMinProfit').value='0.09';let prompt='';h.ctx.window.confirm=x=>(prompt=x,true);h.run('armDemoAutoStart()');
- assert.match(prompt,/Reduced DEMO/);assert.match(prompt,/12 wins/);const key=[...h.tab.keys()][0],consent=JSON.parse(h.tab.get(key));assert.equal(consent.version,12);consent.version=3;h.tab.set(key,JSON.stringify(consent));
+ assert.match(prompt,/Reduced DEMO/);assert.match(prompt,/12 wins/);const key=[...h.tab.keys()][0],consent=JSON.parse(h.tab.get(key));assert.equal(consent.version,13);consent.version=3;h.tab.set(key,JSON.stringify(consent));
  h.run("S.ticks.R_75=Array(50).fill(100.01);S.precisionKnown.R_75=2;S.tickTimes.R_75=Date.now();maybeStartArmedDemo('R_75')");
  assert.equal(h.run('S.auto.running'),false);assert.equal(h.socket.sent.some(x=>x.proposal||x.buy),false);
 }
@@ -883,4 +883,24 @@ for(const variant of ['still-qualified','signal-changed','stale','precision-lost
  h.run("handleManualOrderMessage({req_id:S.manualOrder.req,proposal:{id:'second',ask_price:1,payout:1.95}},socket);handleManualOrderMessage({req_id:S.manualOrder.req,buy:{contract_id:7772}},socket)");
  assert.equal(h.socket.sent.filter(x=>x.buy).length,2);assert.equal(h.run('S.auto.trades'),2);
  h.run("handleAccountContractMessage({proposal_open_contract:{contract_id:7772,is_sold:1,profit:0.95}},socket);autoTick()");assert.equal(h.run('S.auto.running'),false);assert.match(h.el('autoRunStatus').textContent,/Max trades reached/);
+}
+// Two consecutive settled losses stop both account modes; wins and zero P/L
+// break the streak. Stricter Risk Manager and monetary limits remain active.
+for(const mode of ['demo','real']){
+ const h=harness();h.el('autoSL').value='10';h.el('autoTP').value='10';h.el('autoMaxTrades').value='10';
+ if(mode==='real')h.run("S.isDemo=false;verifiedRealConnection={ws:socket,accountId:S.accountId,currency:S.currency}");
+ h.run("startAutoTrader();onAutoSettle({type:'PUT',stake:1,profit:-1,win:false})");assert.equal(h.run('S.auto.running'),true,mode);assert.equal(h.run('S.auto.lossStreak'),1);
+ h.run("onAutoSettle({type:'PUT',stake:1,profit:.95,win:true});onAutoSettle({type:'PUT',stake:1,profit:-1,win:false})");assert.equal(h.run('S.auto.running'),true);assert.equal(h.run('S.auto.lossStreak'),1);
+ // A settled zero P/L is neither a loss nor a win and resets the streak.
+ h.run("S.accountContracts=[{id:'777',accountId:S.accountId,botSessionId:S.auto.sessionId,symbol:'R_75',type:'PUT',currency:'USD',stake:1,status:'OPEN',createdAt:1000}];handleAccountContractMessage({proposal_open_contract:{contract_id:777,is_sold:1,profit:0}},socket)");assert.equal(h.run('S.auto.lossStreak'),0);
+ h.run("onAutoSettle({type:'PUT',stake:1,profit:-1,win:false});onAutoSettle({type:'PUT',stake:1,profit:-1,win:false})");assert.equal(h.run('S.auto.running'),false);assert.match(h.el('autoRunStatus').textContent,/Consecutive loss limit/);assert.equal(h.socket.sent.some(x=>x.buy),false);
+}
+{
+ const h=harness();h.el('autoSL').value='10';h.el('autoTP').value='10';h.run("S.risk.maxLossStreak=1;startAutoTrader();onAutoSettle({type:'PUT',stake:1,profit:-1,win:false})");assert.equal(h.run('S.auto.running'),false,'stricter Risk Manager still applies');
+}
+{
+ const h=harness();h.el('autoTP').value='10';h.el('autoSL').value='20';h.run("startAutoTrader();S.auto.pnl=9.99;autoTick()");assert.equal(h.run('S.auto.running'),true);h.run('S.auto.pnl=10;autoTick()');assert.equal(h.run('S.auto.running'),false);assert.match(h.el('autoRunStatus').textContent,/Take profit hit/);
+}
+{
+ const h=harness();h.run('armDemoAutoStart()');const key=[...h.tab.keys()][0],c=JSON.parse(h.tab.get(key));c.version=12;h.tab.set(key,JSON.stringify(c));h.run("S.ticks.R_75=Array(50).fill(100.01);S.precisionKnown.R_75=2;S.tickTimes.R_75=Date.now();maybeStartArmedDemo('R_75')");assert.equal(h.run('S.auto.running'),false);
 }

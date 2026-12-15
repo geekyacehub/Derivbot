@@ -480,3 +480,10 @@ test('session results download current and local bot history without a buy',asyn
  expect(await page.evaluate(()=>window.testMessages.some(x=>x.buy||x.proposal))).toBe(false);
  expect(await page.evaluate(()=>document.documentElement.scrollWidth>window.innerWidth)).toBe(false);
 });
+
+test('auto trader shows ten dollar profit target and two-loss stop with cash safeguard',async({page})=>{
+ await page.evaluate(()=>showView('autotrader'));await page.locator('#autoSettingsPanel > summary').click();
+ await expect(page.locator('#autoTP')).toHaveValue('10.00');await expect(page.locator('#autoSL')).toHaveValue('2.00');
+ await expect(page.locator('#autoSettingsPanel')).toContainText('stops after 2 consecutive settled losses');
+ expect(await page.evaluate(()=>window.testMessages.some(x=>x.buy||x.proposal))).toBe(false);
+});
