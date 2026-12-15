@@ -384,3 +384,18 @@ test('unified page discloses correlated movement-conditioned observations',async
  expect(prompt).toContain('samples conditioned on the last price movement');expect(prompt).toContain('not independent evidence or a forecast');
  await expect(page.locator('#autoBadge')).toHaveText('STOPPED');expect((await page.evaluate(()=>window.testMessages)).some(x=>x.proposal||x.buy)).toBe(false);
 });
+
+test('built site loads content-versioned script and stylesheet',async({page})=>{
+ require('node:child_process').execFileSync('bash',['scripts/build-site.sh'],{cwd:root});
+ const requested=[];
+ await page.route('**/*',async route=>{
+  const url=new URL(route.request().url());requested.push(url);
+  const file=url.pathname==='/'?'index.html':url.pathname==='/app.js'?'app.js':url.pathname==='/style.css'?'style.css':null;
+  if(!file)return route.abort();
+  await route.fulfill({status:200,contentType:file.endsWith('.html')?'text/html':file.endsWith('.js')?'text/javascript':'text/css',body:fs.readFileSync(path.join(root,'dist',file))});
+ });
+ await page.goto('http://127.0.0.1:43199/');
+ expect(requested.find(x=>x.pathname==='/app.js')?.searchParams.get('v')).toMatch(/^[a-f0-9]{16}$/);
+ expect(requested.find(x=>x.pathname==='/style.css')?.searchParams.get('v')).toMatch(/^[a-f0-9]{16}$/);
+ expect(await page.evaluate(()=>typeof movementConditionalFifthTickSignal)).toBe('function');
+});
