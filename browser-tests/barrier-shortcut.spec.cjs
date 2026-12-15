@@ -351,3 +351,11 @@ test('unified agreement ignores unrelated lone signals and discloses same-family
  const result=await page.evaluate(()=>{const signals={rise_fall:{type:'CALL',win:80},rsi:{type:'CALL',win:75},over_under:{type:'DIGITOVER',barrier:1,win:90}};const evaluate=(_s,key)=>signals[key]||null;const first=unifiedStrategyDecision('R_75',Array(50).fill(100),70,evaluate);signals.bb_squeeze={type:'PUT',win:80};const opposed=unifiedStrategyDecision('R_75',Array(50).fill(100),70,evaluate);return {first:first?.type,opposed};});
  expect(result.first).toBe('CALL');expect(result.opposed).toBeNull();expect((await page.evaluate(()=>window.testMessages)).some(x=>x.buy||x.proposal)).toBe(false);
 });
+
+test('unified session discloses conditional method before confirmation',async({page})=>{
+ await page.evaluate(()=>{S.activeMarkets=['R_75'];S.tickRequests={123:'R_75'};renderMarketSelectors();document.getElementById('autoSymbol').value='R_75';document.getElementById('autoStrategy').value='unified';showView('autotrader')});
+ await expect(page.locator('#view-autotrader')).toContainText('not independent evidence or a forecast');
+ page.once('dialog',async dialog=>{expect(dialog.message()).toContain('overlapping observations from the same feed');await dialog.dismiss()});
+ await page.locator('#autoStartBtn').click();await expect(page.locator('#autoBadge')).toHaveText('STOPPED');
+ expect((await page.evaluate(()=>window.testMessages)).some(x=>x.proposal||x.buy)).toBe(false);
+});
