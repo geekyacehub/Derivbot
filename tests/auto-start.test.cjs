@@ -625,7 +625,7 @@ for(const variant of ['valid','account-change','socket-change','wrong-duration',
 // Previously armed unified auto-start consent must not silently authorize a
 // less restrictive policy after an app update.
 {
- const h=harness();h.el('autoStrategy').value='unified';h.run('armDemoAutoStart()');const key=[...h.tab.keys()][0],c=JSON.parse(h.tab.get(key));assert.equal(c.version,8);c.version=7;h.tab.set(key,JSON.stringify(c));
+ const h=harness();h.el('autoStrategy').value='unified';h.run('armDemoAutoStart()');const key=[...h.tab.keys()][0],c=JSON.parse(h.tab.get(key));assert.equal(c.version,9);c.version=8;h.tab.set(key,JSON.stringify(c));
  h.run("S.ticks.R_75=Array(50).fill(100.01);S.precisionKnown.R_75=2;S.tickTimes.R_75=Date.now();maybeStartArmedDemo('R_75')");assert.equal(h.run('S.auto.running'),false);assert.equal(h.socket.sent.some(x=>x.buy||x.proposal),false);
 }
 // If same-family dissent appears while awaiting a proposal, it cannot buy.
@@ -657,7 +657,7 @@ for(const variant of ['valid','account-change','socket-change','wrong-duration',
 }
 // Previous unified demo auto-start consent cannot authorize the new method.
 {
- const h=harness();h.el('autoStrategy').value='unified';h.run('armDemoAutoStart()');const key=[...h.tab.keys()][0],c=JSON.parse(h.tab.get(key));assert.equal(c.version,8);c.version=7;h.tab.set(key,JSON.stringify(c));
+ const h=harness();h.el('autoStrategy').value='unified';h.run('armDemoAutoStart()');const key=[...h.tab.keys()][0],c=JSON.parse(h.tab.get(key));assert.equal(c.version,9);c.version=8;h.tab.set(key,JSON.stringify(c));
  h.run("S.ticks.R_75=Array(50).fill(100.01);S.precisionKnown.R_75=2;S.tickTimes.R_75=Date.now();maybeStartArmedDemo('R_75')");assert.equal(h.run('S.auto.running'),false);assert.equal(h.socket.sent.some(x=>x.buy||x.proposal),false);
 }
 // Mock end-to-end: conditional and ordinary methods can agree, but the
@@ -752,4 +752,42 @@ for(const [rows,expected] of [[[],/empty or incomplete listing/],[[{underlying_s
  h.run("S.balanceReceivedAt=Date.now();S.ticks.R_75=Array(50).fill(100.01);S.tickCounts.R_75=50;S.tickTimes.R_75=Date.now();S.precisionKnown.R_75=2;autoDecision=()=>({type:'DIGITDIFF',barrier:3,win:80});startAutoTrader();autoTick()");
  const req=h.socket.sent.find(x=>x.contracts_for);h.ctx.pre={req_id:req.req_id,echo_req:req,contracts_for:{available:[{underlying_symbol:'R_75',contract_type:'CALL',expiry_type:'other'}]}};h.run('handleAutoOfferingsMessage(pre,socket)');
  assert.equal(h.socket.sent.some(x=>x.proposal||x.buy),false);assert.match(h.el('autoDurationBlocks').textContent,/tick contract not listed/);
+}
+// Movement-conditioned method pairs completed fifth ticks with the previous
+// move; a flat current move, insufficient matches, ties, invalid data or
+// unverified precision all abstain. Samples are synthetic test-only data.
+{
+ const h=harness();
+ h.run("S.precisionKnown.R_75=2;globalThis.series=Array.from({length:100},(_,i)=>100+i*0.02)");
+ assert.equal(h.run("movementConditionalFifthTickSignal('R_75',series,'rise-fall').type"),'CALL');
+ assert.equal(h.run("movementConditionalFifthTickSignal('R_75',series,'rise-fall').duration"),5);
+ assert.equal(h.run("movementConditionalFifthTickSignal('R_75',series,'rise-fall').win"),100);
+ assert.equal(h.run("movementConditionalFifthTickSignal('R_75',series,'parity').type"),'DIGITEVEN');
+ assert.equal(h.run("movementConditionalFifthTickSignal('R_75',series,'over-under').type"),'DIGITUNDER');
+ assert.equal(h.run("movementConditionalFifthTickSignal('R_75',series,'over-under').barrier"),9);
+ assert.match(h.run("movementConditionalFifthTickSignal('R_75',series,'rise-fall').reason"),/Same feed, overlapping samples; not a forecast/);
+ h.run('series[99]=series[98]');assert.equal(h.run("movementConditionalFifthTickSignal('R_75',series,'rise-fall')"),null,'flat current movement');
+ h.run('series=Array.from({length:50},(_,i)=>200-i*0.02);series[49]=series[48]+0.02');assert.equal(h.run("movementConditionalFifthTickSignal('R_75',series,'parity')"),null,'fewer than 30 matches');
+ h.run('series=Array.from({length:180},(_,i)=>100+(i%5)*0.01);series.push(100.05)');assert.equal(h.run("movementConditionalFifthTickSignal('R_75',series,'rise-fall')"),null,'equal rise and fall outcomes abstain');
+ h.run('series[3]=NaN');assert.equal(h.run("movementConditionalFifthTickSignal('R_75',series,'parity')"),null);
+ h.run('series=Array.from({length:100},(_,i)=>100+i*0.02);delete S.precisionKnown.R_75');assert.equal(h.run("movementConditionalFifthTickSignal('R_75',series,'parity')"),null);
+}
+// Movement variants are one group; they cannot vote twice in one family.
+// Same-family disagreement and multiple eligible contracts remain abstentions.
+{
+ const h=harness();h.run(`globalThis.sig={movement_parity_5:{type:'DIGITEVEN',win:80},even_odd:{type:'DIGITEVEN',win:80}};globalThis.ev=(_s,k)=>sig[k]||null;globalThis.vote=()=>unifiedStrategyDecision('R_75',Array(100).fill(100),70,ev)`);
+ assert.equal(h.run('vote().type'),'DIGITEVEN');
+ h.run("delete sig.even_odd;sig.movement_rise_fall_5={type:'CALL',win:90}");assert.equal(h.run('vote()'),null);
+ h.run("sig.even_odd={type:'DIGITODD',win:80};sig.conditional_parity_5={type:'DIGITEVEN',win:80}");assert.equal(h.run('vote()'),null,'opposite parity blocks family');
+ h.run("sig.even_odd={type:'DIGITEVEN',win:80};sig.rise_fall={type:'CALL',win:80}");assert.equal(h.run('vote()'),null,'multiple eligible contracts abstain');
+}
+// End-to-end mocked Rise/Fall agreement must still pass the quote floor and a
+// fresh exact-term signal check. No live broker or real data are involved.
+for(const scenario of ['below','changed','qualifies']){
+ const h=harness();h.el('autoStrategy').value='unified';
+ h.run(`S.precisionKnown.R_75=2;S.balanceReceivedAt=Date.now();S.ticks.R_75=Array.from({length:100},(_,i)=>100+i*0.02);S.tickCounts.R_75=100;S.tickTimes.R_75=Date.now();globalThis.originalDecision=autoDecision;autoDecision=(sym,strat,ticks,blocks)=>strat==='unified'?originalDecision(sym,strat,ticks,blocks):['rise_fall','movement_rise_fall_5'].includes(strat)?originalDecision(sym,strat,ticks,blocks):null;startAutoTrader();autoTick()`);
+ assert.ok(h.socket.sent.some(x=>x.contracts_for),scenario);acceptUnifiedOfferings(h);const q=h.socket.sent.find(x=>x.proposal);assert.equal(q.contract_type,'CALL');assert.equal(q.duration,5);
+ if(scenario==='changed')h.run('S.ticks.R_75=Array.from({length:100},(_,i)=>200-i*0.02)');
+ h.ctx.reply={req_id:q.req_id,proposal:{id:'test',ask_price:1,payout:scenario==='below'?1.09:2}};h.run('handleManualOrderMessage(reply,socket)');
+ assert.equal(h.socket.sent.some(x=>x.buy),scenario==='qualifies',scenario);
 }
