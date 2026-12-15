@@ -270,7 +270,7 @@ test('selected market read-only five tick probe requires no bot start or buy',as
 
 test('duration rejection is remembered without restarting or buying',async({page})=>{
  await page.evaluate(()=>{S.activeMarkets=['R_75'];renderMarketSelectors();document.getElementById('autoSymbol').value='R_75';showView('autotrader');
-  Object.assign(S.auto,{running:true,mode:'account',sessionId:'session-1',accountId:S.accountId,currency:S.currency});
+  Object.assign(S.auto,{running:true,mode:'account',sessionId:'session-1',accountId:S.accountId,currency:S.currency,confirmedWs:S.ws});
   S.manualOrder={kind:'auto',phase:'proposal',req:555,symbol:'R_75',accountId:S.accountId,currency:'USD',type:'DIGITUNDER',barrier:8,dur:5,stake:1,botSessionId:'session-1'};
   handleManualOrderMessage({req_id:555,error:{code:'TradingDurationNotAllowed'}},S.ws);
  });
@@ -310,7 +310,7 @@ test('unclear duration requests a quote without immediately buying',async({page}
 });
 
 test('broker rejection details remain visible while the bot scans',async({page})=>{
- await page.evaluate(()=>{showView('autotrader');Object.assign(S.auto,{running:true,mode:'account',sessionId:'session-1',accountId:S.accountId,currency:S.currency});S.manualOrder={kind:'auto',phase:'proposal',req:555,symbol:'R_75',accountId:S.accountId,currency:S.currency,type:'DIGITUNDER',barrier:8,dur:5,stake:1,botSessionId:'session-1',requireCompleteEcho:true};const echo={proposal:1,req_id:555,amount:1,basis:'stake',contract_type:'DIGITUNDER',currency:'USD',duration:5,duration_unit:'t',underlying_symbol:'R_75',barrier:'8'};handleManualOrderMessage({req_id:555,echo_req:echo,error:{code:'TradingDurationNotAllowed',message:'secret-value'}},S.ws);autoLog('Scanning other markets.');});
+ await page.evaluate(()=>{showView('autotrader');Object.assign(S.auto,{running:true,mode:'account',sessionId:'session-1',accountId:S.accountId,currency:S.currency,confirmedWs:S.ws});S.manualOrder={kind:'auto',phase:'proposal',req:555,symbol:'R_75',accountId:S.accountId,currency:S.currency,type:'DIGITUNDER',barrier:8,dur:5,stake:1,botSessionId:'session-1',requireCompleteEcho:true};const echo={proposal:1,req_id:555,amount:1,basis:'stake',contract_type:'DIGITUNDER',currency:'USD',duration:5,duration_unit:'t',underlying_symbol:'R_75',barrier:'8'};handleManualOrderMessage({req_id:555,echo_req:echo,error:{code:'TradingDurationNotAllowed',message:'secret-value'}},S.ws);autoLog('Scanning other markets.');});
  const panel=page.locator('#autoBrokerEvents');await expect(panel).toBeVisible();await expect(panel).toContainText('TradingDurationNotAllowed');await expect(panel).toContainText('R_75 DIGITUNDER 8');await expect(panel).toContainText('No purchase sent');await expect(panel).not.toContainText('secret-value');
  await panel.getByRole('button',{name:'Clear list'}).click();await expect(panel).toBeHidden();expect(await page.evaluate(()=>rejectedDemoDurations.length)).toBe(1);expect((await page.evaluate(()=>window.testMessages)).some(x=>x.buy)).toBe(false);
 });
@@ -410,7 +410,7 @@ test('nine-cent minimum is opt-in for demo and retains explicit risk confirmatio
  expect(prompt).toContain('Reduced DEMO profit minimum');expect(prompt).toContain('12 wins');
  await page.evaluate(()=>autoTick());const proposal=(await page.evaluate(()=>window.testMessages)).find(x=>x.proposal);expect(proposal.amount).toBe(1);
  await page.evaluate(req=>handleManualOrderMessage({req_id:req,proposal:{id:'fake-demo-nine',ask_price:1,payout:1.09}},S.ws),proposal.req_id);
- expect((await page.evaluate(()=>window.testMessages)).filter(x=>x.buy)).toHaveLength(1);
+ await expect.poll(()=>page.evaluate(()=>window.testMessages.filter(x=>x.buy).length)).toBe(1);
 });
 
 test('nine-cent demo setting is refused for verified real account automation',async({page})=>{
