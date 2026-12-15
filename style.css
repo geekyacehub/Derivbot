@@ -322,3 +322,5 @@ body{background:var(--bg);font-family:Inter,system-ui,sans-serif;color:var(--txt
 /* One explicit start/stop control; safety information remains visible. */
 .auto-action-row{grid-template-columns:1fr}
 @media(max-width:640px){.auto-action-row{grid-template-columns:1fr}}
+
+.auto-compare{border-top:1px solid #34475b;margin-top:16px;padding-top:14px}.auto-compare pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:260px;overflow:auto;font-size:12px;line-height:1.6;color:#dce7ef}

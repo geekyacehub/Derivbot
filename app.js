@@ -651,6 +651,7 @@ function openNewDerivWS(wsUrl, acc){
     const availabilityHandled=handleContractAvailability(d,ws);
     const autoOfferingsHandled=handleAutoOfferingsMessage(d,ws);
     const rejectedProbeHandled=handleRejectedQuoteProbe(d,ws);
+    const quoteComparisonHandled=handleReadOnlyQuoteComparison(d,ws);
     const portfolioHandled=handlePortfolioMessage(d,ws);
     const statementHandled=handleStatementMessage(d,ws);
     const monitorHandled=handleQuoteMonitorMessage(d,ws);
@@ -662,7 +663,7 @@ function openNewDerivWS(wsUrl, acc){
     handleManualOrderMessage(d, ws);
     if(!recoveryHandled) handleAccountContractMessage(d,ws);
     // Account settlement is not yet reconciled into simulator statistics.
-    if(d.error && !autoOfferingsHandled && !rejectedProbeHandled && !availabilityHandled && !marketHandled && !portfolioHandled && !statementHandled && !monitorHandled && !pairHandled && !previewHandled && !recoveryHandled && !balanceHandled){ logConn('Deriv error: '+safeBrokerErrorCode(d.error)+'. Check Deriv.'); toast('Deriv error: '+safeBrokerErrorCode(d.error)+'.'); }
+    if(d.error && !autoOfferingsHandled && !rejectedProbeHandled && !quoteComparisonHandled && !availabilityHandled && !marketHandled && !portfolioHandled && !statementHandled && !monitorHandled && !pairHandled && !previewHandled && !recoveryHandled && !balanceHandled){ logConn('Deriv error: '+safeBrokerErrorCode(d.error)+'. Check Deriv.'); toast('Deriv error: '+safeBrokerErrorCode(d.error)+'.'); }
   };
   ws.onclose=(ev)=>{ if(S.ws!==ws) return; clearTimeout(_connTimer); rememberDisconnect(); if(S.auto.running && S.auto.mode==='account') stopAutoTrader(); stopQuoteMonitor('Connection closed; observation incomplete.'); failManualOrder('Connection closed; check your Deriv account before placing another order.'); logConn(`WebSocket closed (code ${Number.isInteger(ev.code)?ev.code:'unknown'}).`); S.connected=false; setConnecting(false); S.accountId=''; S.ws=null; clearBalanceRequest(); S.balanceReceivedAt=null; clearRecoveryRequests(); invalidatePortfolio(); restoreSimulationFeed(); updateConnUI(); renderAccountTracking(); scheduleReconnect(); };
   ws.onerror=()=>{ logConn('WebSocket error.'); };
@@ -691,6 +692,7 @@ function tryConnect(token){
     const availabilityHandled=handleContractAvailability(d,ws);
     const autoOfferingsHandled=handleAutoOfferingsMessage(d,ws);
     const rejectedProbeHandled=handleRejectedQuoteProbe(d,ws);
+    const quoteComparisonHandled=handleReadOnlyQuoteComparison(d,ws);
     const portfolioHandled=handlePortfolioMessage(d,ws);
     const statementHandled=handleStatementMessage(d,ws);
     const monitorHandled=handleQuoteMonitorMessage(d,ws);
@@ -701,7 +703,7 @@ function tryConnect(token){
     if(d.tick) handleTickMessage(d,ws);
     if(d.active_symbols && marketHandled){ logConn(`Received ${d.active_symbols.length} market entries from Deriv.`); }
     if(d.authorize && d.req_id===3 && !authorized){ if(!reconnectAccountMatches(d.authorize.loginid,d.authorize.currency,isVerifiedDemoAccount(d.authorize))){logConn('Reconnect account changed; reconnect manually.'); cancelReconnect(); _epIdx=DERIV_ENDPOINTS.length-1; ws.close(); return;} clearTimeout(_connTimer); reconnectSucceeded(); authorized=true; activateLiveFeed(ws); setConnecting(false); S.connected=true; S.balance=parseAccountBalance(d.authorize.balance); S.balanceReceivedAt=Number.isFinite(S.balance)?Date.now():null; S.currency=validAccountCurrency(d.authorize.currency)?d.authorize.currency:''; clearBalanceRequest(); S.isDemo=isVerifiedDemoAccount(d.authorize); S.accountId=String(d.authorize.loginid||''); verifiedRealConnection=isVerifiedRealAccount(d.authorize)?{ws,accountId:S.accountId,currency:S.currency}:null; S.accountName=S.accountId||'Deriv'; updateConnUI(); resumeAccountTracking(ws); saveTabConnection(); subscribeAccountBalance(ws); logConn(`✅ Authorized! Balance: ${S.currency} ${fmtAccountAmount(S.balance)} (${S.isDemo?'Demo':'Real'} account)`); toast('Connected to Deriv — balance '+fmtAccountAmount(S.balance)); fetchPortfolio(); }
-    if(d.error && !autoOfferingsHandled && !rejectedProbeHandled && !availabilityHandled && !marketHandled && !portfolioHandled && !statementHandled && !monitorHandled && !pairHandled && !previewHandled && !recoveryHandled && !balanceHandled){ logConn('Deriv error: '+safeBrokerErrorCode(d.error)+'. Check Deriv.'); toast('Deriv error: '+safeBrokerErrorCode(d.error)+'.'); if(d.req_id===3 && !authorized){ cancelReconnect(); _epIdx=DERIV_ENDPOINTS.length-1; ws.close(); return; } }
+    if(d.error && !autoOfferingsHandled && !rejectedProbeHandled && !quoteComparisonHandled && !availabilityHandled && !marketHandled && !portfolioHandled && !statementHandled && !monitorHandled && !pairHandled && !previewHandled && !recoveryHandled && !balanceHandled){ logConn('Deriv error: '+safeBrokerErrorCode(d.error)+'. Check Deriv.'); toast('Deriv error: '+safeBrokerErrorCode(d.error)+'.'); if(d.req_id===3 && !authorized){ cancelReconnect(); _epIdx=DERIV_ENDPOINTS.length-1; ws.close(); return; } }
     handleManualOrderMessage(d, ws);
     if(!recoveryHandled) handleAccountContractMessage(d,ws);
     if(d.history){ /* journal sync */ }
@@ -819,7 +821,7 @@ function handleBalanceMessage(d,ws){
   return true;
 }
 // Snapshot is read-only and is never used to clear uncertain orders or infer settlement.
-function invalidatePortfolio(){ clearRejectedDemoQuote(); clearContractAvailability('Account tracking changed. Run a new check.'); S.portfolioRequest=null; S.accountPortfolio=null; S.portfolioStatus='not requested'; S.portfolioDiagnostic=''; S.statementRequest=null; S.accountStatement=null; S.statementPages=null; S.statementStatus='not requested'; S.statementDiagnostic=''; if($('openContracts')) renderOpenContracts(); renderStatement(); }
+function invalidatePortfolio(){ cancelReadOnlyQuoteComparison('Account tracking changed; comparison stopped. No purchase sent.'); if($('autoCompareRows')) $('autoCompareRows').textContent=''; if($('autoCompareStatus')) $('autoCompareStatus').textContent='Account changed or disconnected. Compare again for current quotes.'; clearRejectedDemoQuote(); clearContractAvailability('Account tracking changed. Run a new check.'); S.portfolioRequest=null; S.accountPortfolio=null; S.portfolioStatus='not requested'; S.portfolioDiagnostic=''; S.statementRequest=null; S.accountStatement=null; S.statementPages=null; S.statementStatus='not requested'; S.statementDiagnostic=''; if($('openContracts')) renderOpenContracts(); renderStatement(); }
 // Never display arbitrary broker error text or credentials in snapshot diagnostics.
 function safeBrokerErrorCode(error){
   // Explicit public error codes only; broker messages, arguments, and unknown
@@ -1324,6 +1326,56 @@ function handleRejectedQuoteProbe(d,ws){
   out.textContent=`${q.type} ${q.symbol} · ${q.dur} ticks · cost ${q.currency} ${fmtAccountAmount(ask)} · payout ${q.currency} ${fmtAccountAmount(payout)} · approximate profit if won ${q.currency} ${fmtApproxAmount(payout-ask)}. Snapshot only; no purchase sent. Future quotes and settlement may differ.`;
   return true;
 }
+// Explicit, sequential comparison of no-buy demo quotes. Proposal IDs are never
+// retained or passed to buy. Snapshots are not simultaneous or predictions.
+const READ_ONLY_COMPARISON_TYPES=[
+  {type:'CALL'},{type:'PUT'},{type:'DIGITEVEN'},{type:'DIGITODD'},
+  {type:'DIGITOVER',barrier:5},{type:'DIGITUNDER',barrier:5},
+  {type:'DIGITDIFF',barrier:5},{type:'DIGITMATCH',barrier:5}
+];
+let readOnlyQuoteComparison=null;
+const readOnlyComparisonRequests=new Set();
+function cancelReadOnlyQuoteComparison(reason='Comparison cancelled. No purchase sent.'){
+  if(!readOnlyQuoteComparison) return;
+  readOnlyQuoteComparison=null;
+  if($('autoCompareStatus')) $('autoCompareStatus').textContent=reason;
+}
+function readOnlyComparisonValid(c){
+  return !!c && S.connected && S.isDemo===true && S.feed==='deriv' && S.ws===c.ws && c.ws.readyState===1 && S.accountId===c.accountId && S.currency==='USD' && S.activeMarkets?.includes(c.symbol) && $('autoSymbol')?.value===c.symbol && !S.auto.running && !S.manualOrder && !S.uncertainOrder && !S.monitor.running && !readDemoAutoStart();
+}
+function startReadOnlyQuoteComparison(){
+  const out=$('autoCompareStatus'), rows=$('autoCompareRows'), ws=S.ws, symbol=$('autoSymbol')?.value;
+  if(!out || !rows || readOnlyQuoteComparison) return;
+  if(!S.connected || !S.isDemo || S.feed!=='deriv' || !S.accountId || S.currency!=='USD' || !ws || ws.readyState!==1 || !/^[A-Za-z0-9_]{2,30}$/.test(symbol||'') || !S.activeMarkets?.includes(symbol)) {out.textContent='Connect a USD Demo account and choose an available market. No purchase sent.';return;}
+  if(S.auto.running || S.manualOrder || S.uncertainOrder || S.monitor.running || readDemoAutoStart()){out.textContent='Stop the bot, cancel armed start and resolve pending orders before comparing. No purchase sent.';return;}
+  const c={ws,accountId:S.accountId,symbol,index:0,pending:null,lines:[]};readOnlyQuoteComparison=c;
+  rows.textContent='';out.textContent=`Comparing $1 five-tick demo quotes on ${symbol}. No purchases will be sent.`;
+  sendNextReadOnlyComparison(c);
+}
+function sendNextReadOnlyComparison(c){
+  if(readOnlyQuoteComparison!==c) return;
+  if(!readOnlyComparisonValid(c)){cancelReadOnlyQuoteComparison('Account, market or order state changed; comparison stopped. No purchase sent.');return;}
+  if(c.index>=READ_ONLY_COMPARISON_TYPES.length){readOnlyQuoteComparison=null;$('autoCompareStatus').textContent=`Comparison complete for ${c.symbol} at ${new Date().toLocaleTimeString()}. No purchases sent. Snapshots are not simultaneous; quotes can change.`;return;}
+  if(readOnlyComparisonRequests.size>=1000){cancelReadOnlyQuoteComparison('Comparison limit reached; refresh the page before another check. No purchase sent.');return;}
+  const choice=READ_ONLY_COMPARISON_TYPES[c.index], req=++S.orderSeq;readOnlyComparisonRequests.add(req);
+  const order={req,symbol:c.symbol,type:choice.type,barrier:choice.barrier,stake:1,currency:'USD',dur:5,createdAt:Date.now()};c.pending=order;
+  const message={proposal:1,amount:1,basis:'stake',contract_type:order.type,currency:'USD',duration:5,duration_unit:'t',underlying_symbol:c.symbol,...(order.barrier===undefined?{}:{barrier:String(order.barrier)}),req_id:req};
+  try{c.ws.send(JSON.stringify(message));}catch(e){cancelReadOnlyQuoteComparison('Quote request could not be sent; comparison stopped. No purchase sent.');return;}
+  setTimeout(()=>{if(readOnlyQuoteComparison===c && c.pending===order) cancelReadOnlyQuoteComparison('Quote timed out; comparison stopped. No purchase sent.');},15000);
+}
+function handleReadOnlyQuoteComparison(d,ws){
+  const c=readOnlyQuoteComparison, q=c?.pending;
+  if(!c || !q || ws!==c.ws || d.req_id!==q.req || (!d.error && !d.proposal)) return readOnlyComparisonRequests.has(d.req_id);
+  if(!readOnlyComparisonValid(c) || !timestampWithin(q.createdAt,15000)){cancelReadOnlyQuoteComparison('Account, market, order state or quote timing changed; quote discarded. No purchase sent.');return true;}
+  c.pending=null;const label=q.type+(q.barrier===undefined?'':' '+q.barrier);
+  if(d.error) c.lines.push(`${label}: rejected (${safeBrokerErrorCode(d.error)}).`);
+  else{
+    const p=d.proposal, ask=parseAccountBalance(p?.ask_price), payout=parseAccountBalance(p?.payout);
+    if(!completeProposalEcho(d,q) || typeof p?.id!=='string' || !p.id.trim() || !Number.isFinite(ask) || ask<=0 || ask>1 || !Number.isFinite(payout) || payout<=0 || !Number.isFinite(100*ask/payout)) c.lines.push(`${label}: quote terms or amounts unavailable.`);
+    else c.lines.push(`${label}: cost USD ${fmtAccountAmount(ask)} · payout USD ${fmtAccountAmount(payout)} · approximate profit if won USD ${fmtApproxAmount(payout-ask)} · break-even ${(100*ask/payout).toFixed(2)}%.`);
+  }
+  $('autoCompareRows').textContent=c.lines.join('\n');c.index++;sendNextReadOnlyComparison(c);return true;
+}
 function clearContractAvailability(message='Not checked.'){
   contractAvailabilityPending=null;
   const out=$('autoAvailabilityStatus'); if(out) out.textContent=message;
@@ -1392,6 +1444,9 @@ function handleContractAvailability(d,ws){
 }
 // Market selection can load a feed but cannot authorize a trade or alter a running session.
 function autoTraderMarketChanged(){
+  cancelReadOnlyQuoteComparison('Market changed; comparison stopped. No purchase sent.');
+  if($('autoCompareRows')) $('autoCompareRows').textContent='';
+  if($('autoCompareStatus')) $('autoCompareStatus').textContent='Market changed. Compare again for current quotes.';
   if(rejectedQuoteProbe?.source==='selected'){ rejectedQuoteProbe=null; const out=$('autoRejectedQuoteStatus'); if(out) out.textContent='Market changed; quote check cancelled. No purchase sent.'; }
   clearContractAvailability('Market changed. Run a new read-only check.');
   const sym=$('autoSymbol')?.value;
@@ -2615,6 +2670,7 @@ function startAutoTrader(permit){
   try{return startAutoTraderAttempt(permit,revision);}finally{autoIntentInProgress=false;}
 }
 function startAutoTraderAttempt(permit,revision){
+  cancelReadOnlyQuoteComparison('Bot start requested; comparison stopped. No purchase sent.');
   if(S.monitor.running) return autoStartError('Stop the read-only monitor before starting the bot.');
   if(permit!==DEMO_AUTO_PERMIT && !disarmDemoAutoStart(false) && typeof sessionStorage!=='undefined') return autoStartError('Could not clear auto-start consent; close this tab or clear site data.');
   if(REAL_DATA_ONLY && !S.connected) return autoStartError('Connect a Deriv account to use the bot.');

@@ -1652,3 +1652,36 @@ for(const kind of ['new','legacy']){
  assert.match(summary,/intraday: 1m–1d/);assert.match(summary,/tick: 1–10/);assert.match(summary,/Units not shown by Deriv are unknown/);assert.match(summary,/omitted/);assert.doesNotMatch(summary,/<script>|PUT/);
  assert.match(h.run("describeRejectedContractRanges([r('PUT','tick','1t','10t')],last)"),/No CALL ranges/);
 }
+// Demo quote comparison is explicitly started, sequential, correlated and
+// no-buy; results are snapshots and do not alter automation or retain IDs.
+for(const kind of ['new','legacy']){
+ const h=harness();h.el('autoSymbol').value='R_75';
+ if(kind==='new')h.run("openNewDerivWS('wss://api.derivws.com/ws?otp=demo',{account_id:'VRTC1',account_type:'demo',currency:'USD',balance:1000})");else h.run("tryConnect('token')");
+ const ws=h.sockets[0];ws.open();if(kind==='legacy')ws.message({req_id:3,authorize:{loginid:'VRTC1',is_virtual:1,currency:'USD',balance:1000}});
+ const discovery=ws.sent.filter(x=>x.active_symbols&&x.req_id!==2).at(-1);ws.message({req_id:discovery.req_id,active_symbols:[{symbol:'R_75'}]});
+ h.el('autoSymbol').value='R_75';h.run('startReadOnlyQuoteComparison();startReadOnlyQuoteComparison()');
+ assert.equal(ws.sent.filter(x=>x.proposal).length,1,'one in flight');
+ for(let i=0;i<8;i++){
+  const q=ws.sent.filter(x=>x.proposal).at(-1);assert.equal(q.amount,1);assert.equal(q.duration,5);assert.equal(q.underlying_symbol,'R_75');
+  if(i===1) ws.message({req_id:q.req_id,echo_req:q,error:{code:'TradingDurationNotAllowed',message:'private'}});
+  else if(i===2) ws.message({req_id:q.req_id,echo_req:{...q,contract_type:'PUT'},proposal:{id:'bad',ask_price:1,payout:2}});
+  else ws.message({req_id:q.req_id,echo_req:q,proposal:{id:'secret-proposal-id',ask_price:1,payout:1.9}});
+  assert.equal(ws.sent.filter(x=>x.proposal).length,Math.min(i+2,8));
+ }
+ assert.match(h.el('autoCompareStatus').textContent,/Comparison complete for R_75/);
+ assert.match(h.el('autoCompareRows').textContent,/CALL: cost USD 1\.00.*approximate profit if won USD 0\.9.*break-even 52\.63%/);
+ assert.match(h.el('autoCompareRows').textContent,/TradingDurationNotAllowed/);assert.match(h.el('autoCompareRows').textContent,/quote terms or amounts unavailable/);
+ assert.doesNotMatch(h.el('autoCompareRows').textContent,/private|secret-proposal-id/);assert.equal(ws.sent.some(x=>x.buy),false);
+}
+// Comparison cannot run on Real or while automation is running; cancelled,
+// stale-account and late responses never launch the next request or buy.
+{
+ const h=harness();h.el('autoSymbol').value='R_75';h.run("openNewDerivWS('wss://api.derivws.com/ws?otp=demo',{account_id:'VRTC1',account_type:'demo',currency:'USD',balance:1000})");const ws=h.sockets[0];ws.open();
+ const disc=ws.sent.find(x=>x.active_symbols);ws.message({req_id:disc.req_id,active_symbols:[{symbol:'R_75'}]});h.el('autoSymbol').value='R_75';
+ h.run('S.isDemo=false;startReadOnlyQuoteComparison()');assert.equal(ws.sent.some(x=>x.proposal),false);
+ h.run('S.isDemo=true;S.auto.running=true;startReadOnlyQuoteComparison()');assert.equal(ws.sent.some(x=>x.proposal),false);
+ h.run('S.auto.running=false;startReadOnlyQuoteComparison();cancelReadOnlyQuoteComparison()');const q=ws.sent.find(x=>x.proposal);
+ ws.message({req_id:q.req_id,echo_req:q,proposal:{id:'late',ask_price:1,payout:2}});assert.equal(ws.sent.filter(x=>x.proposal).length,1);
+ h.run('startReadOnlyQuoteComparison()');const q2=ws.sent.filter(x=>x.proposal).at(-1);h.run("S.accountId='different'");ws.message({req_id:q2.req_id,echo_req:q2,proposal:{id:'wrong-account',ask_price:1,payout:2}});
+ assert.equal(ws.sent.filter(x=>x.proposal).length,2);assert.match(h.el('autoCompareStatus').textContent,/changed; quote discarded/);assert.equal(ws.sent.some(x=>x.buy),false);
+}
