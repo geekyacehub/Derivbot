@@ -347,7 +347,7 @@
           <label class="check"><input type="checkbox" id="autoScanTrade" checked> Scan subscribed markets for account trades</label>
           <p class="muted small">Manual start only. Up to 12 subscribed markets are fixed at confirmation. The first market with qualifying agreement is checked; stale markets are skipped. One order at a time.</p>
           <div hidden><label class="check"><input type="checkbox" id="autoQuoteSearch"> Over/Under quote search</label></div>
-          <label class="check"><input type="checkbox" id="autoGuard" checked> Drawdown guard — stop if session P/L reaches −10% of starting balance</label><p class="muted small">Trading settings and drawdown guard are fixed for the session; edits apply next time. Saved Risk Manager limits can change while running.</p>
+          <label class="check"><input type="checkbox" id="autoGuard" checked> Drawdown guard — stop if session P/L reaches −10% of starting balance</label><p class="muted small">Trading settings and drawdown guard are fixed for the session; edits apply next time. The next stake must fit the remaining loss budget. Starting a new session resets session counters, not past losses; limits are not account-wide. Saved Risk Manager limits can change while running.</p>
         </div></details>
         <p id="autoStartStatus" class="auto-arm-status" role="status">Not armed.</p>
         <details class="auto-fold auto-arm-fold"><summary><span><b>Automatic demo start</b><small>Arm one session</small></span><span class="auto-chevron" aria-hidden="true">⌄</span></summary><div class="auto-fold-body">

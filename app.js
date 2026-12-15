@@ -1503,7 +1503,7 @@ function renderAutoVisualScanner(){
     const approved=S.auto.running && S.auto.mode==='account' && S.auto.scanTrade?S.auto.scanSymbols:[];
     const checked=approved.filter(symbol=>marketHasRecentTick(symbol) && S.activeMarkets?.includes(symbol) && subscribed.has(symbol) && S.auto.scanEvaluations?.[symbol]);
     const passed=checked.filter(symbol=>S.auto.scanEvaluations[symbol].passed).length;
-    $('autoScanEvaluated').textContent=approved.length?`Last checks: ${checked.length}/${approved.length} approved markets · ${passed} met the score filter. Not quotes or predictions.`:'Start a confirmed scan to see actual evaluations.';
+    $('autoScanEvaluated').textContent=approved.length?`Last checks: ${checked.length}/${approved.length} approved markets · ${passed} met the score filter. Not quotes or predictions.`:(S.auto.running?'Multi-market scan is not active for this session.':'Bot stopped: live market movements below are observations, not strategy checks.');
   }
   const ring=(name,count,pct,color)=>`<div class="scan-ring" style="--scan-value:${selected && selected.moves?pct:0}%;--scan-color:${color}"><div><span>${name}</span><strong>${selected && selected.moves?pct.toFixed(1)+'%':'—'}</strong><small>${selected?count+' moves':'No fresh data'}</small></div></div>`;
   $('autoScanRings').innerHTML=ring('↑ Up',selected?.up,selected?.upPct,'#38cf9b')+ring('→ Flat',selected?.flat,selected?.flatPct,'#8190a4')+ring('↓ Down',selected?.down,selected?.downPct,'#ff6875');
@@ -3015,7 +3015,12 @@ function checkAccountBotRisk(stake){
   if(!autoAccountValid()) return 'Account connection or session changed.';
   if(S.auto.trades>=S.auto.maxTrades || S.auto.pnl>=S.auto.tp || S.auto.pnl<=-S.auto.sl || S.auto.lossStreak>=S.risk.maxLossStreak || (S.auto.guard && S.auto.pnl<=-S.auto.startBalance*0.1)) return 'Bot session limit reached.';
   if(!validRiskSettings(S.risk) || !Number.isFinite(stake) || stake<=0 || !Number.isFinite(S.balance) || stake>S.balance || stake>S.balance*S.risk.maxStakePct/100) return 'Account stake exceeds the configured balance or percentage limit.';
-  if(stake>S.auto.sl+S.auto.pnl || stake>S.risk.dailyLoss+Math.min(0,S.auto.pnl)) return 'Next stake exceeds this bot session’s loss budget.';
+  const stopRemaining=S.auto.sl+S.auto.pnl, riskRemaining=S.risk.dailyLoss+Math.min(0,S.auto.pnl);
+  if(stake>stopRemaining || stake>riskRemaining){
+    const limit=stopRemaining<=riskRemaining?'session stop-loss':'Risk Manager session loss limit';
+    const remaining=Math.max(0,Math.min(stopRemaining,riskRemaining));
+    return `Next stake USD ${fmtApproxAmount(stake)} exceeds the remaining ${limit} budget of USD ${fmtApproxAmount(remaining)}. Bot stopped to limit risk.`;
+  }
   return null;
 }
 // A fresh read-only contracts_for request precedes each unified account proposal.
