@@ -327,13 +327,44 @@ function marketHasRecentTick(sym){
   const last=S.tickTimes[sym], age=Date.now()-last;
   return S.connected && S.feed==='deriv' && Array.isArray(S.activeMarkets) && S.activeMarkets.includes(sym) && Number.isFinite(last) && Number.isFinite(age) && age>=0 && age<=MARKET_FRESH_MS;
 }
+// Read-only Deriv time sample. Bounds include the full round trip and one
+// second timestamp granularity; no local clock offset is blindly subtracted.
+let brokerClockSample=null, brokerClockPending=null;
+function brokerMonotonicNow(){ return typeof performance!=='undefined' && typeof performance.now==='function'?performance.now():NaN; }
+function requestBrokerClock(){
+  if(!REAL_DATA_ONLY || !S.connected || !S.ws || S.ws.readyState!==1) return;
+  const now=brokerMonotonicNow(), wall=Date.now(), ws=S.ws;
+  if(!Number.isFinite(now) || !Number.isFinite(wall)) return;
+  if(brokerClockSample && brokerClockSample.ws===ws && now>=brokerClockSample.received && now-brokerClockSample.received<10000) return;
+  if(brokerClockPending && brokerClockPending.ws===ws && now>=brokerClockPending.sent && now-brokerClockPending.sent<5000) return;
+  const pending={req:++S.orderSeq,ws,sent:now,wall};brokerClockPending=pending;
+  try{ws.send(JSON.stringify({time:1,req_id:pending.req}));}catch(e){brokerClockPending=null;}
+}
+function handleBrokerClockMessage(d,ws){
+  const p=brokerClockPending;
+  if(!p || ws!==p.ws || ws!==S.ws || d.req_id!==p.req) return false;
+  brokerClockPending=null; const now=brokerMonotonicNow(), wall=Date.now(), rtt=now-p.sent, wallElapsed=wall-p.wall;
+  if(d.error || !Number.isSafeInteger(d.time) || d.time<=0 || !Number.isFinite(rtt) || rtt<0 || rtt>2000 || !Number.isFinite(wallElapsed) || Math.abs(wallElapsed-rtt)>1000){brokerClockSample=null;return true;}
+  brokerClockSample={ws,sent:p.sent,received:now,wall,server:d.time};
+  return true;
+}
+function brokerClockBounds(){
+  const c=brokerClockSample, now=brokerMonotonicNow(), wall=Date.now();
+  if(!c || c.ws!==S.ws || !S.connected || !Number.isFinite(now) || !Number.isFinite(wall)) return null;
+  const elapsed=now-c.received, wallElapsed=wall-c.wall;
+  if(elapsed<0 || elapsed>30000 || !Number.isFinite(wallElapsed) || Math.abs(wallElapsed-elapsed)>1000) return null;
+  return {lower:c.server*1000+elapsed, upper:c.server*1000+1000+(now-c.sent)};
+}
 // Auto-trading needs both a recent browser receipt and a recent broker event.
-// Broker epochs have second precision; allow two seconds of forward clock skew.
-// A mis-set device clock or absent broker timestamp pauses automation, not manual trading.
+// Compare against conservative broker time bounds when available; otherwise use
+// device time. Missing or unverifiable timestamps pause automation, not manual trading.
 function autoMarketTickCurrent(sym){
   if(!REAL_DATA_ONLY) return marketHasRecentTick(sym);
   const epoch=S.tickEpochs[sym], now=Date.now();
   if(S.tickEpochPresent[sym]!==true || !marketHasRecentTick(sym) || !Number.isSafeInteger(epoch) || epoch<0 || !Number.isFinite(now)) return false;
+  const bounds=brokerClockBounds();
+  if(brokerClockSample?.ws===S.ws && !bounds) return false;
+  if(bounds) return bounds.upper-epoch*1000<=MARKET_FRESH_MS && bounds.lower-epoch*1000>=-2000;
   const age=now-epoch*1000;
   return Number.isFinite(age) && age>=-2000 && age<=MARKET_FRESH_MS;
 }
@@ -351,7 +382,7 @@ function autoBrokerTimeDiagnostic(symbols){
   if(counts.old) pieces.push(`${counts.old} broker time over 10s behind device`);
   if(counts.future) pieces.push(`${counts.future} broker time over 2s ahead of device`);
   const sample=ages.length?` Example device minus broker time: ${(ages[0]/1000).toFixed(1)}s.`:'';
-  return pieces.length?` ${pieces.join('; ')}.${sample} Check device date and time; timing alone cannot identify the cause.`:'';
+  return pieces.length?` ${pieces.join('; ')}.${sample} Waiting for a verified broker clock or current ticks; timing alone cannot identify the cause.`:'';
 }
 function refreshFeedStatus(){
   const status=$('feedStatus'); if(!status || S.feed!=='deriv' || !Array.isArray(S.activeMarkets) || !S.activeMarkets.length) return;
@@ -700,6 +731,7 @@ function openNewDerivWS(wsUrl, acc){
   ws.onmessage=(ev)=>{
     if(S.ws!==ws) return;
     let d; try{d=JSON.parse(ev.data);}catch(e){return;}
+    const clockHandled=handleBrokerClockMessage(d,ws);
     const marketHandled=handleMarketDiscovery(d,ws);
     const availabilityHandled=handleContractAvailability(d,ws);
     const autoOfferingsHandled=handleAutoOfferingsMessage(d,ws);
@@ -716,7 +748,7 @@ function openNewDerivWS(wsUrl, acc){
     handleManualOrderMessage(d, ws);
     if(!recoveryHandled) handleAccountContractMessage(d,ws);
     // Account settlement is not yet reconciled into simulator statistics.
-    if(d.error && !autoOfferingsHandled && !rejectedProbeHandled && !quoteComparisonHandled && !availabilityHandled && !marketHandled && !portfolioHandled && !statementHandled && !monitorHandled && !pairHandled && !previewHandled && !recoveryHandled && !balanceHandled){ logConn('Deriv error: '+safeBrokerErrorCode(d.error)+'. Check Deriv.'); toast('Deriv error: '+safeBrokerErrorCode(d.error)+'.'); }
+    if(d.error && !clockHandled && !autoOfferingsHandled && !rejectedProbeHandled && !quoteComparisonHandled && !availabilityHandled && !marketHandled && !portfolioHandled && !statementHandled && !monitorHandled && !pairHandled && !previewHandled && !recoveryHandled && !balanceHandled){ logConn('Deriv error: '+safeBrokerErrorCode(d.error)+'. Check Deriv.'); toast('Deriv error: '+safeBrokerErrorCode(d.error)+'.'); }
   };
   ws.onclose=(ev)=>{ if(S.ws!==ws) return; clearTimeout(_connTimer); rememberDisconnect(); if(S.auto.running && S.auto.mode==='account') stopAutoTrader(); stopQuoteMonitor('Connection closed; observation incomplete.'); failManualOrder('Connection closed; check your Deriv account before placing another order.'); logConn(`WebSocket closed (code ${Number.isInteger(ev.code)?ev.code:'unknown'}).`); S.connected=false; setConnecting(false); S.accountId=''; S.ws=null; clearBalanceRequest(); S.balanceReceivedAt=null; clearRecoveryRequests(); invalidatePortfolio(); restoreSimulationFeed(); updateConnUI(); renderAccountTracking(); scheduleReconnect(); };
   ws.onerror=()=>{ logConn('WebSocket error.'); };
@@ -741,6 +773,7 @@ function tryConnect(token){
   ws.onmessage=(ev)=>{
     if(S.ws!==ws) return;
     let d; try{d=JSON.parse(ev.data);}catch(e){return;}
+    const clockHandled=handleBrokerClockMessage(d,ws);
     const marketHandled=handleMarketDiscovery(d,ws);
     const availabilityHandled=handleContractAvailability(d,ws);
     const autoOfferingsHandled=handleAutoOfferingsMessage(d,ws);
@@ -756,7 +789,7 @@ function tryConnect(token){
     if(d.tick) handleTickMessage(d,ws);
     if(d.active_symbols && marketHandled){ logConn(`Received ${d.active_symbols.length} market entries from Deriv.`); }
     if(d.authorize && d.req_id===3 && !authorized){ if(!reconnectAccountMatches(d.authorize.loginid,d.authorize.currency,isVerifiedDemoAccount(d.authorize))){logConn('Reconnect account changed; reconnect manually.'); cancelReconnect(); _epIdx=DERIV_ENDPOINTS.length-1; ws.close(); return;} clearTimeout(_connTimer); reconnectSucceeded(); authorized=true; activateLiveFeed(ws); setConnecting(false); S.connected=true; S.balance=parseAccountBalance(d.authorize.balance); S.balanceReceivedAt=Number.isFinite(S.balance)?Date.now():null; S.currency=validAccountCurrency(d.authorize.currency)?d.authorize.currency:''; clearBalanceRequest(); S.isDemo=isVerifiedDemoAccount(d.authorize); S.accountId=String(d.authorize.loginid||''); verifiedRealConnection=isVerifiedRealAccount(d.authorize)?{ws,accountId:S.accountId,currency:S.currency}:null; S.accountName=S.accountId||'Deriv'; updateConnUI(); resumeAccountTracking(ws); saveTabConnection(); subscribeAccountBalance(ws); logConn(`✅ Authorized! Balance: ${S.currency} ${fmtAccountAmount(S.balance)} (${S.isDemo?'Demo':'Real'} account)`); toast('Connected to Deriv — balance '+fmtAccountAmount(S.balance)); fetchPortfolio(); }
-    if(d.error && !autoOfferingsHandled && !rejectedProbeHandled && !quoteComparisonHandled && !availabilityHandled && !marketHandled && !portfolioHandled && !statementHandled && !monitorHandled && !pairHandled && !previewHandled && !recoveryHandled && !balanceHandled){ logConn('Deriv error: '+safeBrokerErrorCode(d.error)+'. Check Deriv.'); toast('Deriv error: '+safeBrokerErrorCode(d.error)+'.'); if(d.req_id===3 && !authorized){ cancelReconnect(); _epIdx=DERIV_ENDPOINTS.length-1; ws.close(); return; } }
+    if(d.error && !clockHandled && !autoOfferingsHandled && !rejectedProbeHandled && !quoteComparisonHandled && !availabilityHandled && !marketHandled && !portfolioHandled && !statementHandled && !monitorHandled && !pairHandled && !previewHandled && !recoveryHandled && !balanceHandled){ logConn('Deriv error: '+safeBrokerErrorCode(d.error)+'. Check Deriv.'); toast('Deriv error: '+safeBrokerErrorCode(d.error)+'.'); if(d.req_id===3 && !authorized){ cancelReconnect(); _epIdx=DERIV_ENDPOINTS.length-1; ws.close(); return; } }
     handleManualOrderMessage(d, ws);
     if(!recoveryHandled) handleAccountContractMessage(d,ws);
     if(d.history){ /* journal sync */ }
@@ -3308,6 +3341,7 @@ function autoTick(){
   if(!S.auto.running) return;
   checkAutoTimer(); if(!S.auto.running) return;
   const accountMode=S.auto.mode==='account';
+  if(accountMode) requestBrokerClock();
   if(accountMode && !autoAccountValid()){ autoLog('Account connection or authorization changed; stopping.','warn'); stopAutoTrader(); return; }
   if(!accountMode && S.connected){ stopAutoTrader(); return; }
   const configuredSym=S.auto.symbol;
