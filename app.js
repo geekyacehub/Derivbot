@@ -2557,7 +2557,7 @@ function demoUsdMinimumError(c,currency,isDemo=false){
 const DEMO_AUTO_KEY='dbx_demo_auto_once_v1', DEMO_AUTO_PERMIT={};
 let autoIntentInProgress=false, autoIntentRevision=0;
 function validDemoAutoStart(c){
-    if(!c || c.version!==11 || !validRiskSettings(c.risk) || typeof c.accountId!=='string' || !c.accountId || typeof c.currency!=='string' || !c.currency || !Number.isFinite(c.expiresAt) || c.expiresAt<=Date.now() || c.expiresAt>Date.now()+8*3600000 || typeof c.strategy!=='string' || !Object.hasOwn(STRATEGIES,c.strategy) || ['custom','multi_market'].includes(c.strategy) || typeof c.symbol!=='string' || !/^[A-Za-z0-9_.-]{1,64}$/.test(c.symbol) || !['none','dalembert','ai','martingale','fibonacci','oscar','paroli'].includes(c.recovery) || !Number.isFinite(c.stake) || c.stake<=0 || !Number.isInteger(c.maxTrades) || c.maxTrades<1 || c.maxTrades>100 || !Number.isFinite(c.tp) || c.tp<=0 || !Number.isFinite(c.sl) || c.sl<=0 || !Number.isFinite(c.conf) || c.conf<0 || c.conf>100 || !Number.isFinite(c.minProfit) || c.minProfit<0 || typeof c.quoteSearch!=='boolean' || (c.quoteSearch && (c.strategy!=='over_under' || c.minProfit<=0)) || typeof c.guard!=='boolean') return false;
+    if(!c || c.version!==12 || !validRiskSettings(c.risk) || typeof c.accountId!=='string' || !c.accountId || typeof c.currency!=='string' || !c.currency || !Number.isFinite(c.expiresAt) || c.expiresAt<=Date.now() || c.expiresAt>Date.now()+8*3600000 || typeof c.strategy!=='string' || !Object.hasOwn(STRATEGIES,c.strategy) || ['custom','multi_market'].includes(c.strategy) || typeof c.symbol!=='string' || !/^[A-Za-z0-9_.-]{1,64}$/.test(c.symbol) || !['none','dalembert','ai','martingale','fibonacci','oscar','paroli'].includes(c.recovery) || !Number.isFinite(c.stake) || c.stake<=0 || !Number.isInteger(c.maxTrades) || c.maxTrades<1 || c.maxTrades>100 || !Number.isFinite(c.tp) || c.tp<=0 || !Number.isFinite(c.sl) || c.sl<=0 || !Number.isFinite(c.conf) || c.conf<0 || c.conf>100 || !Number.isFinite(c.minProfit) || c.minProfit<0 || typeof c.quoteSearch!=='boolean' || (c.quoteSearch && (c.strategy!=='over_under' || c.minProfit<=0)) || typeof c.guard!=='boolean') return false;
     return !demoUsdMinimumError(c,c.currency,true);
 }
 function readDemoAutoStart(){
@@ -2623,7 +2623,7 @@ function armDemoAutoStartAttempt(revision){
   if(S.monitor.running) return reportDemoAutoStartError('Stop the read-only monitor before arming demo automation.');
   if(!S.connected || !S.isDemo || S.feed!=='deriv' || !S.ws || S.ws.readyState!==1 || !S.accountId) return reportDemoAutoStartError('Connect a demo account before arming auto-start.');
   if(S.auto.running || S.manualOrder || S.uncertainOrder || (S.accountContracts||[]).some(c=>c.accountId===S.accountId && c.status==='OPEN')) return reportDemoAutoStartError('Stop the bot and resolve pending or locally tracked open orders first.');
-  const c={version:11,risk:{dailyLoss:S.risk.dailyLoss,maxStakePct:S.risk.maxStakePct,maxLossStreak:S.risk.maxLossStreak,timer:S.risk.timer},accountId:S.accountId,currency:S.currency,expiresAt:Date.now()+8*3600000,strategy:$('autoStrategy').value,symbol:$('autoSymbol').value,stake:Number($('autoStake').value),maxTrades:Number($('autoMaxTrades').value),tp:Number($('autoTP').value),sl:Number($('autoSL').value),conf:Number($('autoConf').value),minProfit:Number($('autoMinProfit').value),recovery:$('autoRecovery').value,quoteSearch:!!$('autoQuoteSearch').checked,guard:!!$('autoGuard').checked};
+  const c={version:12,risk:{dailyLoss:S.risk.dailyLoss,maxStakePct:S.risk.maxStakePct,maxLossStreak:S.risk.maxLossStreak,timer:S.risk.timer},accountId:S.accountId,currency:S.currency,expiresAt:Date.now()+8*3600000,strategy:$('autoStrategy').value,symbol:$('autoSymbol').value,stake:Number($('autoStake').value),maxTrades:Number($('autoMaxTrades').value),tp:Number($('autoTP').value),sl:Number($('autoSL').value),conf:Number($('autoConf').value),minProfit:Number($('autoMinProfit').value),recovery:$('autoRecovery').value,quoteSearch:!!$('autoQuoteSearch').checked,guard:!!$('autoGuard').checked};
   if(c.strategy==='unified' && S.builderBlocks.length) return reportDemoAutoStartError('A configured custom flow requires a manually confirmed session.');
   const settingsError=demoAutoStartSettingsError(c);
   if(settingsError) return reportDemoAutoStartError(settingsError);
@@ -2661,12 +2661,12 @@ function setAutoRunStatus(message){ if($('autoRunStatus')) $('autoRunStatus').te
 function autoStartError(message){ setAutoRunStatus('Not started: '+message); toast(message); }
 // Session-local operational counters; never inferred from price movements or
 // written as broker trade/settlement data.
-function newDemoScanMetrics(){return {evaluations:0,requests:0,below:0,meets:0,rechecks:0,changed:0};}
+function newDemoScanMetrics(){return {evaluations:0,offerings:0,unavailable:0,offeringsChanged:0,requests:0,below:0,meets:0,rechecks:0,changed:0};}
 function renderDemoScanMetrics(){
   const out=$('autoScanMetrics'); if(!out) return;
   const m=S.auto.mode==='account' && S.auto.sessionId?S.auto.scanMetrics:null;
   if(!m){out.innerHTML='<p class="scan-caption">No demo session yet.</p>';return;}
-  const fields=[['evaluations','Strategy checks'],['requests','Quote requests'],['below','Below minimum'],['meets','Met profit minimum'],['rechecks','Pre-buy rechecks'],['changed','Condition changed']];
+  const fields=[['evaluations','Strategy checks'],['offerings','Contract checks'],['unavailable','Contract unavailable'],['offeringsChanged','Signal changed before quote'],['requests','Quote requests'],['below','Below minimum'],['meets','Met profit minimum'],['rechecks','Pre-buy rechecks'],['changed','Condition changed']];
   out.innerHTML=fields.map(([key,label])=>`<div><strong>${Number.isSafeInteger(m[key]) && m[key]>=0?m[key].toLocaleString():'—'}</strong><span>${label}</span></div>`).join('');
 }
 function recordDemoScanMetric(key,sessionId){
@@ -2718,7 +2718,7 @@ function startAutoTraderAttempt(permit,revision){
       if(!scanSymbols.length) return autoStartError('No subscribed markets are available to scan.');
     }
     const accountAtConfirm=S.accountId, currencyAtConfirm=S.currency, wsAtConfirm=S.ws, demoAtConfirm=S.isDemo, verifiedAtConfirm=verifiedRealConnection, riskAtConfirm=JSON.stringify(S.risk);
-    const confirmed=permit===DEMO_AUTO_PERMIT || window.confirm(`START AUTOMATED DERIV ${demoAtConfirm?'DEMO':'REAL-MONEY'} TRADING?${demoAtConfirm?'':'\nREAL MONEY IS AT RISK. Losses are possible and not limited by local controls.'}${demoAtConfirm && c.minProfit<REAL_MIN_USD_WIN_PROFIT?'\nReduced DEMO profit minimum: small wins can require a high win rate to offset losses. A $1 loss at $0.09 per win needs about 12 wins to recover, ignoring adjustments.':''}\nAccount: ${accountAtConfirm} (${currencyAtConfirm})\nStrategy: ${STRATEGIES[c.strategy]} on ${c.scanTrade?'approved subscribed markets: '+scanSymbols.join(', '):c.symbol}\n${c.scanTrade?(c.strategy==='unified'?'First agreeing market in fixed subscription order is checked; no score ranking. Markets are fixed for this session.\n':'Highest eligible historical frequency is chosen; it is not a forecast. Markets are fixed for this session.\n'):''}${rejectedDemoDurations.filter(x=>x.ws===S.ws && x.accountId===S.accountId && x.currency===S.currency).length?'Exact contracts previously rejected, not listed, outside reported ranges or unverified will be skipped for this connection; see Check market contracts.\n':''}Initial stake: ${c.stake}; max trades: ${c.maxTrades}; take profit: ${c.tp}; stop loss: ${c.sl}; minimum strategy score: ${c.conf}%; recovery: ${c.recovery}; minimum quoted win profit: ${c.minProfit}; quote search: ${c.quoteSearch?'up to 18 Over/Under quotes':'off'}; drawdown guard: ${c.guard?'on':'off'}.${c.strategy==='custom'?'\nBuilder blocks: '+c.blocks.map(k=>BLOCKS[k]?.label||'unknown').join(' → '):''}${c.strategy==='unified'?'\nUnified: below-minimum exact quotes pause for 30 seconds; a below-minimum Differs quote pauses all Differs barriers on that market, duration and stake. Duration rejections pause the same market/type/duration across barriers. Other markets and types remain eligible; different barriers may have different payouts. Quotes can change. At least two distinct logic groups must agree on the same contract and duration. Related presets share a vote. Opposite directions or different barriers/durations in the same contract family block that family; unrelated single-group signals do not. Multiple qualifying contracts wait. Conditional fifth-tick methods use overlapping observations from the same feed, including samples conditioned on the last price movement; they are not independent evidence or a forecast. Recovery presets share related votes; simulator-only scanner is excluded. Custom signal blocks: '+(c.blocks.length?c.blocks.map(k=>BLOCKS[k]?.label||'unknown').join(' → '):'none')+'. Recovery and stop blocks are not supported here. No quote search. Agreement is not a prediction.':''}\nRisk settings: session loss ${S.risk.dailyLoss}, max stake ${S.risk.maxStakePct}% of balance, max loss streak ${S.risk.maxLossStreak}, timer ${S.risk.timer} minutes.\n\n${hasBuyLock()?'':'Cross-tab coordination is unavailable in this browser; avoid other tabs.\n'}Orders will be placed automatically. Limits only track this browser session and cannot guarantee protection; other account activity is not included. This experimental flow needs further live verification. Continue?`);
+    const confirmed=permit===DEMO_AUTO_PERMIT || window.confirm(`START AUTOMATED DERIV ${demoAtConfirm?'DEMO':'REAL-MONEY'} TRADING?${demoAtConfirm?'':'\nREAL MONEY IS AT RISK. Losses are possible and not limited by local controls.'}${demoAtConfirm && c.minProfit<REAL_MIN_USD_WIN_PROFIT?'\nReduced DEMO profit minimum: small wins can require a high win rate to offset losses. A $1 loss at $0.09 per win needs about 12 wins to recover, ignoring adjustments.':''}\nAccount: ${accountAtConfirm} (${currencyAtConfirm})\nStrategy: ${STRATEGIES[c.strategy]} on ${c.scanTrade?'approved subscribed markets: '+scanSymbols.join(', '):c.symbol}\n${c.scanTrade?(c.strategy==='unified'?'First agreeing market in fixed subscription order is checked; other qualifying markets can be re-evaluated after a skip using fresh data. No score ranking. Markets are fixed for this session.\n':'Highest eligible historical frequency is chosen; it is not a forecast. Markets are fixed for this session.\n'):''}${rejectedDemoDurations.filter(x=>x.ws===S.ws && x.accountId===S.accountId && x.currency===S.currency).length?'Exact contracts previously rejected, not listed, outside reported ranges or unverified will be skipped for this connection; see Check market contracts.\n':''}Initial stake: ${c.stake}; max trades: ${c.maxTrades}; take profit: ${c.tp}; stop loss: ${c.sl}; minimum strategy score: ${c.conf}%; recovery: ${c.recovery}; minimum quoted win profit: ${c.minProfit}; quote search: ${c.quoteSearch?'up to 18 Over/Under quotes':'off'}; drawdown guard: ${c.guard?'on':'off'}.${c.strategy==='custom'?'\nBuilder blocks: '+c.blocks.map(k=>BLOCKS[k]?.label||'unknown').join(' → '):''}${c.strategy==='unified'?'\nUnified: below-minimum exact quotes pause for 30 seconds; a below-minimum Differs quote pauses all Differs barriers on that market, duration and stake. Duration rejections pause the same market/type/duration across barriers. Other markets and types remain eligible; different barriers may have different payouts. Quotes can change. At least two distinct logic groups must agree on the same contract and duration. Related presets share a vote. Opposite directions or different barriers/durations in the same contract family block that family; unrelated single-group signals do not. Multiple qualifying contracts wait. Conditional fifth-tick methods use overlapping observations from the same feed, including samples conditioned on the last price movement; they are not independent evidence or a forecast. Recovery presets share related votes; simulator-only scanner is excluded. Custom signal blocks: '+(c.blocks.length?c.blocks.map(k=>BLOCKS[k]?.label||'unknown').join(' → '):'none')+'. Recovery and stop blocks are not supported here. No quote search. Agreement is not a prediction.':''}\nRisk settings: session loss ${S.risk.dailyLoss}, max stake ${S.risk.maxStakePct}% of balance, max loss streak ${S.risk.maxLossStreak}, timer ${S.risk.timer} minutes.\n\n${hasBuyLock()?'':'Cross-tab coordination is unavailable in this browser; avoid other tabs.\n'}Orders will be placed automatically. Limits only track this browser session and cannot guarantee protection; other account activity is not included. This experimental flow needs further live verification. Continue?`);
     if(!confirmed){setAutoRunStatus('Not started: confirmation cancelled.'); return;}
     if(revision!==autoIntentRevision || S.auto.running || S.monitor.running || readDemoAutoStart()) return autoStartError('Session or automation consent changed; bot was not started.');
     if(c.scanTrade && scanSymbols.some(sym=>!S.activeMarkets?.includes(sym) || !Object.values(S.tickRequests||{}).includes(sym))) return autoStartError('Approved market subscriptions changed; review and start again.');
@@ -3067,13 +3067,14 @@ function handleAutoOfferingsMessage(d,ws){
   const decision=classifyAutoTickOffering(rows,order);
   if(decision==='outside' || (decision==='unlisted' && d.echo_req && d.echo_req.contracts_for===order.symbol)){
     if(!rememberRejectedDuration(order,ws,decision==='unlisted'?'unlisted':'offerings')){failManualOrder('Could not safely track the unavailable duration; no purchase sent.');return true;}
+    recordDemoScanMetric('unavailable',order.botSessionId);
     skipDemoBotQuote(order,decision==='unlisted'?'This tick contract type was not listed in Deriv’s offerings; skipping this exact contract for this connection.':'This contract duration is outside the currently reported tick ranges; skipping it for this connection.');return true;
   }
   // Absence without a matching request echo is not reliable evidence.
   const approval=decision==='unlisted'?'unknown':decision;
   const risk=checkAccountBotRisk(order.stake);
   if(risk){failManualOrder(risk);return true;}
-  if(!demoOrderSignalStillValid(order)){skipDemoBotQuote(order,'Market condition or score changed during the duration check.');return true;}
+  if(!demoOrderSignalStillValid(order)){recordDemoScanMetric('offeringsChanged',order.botSessionId);skipDemoBotQuote(order,'Market condition or score changed during the duration check.');return true;}
   const {candidate,remainingCandidates,scanStartedAt,symbol}=order;
   const offeringsInfo=autoOfferingsDiagnostic(rows,order,decision);
   S.manualOrder=null; renderAccountTracking();
@@ -3087,7 +3088,7 @@ function requestDemoBotOrder(dec,sym,remainingCandidates=[],scanStartedAt=null,o
   if(S.auto.strategy==='unified' && !offeringsApproved){
     const ws=S.ws, req=++S.orderSeq, order={kind:'auto',phase:'offerings',req,symbol:sym,type:dec.type,barrier:dec.barrier,dur:dec.duration||5,stake:S.auto.curStake,currency:S.currency,accountId:S.accountId,botSessionId:S.auto.sessionId,createdAt:Date.now(),candidate:{...dec},remainingCandidates,scanStartedAt};
     S.manualOrder=order;
-    try{ws.send(JSON.stringify({contracts_for:sym,req_id:req}));}catch(e){failManualOrder('Could not request contract durations; no purchase sent.');return;}
+    try{ws.send(JSON.stringify({contracts_for:sym,req_id:req}));recordDemoScanMetric('offerings',order.botSessionId);}catch(e){failManualOrder('Could not request contract durations; no purchase sent.');return;}
     setAutoRunStatus(`Checking ${sym} contract durations with Deriv; no purchase sent.`);
     setTimeout(()=>{if(S.manualOrder===order && order.phase==='offerings') failManualOrder('Contract duration check timed out; no purchase sent.');},10000);
     return;
@@ -3282,7 +3283,6 @@ function autoTick(){
       eligible++;
       const count=S.tickCounts[symbol]||0;
       if(count===S.auto.scanCounts[symbol]) continue;
-      S.auto.scanCounts[symbol]=count;
       const candidate=autoDecision(symbol,S.auto.strategy==='unified'?'unified':'over_under',S.ticks[symbol],S.auto.blocks||[]);
       recordDemoScanMetric('evaluations',S.auto.sessionId);
       const durationBlocked=!!candidate && !S.auto.quoteSearch && durationPreviouslyRejected(symbol,candidate);
@@ -3294,10 +3294,15 @@ function autoTick(){
       S.auto.scanEvaluations[symbol]=candidate && Number.isFinite(candidate.win) && typeof candidate.type==='string'
         ?{type:candidate.type,barrier:candidate.barrier,score:candidate.win,sample:S.ticks[symbol].length,at:Date.now(),passed:candidate.win>=S.auto.conf && !durationBlocked && !cooldown,durationBlocked,cooldown}
         :{at:Date.now(),sample:S.ticks[symbol].length,passed:false};
-      if(candidate && !durationBlocked && !cooldown && Number.isFinite(candidate.win) && candidate.win>=S.auto.conf && (!best || (S.auto.strategy!=='unified' && candidate.win>best.win))) best={...candidate,symbol};
+      const eligibleCandidate=!!candidate && !durationBlocked && !cooldown && Number.isFinite(candidate.win) && candidate.win>=S.auto.conf;
+      // Do not consume a competing qualified observation until it is selected.
+      // Re-evaluate it against current data after another market's preflight;
+      // no decision or quote is cached, and freshness checks still apply.
+      if(!eligibleCandidate || S.auto.strategy!=='unified') S.auto.scanCounts[symbol]=count;
+      if(eligibleCandidate && (!best || (S.auto.strategy!=='unified' && candidate.win>best.win))) best={...candidate,symbol};
     }
     if(!best){setAutoRunStatus(`Scanning ${eligible}/${S.auto.scanSymbols.length} ready markets; waiting for a qualifying new observation.${durationBlockedCount?` ${durationBlockedCount} exact contract(s) skipped after a duration rejection or offerings check.`:''}${cooldownCount?` ${cooldownCount} temporarily paused after a quote result.`:''} No order sent.`);return;}
-    dec=best; S.auto.lastScanSymbol=best.symbol;
+    dec=best; S.auto.scanCounts[best.symbol]=S.tickCounts[best.symbol]||0; S.auto.lastScanSymbol=best.symbol;
     autoLog(`Scan selected ${best.symbol}: ${S.auto.strategy==='unified'?best.reason:'observed score '+best.win.toFixed(1)+'%; not a forecast.'}`, 'info');
   }else {
     dec=S.auto.strategy==='multi_market'?scanMarkets(S.ticks):autoDecision(configuredSym,S.auto.strategy,ticks,S.auto.blocks||[]);

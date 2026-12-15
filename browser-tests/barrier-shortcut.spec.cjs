@@ -461,3 +461,12 @@ test('unified scanner discloses wider low-Differs pause without changing profit 
  await expect(page.locator('text=Below-minimum Differs quotes pause')).toBeVisible();
  expect(await page.evaluate(()=>window.testMessages.some(x=>x.buy||x.proposal))).toBe(false);
 });
+
+test('scan activity distinguishes offerings checks from quote requests',async({page})=>{
+ await page.evaluate(()=>{S.auto={...S.auto,running:false,mode:'account',sessionId:'test-session',scanMetrics:{...newDemoScanMetrics(),evaluations:3207,offerings:1,unavailable:1}};showView('autotrader');renderDemoScanMetrics()});
+ await expect(page.locator('#autoScanMetrics > div').filter({hasText:'Strategy checks'}).locator('strong')).toHaveText('3,207');
+ await expect(page.locator('#autoScanMetrics > div').filter({hasText:'Contract checks'}).locator('strong')).toHaveText('1');
+ await expect(page.locator('#autoScanMetrics > div').filter({hasText:'Contract unavailable'}).locator('strong')).toHaveText('1');
+ await expect(page.locator('#autoScanMetrics > div').filter({hasText:'Quote requests'}).locator('strong')).toHaveText('0');
+ expect(await page.evaluate(()=>window.testMessages.some(x=>x.buy||x.proposal))).toBe(false);
+});
