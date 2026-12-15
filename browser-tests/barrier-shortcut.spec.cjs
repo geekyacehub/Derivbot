@@ -376,3 +376,11 @@ test('internal same-family dissent blocks a unified agreement',async({page})=>{
  expect(result.contested).toBeNull();expect(result.agreed).toBe('CALL');
  expect((await page.evaluate(()=>window.testMessages)).some(x=>x.proposal||x.buy)).toBe(false);
 });
+
+test('unified page discloses correlated movement-conditioned observations',async({page})=>{
+ await page.evaluate(()=>{renderMarketSelectors();document.getElementById('autoSymbol').value='R_75';document.getElementById('autoStrategy').value='unified';showView('autotrader')});
+ await expect(page.locator('#view-autotrader')).toContainText('Digit- and movement-conditioned methods');
+ let prompt='';page.once('dialog',async dialog=>{prompt=dialog.message();await dialog.dismiss()});await page.locator('#autoStartBtn').click();
+ expect(prompt).toContain('samples conditioned on the last price movement');expect(prompt).toContain('not independent evidence or a forecast');
+ await expect(page.locator('#autoBadge')).toHaveText('STOPPED');expect((await page.evaluate(()=>window.testMessages)).some(x=>x.proposal||x.buy)).toBe(false);
+});

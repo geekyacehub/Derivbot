@@ -309,7 +309,7 @@
         <div class="auto-selectors">
           <div><label class="lbl" for="autoSymbol">BOT MARKET</label><select class="select full" id="autoSymbol" onchange="autoTraderMarketChanged()"></select></div>
           <div><label class="lbl" for="autoStrategy">STRATEGY</label><select class="select full" id="autoStrategy" onchange="renderAutoVisualScanner()"></select></div>
-          <p class="scan-caption">The unified bot requires agreement on the same contract. Conflicts within a contract family wait; unrelated lone signals do not block agreement. Methods use the same feed; their agreement is not independent evidence or a forecast. A valid Custom Builder signal is included. Below-minimum quotes and duration errors trigger a 30-second quote cooldown; other markets keep scanning.</p>
+          <p class="scan-caption">The unified bot requires agreement on the same contract. Conflicts within a contract family wait; unrelated lone signals do not block agreement. Digit- and movement-conditioned methods use overlapping samples from the same feed; their agreement is not independent evidence or a forecast. A valid Custom Builder signal is included. Below-minimum quotes and duration errors trigger a 30-second quote cooldown; other markets keep scanning.</p>
         </div>
         <div class="auto-market-head"><div><span class="scan-eyebrow">MARKET MOVEMENT</span><strong id="autoScanSymbol">Choose a bot market</strong></div><span class="scan-feed" id="autoScanFeed">WAITING FOR DATA</span></div>
         <div id="autoScanRings" class="scan-rings"></div>
