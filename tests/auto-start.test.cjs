@@ -977,3 +977,23 @@ for(const sl of [1.5,2]){
  const text=h.run("autoBrokerTimeDiagnostic(['R_75','R_50','R_25'])");
  assert.match(text,/1 missing timestamp/);assert.match(text,/1 broker time over 10s behind device/);assert.match(text,/1 broker time over 2s ahead of device/);assert.match(text,/20.0s/);
 }
+// A fresh, correlated Deriv time reply bounds tick age independently of a
+// device clock offset. Delayed data, slow samples and stale clocks fail closed.
+{
+ const h=harness();h.ctx.performance={now:()=>h.ctx.mono};h.ctx.mono=1000;
+ h.run("Date.now=()=>130000; S.ticks.R_75=Array.from({length:100},(_,i)=>100+(i%10)/100); S.tickCounts.R_75=100; S.tickTimes.R_75=Date.now(); S.tickEpochs.R_75=100; S.tickEpochPresent.R_75=true; S.precisionKnown.R_75=2; startAutoTrader(); autoTick()");
+ const time=h.socket.sent.find(x=>x.time===1); assert.ok(time);assert.equal(h.socket.sent.some(x=>x.proposal||x.buy),false);
+ h.ctx.mono=1100;h.run("Date.now=()=>130100");h.ctx.timeReq=time.req_id;
+ assert.equal(h.run("handleBrokerClockMessage({req_id:timeReq+1,time:100},socket)"),false,'unrelated reply ignored');
+ assert.equal(h.run("handleBrokerClockMessage({req_id:timeReq,time:100},socket)"),true);
+ h.run('autoTick()');assert.equal(h.socket.sent.some(x=>x.proposal),true,'fresh broker event can pass despite device clock offset');
+ h.run("S.tickEpochs.R_75=80; handleManualOrderMessage({req_id:S.manualOrder.req,proposal:{id:'stale-broker',ask_price:1,payout:1.9}},socket)");assert.equal(h.socket.sent.some(x=>x.buy),false,'delayed broker tick remains blocked');
+ h.run("S.tickEpochs.R_75=100; S.tickTimes.R_75=Date.now()"); h.ctx.mono=32000;
+ assert.equal(h.run("autoMarketTickCurrent('R_75')"),false,'expired calibration fails closed');
+}
+{
+ const h=harness();h.ctx.performance={now:()=>h.ctx.mono};h.ctx.mono=0;
+ h.run("Date.now=()=>130000; requestBrokerClock()");const req=h.socket.sent.find(x=>x.time).req_id;h.ctx.req=req;h.ctx.mono=3000;
+ h.run("Date.now=()=>133000;handleBrokerClockMessage({req_id:req,time:100},socket)");
+ assert.equal(h.run('brokerClockSample'),null,'slow response cannot verify broker time');
+}
