@@ -944,3 +944,10 @@ for(const sl of [1.5,2]){
  }
  h.run("sample[1499]=100.99;globalThis.newResult=unifiedStrategyDecision(sym,sample,threshold);globalThis.newPlain=unifiedStrategyDecision(sym,sample,threshold,uncached)");assert.equal(h.run('JSON.stringify(newResult)'),h.run('JSON.stringify(newPlain)'));
 }
+
+// Timestamp differences are descriptive and never drive the reset decision.
+{
+ const h=harness();h.run("S.auto.running=true;S.auto.mode='account';S.auto.scanTrade=true;S.auto.scanSymbols=['R_50'];S.tickTimes.R_50=Date.now()-11000;recordAutoScanReset('R_50','gap',100,112)");
+ assert.match(h.el('autoScanResetDetails').textContent,/broker timestamps 12 seconds apart/);
+ h.run("recordAutoScanReset('R_50','gap',100,null)");assert.match(h.el('autoScanResetDetails').textContent,/broker interval unavailable/);
+}

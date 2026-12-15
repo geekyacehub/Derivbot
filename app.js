@@ -347,14 +347,15 @@ function recordAutoFeedInterruption(sym,phase,oldEpoch=null,newEpoch=null){
 }
 // Bounded, session-only feed reset diagnostics. A reset protects against mixing
 // disconnected or incompatible samples; it is not evidence of the cause.
-function recordAutoScanReset(sym,category){
+function recordAutoScanReset(sym,category,oldEpoch=null,newEpoch=null){
   if(!S.auto.running || S.auto.mode!=='account' || !S.auto.scanTrade || !S.auto.scanSymbols?.includes(sym)) return;
   const reasons={gap:'Tick arrival gap or clock change',invalidQuote:'Invalid quote or precision',invalidTimestamp:'Invalid broker timestamp',outOfOrder:'Older broker timestamp',precision:'Precision changed',subscription:'Market subscription rejected'};
   if(!Object.hasOwn(reasons,category) || !SYMBOLS.some(s=>s.sym===sym)) return;
   const at=Date.now(), last=S.tickTimes[sym], age=Number.isFinite(last)&&Number.isFinite(at)?at-last:null;
   if(!Number.isFinite(at) || at<0 || at>8640000000000000) return;
   const visibility=typeof document!=='undefined' && ['visible','hidden'].includes(document.visibilityState)?document.visibilityState:'unknown';
-  const entry={sym,reason:reasons[category],at,age:age!==null && Number.isFinite(age)?age:null,visibility};
+  const brokerGap=Number.isSafeInteger(oldEpoch) && Number.isSafeInteger(newEpoch) && oldEpoch>=0 && newEpoch>=oldEpoch ? newEpoch-oldEpoch : null;
+  const entry={sym,reason:reasons[category],at,age:age!==null && Number.isFinite(age)?age:null,visibility,brokerGap};
   if(!Array.isArray(S.auto.scanResets)) S.auto.scanResets=[];
   S.auto.scanResets.unshift(entry);S.auto.scanResets=S.auto.scanResets.slice(0,12);
   renderAutoScanResets();
@@ -362,7 +363,7 @@ function recordAutoScanReset(sym,category){
 function renderAutoScanResets(){
   const out=$('autoScanResetDetails');if(!out) return;
   const entries=Array.isArray(S.auto.scanResets)?S.auto.scanResets:[];
-  out.textContent=entries.length?entries.map(e=>`${new Date(e.at).toLocaleTimeString()} · ${e.sym} · ${e.reason} · ${e.age===null?'previous arrival unavailable':e.age<0?'browser clock moved backwards':`last arrival ${(e.age/1000).toFixed(1)} seconds earlier`} · tab ${e.visibility}`).join('\n'):'No market sample resets recorded in this session.';
+  out.textContent=entries.length?entries.map(e=>`${new Date(e.at).toLocaleTimeString()} · ${e.sym} · ${e.reason} · ${e.age===null?'previous arrival unavailable':e.age<0?'browser clock moved backwards':`last arrival ${(e.age/1000).toFixed(1)} seconds earlier`} · tab ${e.visibility}${e.brokerGap==null?' · broker interval unavailable':` · broker timestamps ${e.brokerGap} seconds apart`}`).join('\n'):'No market sample resets recorded in this session.';
 }
 function refreshMarketFreshness(){
   refreshFeedStatus();
@@ -423,7 +424,7 @@ function invalidateDigitFeed(sym,reason='Tick precision or quote is invalid',cat
 // across it, and stop active consumers before accepting new data.
 function botTracksMarket(sym){ return S.auto.scanTrade ? S.manualOrder?.kind==='auto' && S.manualOrder.symbol===sym : S.auto.symbol===sym; }
 function handleTickFeedGap(sym,oldEpoch=null,newEpoch=null){
-  recordAutoScanReset(sym,'gap');
+  recordAutoScanReset(sym,'gap',oldEpoch,newEpoch);
   if(digitRecorder.running && digitRecorder.symbol===sym) stopDigitRecorder('Tick feed interrupted or clock changed; recording ended.');
   if(pairQuote?.symbol===sym) invalidatePairQuote('Tick feed interrupted; request new quotes.');
   expireSymbolPredictions(sym,'Tick feed interrupted');
