@@ -971,3 +971,9 @@ for(const sl of [1.5,2]){
  assert.equal(h.run('S.tickEpochs.R_75'),99,'ordering watermark survives missing epoch');
  assert.equal(h.run('S.tickEpochPresent.R_75'),false,'missing timestamp is not marked current');
 }
+// Separate missing timestamps from observed device/broker time differences.
+{
+ const h=harness();h.run("S.tickEpochPresent={R_75:true,R_50:true,R_25:false};S.tickEpochs={R_75:80,R_50:104}");
+ const text=h.run("autoBrokerTimeDiagnostic(['R_75','R_50','R_25'])");
+ assert.match(text,/1 missing timestamp/);assert.match(text,/1 broker time over 10s behind device/);assert.match(text,/1 broker time over 2s ahead of device/);assert.match(text,/20.0s/);
+}
