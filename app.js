@@ -54,7 +54,7 @@ const savedAccountState=readAccountState();
 const S = {
   connected:false, ws:null, token:'', appId:'1089', balance:10000, currency:'USD', isDemo:true, accountName:'Demo',
   selected:'R_75', tf:60, chartType:'candles',
-  ticks:{}, tickCounts:{}, tickTimes:{}, tickEpochs:{}, precisionKnown:{}, activeMarkets:null, marketRequest:null, tickRequests:{}, tickSubscriptions:new Map(), tickCorrelationWarned:false, tickDiagnostics:null, candles:{}, history:{}, feed:'simulation', feedGeneration:0, simulationState:null, // per symbol arrays
+  ticks:{}, tickCounts:{}, tickTimes:{}, tickEpochs:{}, tickEpochPresent:{}, precisionKnown:{}, activeMarkets:null, marketRequest:null, tickRequests:{}, tickSubscriptions:new Map(), tickCorrelationWarned:false, tickDiagnostics:null, candles:{}, history:{}, feed:'simulation', feedGeneration:0, simulationState:null, // per symbol arrays
   openContracts:[], journal: readJournal(),
   bots: readLocalJSON('dbx_bots',null),
   builderBlocks:[], followers:[],
@@ -138,7 +138,7 @@ function activateLiveFeed(ws){
   if(S.feed!=='deriv'){
     expirePendingPredictions('Feed changed');
     S.simulationState={ticks:S.ticks,candles:S.candles,tickCounts:S.tickCounts,tickCount:S.tickCount,balance:S.balance,currency:S.currency,equity:S.equity,precisions:SYMBOLS.map(s=>s.pip)};
-    S.ticks={}; S.candles={}; S.tickCounts={}; S.tickTimes={}; S.tickEpochs={}; S.precisionKnown={}; S.tickCount=0;
+    S.ticks={}; S.candles={}; S.tickCounts={}; S.tickTimes={}; S.tickEpochs={}; S.tickEpochPresent={}; S.precisionKnown={}; S.tickCount=0;
     SYMBOLS.forEach(s=>{ S.ticks[s.sym]=[]; S.candles[s.sym]=[]; });
     S.feed='deriv'; S.feedGeneration++;
   }
@@ -261,7 +261,7 @@ function handleMarketDiscovery(d,ws){
     if(S.manualOrder && ['proposal','confirm','balance','locking'].includes(S.manualOrder.phase) && S.manualOrder.symbol===symbol) failManualOrder('Market subscription failed; no purchase sent.');
     if(S.auto.running && S.auto.mode==='account' && botTracksMarket(symbol)){ autoLog(`Market ${symbol} is unavailable; stopping the bot.`, 'warn'); stopAutoTrader(); }
     recordAutoScanReset(symbol,'subscription');
-    S.ticks[symbol]=[]; S.candles[symbol]=[]; delete S.precisionKnown[symbol]; delete S.tickTimes[symbol]; delete S.tickEpochs[symbol];
+    S.ticks[symbol]=[]; S.candles[symbol]=[]; delete S.precisionKnown[symbol]; delete S.tickTimes[symbol]; delete S.tickEpochs[symbol]; delete S.tickEpochPresent[symbol];
     renderMarketSelectors(); updatePriceChip(); renderDigitWorkspace();
     logConn(`Deriv rejected the ${symbol} tick subscription. That market is unavailable in this session.`);
     return true;
@@ -326,6 +326,16 @@ function marketHasRecentTick(sym){
   if(!REAL_DATA_ONLY) return true;
   const last=S.tickTimes[sym], age=Date.now()-last;
   return S.connected && S.feed==='deriv' && Array.isArray(S.activeMarkets) && S.activeMarkets.includes(sym) && Number.isFinite(last) && Number.isFinite(age) && age>=0 && age<=MARKET_FRESH_MS;
+}
+// Auto-trading needs both a recent browser receipt and a recent broker event.
+// Broker epochs have second precision; allow two seconds of forward clock skew.
+// A mis-set device clock or absent broker timestamp pauses automation, not manual trading.
+function autoMarketTickCurrent(sym){
+  if(!REAL_DATA_ONLY) return marketHasRecentTick(sym);
+  const epoch=S.tickEpochs[sym], now=Date.now();
+  if(S.tickEpochPresent[sym]!==true || !marketHasRecentTick(sym) || !Number.isSafeInteger(epoch) || epoch<0 || !Number.isFinite(now)) return false;
+  const age=now-epoch*1000;
+  return Number.isFinite(age) && age>=-2000 && age<=MARKET_FRESH_MS;
 }
 function refreshFeedStatus(){
   const status=$('feedStatus'); if(!status || S.feed!=='deriv' || !Array.isArray(S.activeMarkets) || !S.activeMarkets.length) return;
@@ -412,7 +422,7 @@ function invalidateDigitFeed(sym,reason='Tick precision or quote is invalid',cat
   S.ticks[sym]=[]; S.candles[sym]=[]; S.tickCounts[sym]=0;
   if(S.auto.scanCounts) delete S.auto.scanCounts[sym];
   if(S.auto.scanEvaluations) delete S.auto.scanEvaluations[sym];
-  delete S.precisionKnown[sym]; delete S.tickTimes[sym]; delete S.tickEpochs[sym];
+  delete S.precisionKnown[sym]; delete S.tickTimes[sym]; delete S.tickEpochs[sym]; delete S.tickEpochPresent[sym];
   refreshLiveTradeConfirmation();
   if(sym===S.selected){
     ['heroDigit','heroEdge','heroParity','heroAI'].forEach(id=>{if($(id)) $(id).textContent='—';});
@@ -452,6 +462,8 @@ function receiveDerivTick(tick,ws){
   }
   const epoch=tick.epoch===undefined?null:tick.epoch, previousEpoch=S.tickEpochs[sym];
   if(epoch!==null && Number.isFinite(S.tickEpochs[sym]) && epoch<S.tickEpochs[sym]){ if(REAL_DATA_ONLY) invalidateDigitFeed(sym,'Older broker timestamp received','outOfOrder'); return; }
+  // Never let an earlier timestamp verify a later tick with no epoch.
+  S.tickEpochPresent[sym]=epoch!==null;
   if(epoch!==null) S.tickEpochs[sym]=epoch;
   if(Number.isInteger(tick.pip_size) && tick.pip_size>=0 && tick.pip_size<=10){
     const previous=S.precisionKnown[sym];
@@ -2097,7 +2109,7 @@ function submitCoordinatedBuy(order,ws,quote,ask,quoteReceivedAt){
     const accountFloor=S.auto.confirmedReal===false && S.isDemo===true?DEMO_MIN_USD_WIN_PROFIT:REAL_MIN_USD_WIN_PROFIT;
     if(order.currency!=='USD' || !Number.isFinite(ask) || ask<DEMO_MIN_USD_STAKE || !Number.isFinite(minimum) || minimum<accountFloor || !Number.isFinite(quotedPayout) || quotedPayout-ask+amountTolerance(quotedPayout,ask,minimum)<minimum) return failManualOrder('Quote does not meet the USD stake and profit minimums; no purchase sent.');
     if(S.auto.scanTrade && (!S.auto.scanSymbols.includes(order.symbol) || !Object.values(S.tickRequests||{}).includes(order.symbol) || (S.ticks[order.symbol]||[]).length<50)) return failManualOrder('Scanned market is no longer eligible; no purchase sent.');
-    if(!autoAccountValid() || S.auto.sessionId!==order.botSessionId || !timestampWithin(order.createdAt,10000) || (order.scanStartedAt!=null && !timestampWithin(order.scanStartedAt,10000)) || (REAL_DATA_ONLY && (!timestampWithin(S.tickTimes[order.symbol],MARKET_FRESH_MS) || S.precisionKnown[order.symbol]===undefined))) return failManualOrder('Bot or market data changed; no purchase sent.');
+    if(!autoAccountValid() || S.auto.sessionId!==order.botSessionId || !timestampWithin(order.createdAt,10000) || (order.scanStartedAt!=null && !timestampWithin(order.scanStartedAt,10000)) || (REAL_DATA_ONLY && (!autoMarketTickCurrent(order.symbol) || S.precisionKnown[order.symbol]===undefined))) return failManualOrder('Bot or market data changed; no purchase sent.');
     if((S.accountContracts||[]).some(c=>c.accountId===S.accountId && c.status==='OPEN')) return failManualOrder('A locally tracked contract is open; no bot purchase sent.');
     const guard=checkAccountBotRisk(ask); if(guard) return failManualOrder(guard);
     // Re-evaluate against current accepted ticks immediately before purchase,
@@ -2238,7 +2250,7 @@ function handleManualOrderMessage(d, ws){
     if(order.kind==='auto'){
       checkAutoTimer();
       if(!autoAccountValid() || S.auto.sessionId!==order.botSessionId || !timestampWithin(order.createdAt,10000)) return failManualOrder('Bot stopped, quote expired, or account changed; no purchase sent.');
-      if(REAL_DATA_ONLY && (!timestampWithin(S.tickTimes[order.symbol],MARKET_FRESH_MS) || S.precisionKnown[order.symbol]===undefined)) return failManualOrder('Market data became stale or precision is unavailable; no purchase sent.');
+      if(REAL_DATA_ONLY && (!autoMarketTickCurrent(order.symbol) || S.precisionKnown[order.symbol]===undefined)) return failManualOrder('Market data became stale or precision is unavailable; no purchase sent.');
       if(S.auto.scanTrade && (!S.auto.scanSymbols.includes(order.symbol) || !S.activeMarkets?.includes(order.symbol) || !Object.values(S.tickRequests||{}).includes(order.symbol) || (S.ticks[order.symbol]||[]).length<50)) return failManualOrder('Scanned market is no longer eligible; no purchase sent.');
       const minimum=S.auto.minProfit ?? 0;
       if(!Number.isFinite(minimum) || minimum<0) return failManualOrder('Invalid minimum quoted profit; no purchase sent.');
@@ -3112,6 +3124,7 @@ function handleAutoOfferingsMessage(d,ws){
 function requestDemoBotOrder(dec,sym,remainingCandidates=[],scanStartedAt=null,offeringsApproved=false,offeringsInfo=''){
   if(S.manualOrder || S.uncertainOrder || !S.auto.running) return;
   if(!autoAccountValid()){autoLog('Account connection changed; stopping.','warn');stopAutoTrader();return;}
+  if(REAL_DATA_ONLY && !autoMarketTickCurrent(sym)){setAutoRunStatus('Waiting: broker tick timestamp is missing or stale, or device clock differs. No order sent.');return;}
   if(durationPreviouslyRejected(sym,dec)){setAutoRunStatus('Waiting: this exact contract duration was previously rejected, not listed, outside reported ranges or unverified in this connection. No order sent.');return;}
   if(S.auto.strategy==='unified' && !offeringsApproved){
     const ws=S.ws, req=++S.orderSeq, order={kind:'auto',phase:'offerings',req,symbol:sym,type:dec.type,barrier:dec.barrier,dur:dec.duration||5,stake:S.auto.curStake,currency:S.currency,accountId:S.accountId,botSessionId:S.auto.sessionId,createdAt:Date.now(),candidate:{...dec},remainingCandidates,scanStartedAt};
@@ -3133,7 +3146,7 @@ function requestDemoBotOrder(dec,sym,remainingCandidates=[],scanStartedAt=null,o
 // the configured strategy's current decision.
 function demoOrderSignalStillValid(order){
   const ticks=S.ticks[order.symbol]||[];
-  if(!marketHasRecentTick(order.symbol) || S.precisionKnown[order.symbol]===undefined || ticks.length<50 || !Number.isFinite(S.auto.conf)) return false;
+  if(!autoMarketTickCurrent(order.symbol) || S.precisionKnown[order.symbol]===undefined || ticks.length<50 || !Number.isFinite(S.auto.conf)) return false;
   if(S.auto.quoteSearch){
     return overUnderQuoteCandidates(order.symbol,ticks,S.auto.conf).some(c=>c.type===order.type && c.barrier===order.barrier);
   }
@@ -3303,7 +3316,7 @@ function autoTick(){
     const count=S.tickCounts[configuredSym]||0;
     if(REAL_DATA_ONLY && S.precisionKnown[configuredSym]===undefined){ setAutoRunStatus('Waiting: Deriv tick precision has not been received.'); return; }
     const age=Date.now()-S.tickTimes[configuredSym];
-    if(!Number.isFinite(age) || age<0 || age>MARKET_FRESH_MS || (REAL_DATA_ONLY && !marketHasRecentTick(configuredSym))){ setAutoRunStatus('Waiting: no recent tick for the selected market.'); return; }
+    if(!Number.isFinite(age) || age<0 || age>MARKET_FRESH_MS || (REAL_DATA_ONLY && !autoMarketTickCurrent(configuredSym))){ setAutoRunStatus('Waiting: tick or broker timestamp is stale or unavailable, or device clock differs. No order sent.'); return; }
     if(count===S.auto.lastDecisionTick) return;
     S.auto.lastDecisionTick=count;
   }
@@ -3312,9 +3325,10 @@ function autoTick(){
   let dec;
   lastUnifiedEvaluation=null;
   if(accountMode && S.auto.scanTrade){
-    let best=null, eligible=0, durationBlockedCount=0, cooldownCount=0;
+    let best=null, eligible=0, brokerStaleCount=0, durationBlockedCount=0, cooldownCount=0;
     for(const symbol of S.auto.scanSymbols){
       if(!S.activeMarkets?.includes(symbol) || !Object.values(S.tickRequests||{}).includes(symbol) || !marketHasRecentTick(symbol) || S.precisionKnown[symbol]===undefined || (S.ticks[symbol]||[]).length<50) continue;
+      if(!autoMarketTickCurrent(symbol)){brokerStaleCount++;continue;}
       eligible++;
       const count=S.tickCounts[symbol]||0;
       if(count===S.auto.scanCounts[symbol]) continue;
@@ -3338,7 +3352,7 @@ function autoTick(){
       if(!eligibleCandidate || S.auto.strategy!=='unified') S.auto.scanCounts[symbol]=count;
       if(eligibleCandidate && (!best || (S.auto.strategy!=='unified' && candidate.win>best.win))) best={...candidate,symbol};
     }
-    if(!best){setAutoRunStatus(`Scanning ${eligible}/${S.auto.scanSymbols.length} ready markets; waiting for a qualifying new observation.${durationBlockedCount?` ${durationBlockedCount} exact contract(s) skipped after a duration rejection or offerings check.`:''}${cooldownCount?` ${cooldownCount} temporarily paused after a quote result.`:''} No order sent.`);return;}
+    if(!best){setAutoRunStatus(`Scanning ${eligible}/${S.auto.scanSymbols.length} ready markets; waiting for a qualifying new observation.${brokerStaleCount?` ${brokerStaleCount} market(s) have a missing or stale broker timestamp or a differing device clock.`:''}${durationBlockedCount?` ${durationBlockedCount} exact contract(s) skipped after a duration rejection or offerings check.`:''}${cooldownCount?` ${cooldownCount} temporarily paused after a quote result.`:''} No order sent.`);return;}
     dec=best; S.auto.scanCounts[best.symbol]=S.tickCounts[best.symbol]||0; S.auto.lastScanSymbol=best.symbol;
     autoLog(`Scan selected ${best.symbol}: ${S.auto.strategy==='unified'?best.reason:'observed score '+best.win.toFixed(1)+'%; not a forecast.'}`, 'info');
   }else {
