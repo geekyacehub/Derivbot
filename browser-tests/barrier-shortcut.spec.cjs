@@ -421,3 +421,19 @@ test('nine-cent demo setting is refused for verified real account automation',as
  await expect(page.locator('#autoBadge')).toHaveText('STOPPED');await expect(page.locator('#autoRunStatus')).toContainText('at least USD 0.50');
  expect((await page.evaluate(()=>window.testMessages)).some(x=>x.proposal||x.buy)).toBe(false);
 });
+
+test('demo quote comparison sends eight sequential no-buy requests and reports quote economics',async({page})=>{
+ await page.setViewportSize({width:390,height:844});
+ await page.evaluate(()=>{S.activeMarkets=['R_75'];renderMarketSelectors();document.getElementById('autoSymbol').value='R_75';showView('autotrader')});
+ await page.locator('summary').filter({hasText:'Check market contracts'}).click();
+ await page.getByRole('button',{name:'Compare quotes (no buy)'}).click();
+ for(let i=0;i<8;i++){
+  const messages=await page.evaluate(()=>window.testMessages.filter(x=>x.proposal));expect(messages).toHaveLength(i+1);const q=messages[i];expect(q).toMatchObject({amount:1,duration:5,underlying_symbol:'R_75'});
+  await page.evaluate(q=>handleReadOnlyQuoteComparison({req_id:q.req_id,echo_req:q,proposal:{id:'mock-id',ask_price:1,payout:1.9}},S.ws),q);
+ }
+ await expect(page.locator('#autoCompareStatus')).toContainText('Comparison complete for R_75');
+ await expect(page.locator('#autoCompareRows')).toContainText('break-even 52.63%');
+ await expect(page.locator('#autoCompareRows')).toContainText('DIGITMATCH 5');
+ expect((await page.evaluate(()=>window.testMessages)).some(x=>x.buy)).toBe(false);
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth>window.innerWidth)).toBe(false);
+});
