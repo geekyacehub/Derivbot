@@ -2842,7 +2842,7 @@ function movementConditionalFifthTickSignal(sym,ticks,family){
   }
   return null;
 }
-function autoDecision(sym, strat=S.auto.strategy, ticks=S.ticks[sym]||[], blocks=S.builderBlocks){
+function autoDecision(sym, strat=S.auto.strategy, ticks=S.ticks[sym]||[], blocks=S.builderBlocks, evaluationCache=null){
   if(strat==='unified') return unifiedStrategyDecision(sym,ticks,S.auto.conf,autoDecision,blocks);
   if(strat==='conditional_diff_5') return conditionalFifthTickSignal(sym,ticks,'diff');
   if(strat==='conditional_parity_5') return conditionalFifthTickSignal(sym,ticks,'parity');
@@ -2850,7 +2850,9 @@ function autoDecision(sym, strat=S.auto.strategy, ticks=S.ticks[sym]||[], blocks
   if(strat==='movement_rise_fall_5') return movementConditionalFifthTickSignal(sym,ticks,'rise-fall');
   if(strat==='movement_parity_5') return movementConditionalFifthTickSignal(sym,ticks,'parity');
   if(strat==='movement_over_5') return movementConditionalFifthTickSignal(sym,ticks,'over-under');
-  const st=digitStats(sym,ticks);
+  // Within one unified evaluation the inputs are identical. Never reuse this
+  // cache across ticks, markets, pre-buy rechecks or separately injected evaluators.
+  const st=evaluationCache?(evaluationCache.stats||(evaluationCache.stats=digitStats(sym,ticks))):digitStats(sym,ticks);
   if(ticks.length<50 || (REAL_DATA_ONLY && S.feed==='deriv' && S.precisionKnown[sym]===undefined)) return null;
   if(strat==='titan_ai'){
     // Use observed frequencies on the selected symbol, not an invented 70% fallback.
@@ -2950,7 +2952,8 @@ function unifiedContractFamily(type){
 let lastUnifiedEvaluation=null;
 function unifiedStrategyDecision(sym,ticks,minimum,evaluate=autoDecision,blocks=[]){
   if(!Number.isFinite(minimum) || minimum<0 || minimum>100){lastUnifiedEvaluation=null;return null;}
-  const votes=new Map();
+  const votes=new Map(), evaluationCache={};
+  const evaluateGroup=evaluate===autoDecision?(symbol,strategy,values,customBlocks)=>autoDecision(symbol,strategy,values,customBlocks,evaluationCache):evaluate;
   const groups=validHandoffBlocks(blocks)?[...UNIFIED_GROUPS,['custom']]:UNIFIED_GROUPS;
   let below=0, inactive=0, conflicting=0;
   const conflictingFamilies=new Set();
@@ -2958,7 +2961,7 @@ function unifiedStrategyDecision(sym,ticks,minimum,evaluate=autoDecision,blocks=
     const groupVotes=new Map(); let hadBelow=false, hadSignal=false;
     for(const strategy of group){
       if(strategy==='boom_crash' && !/^(BOOM|CRASH)/.test(sym)) continue;
-      const d=evaluate(sym,strategy,ticks,strategy==='custom'?blocks:[]);
+      const d=evaluateGroup(sym,strategy,ticks,strategy==='custom'?blocks:[]);
       if(!d || !Number.isFinite(d.win) || !['DIGITOVER','DIGITUNDER','DIGITDIFF','DIGITMATCH','DIGITEVEN','DIGITODD','CALL','PUT'].includes(d.type)) continue;
       const barrier=['DIGITOVER','DIGITUNDER','DIGITDIFF','DIGITMATCH'].includes(d.type)?d.barrier:null;
       if(barrier!==null && (!Number.isInteger(barrier) || barrier<0 || barrier>9)) continue;

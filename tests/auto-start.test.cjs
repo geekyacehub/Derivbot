@@ -933,3 +933,14 @@ for(const sl of [1.5,2]){
  assert.equal(h.socket.sent.some(x=>x.proposal||x.buy),false);
  h.run("S.auto.running=false;recordAutoScanReset('R_50','gap')");assert.equal(h.run('S.auto.scanResets.length'),12);
 }
+// Cached statistics last for one synchronous unified evaluation only. Compare
+// against the uncached path for varied real-shaped tick inputs and thresholds.
+{
+ const h=harness();h.run("S.precisionKnown.R_75=2;S.precisionKnown.R_50=2;globalThis.uncached=(sym,strat,ticks,blocks)=>autoDecision(sym,strat,ticks,blocks)");
+ for(const sym of ['R_75','R_50']) for(const variant of [0,1,2,3]) for(const threshold of [0,55,70,90]){
+  h.ctx.sym=sym;h.ctx.variant=variant;h.ctx.threshold=threshold;
+  h.run("globalThis.sample=Array.from({length:1500},(_,i)=>100+((i*37+variant*19+Math.floor(i/(variant+2)))%100)/100);globalThis.cachedResult=unifiedStrategyDecision(sym,sample,threshold);globalThis.cachedDiagnostic=lastUnifiedEvaluation;globalThis.plainResult=unifiedStrategyDecision(sym,sample,threshold,uncached);globalThis.plainDiagnostic=lastUnifiedEvaluation");
+  assert.equal(h.run('JSON.stringify(cachedResult)'),h.run('JSON.stringify(plainResult)'),`${sym}/${variant}/${threshold}`);assert.equal(h.run('JSON.stringify(cachedDiagnostic)'),h.run('JSON.stringify(plainDiagnostic)'));
+ }
+ h.run("sample[1499]=100.99;globalThis.newResult=unifiedStrategyDecision(sym,sample,threshold);globalThis.newPlain=unifiedStrategyDecision(sym,sample,threshold,uncached)");assert.equal(h.run('JSON.stringify(newResult)'),h.run('JSON.stringify(newPlain)'));
+}
