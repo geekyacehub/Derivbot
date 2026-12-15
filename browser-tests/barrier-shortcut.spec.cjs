@@ -170,7 +170,7 @@ test('demo scanner shows only actual checks and does not invent a trade',async({
  await page.evaluate(()=>{
   S.activeMarkets=['R_75','R_50'];S.tickRequests={123:'R_75',124:'R_50'};
   S.risk={dailyLoss:20,maxStakePct:5,maxLossStreak:3,timer:0};
-  for(const sym of ['R_75','R_50']){symByCode(sym).pip=2;S.precisionKnown[sym]=2;S.tickTimes[sym]=Date.now();S.tickCounts[sym]=50;S.ticks[sym]=Array.from({length:50},(_,i)=>100+(i%10)/100)}
+  for(const sym of ['R_75','R_50']){symByCode(sym).pip=2;S.precisionKnown[sym]=2;S.tickTimes[sym]=Date.now();S.tickEpochs[sym]=Math.floor(Date.now()/1000);S.tickEpochPresent[sym]=true;S.tickCounts[sym]=50;S.ticks[sym]=Array.from({length:50},(_,i)=>100+(i%10)/100)}
   renderMarketSelectors();document.getElementById('autoSymbol').value='R_75';document.getElementById('autoStrategy').value='over_under';showView('autotrader');
  });
  await page.locator('#autoSettingsPanel > summary').click();await page.locator('#autoScanTrade').check();await page.locator('#autoConf').fill('100');
@@ -189,7 +189,7 @@ test('demo scanner shows only actual checks and does not invent a trade',async({
 
 test('demo bot defaults to requested USD floors and rejects small quote without a buy',async({page})=>{
  await page.evaluate(()=>{
-  S.tickRequests={123:'R_75'};S.activeMarkets=['R_75'];S.tickCounts.R_75=50;S.tickTimes.R_75=Date.now();
+  S.tickRequests={123:'R_75'};S.activeMarkets=['R_75'];S.tickCounts.R_75=50;S.tickTimes.R_75=Date.now();S.tickEpochs.R_75=Math.floor(Date.now()/1000);S.tickEpochPresent.R_75=true;
   S.risk={dailyLoss:20,maxStakePct:5,maxLossStreak:3,timer:0};renderMarketSelectors();
   document.getElementById('autoSymbol').value='R_75';document.getElementById('autoStrategy').value='over_under';showView('autotrader');
  });
@@ -293,7 +293,7 @@ test('auto trader reflects the connected sidebar account without duplicate switc
 });
 
 test('unified bot checks duration offerings before requesting a demo quote',async({page})=>{
- await page.evaluate(()=>{S.activeMarkets=['R_75'];S.tickRequests={123:'R_75'};S.precisionKnown.R_75=2;S.tickTimes.R_75=Date.now();S.tickCounts.R_75=50;S.ticks.R_75=Array(50).fill(100.01);S.risk={dailyLoss:20,maxStakePct:5,maxLossStreak:3,timer:0};renderMarketSelectors();document.getElementById('autoSymbol').value='R_75';document.getElementById('autoStrategy').value='unified';document.getElementById('autoScanTrade').checked=false;autoDecision=()=>({type:'PUT',barrier:0,win:80,reason:'mock'});showView('autotrader')});
+ await page.evaluate(()=>{S.activeMarkets=['R_75'];S.tickRequests={123:'R_75'};S.precisionKnown.R_75=2;S.tickTimes.R_75=Date.now();S.tickEpochs.R_75=Math.floor(Date.now()/1000);S.tickEpochPresent.R_75=true;S.tickCounts.R_75=50;S.ticks.R_75=Array(50).fill(100.01);S.risk={dailyLoss:20,maxStakePct:5,maxLossStreak:3,timer:0};renderMarketSelectors();document.getElementById('autoSymbol').value='R_75';document.getElementById('autoStrategy').value='unified';document.getElementById('autoScanTrade').checked=false;autoDecision=()=>({type:'PUT',barrier:0,win:80,reason:'mock'});showView('autotrader')});
  page.once('dialog',dialog=>dialog.accept());await page.locator('#autoStartBtn').click();await page.evaluate(()=>autoTick());
  let sent=await page.evaluate(()=>window.testMessages);const check=sent.find(x=>x.contracts_for==='R_75');expect(check).toBeTruthy();expect(sent.some(x=>x.proposal||x.buy)).toBe(false);
  await page.evaluate(req=>handleAutoOfferingsMessage({req_id:req,contracts_for:{available:[{underlying_symbol:'R_75',contract_type:'PUT',expiry_type:'tick',min_contract_duration:'10t',max_contract_duration:'20t'}]}},S.ws),check.req_id);
@@ -301,7 +301,7 @@ test('unified bot checks duration offerings before requesting a demo quote',asyn
 });
 
 test('unclear duration requests a quote without immediately buying',async({page})=>{
- await page.evaluate(()=>{S.activeMarkets=['R_75'];S.tickRequests={123:'R_75'};S.precisionKnown.R_75=2;S.tickTimes.R_75=Date.now();S.tickCounts.R_75=50;S.ticks.R_75=Array(50).fill(100.01);S.risk={dailyLoss:20,maxStakePct:5,maxLossStreak:3,timer:0};renderMarketSelectors();document.getElementById('autoSymbol').value='R_75';document.getElementById('autoStrategy').value='unified';document.getElementById('autoScanTrade').checked=false;autoDecision=()=>({type:'PUT',barrier:0,win:80});showView('autotrader')});
+ await page.evaluate(()=>{S.activeMarkets=['R_75'];S.tickRequests={123:'R_75'};S.precisionKnown.R_75=2;S.tickTimes.R_75=Date.now();S.tickEpochs.R_75=Math.floor(Date.now()/1000);S.tickEpochPresent.R_75=true;S.tickCounts.R_75=50;S.ticks.R_75=Array(50).fill(100.01);S.risk={dailyLoss:20,maxStakePct:5,maxLossStreak:3,timer:0};renderMarketSelectors();document.getElementById('autoSymbol').value='R_75';document.getElementById('autoStrategy').value='unified';document.getElementById('autoScanTrade').checked=false;autoDecision=()=>({type:'PUT',barrier:0,win:80});showView('autotrader')});
  page.once('dialog',dialog=>dialog.accept());await page.locator('#autoStartBtn').click();await page.evaluate(()=>autoTick());
  const check=(await page.evaluate(()=>window.testMessages)).find(x=>x.contracts_for==='R_75');expect(check).toBeTruthy();
  await page.evaluate(req=>handleAutoOfferingsMessage({req_id:req,contracts_for:{available:[{underlying_symbol:'R_75',contract_type:'PUT',expiry_type:'tick',min_contract_duration:'1',max_contract_duration:'10'}]}},S.ws),check.req_id);
@@ -335,7 +335,7 @@ test('last rejected market check reports broker time ranges without buying',asyn
 });
 
 test('unified bot shows why a single market is waiting without placing an order',async({page})=>{
- await page.evaluate(()=>{S.activeMarkets=['R_75'];S.tickRequests={123:'R_75'};S.precisionKnown.R_75=2;S.tickTimes.R_75=Date.now();S.tickCounts.R_75=50;S.ticks.R_75=Array(50).fill(100.01);S.risk={dailyLoss:20,maxStakePct:5,maxLossStreak:3,timer:0};renderMarketSelectors();document.getElementById('autoSymbol').value='R_75';document.getElementById('autoStrategy').value='unified';document.getElementById('autoConf').value='70';document.getElementById('autoScanTrade').checked=false;const original=autoDecision;autoDecision=(sym,strategy,ticks,blocks)=>strategy==='unified'?original(sym,strategy,ticks,blocks):strategy==='rsi'?{type:'CALL',win:60}:null;showView('autotrader')});
+ await page.evaluate(()=>{S.activeMarkets=['R_75'];S.tickRequests={123:'R_75'};S.precisionKnown.R_75=2;S.tickTimes.R_75=Date.now();S.tickEpochs.R_75=Math.floor(Date.now()/1000);S.tickEpochPresent.R_75=true;S.tickCounts.R_75=50;S.ticks.R_75=Array(50).fill(100.01);S.risk={dailyLoss:20,maxStakePct:5,maxLossStreak:3,timer:0};renderMarketSelectors();document.getElementById('autoSymbol').value='R_75';document.getElementById('autoStrategy').value='unified';document.getElementById('autoConf').value='70';document.getElementById('autoScanTrade').checked=false;const original=autoDecision;autoDecision=(sym,strategy,ticks,blocks)=>strategy==='unified'?original(sym,strategy,ticks,blocks):strategy==='rsi'?{type:'CALL',win:60}:null;showView('autotrader')});
  page.once('dialog',dialog=>dialog.accept());await page.locator('#autoStartBtn').click();await page.evaluate(()=>autoTick());
  await expect(page.locator('#autoRunStatus')).toContainText('at least 2 distinct groups');await expect(page.locator('#autoRunStatus')).toContainText('below the 70% score filter');
  expect((await page.evaluate(()=>window.testMessages)).some(x=>x.proposal||x.buy)).toBe(false);
@@ -402,7 +402,7 @@ test('built site loads content-versioned script and stylesheet',async({page})=>{
 
 test('nine-cent minimum is opt-in for demo and retains explicit risk confirmation',async({page})=>{
  await page.evaluate(()=>{
-  S.tickRequests={123:'R_75'};S.activeMarkets=['R_75'];S.tickCounts.R_75=50;S.tickTimes.R_75=Date.now();S.balanceReceivedAt=Date.now();
+  S.tickRequests={123:'R_75'};S.activeMarkets=['R_75'];S.tickCounts.R_75=50;S.tickTimes.R_75=Date.now();S.tickEpochs.R_75=Math.floor(Date.now()/1000);S.tickEpochPresent.R_75=true;S.balanceReceivedAt=Date.now();
   S.risk={dailyLoss:20,maxStakePct:5,maxLossStreak:3,timer:0};renderMarketSelectors();document.getElementById('autoSymbol').value='R_75';document.getElementById('autoStrategy').value='over_under';showView('autotrader');
  });
  await page.locator('#autoSettingsPanel > summary').click();await expect(page.locator('#autoMinProfit')).toHaveValue('0.50');await page.locator('#autoMinProfit').fill('0.09');await page.locator('#autoScanTrade').uncheck();
