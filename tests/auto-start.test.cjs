@@ -625,7 +625,7 @@ for(const variant of ['valid','account-change','socket-change','wrong-duration',
 // Previously armed unified auto-start consent must not silently authorize a
 // less restrictive policy after an app update.
 {
- const h=harness();h.el('autoStrategy').value='unified';h.run('armDemoAutoStart()');const key=[...h.tab.keys()][0],c=JSON.parse(h.tab.get(key));assert.equal(c.version,7);c.version=6;h.tab.set(key,JSON.stringify(c));
+ const h=harness();h.el('autoStrategy').value='unified';h.run('armDemoAutoStart()');const key=[...h.tab.keys()][0],c=JSON.parse(h.tab.get(key));assert.equal(c.version,8);c.version=7;h.tab.set(key,JSON.stringify(c));
  h.run("S.ticks.R_75=Array(50).fill(100.01);S.precisionKnown.R_75=2;S.tickTimes.R_75=Date.now();maybeStartArmedDemo('R_75')");assert.equal(h.run('S.auto.running'),false);assert.equal(h.socket.sent.some(x=>x.buy||x.proposal),false);
 }
 // If same-family dissent appears while awaiting a proposal, it cannot buy.
@@ -657,7 +657,7 @@ for(const variant of ['valid','account-change','socket-change','wrong-duration',
 }
 // Previous unified demo auto-start consent cannot authorize the new method.
 {
- const h=harness();h.el('autoStrategy').value='unified';h.run('armDemoAutoStart()');const key=[...h.tab.keys()][0],c=JSON.parse(h.tab.get(key));assert.equal(c.version,7);c.version=6;h.tab.set(key,JSON.stringify(c));
+ const h=harness();h.el('autoStrategy').value='unified';h.run('armDemoAutoStart()');const key=[...h.tab.keys()][0],c=JSON.parse(h.tab.get(key));assert.equal(c.version,8);c.version=7;h.tab.set(key,JSON.stringify(c));
  h.run("S.ticks.R_75=Array(50).fill(100.01);S.precisionKnown.R_75=2;S.tickTimes.R_75=Date.now();maybeStartArmedDemo('R_75')");assert.equal(h.run('S.auto.running'),false);assert.equal(h.socket.sent.some(x=>x.buy||x.proposal),false);
 }
 // Mock end-to-end: conditional and ordinary methods can agree, but the
@@ -676,7 +676,7 @@ for(const variant of ['unlisted','missing-echo','empty','unknown-expiry','missin
  const h=scanHarness();h.el('autoStrategy').value='unified';
  h.run("autoDecision=()=>({type:'DIGITDIFF',barrier:3,win:80,reason:'mock'});startAutoTrader();autoTick()");
  const req=h.socket.sent.find(x=>x.contracts_for);const row={underlying_symbol:req.contracts_for,contract_type:'CALL',expiry_type:'intraday',min_contract_duration:'1m',max_contract_duration:'1d'};
- const rows=variant==='empty'?[]:variant==='unknown-expiry'?[{...row,expiry_type:'other'}]:variant==='missing-field'?[{...row,expiry_type:undefined}]:variant==='tick-present'?[{...row,contract_type:'DIGITDIFF',expiry_type:'tick',min_contract_duration:'1t',max_contract_duration:'10t'}]:[row];
+ const rows=variant==='empty'?[]:variant==='unknown-expiry'?[{...row,contract_type:'DIGITDIFF',expiry_type:'other'}]:variant==='missing-field'?[{...row,expiry_type:undefined}]:variant==='tick-present'?[{...row,contract_type:'DIGITDIFF',expiry_type:'tick',min_contract_duration:'1t',max_contract_duration:'10t'}]:[row];
  h.ctx.msg={req_id:req.req_id,contracts_for:{available:rows},...(variant==='missing-echo'?{}:{echo_req:req})};h.run('handleAutoOfferingsMessage(msg,socket)');
  assert.equal(h.socket.sent.some(x=>x.proposal),variant!=='unlisted',variant);
  assert.equal(h.socket.sent.some(x=>x.buy),false,variant);
@@ -719,4 +719,37 @@ for(const variant of ['unlisted','missing-echo','empty','unknown-expiry','missin
  assert.equal(h.run("unifiedCooldownReason('R_75',{type:'DIGITOVER',barrier:4,duration:5})"),'');
  h.run("Date.now=()=>130001");assert.equal(h.run("unifiedCooldownReason('R_75',{type:'DIGITDIFF',barrier:4,duration:5})"),'');
  assert.equal(h.run("durationPreviouslyRejected('R_75',{type:'DIGITDIFF',barrier:3,duration:5})"),true);
+}
+// An internally conflicting group must veto that contract family, even when
+// two other groups agree. A conflict in an unrelated family must not veto.
+{
+ const h=harness();h.run(`globalThis.sig={rise_fall:{type:'CALL',win:80},step:{type:'PUT',win:80},rsi:{type:'CALL',win:80},bb_squeeze:{type:'CALL',win:80}};globalThis.ev=(_s,k)=>sig[k]||null;globalThis.vote=()=>unifiedStrategyDecision('R_75',Array(50).fill(100),70,ev)`);
+ assert.equal(h.run('vote()'),null,'same-family internal dissent must block agreement');
+ h.run("delete sig.step");assert.equal(h.run('vote().type'),'CALL');
+ h.run("sig.over_under={type:'DIGITOVER',barrier:1,win:80};sig.titan_ai={type:'DIGITUNDER',barrier:8,win:80}");assert.equal(h.run('vote().type'),'CALL','unrelated internal conflicts do not veto');
+}
+// An internally conflicting group appearing during quote recheck blocks buying.
+{
+ const h=harness();h.el('autoStrategy').value='unified';
+ h.run(`S.balanceReceivedAt=Date.now();S.ticks.R_75=Array(50).fill(100.01);S.tickCounts.R_75=50;S.tickTimes.R_75=Date.now();S.precisionKnown.R_75=2;globalThis.original=autoDecision;globalThis.sig={rise_fall:{type:'CALL',win:80},rsi:{type:'CALL',win:80},bb_squeeze:{type:'CALL',win:80}};autoDecision=(sym,strat,ticks,blocks)=>strat==='unified'?original(sym,strat,ticks,blocks):sig[strat]||null;startAutoTrader();autoTick()`);
+ acceptUnifiedOfferings(h);assert.ok(h.socket.sent.some(x=>x.proposal));
+ h.run("sig.step={type:'PUT',win:80};handleManualOrderMessage({req_id:S.manualOrder.req,proposal:{id:'mock',ask_price:1,payout:2}},socket)");
+ assert.equal(h.socket.sent.some(x=>x.buy),false);assert.equal(h.run('S.auto.running'),true);
+}
+// Quote rejection diagnostics describe the preceding offerings response with
+// fixed categories only, not arbitrary broker-provided content.
+for(const [rows,expected] of [[[],/empty or incomplete listing/],[[{underlying_symbol:'R_75',contract_type:'CALL',expiry_type:'intraday'}],/no matching tick type listed/],[[{underlying_symbol:'R_75',contract_type:'DIGITDIFF',expiry_type:'tick',min_contract_duration:'1',max_contract_duration:'10'}],/tick range unclear/]]){
+ const h=harness();h.el('autoStrategy').value='unified';
+ h.run("S.balanceReceivedAt=Date.now();S.ticks.R_75=Array(50).fill(100.01);S.tickCounts.R_75=50;S.tickTimes.R_75=Date.now();S.precisionKnown.R_75=2;autoDecision=()=>({type:'DIGITDIFF',barrier:3,win:80});startAutoTrader();autoTick()");
+ const req=h.socket.sent.find(x=>x.contracts_for);h.ctx.pre={req_id:req.req_id,contracts_for:{available:rows}};h.run('handleAutoOfferingsMessage(pre,socket)');
+ const q=h.socket.sent.find(x=>x.proposal);assert.ok(q);h.ctx.err={req_id:q.req_id,echo_req:q,error:{code:'TradingDurationNotAllowed',message:'PRIVATE'}};h.run('handleManualOrderMessage(err,socket)');
+ assert.match(h.el('autoBrokerEventList').textContent,expected);assert.doesNotMatch(h.el('autoBrokerEventList').textContent,/PRIVATE/);assert.equal(h.socket.sent.some(x=>x.buy),false);
+}
+// An unrelated unfamiliar expiry does not force a proposal for a tick type
+// absent from an otherwise valid, matched nonempty offerings listing.
+{
+ const h=harness();h.el('autoStrategy').value='unified';
+ h.run("S.balanceReceivedAt=Date.now();S.ticks.R_75=Array(50).fill(100.01);S.tickCounts.R_75=50;S.tickTimes.R_75=Date.now();S.precisionKnown.R_75=2;autoDecision=()=>({type:'DIGITDIFF',barrier:3,win:80});startAutoTrader();autoTick()");
+ const req=h.socket.sent.find(x=>x.contracts_for);h.ctx.pre={req_id:req.req_id,echo_req:req,contracts_for:{available:[{underlying_symbol:'R_75',contract_type:'CALL',expiry_type:'other'}]}};h.run('handleAutoOfferingsMessage(pre,socket)');
+ assert.equal(h.socket.sent.some(x=>x.proposal||x.buy),false);assert.match(h.el('autoDurationBlocks').textContent,/tick contract not listed/);
 }
