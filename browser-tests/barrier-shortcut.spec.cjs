@@ -437,3 +437,11 @@ test('demo quote comparison sends eight sequential no-buy requests and reports q
  expect((await page.evaluate(()=>window.testMessages)).some(x=>x.buy)).toBe(false);
  expect(await page.evaluate(()=>document.documentElement.scrollWidth>window.innerWidth)).toBe(false);
 });
+
+test('aging account balance is refreshed read-only without changing bot settings',async({page})=>{
+ await page.evaluate(()=>{S.balanceReceivedAt=Date.now()-26000;S.balanceSeen=new Set();S.balanceRequest=null;refreshStaleBalanceAutomatically()});
+ const q=await page.evaluate(()=>window.testMessages.find(x=>x.balance===1&&!x.subscribe));expect(q).toBeTruthy();
+ await page.evaluate(q=>handleBalanceMessage({req_id:q.req_id,balance:{balance:100,currency:'USD',loginid:'TEST_DEMO'}},S.ws),q);
+ await expect(page.locator('#connBalance')).toContainText('recently received');
+ expect(await page.evaluate(()=>window.testMessages.some(x=>x.buy||x.proposal))).toBe(false);
+});

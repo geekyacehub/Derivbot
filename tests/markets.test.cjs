@@ -1685,3 +1685,17 @@ for(const kind of ['new','legacy']){
  h.run('startReadOnlyQuoteComparison()');const q2=ws.sent.filter(x=>x.proposal).at(-1);h.run("S.accountId='different'");ws.message({req_id:q2.req_id,echo_req:q2,proposal:{id:'wrong-account',ask_price:1,payout:2}});
  assert.equal(ws.sent.filter(x=>x.proposal).length,2);assert.match(h.el('autoCompareStatus').textContent,/changed; quote discarded/);assert.equal(ws.sent.some(x=>x.buy),false);
 }
+// Read-only automatic balance refresh: subscriptions can be quiet while the
+// balance is unchanged. Failure backs off and never fabricates freshness.
+for(const kind of ['new','legacy']){
+ const h=harness();h.run('Date.now=()=>100000');
+ if(kind==='new')h.run("openNewDerivWS('wss://api.derivws.com/ws?otp=demo',{account_id:'VRTC1',account_type:'demo',currency:'USD',balance:1000})");else h.run("tryConnect('token')");
+ const ws=h.sockets[0];ws.open();if(kind==='legacy')ws.message({req_id:3,authorize:{loginid:'VRTC1',is_virtual:1,currency:'USD',balance:1000}});
+ h.run('Date.now=()=>124999;refreshStaleBalanceAutomatically()');assert.equal(ws.sent.filter(x=>x.balance===1&&!x.subscribe).length,0);
+ h.run('Date.now=()=>125000;refreshStaleBalanceAutomatically();refreshStaleBalanceAutomatically()');let q=ws.sent.filter(x=>x.balance===1&&!x.subscribe).at(-1);assert.ok(q);assert.equal(ws.sent.filter(x=>x.balance===1&&!x.subscribe).length,1);
+ ws.message({req_id:q.req_id,balance:{balance:999,currency:'USD',loginid:'VRTC1'}});assert.equal(h.run('S.balanceReceivedAt'),125000);assert.equal(h.run('S.balance'),999);
+ h.run('Date.now=()=>150000;refreshStaleBalanceAutomatically()');q=ws.sent.filter(x=>x.balance===1&&!x.subscribe).at(-1);ws.message({req_id:q.req_id,error:{code:'Failure'}});
+ assert.equal(h.run('S.balanceReceivedAt'),125000);h.run('Date.now=()=>180001;refreshStaleBalanceAutomatically()');assert.equal(ws.sent.filter(x=>x.balance===1&&!x.subscribe).length,2);
+ h.run('Date.now=()=>210000;refreshStaleBalanceAutomatically()');assert.equal(ws.sent.filter(x=>x.balance===1&&!x.subscribe).length,3);assert.equal(ws.sent.some(x=>x.buy),false);
+ ws.close();h.run('Date.now=()=>300000;refreshStaleBalanceAutomatically()');assert.equal(ws.sent.filter(x=>x.balance===1&&!x.subscribe).length,3);
+}

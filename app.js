@@ -346,6 +346,7 @@ function recordAutoFeedInterruption(sym,phase,oldEpoch=null,newEpoch=null){
 }
 function refreshMarketFreshness(){
   refreshFeedStatus();
+  refreshStaleBalanceAutomatically();
   refreshLiveTradeConfirmation();
   refreshObservedTradeCurrent();
   refreshPairQuote();
@@ -749,12 +750,24 @@ function parseAccountBalance(value){
   const n=Number(value); return Number.isFinite(n)?n:NaN;
 }
 function validAccountCurrency(value){ return typeof value==='string' && value.trim()===value && value.length>0 && value.length<=20; }
-function clearBalanceRequest(){ S.balanceRequest=null; S.balanceStream=null; S.balanceSeen=new Set(); S.balanceStatus='not requested'; S.balanceDiagnostic=''; }
+let lastAutomaticBalanceAttempt=null;
+function clearBalanceRequest(){ lastAutomaticBalanceAttempt=null; S.balanceRequest=null; S.balanceStream=null; S.balanceSeen=new Set(); S.balanceStatus='not requested'; S.balanceDiagnostic=''; }
 function subscribeAccountBalance(ws){
   if(!S.connected || ws!==S.ws || ws.readyState!==1 || !S.accountId) return;
   const req=++S.orderSeq; S.balanceStream={req,ws,id:null};
   try{ws.send(JSON.stringify({balance:1,subscribe:1,req_id:req}));}
   catch(e){S.balanceStream=null; logConn('Balance subscription unavailable; use Refresh balance.');}
+}
+// The balance stream normally reports changes, not periodic heartbeats. Refresh
+// an aging snapshot read-only, with bounded retries; never extend freshness on
+// an error, and leave an existing request available to the pre-buy check.
+function refreshStaleBalanceAutomatically(){
+  const now=Date.now(), age=now-S.balanceReceivedAt;
+  if(!S.connected || S.feed!=='deriv' || !S.accountId || !S.ws || S.ws.readyState!==1 || S.balanceRequest || S.balanceSeen.size>=1000) return;
+  if(S.balanceReceivedAt!==null && Number.isFinite(age) && age>=0 && age<25000) return;
+  if(lastAutomaticBalanceAttempt!==null && now>=lastAutomaticBalanceAttempt && now-lastAutomaticBalanceAttempt<60000) return;
+  lastAutomaticBalanceAttempt=now;
+  refreshAccountBalance();
 }
 // A stream update needs the original request ID or a subscription ID bound to it.
 function balanceStreamCorrelation(d,ws){
@@ -814,7 +827,7 @@ function handleBalanceMessage(d,ws){
   if(stream && stream.id && !stream.stream.id) stream.stream.id=stream.id;
   if(tracked && S.balanceRevision!==pending.revision){S.balanceStatus='loaded'; S.balanceDiagnostic='A newer balance update was already received.'; renderPortfolio(); finishBalanceWait(pending,true); return true;}
   if(!S.currency && value.currency) S.currency=value.currency;
-  S.balance=amount; S.balanceReceivedAt=Date.now(); S.balanceRevision++;
+  S.balance=amount; S.balanceReceivedAt=Date.now(); S.balanceRevision++; lastAutomaticBalanceAttempt=null;
   if(tracked){S.balanceStatus='loaded'; S.balanceDiagnostic='';}
   updateConnUI(); if($('sessionStats')) renderSession();
   if(tracked) finishBalanceWait(pending,true);
