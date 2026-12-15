@@ -470,3 +470,13 @@ test('scan activity distinguishes offerings checks from quote requests',async({p
  await expect(page.locator('#autoScanMetrics > div').filter({hasText:'Quote requests'}).locator('strong')).toHaveText('0');
  expect(await page.evaluate(()=>window.testMessages.some(x=>x.buy||x.proposal))).toBe(false);
 });
+
+test('session results download current and local bot history without a buy',async({page})=>{
+ await page.setViewportSize({width:390,height:844});
+ await page.evaluate(()=>{S.auto={...S.auto,mode:'account',accountId:'TEST_DEMO',currency:'USD',confirmedReal:false,sessionId:'current'};S.accountContracts=[{id:'901',accountId:'TEST_DEMO',botSessionId:'current',symbol:'R_75',type:'DIGITEVEN',currency:'USD',stake:1,status:'SETTLED',profit:0.95,createdAt:1000},{id:'902',accountId:'TEST_DEMO',botSessionId:'older',symbol:'R_75',type:'PUT',currency:'USD',stake:1,status:'OPEN',createdAt:2000}];showView('autotrader')});
+ await page.locator('summary').filter({hasText:'Session results'}).click();
+ const current=page.waitForEvent('download');await page.getByRole('button',{name:'Download this session CSV'}).click();const a=await current;expect(a.suggestedFilename()).toBe('derivbot-current-auto-session.csv');const currentCsv=fs.readFileSync(await a.path(),'utf8');expect(currentCsv).toContain('901');expect(currentCsv).not.toContain('902');
+ const all=page.waitForEvent('download');await page.getByRole('button',{name:'Download local history CSV'}).click();const b=await all;expect(b.suggestedFilename()).toBe('derivbot-local-auto-history.csv');const allCsv=fs.readFileSync(await b.path(),'utf8');expect(allCsv).toContain('901');expect(allCsv).toContain('902');expect(allCsv).not.toContain('TEST_DEMO');
+ expect(await page.evaluate(()=>window.testMessages.some(x=>x.buy||x.proposal))).toBe(false);
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth>window.innerWidth)).toBe(false);
+});

@@ -872,3 +872,15 @@ for(const variant of ['still-qualified','signal-changed','stale','precision-lost
  const h=harness();h.el('autoStrategy').value='unified';h.run('armDemoAutoStart()');const key=[...h.tab.keys()][0],c=JSON.parse(h.tab.get(key));c.version=11;h.tab.set(key,JSON.stringify(c));
  h.run("S.ticks.R_75=Array(50).fill(100.01);S.precisionKnown.R_75=2;S.tickTimes.R_75=Date.now();maybeStartArmedDemo('R_75')");assert.equal(h.run('S.auto.running'),false);assert.equal(h.socket.sent.some(x=>x.buy||x.proposal),false);
 }
+// Settlement does not end the session by itself: a second qualifying signal
+// can produce a second mock purchase, unless a configured limit was reached.
+{
+ const h=scanHarness();h.el('autoMaxTrades').value='2';h.el('autoTP').value='3';h.el('autoSL').value='3';
+ h.run("S.balanceReceivedAt=Date.now();startAutoTrader();autoTick();handleManualOrderMessage({req_id:S.manualOrder.req,proposal:{id:'first',ask_price:1,payout:1.95}},socket);handleManualOrderMessage({req_id:S.manualOrder.req,buy:{contract_id:7771}},socket);autoTick()");
+ assert.equal(h.socket.sent.filter(x=>x.buy).length,1);assert.equal(h.run('S.accountContracts[0].status'),'OPEN');
+ h.run("handleAccountContractMessage({proposal_open_contract:{contract_id:7771,is_sold:1,profit:0.95}},socket);S.tickCounts.R_50++;S.tickTimes.R_50=Date.now();autoTick()");
+ assert.equal(h.run('S.auto.running'),true);assert.equal(h.socket.sent.filter(x=>x.proposal).length,2);
+ h.run("handleManualOrderMessage({req_id:S.manualOrder.req,proposal:{id:'second',ask_price:1,payout:1.95}},socket);handleManualOrderMessage({req_id:S.manualOrder.req,buy:{contract_id:7772}},socket)");
+ assert.equal(h.socket.sent.filter(x=>x.buy).length,2);assert.equal(h.run('S.auto.trades'),2);
+ h.run("handleAccountContractMessage({proposal_open_contract:{contract_id:7772,is_sold:1,profit:0.95}},socket);autoTick()");assert.equal(h.run('S.auto.running'),false);assert.match(h.el('autoRunStatus').textContent,/Max trades reached/);
+}

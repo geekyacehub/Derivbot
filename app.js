@@ -3358,10 +3358,11 @@ function resetAutoStats(){
   toast('Auto-Trader stats reset');
 }
 // Session records are partial local data, never a broker statement.
-function autoSessionRecordsFor(sessionId,accountId,currency){
-  if(!S.connected || !S.isDemo || S.accountId!==accountId || S.currency!==currency) return {error:'Connect the same demo account and currency to view this session.'};
+function autoSessionRecordsFor(sessionId,accountId,currency,allowReal=false){
+  const realAllowed=allowReal && S.isDemo===false && verifiedRealConnection?.ws===S.ws && S.ws?.readyState===1 && verifiedRealConnection.accountId===accountId && verifiedRealConnection.currency===currency;
+  if(!S.connected || (!S.isDemo && !realAllowed) || S.accountId!==accountId || S.currency!==currency) return {error:allowReal?'Connect the same verified account and currency to export history.':'Connect the same demo account and currency to view this session.'};
   if(!Array.isArray(S.accountContracts) || S.uncertainOrder?.trackingDamaged) return {error:'Local tracking is unavailable or damaged. Verify in Deriv.'};
-  const records=S.accountContracts.filter(c=>c && c.accountId===accountId && c.botSessionId===sessionId);
+  const records=S.accountContracts.filter(c=>c && c.accountId===accountId && (sessionId===null?typeof c.botSessionId==='string' && !!c.botSessionId:c.botSessionId===sessionId));
   const valid=c=>safeContractId(c.id) && typeof c.symbol==='string' && c.symbol.length>0 && typeof c.type==='string' && c.type.length>0 && c.currency===currency && Number.isFinite(c.stake) && c.stake>0 && Number.isFinite(c.createdAt) && c.createdAt>=0 && c.createdAt<=8640000000000000 && (c.status==='OPEN' || (c.status==='SETTLED' && Number.isFinite(c.profit)));
   if(records.some(c=>!valid(c)) || new Set(records.map(c=>Number(c.id))).size!==records.length) return {error:'Session records are invalid, duplicated or have a different currency. Verify in Deriv.'};
   return {records,uncertain:!!S.uncertainOrder || !!(S.manualOrder && S.manualOrder.kind==='auto' && S.manualOrder.phase==='buy')};
@@ -3378,6 +3379,19 @@ function renderAutoSessionContracts(){
   const open=data.records.filter(c=>c.status==='OPEN').length, settled=data.records.length-open;
   status.textContent=`${data.records.length} local record(s): ${open} open, ${settled} settled.${data.uncertain?' An order may be uncertain; check Deriv.':''} This list may be incomplete and is not account history. Counters may differ after reset or reload.`;
   list.textContent=data.records.length?data.records.map(c=>`${c.status} · ${c.type} ${c.symbol} · ID ${c.id} · Stake ${c.currency} ${fmtAccountAmount(c.stake)}${c.status==='SETTLED'?` · P/L ${c.currency} ${fmtAccountAmount(c.profit)}`:''}`).join('\n'):'No locally tracked contracts for this session.';
+}
+// Export only locally tracked bot contracts for the currently connected account.
+// This may omit records and is not the broker statement. No socket request is sent.
+function exportAllAutoContractHistory(){
+  if(!S.connected || !S.accountId || !S.currency) return toast('Connect an account to export local bot history.');
+  const data=autoSessionRecordsFor(null,S.accountId,S.currency,true);
+  exportAutoSessionData(data,'derivbot-local-auto-history.csv');
+}
+function exportCurrentAutoContractHistory(){
+  const a=S.auto;
+  if(!a || a.mode!=='account' || !a.sessionId || !a.accountId) return toast('No current account session is available in this tab.');
+  if(a.confirmedReal!==(!S.isDemo)) return toast('Connect the account used for this session.');
+  exportAutoSessionData(autoSessionRecordsFor(a.sessionId,a.accountId,a.currency,true),'derivbot-current-auto-session.csv');
 }
 function exportAutoSessionContracts(){
   exportAutoSessionData(autoSessionContractData(),'derivbot-demo-session-contracts.csv');
