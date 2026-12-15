@@ -1519,7 +1519,7 @@ function renderAutoVisualScanner(){
     const scanStatus=approved?(busy?'PAUSED':data.n>=50 && S.precisionKnown[m.sym]!==undefined?'SCANNING':'COLLECTING'):'LIVE';
     const evaluation=approved?S.auto.scanEvaluations?.[m.sym]:null;
     const lastCheck=evaluation && Number.isFinite(evaluation.at)
-      ?`<div class="scan-evaluation"><span>LAST CHECK · ${evaluation.durationBlocked?'DURATION SKIPPED':evaluation.cooldown?'QUOTE COOLDOWN':evaluation.passed?(S.auto.strategy==='unified'?'SIGNAL MET':'FILTER MET'):(Number.isFinite(evaluation.score)?'BELOW FILTER':'NO QUALIFYING SIGNAL')}</span>${Number.isFinite(evaluation.score)?`<b>${evaluation.type==='DIGITOVER'?'Over':evaluation.type==='DIGITUNDER'?'Under':htmlEscape(evaluation.type)}${['DIGITOVER','DIGITUNDER','DIGITDIFF','DIGITMATCH'].includes(evaluation.type)?' '+evaluation.barrier:''} · ${evaluation.score.toFixed(1)}%</b>`:''}<small>${evaluation.sample} observed ticks · ${new Date(evaluation.at).toLocaleTimeString()}</small></div>`
+      ?`<div class="scan-evaluation"><span>LAST CHECK · ${evaluation.durationBlocked?'DURATION SKIPPED':evaluation.cooldown?'QUOTE COOLDOWN':evaluation.passed?(S.auto.strategy==='unified'?'SIGNAL MET':'FILTER MET'):(Number.isFinite(evaluation.score)?'BELOW FILTER':'NO QUALIFYING SIGNAL')}</span>${Number.isFinite(evaluation.score)?`<b>${evaluation.type==='DIGITOVER'?'Over':evaluation.type==='DIGITUNDER'?'Under':htmlEscape(evaluation.type)}${['DIGITOVER','DIGITUNDER','DIGITDIFF','DIGITMATCH'].includes(evaluation.type)?' '+evaluation.barrier:''} · ${evaluation.score.toFixed(1)}%</b>`:''}${!evaluation.passed && evaluation.explanation?`<small>${htmlEscape(evaluation.explanation)} ${Number.isFinite(evaluation.below) && Number.isFinite(evaluation.minimum)?`${evaluation.below} group(s) below ${evaluation.minimum}% filter.`:''}</small>`:''}<small>${evaluation.sample} observed ticks · ${new Date(evaluation.at).toLocaleTimeString()}</small></div>`
       :approved?'<div class="scan-evaluation"><span>NO STRATEGY CHECK YET</span></div>':'';
     return `<div class="scan-market${m.sym===sym?' is-selected':''}"><div class="scan-market-name"><b>${title}</b><span>${scanStatus}</span></div><small>${code} · ${data.n}/50 ticks · ${detail}</small><div class="scan-bars" role="img" aria-label="${data.up} up, ${data.flat} flat, ${data.down} down moves"><i style="width:${data.upPct}%"></i><i style="width:${data.flatPct}%"></i><i style="width:${data.downPct}%"></i></div>${lastCheck}</div>`;
   }).join(''):'<p class="scan-caption">Connect to Deriv and wait for market subscriptions.</p>';
@@ -3264,6 +3264,13 @@ function autoTick(){
   if(S.auto.lossStreak>=Math.min(AUTO_MAX_CONSECUTIVE_LOSSES,S.risk.maxLossStreak)){ autoLog('Maximum consecutive losses reached — stopping','warn'); return stopAutoTrader(); }
   if(S.auto.pnl<=-S.auto.sl){ playBeep(330,0.25); autoLog('Stop loss hit — stopping','loss'); return stopAutoTrader(); }
   if(S.auto.guard && S.auto.pnl <= -S.auto.startBalance*0.1){ autoLog('Drawdown guard triggered — pausing','warn'); return stopAutoTrader(); }
+  // A session cannot place its next fixed-stake order if it exceeds either
+  // remaining loss budget. Report that immediately rather than appearing to
+  // scan indefinitely until the next signal. Keep all pre-buy checks too.
+  if(accountMode && Number.isFinite(S.auto.curStake) && (S.auto.curStake>S.auto.sl+S.auto.pnl || S.auto.curStake>S.risk.dailyLoss+Math.min(0,S.auto.pnl))){
+    const reason=checkAccountBotRisk(S.auto.curStake);
+    if(reason){autoLog(reason,'warn');return stopAutoTrader();}
+  }
   if(accountMode && !S.auto.scanTrade){
     const count=S.tickCounts[configuredSym]||0;
     if(REAL_DATA_ONLY && S.precisionKnown[configuredSym]===undefined){ setAutoRunStatus('Waiting: Deriv tick precision has not been received.'); return; }
@@ -3283,7 +3290,9 @@ function autoTick(){
       eligible++;
       const count=S.tickCounts[symbol]||0;
       if(count===S.auto.scanCounts[symbol]) continue;
+      lastUnifiedEvaluation=null;
       const candidate=autoDecision(symbol,S.auto.strategy==='unified'?'unified':'over_under',S.ticks[symbol],S.auto.blocks||[]);
+      const diagnostic=S.auto.strategy==='unified' && lastUnifiedEvaluation?.sym===symbol?lastUnifiedEvaluation:null;
       recordDemoScanMetric('evaluations',S.auto.sessionId);
       const durationBlocked=!!candidate && !S.auto.quoteSearch && durationPreviouslyRejected(symbol,candidate);
       const cooldown=!!candidate && unifiedCooldownReason(symbol,candidate);
@@ -3293,7 +3302,7 @@ function autoTick(){
       // a trade or a quote from the historical score.
       S.auto.scanEvaluations[symbol]=candidate && Number.isFinite(candidate.win) && typeof candidate.type==='string'
         ?{type:candidate.type,barrier:candidate.barrier,score:candidate.win,sample:S.ticks[symbol].length,at:Date.now(),passed:candidate.win>=S.auto.conf && !durationBlocked && !cooldown,durationBlocked,cooldown}
-        :{at:Date.now(),sample:S.ticks[symbol].length,passed:false};
+        :{at:Date.now(),sample:S.ticks[symbol].length,passed:false,explanation:diagnostic?.explanation||'',below:diagnostic?.below,minimum:diagnostic?.minimum};
       const eligibleCandidate=!!candidate && !durationBlocked && !cooldown && Number.isFinite(candidate.win) && candidate.win>=S.auto.conf;
       // Do not consume a competing qualified observation until it is selected.
       // Re-evaluate it against current data after another market's preflight;

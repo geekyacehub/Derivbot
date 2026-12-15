@@ -904,3 +904,21 @@ for(const mode of ['demo','real']){
 {
  const h=harness();h.run('armDemoAutoStart()');const key=[...h.tab.keys()][0],c=JSON.parse(h.tab.get(key));c.version=12;h.tab.set(key,JSON.stringify(c));h.run("S.ticks.R_75=Array(50).fill(100.01);S.precisionKnown.R_75=2;S.tickTimes.R_75=Date.now();maybeStartArmedDemo('R_75')");assert.equal(h.run('S.auto.running'),false);
 }
+// After settlement the scanner reports a binding budget immediately, not
+// only after another qualifying signal, while a sufficient budget continues.
+for(const sl of [1.5,2]){
+ const h=scanHarness();h.el('autoStrategy').value='unified';h.el('autoSL').value=String(sl);h.el('autoTP').value='10';h.el('autoMaxTrades').value='10';
+ h.run("startAutoTrader();onAutoSettle({type:'CALL',stake:1,profit:-1,win:false});autoDecision=()=>null;autoTick()");
+ assert.equal(h.run('S.auto.running'),sl===2);assert.equal(h.socket.sent.some(x=>x.buy||x.proposal),false);
+ if(sl===1.5)assert.match(h.el('autoRunStatus').textContent,/remaining session stop-loss budget of USD 0\.50/);
+ else assert.match(h.el('autoRunStatus').textContent,/waiting for a qualifying new observation/);
+}
+// Show only the actual per-market unified diagnostic; never reuse a previous
+// market's explanation and escape broker-adjacent content before rendering.
+{
+ const h=scanHarness();h.el('autoStrategy').value='unified';
+ h.run("autoDecision=(sym)=>{lastUnifiedEvaluation=sym==='R_75'?{sym,explanation:'At most 1 group(s) agree; at least 2 distinct groups must agree.',below:3,minimum:70}:null;return null};startAutoTrader();autoTick();renderAutoVisualScanner()");
+ assert.match(h.el('autoScanMarkets').innerHTML,/At most 1 group\(s\) agree/);assert.match(h.el('autoScanMarkets').innerHTML,/3 group\(s\) below 70% filter/);
+ assert.equal(h.run('S.auto.scanEvaluations.R_50.explanation'),'');
+ h.run("S.auto.scanEvaluations.R_75.explanation='<script>bad</script>';renderAutoVisualScanner()");assert.doesNotMatch(h.el('autoScanMarkets').innerHTML,/<script>/);
+}

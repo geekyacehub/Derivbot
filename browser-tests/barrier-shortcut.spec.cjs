@@ -487,3 +487,9 @@ test('auto trader shows ten dollar profit target and two-loss stop with cash saf
  await expect(page.locator('#autoSettingsPanel')).toContainText('stops after 2 consecutive settled losses');
  expect(await page.evaluate(()=>window.testMessages.some(x=>x.buy||x.proposal))).toBe(false);
 });
+
+test('scanner explains actual unified no-signal checks for each market',async({page})=>{
+ await page.evaluate(()=>{S.activeMarkets=['R_75'];S.tickRequests={123:'R_75'};S.precisionKnown.R_75=2;S.tickTimes.R_75=Date.now();S.ticks.R_75=Array(50).fill(100.01);S.auto={...S.auto,running:true,mode:'account',strategy:'unified',scanTrade:true,scanSymbols:['R_75'],scanEvaluations:{R_75:{at:Date.now(),sample:50,passed:false,explanation:'At most 1 group(s) agree; at least 2 distinct groups must agree.',below:3,minimum:70}}};showView('autotrader');renderAutoVisualScanner()});
+ await page.locator('#autoScanDetails > summary').click();await expect(page.locator('#autoScanMarkets')).toContainText('At most 1 group(s) agree');await expect(page.locator('#autoScanMarkets')).toContainText('3 group(s) below 70% filter');
+ expect(await page.evaluate(()=>window.testMessages.some(x=>x.buy||x.proposal))).toBe(false);
+});
