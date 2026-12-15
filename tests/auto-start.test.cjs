@@ -625,7 +625,7 @@ for(const variant of ['valid','account-change','socket-change','wrong-duration',
 // Previously armed unified auto-start consent must not silently authorize a
 // less restrictive policy after an app update.
 {
- const h=harness();h.el('autoStrategy').value='unified';h.run('armDemoAutoStart()');const key=[...h.tab.keys()][0],c=JSON.parse(h.tab.get(key));assert.equal(c.version,5);c.version=4;h.tab.set(key,JSON.stringify(c));
+ const h=harness();h.el('autoStrategy').value='unified';h.run('armDemoAutoStart()');const key=[...h.tab.keys()][0],c=JSON.parse(h.tab.get(key));assert.equal(c.version,6);c.version=5;h.tab.set(key,JSON.stringify(c));
  h.run("S.ticks.R_75=Array(50).fill(100.01);S.precisionKnown.R_75=2;S.tickTimes.R_75=Date.now();maybeStartArmedDemo('R_75')");assert.equal(h.run('S.auto.running'),false);assert.equal(h.socket.sent.some(x=>x.buy||x.proposal),false);
 }
 // If same-family dissent appears while awaiting a proposal, it cannot buy.
@@ -635,4 +635,38 @@ for(const variant of ['valid','account-change','socket-change','wrong-duration',
  acceptUnifiedOfferings(h);assert.equal(h.socket.sent.filter(x=>x.proposal).length,1);
  h.run("signals.bb_squeeze={type:'PUT',win:80};handleManualOrderMessage({req_id:S.manualOrder.req,proposal:{id:'mock',ask_price:1,payout:2}},socket)");
  assert.equal(h.socket.sent.some(x=>x.buy),false);assert.equal(h.run('S.auto.running'),true);
+}
+// Conditional method uses only completed fifth-tick observations following
+// the current digit. Samples are from the same feed and may overlap.
+{
+ const h=harness();
+ h.run(`S.precisionKnown.R_75=2;globalThis.outcomes=[0,0,0,0,1,1,1,1,2,2,2,2,3,3,3,4,4,4,5,5,5,6,6,6,7,7,7,8,8,8];globalThis.series=[];for(const d of outcomes)series.push(100.09,100.04,100.04,100.04,100.04,100+d/100);series.push(100.09)`);
+ assert.equal(h.run("conditionalFifthTickSignal('R_75',series,'diff').type"),'DIGITDIFF');assert.equal(h.run("conditionalFifthTickSignal('R_75',series,'diff').barrier"),9);assert.equal(h.run("conditionalFifthTickSignal('R_75',series,'diff').win"),100);
+ assert.equal(h.run("conditionalFifthTickSignal('R_75',series,'over-under').type"),'DIGITUNDER');assert.equal(h.run("conditionalFifthTickSignal('R_75',series,'over-under').barrier"),9);
+ assert.equal(h.run("conditionalFifthTickSignal('R_75',series,'parity').type"),'DIGITEVEN');assert.match(h.run("conditionalFifthTickSignal('R_75',series,'parity').reason"),/overlapping samples; not a forecast/);
+ assert.equal(h.run("conditionalFifthTickSignal('R_75',series.slice(0,175).concat([100.09]),'diff')"),null,'fewer than 30 completed matching histories abstains');
+ h.run('delete S.precisionKnown.R_75');assert.equal(h.run("conditionalFifthTickSignal('R_75',series,'diff')"),null,'verified precision required');
+}
+// One conditional method can check different families, but its outputs never
+// become duplicate votes within any exact contract.
+{
+ const h=harness();h.run(`globalThis.sig={over_under:{type:'DIGITUNDER',barrier:9,win:80},conditional_over_5:{type:'DIGITUNDER',barrier:9,win:80},conditional_diff_5:{type:'DIGITDIFF',barrier:9,win:80}};globalThis.evaluate=(_s,k)=>sig[k]||null;globalThis.vote=()=>unifiedStrategyDecision('R_75',Array(50).fill(100),70,evaluate)`);
+ assert.equal(h.run('vote().type'),'DIGITUNDER');assert.match(h.run('vote().reason'),/2 distinct logic groups/);
+ h.run('delete sig.over_under');assert.equal(h.run('vote()'),null,'conditional outputs do not count twice for one contract');
+ h.run("sig.over_under={type:'DIGITUNDER',barrier:9,win:80};sig.over1_under8={type:'DIGITOVER',barrier:1,win:80}");assert.equal(h.run('vote()'),null,'related-family dissent blocks agreement');
+}
+// Previous unified demo auto-start consent cannot authorize the new method.
+{
+ const h=harness();h.el('autoStrategy').value='unified';h.run('armDemoAutoStart()');const key=[...h.tab.keys()][0],c=JSON.parse(h.tab.get(key));assert.equal(c.version,6);c.version=5;h.tab.set(key,JSON.stringify(c));
+ h.run("S.ticks.R_75=Array(50).fill(100.01);S.precisionKnown.R_75=2;S.tickTimes.R_75=Date.now();maybeStartArmedDemo('R_75')");assert.equal(h.run('S.auto.running'),false);assert.equal(h.socket.sent.some(x=>x.buy||x.proposal),false);
+}
+// Mock end-to-end: conditional and ordinary methods can agree, but the
+// existing quoted-profit floor and final fresh-signal check still control buy.
+for(const scenario of ['below-floor','changed-signal','qualifies']){
+ const h=harness();h.el('autoStrategy').value='unified';
+ h.run(`S.precisionKnown.R_75=2;S.balanceReceivedAt=Date.now();globalThis.outcomes=[0,0,0,0,1,1,1,1,2,2,2,2,3,3,3,4,4,4,5,5,5,6,6,6,7,7,7,8,8,8];globalThis.series=[];for(const d of outcomes){series.push(100.09);const fill=Array.from({length:45},(_,i)=>100+(i%9)/100);fill[4]=100+d/100;series.push(...fill)}series.push(100.09);S.ticks.R_75=series;S.tickCounts.R_75=series.length;S.tickTimes.R_75=Date.now();globalThis.realDecision=autoDecision;autoDecision=(sym,strat,ticks,blocks)=>strat==='unified'?realDecision(sym,strat,ticks,blocks):['matches','conditional_diff_5'].includes(strat)?realDecision(sym,strat,ticks,blocks):null;startAutoTrader();autoTick()`);
+ assert.ok(h.socket.sent.some(x=>x.contracts_for),scenario);acceptUnifiedOfferings(h);const proposal=h.socket.sent.find(x=>x.proposal);assert.equal(proposal.contract_type,'DIGITDIFF');assert.equal(proposal.barrier,'9');
+ if(scenario==='changed-signal')h.run('S.ticks.R_75=Array(50).fill(100.01)');
+ h.ctx.reply={req_id:proposal.req_id,proposal:{id:'mock-only',ask_price:1,payout:scenario==='below-floor'?1.1:2}};h.run('handleManualOrderMessage(reply,socket)');
+ assert.equal(h.socket.sent.some(x=>x.buy),scenario==='qualifies',scenario);
 }
