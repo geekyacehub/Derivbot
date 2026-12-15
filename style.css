@@ -318,3 +318,7 @@ body{background:var(--bg);font-family:Inter,system-ui,sans-serif;color:var(--txt
 #autoAvailabilityLast[hidden],#autoRejectedQuoteProbe[hidden]{display:none}
 
 .auto-broker-events{border:1px solid #70404a;border-radius:10px;background:#241b25;padding:14px;margin:0 0 16px}.auto-broker-events[hidden]{display:none}.auto-broker-events-head{display:flex;justify-content:space-between;align-items:center;gap:12px}.auto-broker-events-head strong{color:#ffe3e6;font-size:13px}.auto-broker-events-head p,.auto-broker-events-note{color:#c6aeb4;font-size:11px;line-height:1.5;margin:5px 0}.auto-broker-events pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:240px;overflow:auto;color:#f5e7e9;font:inherit;font-size:12px;line-height:1.55;margin:12px 0}.auto-broker-events-note{margin-bottom:0}
+
+/* One explicit start/stop control; safety information remains visible. */
+.auto-action-row{grid-template-columns:1fr}
+@media(max-width:640px){.auto-action-row{grid-template-columns:1fr}}

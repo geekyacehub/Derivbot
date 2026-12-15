@@ -180,6 +180,10 @@ test('demo scanner shows only actual checks and does not invent a trade',async({
  await expect(page.locator('#autoScanEvaluated')).toContainText('2/2 approved markets · 0 met');
  await expect(page.locator('#autoScanMarkets')).toContainText('Over 0 · 90.0%');
  await expect(page.locator('#autoScanMarkets')).toContainText('BELOW FILTER');
+ await expect(page.locator('#autoStartBtn')).toHaveText('■ STOP AUTO-TRADER');
+ await page.locator('#autoStartBtn').click();
+ await expect(page.locator('#autoBadge')).toHaveText('STOPPED');
+ await expect(page.locator('#autoStartBtn')).toHaveText('▶ START AUTO-TRADER');
  expect((await page.evaluate(()=>window.testMessages)).some(x=>x.buy||x.proposal)).toBe(false);
 });
 
