@@ -336,8 +336,8 @@
           <div class="form-grid">
             <div><label class="lbl" for="autoStake">Base Stake / Kelly Cap (currency units)</label><input class="input full" type="number" id="autoStake" value="1" step="0.05" min="1"></div>
             <div><label class="lbl" for="autoMaxTrades">Max Trades</label><input class="input full" type="number" id="autoMaxTrades" value="15"></div>
-            <div><label class="lbl" for="autoTP">Take Profit (currency units)</label><input class="input full" type="number" id="autoTP" value="1.50" step="0.1"></div>
-            <div><label class="lbl" for="autoSL">Stop Loss (currency units)</label><input class="input full" type="number" id="autoSL" value="1.50" step="0.1"></div>
+            <div><label class="lbl" for="autoTP">Take Profit (currency units)</label><input class="input full" type="number" id="autoTP" value="10.00" step="0.1"></div>
+            <div><label class="lbl" for="autoSL">Maximum session loss (currency units)</label><input class="input full" type="number" id="autoSL" value="2.00" step="0.1"></div>
             <div><label class="lbl" for="autoMinProfit">Minimum quoted profit per win (currency units)</label><input class="input full" type="number" id="autoMinProfit" value="0.50" min="0.09" step="0.01"></div>
             <div><label class="lbl" for="autoConf">Minimum strategy score %</label><input class="input full" type="number" id="autoConf" value="70" oninput="renderAutoVisualScanner()"></div>
             <div><label class="lbl" for="autoRecovery">Recovery Mode</label><select class="select full" id="autoRecovery"><option value="none">None (Fixed Stake — Safest)</option><option value="dalembert">D'Alembert +1</option><option value="ai">Fixed 1.5× after loss</option><option value="martingale">Martingale ×2</option><option value="fibonacci">Fibonacci</option><option value="oscar">Oscar-style cycle</option><option value="paroli">Paroli (3-win cap)</option></select></div>
@@ -347,7 +347,7 @@
           <label class="check"><input type="checkbox" id="autoScanTrade" checked> Scan subscribed markets for account trades</label>
           <p class="muted small">Manual start only. Up to 12 subscribed markets are fixed at confirmation. The first market with qualifying agreement is checked; other qualifying markets can be re-evaluated after a skip. Stale markets are skipped. One order at a time.</p>
           <div hidden><label class="check"><input type="checkbox" id="autoQuoteSearch"> Over/Under quote search</label></div>
-          <label class="check"><input type="checkbox" id="autoGuard" checked> Drawdown guard — stop if session P/L reaches −10% of starting balance</label><p class="muted small">Trading settings and drawdown guard are fixed for the session; edits apply next time. The next stake must fit the remaining loss budget. Starting a new session resets session counters, not past losses; limits are not account-wide. Saved Risk Manager limits can change while running.</p>
+          <label class="check"><input type="checkbox" id="autoGuard" checked> Drawdown guard — stop if session P/L reaches −10% of starting balance</label><p class="muted small">Trading settings and drawdown guard are fixed for the session; edits apply next time. The bot also stops after 2 consecutive settled losses; a win or zero P/L resets the streak. The next stake must fit the remaining loss budget. Starting a new session resets session counters, not past losses; limits are not account-wide. Saved Risk Manager limits can change while running.</p>
         </div></details>
         <p id="autoStartStatus" class="auto-arm-status" role="status">Not armed.</p>
         <details class="auto-fold auto-arm-fold"><summary><span><b>Automatic demo start</b><small>Arm one session</small></span><span class="auto-chevron" aria-hidden="true">⌄</span></summary><div class="auto-fold-body">
