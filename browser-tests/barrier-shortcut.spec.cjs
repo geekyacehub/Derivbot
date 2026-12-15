@@ -445,3 +445,12 @@ test('aging account balance is refreshed read-only without changing bot settings
  await expect(page.locator('#connBalance')).toContainText('recently received');
  expect(await page.evaluate(()=>window.testMessages.some(x=>x.buy||x.proposal))).toBe(false);
 });
+
+test('stopped scanner distinguishes live observations from active strategy checks',async({page})=>{
+ await page.evaluate(()=>{S.auto.running=false;showView('autotrader');renderAutoVisualScanner()});
+ await page.locator('#autoScanDetails > summary').click();
+ await expect(page.locator('#autoScanEvaluated')).toContainText('Bot stopped');
+ await expect(page.locator('#autoScanEvaluated')).toContainText('not strategy checks');
+ await page.locator('#autoSettingsPanel > summary').click();
+ await expect(page.locator('#autoSettingsPanel')).toContainText('Starting a new session resets session counters, not past losses');
+});

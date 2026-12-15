@@ -822,3 +822,11 @@ for(const profit of ['0.09','0.49']){
 {
  const h=harness();h.el('autoMinProfit').value='0.09';h.run('startAutoTrader();S.ws={readyState:1,send(){}};autoTick()');assert.equal(h.run('S.auto.running'),false);assert.equal(h.socket.sent.some(x=>x.buy),false);
 }
+// The loss budget stop explains the actual binding limit and stake without
+// relaxing it or implicitly starting a replacement session.
+{
+ const h=harness();h.run("S.currency='USD';S.isDemo=true;S.balance=100;S.risk={dailyLoss:20,maxStakePct:5,maxLossStreak:5,timer:0};S.auto={...S.auto,confirmedReal:false,minProfit:0.5,trades:1,maxTrades:15,pnl:-1,tp:1.5,sl:1.5,lossStreak:1,guard:false};autoAccountValid=()=>true");
+ assert.match(h.run('checkAccountBotRisk(1)'),/Next stake USD 1\.00 exceeds the remaining session stop-loss budget of USD 0\.50/);
+ h.run('S.auto.sl=20;S.risk.dailyLoss=1.5');assert.match(h.run('checkAccountBotRisk(1)'),/Risk Manager session loss limit budget of USD 0\.50/);
+ h.run('S.risk.dailyLoss=2');assert.equal(h.run('checkAccountBotRisk(1)'),null);
+}
