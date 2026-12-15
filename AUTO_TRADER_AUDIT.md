@@ -23,3 +23,7 @@ This is a focused source and automated-test audit of the static application, wit
 ## Verification
 
 Run all `tests/*.test.cjs`, `node --check app.js`, `bash scripts/build-site.sh`, `npm audit`, `git diff --check`, and the Playwright CI suite. Refer to the associated pull-request checks for the final results. The screenshot's running Demo bot was not controlled by this audit. Further broker diagnosis requires a stopped, user-controlled demo session and read-only response details; it does not require sharing credentials or placing a trade.
+
+## Later demo-only minimum change
+
+At the user's request, the USD minimum quoted win-profit setting can be explicitly lowered to $0.09 for a newly confirmed Demo session; the default remains $0.50, and Real automation still requires at least $0.50. All automated contracts retain the USD $1 minimum stake and normal quote, agreement and buy checks. Earlier armed-demo authorizations are rejected; re-arm with the desired setting and review the risk warning. At $0.09 profit per win, recovering a $1 loss requires 12 such wins before adjustments; this is not a guarantee that quotes or settlements will have those values. Changes are mocked-test coverage, not broker verification.

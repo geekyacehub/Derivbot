@@ -399,3 +399,25 @@ test('built site loads content-versioned script and stylesheet',async({page})=>{
  expect(requested.find(x=>x.pathname==='/style.css')?.searchParams.get('v')).toMatch(/^[a-f0-9]{16}$/);
  expect(await page.evaluate(()=>typeof movementConditionalFifthTickSignal)).toBe('function');
 });
+
+test('nine-cent minimum is opt-in for demo and retains explicit risk confirmation',async({page})=>{
+ await page.evaluate(()=>{
+  S.tickRequests={123:'R_75'};S.activeMarkets=['R_75'];S.tickCounts.R_75=50;S.tickTimes.R_75=Date.now();S.balanceReceivedAt=Date.now();
+  S.risk={dailyLoss:20,maxStakePct:5,maxLossStreak:3,timer:0};renderMarketSelectors();document.getElementById('autoSymbol').value='R_75';document.getElementById('autoStrategy').value='over_under';showView('autotrader');
+ });
+ await page.locator('#autoSettingsPanel > summary').click();await expect(page.locator('#autoMinProfit')).toHaveValue('0.50');await page.locator('#autoMinProfit').fill('0.09');await page.locator('#autoScanTrade').uncheck();
+ let prompt='';page.once('dialog',async dialog=>{prompt=dialog.message();await dialog.accept()});await page.locator('#autoStartBtn').click();
+ expect(prompt).toContain('Reduced DEMO profit minimum');expect(prompt).toContain('12 wins');
+ await page.evaluate(()=>autoTick());const proposal=(await page.evaluate(()=>window.testMessages)).find(x=>x.proposal);expect(proposal.amount).toBe(1);
+ await page.evaluate(req=>handleManualOrderMessage({req_id:req,proposal:{id:'fake-demo-nine',ask_price:1,payout:1.09}},S.ws),proposal.req_id);
+ expect((await page.evaluate(()=>window.testMessages)).filter(x=>x.buy)).toHaveLength(1);
+});
+
+test('nine-cent demo setting is refused for verified real account automation',async({page})=>{
+ await page.evaluate(()=>{
+  S.isDemo=false;verifiedRealConnection={ws:S.ws,accountId:S.accountId,currency:S.currency};S.tickRequests={123:'R_75'};S.activeMarkets=['R_75'];S.risk={dailyLoss:20,maxStakePct:5,maxLossStreak:3,timer:0};renderMarketSelectors();document.getElementById('autoSymbol').value='R_75';showView('autotrader');
+ });
+ await page.locator('#autoSettingsPanel > summary').click();await page.locator('#autoMinProfit').fill('0.09');await page.locator('#autoStartBtn').click();
+ await expect(page.locator('#autoBadge')).toHaveText('STOPPED');await expect(page.locator('#autoRunStatus')).toContainText('at least USD 0.50');
+ expect((await page.evaluate(()=>window.testMessages)).some(x=>x.proposal||x.buy)).toBe(false);
+});

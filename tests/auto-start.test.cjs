@@ -220,7 +220,7 @@ for(const mode of ['running','armed']){
 // Consent persists its approved risk snapshot; changes across reload cancel instead of starting.
 for(const change of ["S.risk.dailyLoss=21","S.risk.maxStakePct=6","S.risk.maxLossStreak=4","S.risk.timer=1"]){
  const tab=new Map(),h=harness(tab);let text='';h.ctx.window.confirm=x=>{text=x;return true};h.run('armDemoAutoStart()');assert.match(text,/Risk settings: session loss 20, max stake 5%/);
- const saved=JSON.parse([...tab.values()][0]);assert.equal(saved.version,3);assert.deepEqual(saved.risk,{dailyLoss:20,maxStakePct:5,maxLossStreak:3,timer:0});
+ const saved=JSON.parse([...tab.values()][0]);assert.equal(saved.version,10);assert.deepEqual(saved.risk,{dailyLoss:20,maxStakePct:5,maxLossStreak:3,timer:0});
  const restored=harness(tab);restored.run(`S.ticks.R_75=Array(50).fill(100.01); S.precisionKnown.R_75=2; S.tickTimes.R_75=Date.now(); ${change}; maybeStartArmedDemo('R_75')`);
  assert.equal(restored.run('S.auto.running'),false,change);assert.equal(tab.size,0,'changed risk cancels consent');assert.equal(restored.socket.sent.length,0);
 }
@@ -314,7 +314,7 @@ function scanHarness(){
 }
 // User-requested USD floors apply at direct start, arming, quote response and
 // the final buy boundary. These fake sockets never submit real orders.
-for(const [field,value,pattern] of [['autoStake','0.99',/at least USD 1\.00/],['autoMinProfit','0.49',/at least USD 0\.50/],['autoMinProfit','0',/at least USD 0\.50/]]){
+for(const [field,value,pattern] of [['autoStake','0.99',/at least USD 1\.00/],['autoMinProfit','0.08',/at least USD 0\.09/],['autoMinProfit','0',/at least USD 0\.09/]]){
  const h=harness();h.el(field).value=value;h.run('startAutoTrader()');assert.equal(h.run('S.auto.running'),false);assert.match(h.el('autoRunStatus').textContent,pattern);
  h.run('armDemoAutoStart()');assert.equal(h.tab.size,0);assert.match(h.el('autoStartStatus').textContent,pattern);assert.equal(h.socket.sent.some(x=>x.proposal||x.buy),false);
 }
@@ -417,7 +417,7 @@ function acceptUnifiedOfferings(h){
 }
 {
  const h=harness();h.el('autoStrategy').value='unified';h.el('autoStake').value='0.35';h.run('startAutoTrader()');assert.equal(h.run('S.auto.running'),false,'unified retains stake floor');
- h.el('autoStake').value='1';h.el('autoMinProfit').value='0.10';h.run('startAutoTrader()');assert.equal(h.run('S.auto.running'),false,'unified retains profit floor');
+ h.el('autoStake').value='1';h.el('autoMinProfit').value='0.08';h.run('startAutoTrader()');assert.equal(h.run('S.auto.running'),false,'unified retains demo profit floor');
 }
 {
  const h=harness();h.el('autoStrategy').value='unified';
@@ -625,7 +625,7 @@ for(const variant of ['valid','account-change','socket-change','wrong-duration',
 // Previously armed unified auto-start consent must not silently authorize a
 // less restrictive policy after an app update.
 {
- const h=harness();h.el('autoStrategy').value='unified';h.run('armDemoAutoStart()');const key=[...h.tab.keys()][0],c=JSON.parse(h.tab.get(key));assert.equal(c.version,9);c.version=8;h.tab.set(key,JSON.stringify(c));
+ const h=harness();h.el('autoStrategy').value='unified';h.run('armDemoAutoStart()');const key=[...h.tab.keys()][0],c=JSON.parse(h.tab.get(key));assert.equal(c.version,10);c.version=9;h.tab.set(key,JSON.stringify(c));
  h.run("S.ticks.R_75=Array(50).fill(100.01);S.precisionKnown.R_75=2;S.tickTimes.R_75=Date.now();maybeStartArmedDemo('R_75')");assert.equal(h.run('S.auto.running'),false);assert.equal(h.socket.sent.some(x=>x.buy||x.proposal),false);
 }
 // If same-family dissent appears while awaiting a proposal, it cannot buy.
@@ -657,7 +657,7 @@ for(const variant of ['valid','account-change','socket-change','wrong-duration',
 }
 // Previous unified demo auto-start consent cannot authorize the new method.
 {
- const h=harness();h.el('autoStrategy').value='unified';h.run('armDemoAutoStart()');const key=[...h.tab.keys()][0],c=JSON.parse(h.tab.get(key));assert.equal(c.version,9);c.version=8;h.tab.set(key,JSON.stringify(c));
+ const h=harness();h.el('autoStrategy').value='unified';h.run('armDemoAutoStart()');const key=[...h.tab.keys()][0],c=JSON.parse(h.tab.get(key));assert.equal(c.version,10);c.version=9;h.tab.set(key,JSON.stringify(c));
  h.run("S.ticks.R_75=Array(50).fill(100.01);S.precisionKnown.R_75=2;S.tickTimes.R_75=Date.now();maybeStartArmedDemo('R_75')");assert.equal(h.run('S.auto.running'),false);assert.equal(h.socket.sent.some(x=>x.buy||x.proposal),false);
 }
 // Mock end-to-end: conditional and ordinary methods can agree, but the
@@ -790,4 +790,35 @@ for(const scenario of ['below','changed','qualifies']){
  if(scenario==='changed')h.run('S.ticks.R_75=Array.from({length:100},(_,i)=>200-i*0.02)');
  h.ctx.reply={req_id:q.req_id,proposal:{id:'test',ask_price:1,payout:scenario==='below'?1.09:2}};h.run('handleManualOrderMessage(reply,socket)');
  assert.equal(h.socket.sent.some(x=>x.buy),scenario==='qualifies',scenario);
+}
+// Explicit reduced minimum is demo-only. The default remains 0.50; both
+// account modes keep the USD 1 stake floor. Quotes shown here are mock data.
+for(const [profit,payout,expectBuy] of [['0.09',1.09,true],['0.09',1.08,false],['0.10',1.09,false],['0.50',1.09,false]]){
+ const h=harness();h.el('autoMinProfit').value=profit;let prompt='';h.ctx.window.confirm=x=>(prompt=x,true);
+ h.run("S.balanceReceivedAt=Date.now();S.ticks.R_75=Array(50).fill(100.01);S.tickCounts.R_75=50;S.tickTimes.R_75=Date.now();S.precisionKnown.R_75=2;startAutoTrader();autoTick()");
+ assert.match(prompt,/minimum quoted win profit/);if(Number(profit)<0.5)assert.match(prompt,/12 wins/);
+ h.ctx.reply={req_id:h.run('S.manualOrder.req'),proposal:{id:'test-demo-only',ask_price:1,payout}};h.run('handleManualOrderMessage(reply,socket)');
+ assert.equal(h.socket.sent.some(x=>x.buy),expectBuy,`${profit} ${payout}`);
+}
+// Real-account automation must reject demo-sized floors at session start and
+// at the final buy boundary even if mutable state is tampered with.
+for(const profit of ['0.09','0.49']){
+ const h=harness();h.el('autoMinProfit').value=profit;h.run("S.isDemo=false;verifiedRealConnection={ws:socket,accountId:S.accountId,currency:S.currency};startAutoTrader()");
+ assert.equal(h.run('S.auto.running'),false);assert.match(h.el('autoRunStatus').textContent,/at least USD 0\.50/);assert.equal(h.socket.sent.some(x=>x.proposal||x.buy),false);
+}
+{
+ const h=harness();h.run("S.isDemo=false;verifiedRealConnection={ws:socket,accountId:S.accountId,currency:S.currency};S.balanceReceivedAt=Date.now();S.ticks.R_75=Array(50).fill(100.01);S.tickCounts.R_75=50;S.tickTimes.R_75=Date.now();S.precisionKnown.R_75=2;startAutoTrader();autoTick();S.auto.minProfit=0.09;S.manualOrder.phase='locking';submitCoordinatedBuy(S.manualOrder,socket,{id:'test',payout:1.09},1,Date.now())");
+ assert.equal(h.socket.sent.some(x=>x.buy),false);assert.equal(h.run('S.auto.running'),false);
+}
+// A prior-version authorization (including an old low-profit configuration)
+// cannot silently start under the revised demo policy.
+{
+ const h=harness();h.el('autoMinProfit').value='0.09';let prompt='';h.ctx.window.confirm=x=>(prompt=x,true);h.run('armDemoAutoStart()');
+ assert.match(prompt,/Reduced DEMO/);assert.match(prompt,/12 wins/);const key=[...h.tab.keys()][0],consent=JSON.parse(h.tab.get(key));assert.equal(consent.version,10);consent.version=3;h.tab.set(key,JSON.stringify(consent));
+ h.run("S.ticks.R_75=Array(50).fill(100.01);S.precisionKnown.R_75=2;S.tickTimes.R_75=Date.now();maybeStartArmedDemo('R_75')");
+ assert.equal(h.run('S.auto.running'),false);assert.equal(h.socket.sent.some(x=>x.proposal||x.buy),false);
+}
+// Session cannot transfer a demo floor to another socket even if mode remains Demo.
+{
+ const h=harness();h.el('autoMinProfit').value='0.09';h.run('startAutoTrader();S.ws={readyState:1,send(){}};autoTick()');assert.equal(h.run('S.auto.running'),false);assert.equal(h.socket.sent.some(x=>x.buy),false);
 }
