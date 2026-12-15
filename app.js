@@ -337,6 +337,22 @@ function autoMarketTickCurrent(sym){
   const age=now-epoch*1000;
   return Number.isFinite(age) && age>=-2000 && age<=MARKET_FRESH_MS;
 }
+// Reasons are local diagnostics, not evidence of where a delay occurred.
+function autoBrokerTimeDiagnostic(symbols){
+  const counts={missing:0,old:0,future:0}, ages=[];
+  for(const sym of symbols){
+    const epoch=S.tickEpochs[sym], now=Date.now();
+    if(S.tickEpochPresent[sym]!==true || !Number.isSafeInteger(epoch) || epoch<0 || !Number.isFinite(now)){counts.missing++;continue;}
+    const age=now-epoch*1000; if(!Number.isFinite(age)){counts.missing++;continue;}
+    if(age>MARKET_FRESH_MS){counts.old++;ages.push(age);} else if(age< -2000){counts.future++;ages.push(age);}
+  }
+  const pieces=[];
+  if(counts.missing) pieces.push(`${counts.missing} missing timestamp`);
+  if(counts.old) pieces.push(`${counts.old} broker time over 10s behind device`);
+  if(counts.future) pieces.push(`${counts.future} broker time over 2s ahead of device`);
+  const sample=ages.length?` Example device minus broker time: ${(ages[0]/1000).toFixed(1)}s.`:'';
+  return pieces.length?` ${pieces.join('; ')}.${sample} Check device date and time; timing alone cannot identify the cause.`:'';
+}
 function refreshFeedStatus(){
   const status=$('feedStatus'); if(!status || S.feed!=='deriv' || !Array.isArray(S.activeMarkets) || !S.activeMarkets.length) return;
   status.textContent=!Number.isFinite(S.tickTimes[S.selected])?'DATA: WAITING FOR SELECTED MARKET':marketHasRecentTick(S.selected)?'DATA: DERIV LIVE':'DATA: NO RECENT SELECTED TICK';
@@ -3316,7 +3332,7 @@ function autoTick(){
     const count=S.tickCounts[configuredSym]||0;
     if(REAL_DATA_ONLY && S.precisionKnown[configuredSym]===undefined){ setAutoRunStatus('Waiting: Deriv tick precision has not been received.'); return; }
     const age=Date.now()-S.tickTimes[configuredSym];
-    if(!Number.isFinite(age) || age<0 || age>MARKET_FRESH_MS || (REAL_DATA_ONLY && !autoMarketTickCurrent(configuredSym))){ setAutoRunStatus('Waiting: tick or broker timestamp is stale or unavailable, or device clock differs. No order sent.'); return; }
+    if(!Number.isFinite(age) || age<0 || age>MARKET_FRESH_MS || (REAL_DATA_ONLY && !autoMarketTickCurrent(configuredSym))){ setAutoRunStatus('Waiting: tick or broker timestamp is stale or unavailable.'+autoBrokerTimeDiagnostic([configuredSym])+' No order sent.'); return; }
     if(count===S.auto.lastDecisionTick) return;
     S.auto.lastDecisionTick=count;
   }
@@ -3325,10 +3341,10 @@ function autoTick(){
   let dec;
   lastUnifiedEvaluation=null;
   if(accountMode && S.auto.scanTrade){
-    let best=null, eligible=0, brokerStaleCount=0, durationBlockedCount=0, cooldownCount=0;
+    let best=null, eligible=0, brokerStaleSymbols=[], durationBlockedCount=0, cooldownCount=0;
     for(const symbol of S.auto.scanSymbols){
       if(!S.activeMarkets?.includes(symbol) || !Object.values(S.tickRequests||{}).includes(symbol) || !marketHasRecentTick(symbol) || S.precisionKnown[symbol]===undefined || (S.ticks[symbol]||[]).length<50) continue;
-      if(!autoMarketTickCurrent(symbol)){brokerStaleCount++;continue;}
+      if(!autoMarketTickCurrent(symbol)){brokerStaleSymbols.push(symbol);continue;}
       eligible++;
       const count=S.tickCounts[symbol]||0;
       if(count===S.auto.scanCounts[symbol]) continue;
@@ -3352,7 +3368,7 @@ function autoTick(){
       if(!eligibleCandidate || S.auto.strategy!=='unified') S.auto.scanCounts[symbol]=count;
       if(eligibleCandidate && (!best || (S.auto.strategy!=='unified' && candidate.win>best.win))) best={...candidate,symbol};
     }
-    if(!best){setAutoRunStatus(`Scanning ${eligible}/${S.auto.scanSymbols.length} ready markets; waiting for a qualifying new observation.${brokerStaleCount?` ${brokerStaleCount} market(s) have a missing or stale broker timestamp or a differing device clock.`:''}${durationBlockedCount?` ${durationBlockedCount} exact contract(s) skipped after a duration rejection or offerings check.`:''}${cooldownCount?` ${cooldownCount} temporarily paused after a quote result.`:''} No order sent.`);return;}
+    if(!best){setAutoRunStatus(`Scanning ${eligible}/${S.auto.scanSymbols.length} ready markets; waiting for a qualifying new observation.${autoBrokerTimeDiagnostic(brokerStaleSymbols)}${durationBlockedCount?` ${durationBlockedCount} exact contract(s) skipped after a duration rejection or offerings check.`:''}${cooldownCount?` ${cooldownCount} temporarily paused after a quote result.`:''} No order sent.`);return;}
     dec=best; S.auto.scanCounts[best.symbol]=S.tickCounts[best.symbol]||0; S.auto.lastScanSymbol=best.symbol;
     autoLog(`Scan selected ${best.symbol}: ${S.auto.strategy==='unified'?best.reason:'observed score '+best.win.toFixed(1)+'%; not a forecast.'}`, 'info');
   }else {
