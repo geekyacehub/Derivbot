@@ -220,7 +220,7 @@ for(const mode of ['running','armed']){
 // Consent persists its approved risk snapshot; changes across reload cancel instead of starting.
 for(const change of ["S.risk.dailyLoss=21","S.risk.maxStakePct=6","S.risk.maxLossStreak=4","S.risk.timer=1"]){
  const tab=new Map(),h=harness(tab);let text='';h.ctx.window.confirm=x=>{text=x;return true};h.run('armDemoAutoStart()');assert.match(text,/Risk settings: session loss 20, max stake 5%/);
- const saved=JSON.parse([...tab.values()][0]);assert.equal(saved.version,10);assert.deepEqual(saved.risk,{dailyLoss:20,maxStakePct:5,maxLossStreak:3,timer:0});
+ const saved=JSON.parse([...tab.values()][0]);assert.equal(saved.version,11);assert.deepEqual(saved.risk,{dailyLoss:20,maxStakePct:5,maxLossStreak:3,timer:0});
  const restored=harness(tab);restored.run(`S.ticks.R_75=Array(50).fill(100.01); S.precisionKnown.R_75=2; S.tickTimes.R_75=Date.now(); ${change}; maybeStartArmedDemo('R_75')`);
  assert.equal(restored.run('S.auto.running'),false,change);assert.equal(tab.size,0,'changed risk cancels consent');assert.equal(restored.socket.sent.length,0);
 }
@@ -625,7 +625,7 @@ for(const variant of ['valid','account-change','socket-change','wrong-duration',
 // Previously armed unified auto-start consent must not silently authorize a
 // less restrictive policy after an app update.
 {
- const h=harness();h.el('autoStrategy').value='unified';h.run('armDemoAutoStart()');const key=[...h.tab.keys()][0],c=JSON.parse(h.tab.get(key));assert.equal(c.version,10);c.version=9;h.tab.set(key,JSON.stringify(c));
+ const h=harness();h.el('autoStrategy').value='unified';h.run('armDemoAutoStart()');const key=[...h.tab.keys()][0],c=JSON.parse(h.tab.get(key));assert.equal(c.version,11);c.version=9;h.tab.set(key,JSON.stringify(c));
  h.run("S.ticks.R_75=Array(50).fill(100.01);S.precisionKnown.R_75=2;S.tickTimes.R_75=Date.now();maybeStartArmedDemo('R_75')");assert.equal(h.run('S.auto.running'),false);assert.equal(h.socket.sent.some(x=>x.buy||x.proposal),false);
 }
 // If same-family dissent appears while awaiting a proposal, it cannot buy.
@@ -657,7 +657,7 @@ for(const variant of ['valid','account-change','socket-change','wrong-duration',
 }
 // Previous unified demo auto-start consent cannot authorize the new method.
 {
- const h=harness();h.el('autoStrategy').value='unified';h.run('armDemoAutoStart()');const key=[...h.tab.keys()][0],c=JSON.parse(h.tab.get(key));assert.equal(c.version,10);c.version=9;h.tab.set(key,JSON.stringify(c));
+ const h=harness();h.el('autoStrategy').value='unified';h.run('armDemoAutoStart()');const key=[...h.tab.keys()][0],c=JSON.parse(h.tab.get(key));assert.equal(c.version,11);c.version=9;h.tab.set(key,JSON.stringify(c));
  h.run("S.ticks.R_75=Array(50).fill(100.01);S.precisionKnown.R_75=2;S.tickTimes.R_75=Date.now();maybeStartArmedDemo('R_75')");assert.equal(h.run('S.auto.running'),false);assert.equal(h.socket.sent.some(x=>x.buy||x.proposal),false);
 }
 // Mock end-to-end: conditional and ordinary methods can agree, but the
@@ -700,7 +700,10 @@ for(const variant of ['unlisted','missing-echo','empty','unknown-expiry','missin
  h.run("autoDecision=()=>({type:'DIGITDIFF',barrier:3,win:90});startAutoTrader();autoTick()");
  acceptUnifiedOfferings(h);let q=h.socket.sent.filter(x=>x.proposal).at(-1);h.ctx.reply={req_id:q.req_id,proposal:{id:'low',ask_price:1,payout:1.09}};h.run('handleManualOrderMessage(reply,socket)');
  assert.equal(h.socket.sent.some(x=>x.buy),false);assert.match(h.run("unifiedCooldownReason('R_75',{type:'DIGITDIFF',barrier:3,duration:5})"),/below-minimum/);
- assert.equal(h.run("unifiedCooldownReason('R_75',{type:'DIGITDIFF',barrier:4,duration:5})"),'');
+ assert.match(h.run("unifiedCooldownReason('R_75',{type:'DIGITDIFF',barrier:4,duration:5})"),/below-minimum/);
+ assert.equal(h.run("unifiedCooldownReason('R_75',{type:'DIGITDIFF',barrier:4,duration:1})"),'');
+ assert.equal(h.run("unifiedCooldownReason('R_75',{type:'DIGITOVER',barrier:4,duration:5})"),'');
+ assert.equal(h.run("unifiedCooldownReason('R_50',{type:'DIGITDIFF',barrier:4,duration:5})"),'');
  h.run('S.tickCounts.R_75++;S.tickCounts.R_50++;autoTick()');assert.equal(h.socket.sent.filter(x=>x.contracts_for).at(-1).contracts_for,'R_50');
  assert.equal(h.run('S.auto.scanEvaluations.R_75.passed'),false);assert.match(h.run('S.auto.scanEvaluations.R_75.cooldown'),/below-minimum/);
  h.run('S.manualOrder=null;Date.now=()=>130001;S.tickTimes.R_75=Date.now();S.tickTimes.R_50=Date.now();S.balanceReceivedAt=Date.now();S.tickCounts.R_75++;S.tickCounts.R_50++;autoTick()');
@@ -814,7 +817,7 @@ for(const profit of ['0.09','0.49']){
 // cannot silently start under the revised demo policy.
 {
  const h=harness();h.el('autoMinProfit').value='0.09';let prompt='';h.ctx.window.confirm=x=>(prompt=x,true);h.run('armDemoAutoStart()');
- assert.match(prompt,/Reduced DEMO/);assert.match(prompt,/12 wins/);const key=[...h.tab.keys()][0],consent=JSON.parse(h.tab.get(key));assert.equal(consent.version,10);consent.version=3;h.tab.set(key,JSON.stringify(consent));
+ assert.match(prompt,/Reduced DEMO/);assert.match(prompt,/12 wins/);const key=[...h.tab.keys()][0],consent=JSON.parse(h.tab.get(key));assert.equal(consent.version,11);consent.version=3;h.tab.set(key,JSON.stringify(consent));
  h.run("S.ticks.R_75=Array(50).fill(100.01);S.precisionKnown.R_75=2;S.tickTimes.R_75=Date.now();maybeStartArmedDemo('R_75')");
  assert.equal(h.run('S.auto.running'),false);assert.equal(h.socket.sent.some(x=>x.proposal||x.buy),false);
 }
@@ -829,4 +832,21 @@ for(const profit of ['0.09','0.49']){
  assert.match(h.run('checkAccountBotRisk(1)'),/Next stake USD 1\.00 exceeds the remaining session stop-loss budget of USD 0\.50/);
  h.run('S.auto.sl=20;S.risk.dailyLoss=1.5');assert.match(h.run('checkAccountBotRisk(1)'),/Risk Manager session loss limit budget of USD 0\.50/);
  h.run('S.risk.dailyLoss=2');assert.equal(h.run('checkAccountBotRisk(1)'),null);
+}
+// A low Differs quote cannot imply prices on other barriers: pause them
+// temporarily instead of using the old quote to approve or reject a buy.
+{
+ const h=scanHarness();h.el('autoStrategy').value='unified';
+ h.run("autoDecision=(sym)=>sym==='R_75'?{type:'DIGITDIFF',barrier:3,win:90}:{type:'DIGITEVEN',barrier:0,win:80};startAutoTrader();autoTick()");
+ acceptUnifiedOfferings(h);const q=h.socket.sent.filter(x=>x.proposal).at(-1);h.ctx.reply={req_id:q.req_id,proposal:{id:'low',ask_price:1,payout:1.09}};h.run('handleManualOrderMessage(reply,socket)');
+ h.run("autoDecision=(sym)=>sym==='R_75'?{type:'DIGITDIFF',barrier:8,win:90}:{type:'DIGITEVEN',barrier:0,win:80};S.tickCounts.R_75++;S.tickCounts.R_50++;autoTick()");
+ assert.equal(h.socket.sent.filter(x=>x.contracts_for).at(-1).contracts_for,'R_50');assert.equal(h.socket.sent.some(x=>x.buy),false);
+ h.run("S.auto.curStake=2");assert.equal(h.run("unifiedCooldownReason('R_75',{type:'DIGITDIFF',barrier:8,duration:5})"),'');
+ h.run("S.auto.curStake=1;rememberUnifiedCooldown({symbol:'R_75',type:'DIGITOVER',barrier:2,dur:5,stake:1,botSessionId:S.auto.sessionId},'below')");
+ assert.match(h.run("unifiedCooldownReason('R_75',{type:'DIGITOVER',barrier:2,duration:5})"),/below-minimum/);assert.equal(h.run("unifiedCooldownReason('R_75',{type:'DIGITOVER',barrier:3,duration:5})"),'');
+}
+// Earlier armed consent did not describe the wider Differs pause.
+{
+ const h=harness();h.el('autoStrategy').value='unified';h.run('armDemoAutoStart()');const key=[...h.tab.keys()][0],c=JSON.parse(h.tab.get(key));c.version=10;h.tab.set(key,JSON.stringify(c));
+ h.run("S.ticks.R_75=Array(50).fill(100.01);S.precisionKnown.R_75=2;S.tickTimes.R_75=Date.now();maybeStartArmedDemo('R_75')");assert.equal(h.run('S.auto.running'),false);assert.equal(h.socket.sent.some(x=>x.buy||x.proposal),false);
 }
