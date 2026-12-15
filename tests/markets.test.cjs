@@ -255,7 +255,7 @@ for(const change of ["S.tickTimes.R_75=Date.now()-11000", "delete S.precisionKno
  const ws=h.sockets[0]; ws.open();const req=ws.sent.find(x=>x.active_symbols).req_id;
  ws.message({req_id:req,active_symbols:[{underlying_symbol:'R_75'}]});
  for(const [id,value] of Object.entries({autoStake:'1',autoMaxTrades:'3',autoTP:'10',autoSL:'10',autoConf:'0',autoMinProfit:'0.50',autoRecovery:'none',autoStrategy:'even_odd',autoSymbol:'R_75'}))h.el(id).value=value;
- h.run("S.ticks.R_75=Array.from({length:100},(_,i)=>100+i%10/100); S.tickCounts.R_75=100; S.tickTimes.R_75=Date.now(); S.precisionKnown.R_75=2; startAutoTrader(); autoTick()");
+ h.run("S.ticks.R_75=Array.from({length:100},(_,i)=>100+i%10/100); S.tickCounts.R_75=100; S.tickTimes.R_75=Date.now(); S.precisionKnown.R_75=2; S.tickEpochs.R_75=Math.floor(Date.now()/1000); S.tickEpochPresent.R_75=true; startAutoTrader(); autoTick()");
  const quote=ws.sent.find(x=>x.proposal); assert.ok(quote);
  h.run(change); ws.message({req_id:quote.req_id,proposal:{id:'stale-bot',ask_price:1,payout:1.9}});
  assert.equal(ws.sent.some(x=>x.buy),false,change); assert.equal(h.run('S.auto.running'),false);
@@ -320,7 +320,7 @@ for(const kind of ['new','legacy']){
  assert.equal(manual.barrier,'5');
  ws.message({req_id:manual.req_id,error:{message:'No quote'}});
  for(const [id,value] of Object.entries({autoStake:'1',autoMaxTrades:'3',autoTP:'10',autoSL:'10',autoConf:'0',autoMinProfit:'0.50',autoRecovery:'none',autoStrategy:'even_odd',autoSymbol:'R_75'}))h.el(id).value=value;
- h.run("S.ticks.R_75=Array.from({length:100},(_,i)=>100+(i%10)/100); S.tickCounts.R_75=100; S.tickTimes.R_75=Date.now(); S.precisionKnown.R_75=2; startAutoTrader(); autoTick()");
+ h.run("S.ticks.R_75=Array.from({length:100},(_,i)=>100+(i%10)/100); S.tickCounts.R_75=100; S.tickTimes.R_75=Date.now(); S.precisionKnown.R_75=2; S.tickEpochs.R_75=Math.floor(Date.now()/1000); S.tickEpochPresent.R_75=true; startAutoTrader(); autoTick()");
  const bot=ws.sent.filter(x=>x.proposal).at(-1);
  assert.notEqual(bot.req_id,manual.req_id);
  assert.equal(bot.underlying_symbol,'R_75',`${kind} bot`);
@@ -335,7 +335,7 @@ function searchHarness(){
  ws.message({req_id:discovery.req_id,active_symbols:[{underlying_symbol:'R_75'}]});
  for(const [id,value] of Object.entries({autoStake:'1',autoMaxTrades:'1',autoTP:'10',autoSL:'1',autoConf:'0',autoMinProfit:'0.50',autoRecovery:'none',autoStrategy:'over_under',autoSymbol:'R_75'}))h.el(id).value=value;
  h.el('autoQuoteSearch').checked=true;
- h.run("Date.now=()=>100000; S.balanceReceivedAt=Date.now(); S.ticks.R_75=Array.from({length:100},(_,i)=>100+(i%10)/100); S.tickCounts.R_75=100; S.tickTimes.R_75=Date.now(); S.precisionKnown.R_75=2; startAutoTrader(); autoTick()");
+ h.run("Date.now=()=>100000; S.balanceReceivedAt=Date.now(); S.ticks.R_75=Array.from({length:100},(_,i)=>100+(i%10)/100); S.tickCounts.R_75=100; S.tickTimes.R_75=Date.now(); S.precisionKnown.R_75=2; S.tickEpochs.R_75=Math.floor(Date.now()/1000); S.tickEpochPresent.R_75=true; startAutoTrader(); autoTick()");
  return {h,ws};
 }
 {
@@ -662,7 +662,7 @@ for(const kind of ['portfolio','statement']){
  const h=harness();h.run("openNewDerivWS('wss://api.derivws.com/ws?otp=demo',{account_id:'VRTC1',account_type:'demo',currency:'BTC',balance:1})");
  const ws=h.sockets[0];ws.open();const discovery=ws.sent.find(x=>x.active_symbols);ws.message({req_id:discovery.req_id,active_symbols:[{underlying_symbol:'R_75'}]});
  for(const [id,value] of Object.entries({autoStake:'0.00000001',autoMaxTrades:'1',autoTP:'0.001',autoSL:'0.001',autoConf:'0',autoMinProfit:'0.000000005',autoRecovery:'none',autoStrategy:'even_odd',autoSymbol:'R_75'}))h.el(id).value=value;
- h.run("S.ticks.R_75=Array.from({length:100},(_,i)=>100+i%10/100); S.tickCounts.R_75=100; S.tickTimes.R_75=Date.now(); S.precisionKnown.R_75=2; startAutoTrader(); autoTick()");
+ h.run("S.ticks.R_75=Array.from({length:100},(_,i)=>100+i%10/100); S.tickCounts.R_75=100; S.tickTimes.R_75=Date.now(); S.precisionKnown.R_75=2; S.tickEpochs.R_75=Math.floor(Date.now()/1000); S.tickEpochPresent.R_75=true; startAutoTrader(); autoTick()");
  assert.equal(ws.sent.some(x=>x.proposal||x.buy),false,'non-USD demo automation cannot silently treat BTC as USD');
  assert.equal(h.run('S.auto.running'),false);assert.match(h.el('autoRunStatus').textContent,/USD account/);
  assert.ok(h.run('amountTolerance(1e-8,1.1e-8,5e-9)')<1e-9,'small amounts must not use a fixed-cent tolerance');
@@ -737,7 +737,7 @@ for(const failure of ['low','error','invalid','timeout','account','expired']){
 {
  const {h,ws}=staleBalanceHarness();
  for(const [id,value] of Object.entries({autoStake:'1',autoMaxTrades:'1',autoTP:'10',autoSL:'10',autoConf:'0',autoMinProfit:'0.50',autoRecovery:'none',autoStrategy:'even_odd',autoSymbol:'R_75'}))h.el(id).value=value;
- h.run("S.ticks.R_75=Array.from({length:100},(_,i)=>100+i%10/100); S.tickCounts.R_75=100; S.tickTimes.R_75=Date.now(); S.precisionKnown.R_75=2; startAutoTrader(); autoTick()");
+ h.run("S.ticks.R_75=Array.from({length:100},(_,i)=>100+i%10/100); S.tickCounts.R_75=100; S.tickTimes.R_75=Date.now(); S.precisionKnown.R_75=2; S.tickEpochs.R_75=Math.floor(Date.now()/1000); S.tickEpochPresent.R_75=true; startAutoTrader(); autoTick()");
  const q=ws.sent.filter(x=>x.proposal).at(-1);ws.message({req_id:q.req_id,proposal:{id:'bot-refresh',ask_price:1,payout:1.9}});
  const refresh=ws.sent.filter(x=>x.balance===1 && x.req_id).at(-1);assert.ok(refresh);h.run('stopAutoTrader()');
  ws.message({req_id:refresh.req_id,balance:{balance:1000,currency:'USD',loginid:'VRTC1'}});
@@ -746,7 +746,7 @@ for(const failure of ['low','error','invalid','timeout','account','expired']){
 {
  const {h,ws}=staleBalanceHarness();
  for(const [id,value] of Object.entries({autoStake:'1',autoMaxTrades:'1',autoTP:'10',autoSL:'10',autoConf:'0',autoMinProfit:'0.50',autoRecovery:'none',autoStrategy:'even_odd',autoSymbol:'R_75'}))h.el(id).value=value;
- h.run("S.ticks.R_75=Array.from({length:100},(_,i)=>100+i%10/100); S.tickCounts.R_75=100; S.tickTimes.R_75=Date.now(); S.precisionKnown.R_75=2; startAutoTrader(); autoTick()");
+ h.run("S.ticks.R_75=Array.from({length:100},(_,i)=>100+i%10/100); S.tickCounts.R_75=100; S.tickTimes.R_75=Date.now(); S.precisionKnown.R_75=2; S.tickEpochs.R_75=Math.floor(Date.now()/1000); S.tickEpochPresent.R_75=true; startAutoTrader(); autoTick()");
  const q=ws.sent.filter(x=>x.proposal).at(-1);ws.message({req_id:q.req_id,proposal:{id:'expired-bot',ask_price:1,payout:1.9}});
  const refresh=ws.sent.filter(x=>x.balance===1 && x.req_id).at(-1);h.run('Date.now=()=>110001');
  ws.message({req_id:refresh.req_id,balance:{balance:1000,currency:'USD',loginid:'VRTC1'}});
