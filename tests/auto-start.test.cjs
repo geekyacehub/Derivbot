@@ -499,7 +499,7 @@ for(const [code,echo,reqDelta] of [['GeneralError',null,0],['TradingDurationNotA
  const h=harness();h.run("S.ticks.R_75=Array(50).fill(100.01);S.tickCounts.R_75=50;S.tickTimes.R_75=Date.now(); S.tickEpochs.R_75=Math.floor(Date.now()/1000); S.tickEpochPresent.R_75=true;S.precisionKnown.R_75=2;startAutoTrader();autoTick();handleManualOrderMessage({req_id:S.manualOrder.req,error:{code:'TradingDurationNotAllowed'}},socket);startAutoTrader();autoTick()");
  assert.equal(h.socket.sent.filter(x=>x.proposal).length,1);assert.equal(h.run('S.auto.running'),true);assert.match(h.el('autoRunStatus').textContent,/previously rejected/);
 }
-// Unified multi-market choice follows the disclosed fixed order, not a false
+// The first unified multi-market choice follows the initial approved order, not a false
 // ranking between uncalibrated strategy scores.
 {
  const h=scanHarness();h.el('autoStrategy').value='unified';
@@ -1045,4 +1045,18 @@ for(const quotedPayout of [1.09,2.00]){
  assert.equal(check.contracts_for,'R_75');acceptUnifiedOfferings(h);const quote=h.socket.sent.find(x=>x.proposal);assert.ok(quote);assert.equal(quote.contract_type,'DIGITDIFF');
  h.ctx.reply={req_id:quote.req_id,proposal:{id:'offline-fixture',ask_price:1,payout:quotedPayout}};h.run('handleManualOrderMessage(reply,socket)');
  assert.equal(h.socket.sent.some(x=>x.buy),quotedPayout===2,'quoted profit minimum and actual signal must both pass');
+}
+// An early market that repeatedly reaches preflight but changes signal must
+// not starve later approved markets. This tests ordering only; every candidate
+// is still re-evaluated and no quote or buy is fabricated by the scanner.
+{
+ const h=scanHarness();h.el('autoStrategy').value='unified';
+ h.run("globalThis.agreeRound=true;autoDecision=()=>agreeRound?{type:'DIGITDIFF',barrier:3,duration:5,win:90}:null;startAutoTrader();autoTick()");
+ assert.equal(h.socket.sent.filter(x=>x.contracts_for).at(-1).contracts_for,'R_75');
+ h.run("agreeRound=false");acceptUnifiedOfferings(h);assert.equal(h.run('S.manualOrder'),null);
+ h.run("agreeRound=true;S.tickCounts.R_75++;S.tickCounts.R_50++;autoTick()");
+ assert.equal(h.socket.sent.filter(x=>x.contracts_for).at(-1).contracts_for,'R_50','rotate after preflight skip');
+ h.run("agreeRound=false");acceptUnifiedOfferings(h);h.run("agreeRound=true;S.tickCounts.R_75++;S.tickCounts.R_50++;autoTick()");
+ assert.equal(h.socket.sent.filter(x=>x.contracts_for).at(-1).contracts_for,'R_75','round robin wraps');
+ assert.equal(h.socket.sent.some(x=>x.buy||x.proposal),false,'no buy or quote without a valid preflight');
 }
