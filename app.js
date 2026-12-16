@@ -1300,16 +1300,25 @@ function renderAutoBrokerEvents(){
   panel.hidden=recentAutoBrokerEvents.length===0;
   out.textContent=recentAutoBrokerEvents.map(e=>{
     const time=new Date(e.at).toLocaleTimeString();
-    return `${time} · ${e.mode} · ${e.phase} · ${e.symbol} ${e.type}${e.barrier} · ${e.duration} ticks\n${e.code} · ${e.outcome}${e.offeringsInfo?'\nOfferings check: '+e.offeringsInfo:''}`;
+    return `${time} · ${e.mode} · ${e.phase} · ${e.symbol} ${e.type}${e.barrier} · ${e.duration} ticks\n${e.code}${e.detail?' · '+e.detail:''} · ${e.outcome}${e.offeringsInfo?'\nOfferings check: '+e.offeringsInfo:''}`;
   }).join('\n\n');
 }
 function clearAutoBrokerEvents(){recentAutoBrokerEvents=[];renderAutoBrokerEvents();}
+// Only fixed public field/subcode labels are displayed; never arbitrary broker text.
+function safeBrokerValidationDetail(error){
+  if(error?.code!=='ContractBuyValidationError') return '';
+  const parts=[];
+  if(error.subcode==='InvalidBarrier') parts.push('InvalidBarrier');
+  const field=error.details?.field;
+  if(['barrier','duration','amount','currency','contract_type','multiplier'].includes(field)) parts.push('field: '+field);
+  return parts.join(' · ');
+}
 function recordAutoBrokerError(order,error){
   if(!order || order.kind!=='auto' || !['offerings','proposal','buy'].includes(order.phase)) return;
   const key=rejectedDurationKey(order.symbol,order.type,order.barrier,order.dur);
   const digits=['DIGITOVER','DIGITUNDER','DIGITMATCH','DIGITDIFF'].includes(order.type);
   const at=Date.now(); if(!Number.isFinite(at)) return;
-  recentAutoBrokerEvents.unshift({at,mode:S.isDemo?'DEMO':'REAL',phase:order.phase==='offerings'?'Duration check':order.phase==='proposal'?'Quote':'Buy',symbol:key?order.symbol:'Unknown market',type:key?order.type:'Unknown contract',barrier:key && digits?' '+order.barrier:'',duration:key?String(order.dur):'?',code:safeBrokerErrorCode(error),offeringsInfo:typeof order.offeringsInfo==='string' && ['tick range included requested duration','tick range unclear','no matching tick type listed','empty or incomplete listing'].includes(order.offeringsInfo)?order.offeringsInfo:'',outcome:order.phase==='buy'?'Purchase status unknown; check Deriv.':'No purchase sent for this request.'});
+  recentAutoBrokerEvents.unshift({at,mode:S.isDemo?'DEMO':'REAL',phase:order.phase==='offerings'?'Duration check':order.phase==='proposal'?'Quote':'Buy',symbol:key?order.symbol:'Unknown market',type:key?order.type:'Unknown contract',barrier:key && digits?' '+order.barrier:'',duration:key?String(order.dur):'?',code:safeBrokerErrorCode(error),detail:safeBrokerValidationDetail(error),offeringsInfo:typeof order.offeringsInfo==='string' && ['tick range included requested duration','tick range unclear','no matching tick type listed','empty or incomplete listing'].includes(order.offeringsInfo)?order.offeringsInfo:'',outcome:order.phase==='buy'?'Purchase status unknown; check Deriv.':'No purchase sent for this request.'});
   if(recentAutoBrokerEvents.length>10) recentAutoBrokerEvents.length=10;
   renderAutoBrokerEvents();
 }
