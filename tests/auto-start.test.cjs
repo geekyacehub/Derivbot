@@ -997,3 +997,11 @@ for(const sl of [1.5,2]){
  h.run("Date.now=()=>133000;handleBrokerClockMessage({req_id:req,time:100},socket)");
  assert.equal(h.run('brokerClockSample'),null,'slow response cannot verify broker time');
 }
+// Only recognized validation labels are retained; error text and unknown
+// fields/subcodes may contain account information and must stay hidden.
+{
+ const h=harness();h.run("recordAutoBrokerError({kind:'auto',phase:'proposal',symbol:'R_75',type:'DIGITDIFF',barrier:5,dur:5},{code:'ContractBuyValidationError',subcode:'InvalidBarrier',details:{field:'barrier'},message:'private-token'})");
+ assert.match(h.el('autoBrokerEventList').textContent,/InvalidBarrier · field: barrier/);assert.doesNotMatch(h.el('autoBrokerEventList').textContent,/private-token/);
+ h.run("recordAutoBrokerError({kind:'auto',phase:'proposal',symbol:'R_75',type:'DIGITDIFF',barrier:5,dur:5},{code:'ContractBuyValidationError',subcode:'secret-value',details:{field:'secret-value'}})");
+ assert.doesNotMatch(h.el('autoBrokerEventList').textContent,/secret-value/);
+}
