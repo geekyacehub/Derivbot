@@ -220,7 +220,7 @@ for(const mode of ['running','armed']){
 // Consent persists its approved risk snapshot; changes across reload cancel instead of starting.
 for(const change of ["S.risk.dailyLoss=21","S.risk.maxStakePct=6","S.risk.maxLossStreak=4","S.risk.timer=1"]){
  const tab=new Map(),h=harness(tab);let text='';h.ctx.window.confirm=x=>{text=x;return true};h.run('armDemoAutoStart()');assert.match(text,/Risk settings: session loss 20, max stake 5%/);
- const saved=JSON.parse([...tab.values()][0]);assert.equal(saved.version,13);assert.deepEqual(saved.risk,{dailyLoss:20,maxStakePct:5,maxLossStreak:3,timer:0});
+ const saved=JSON.parse([...tab.values()][0]);assert.equal(saved.version,14);assert.deepEqual(saved.risk,{dailyLoss:20,maxStakePct:5,maxLossStreak:3,timer:0});
  const restored=harness(tab);restored.run(`S.ticks.R_75=Array(50).fill(100.01); S.precisionKnown.R_75=2; S.tickTimes.R_75=Date.now(); S.tickEpochs.R_75=Math.floor(Date.now()/1000); S.tickEpochPresent.R_75=true; ${change}; maybeStartArmedDemo('R_75')`);
  assert.equal(restored.run('S.auto.running'),false,change);assert.equal(tab.size,0,'changed risk cancels consent');assert.equal(restored.socket.sent.length,0);
 }
@@ -625,7 +625,7 @@ for(const variant of ['valid','account-change','socket-change','wrong-duration',
 // Previously armed unified auto-start consent must not silently authorize a
 // less restrictive policy after an app update.
 {
- const h=harness();h.el('autoStrategy').value='unified';h.run('armDemoAutoStart()');const key=[...h.tab.keys()][0],c=JSON.parse(h.tab.get(key));assert.equal(c.version,13);c.version=9;h.tab.set(key,JSON.stringify(c));
+ const h=harness();h.el('autoStrategy').value='unified';h.run('armDemoAutoStart()');const key=[...h.tab.keys()][0],c=JSON.parse(h.tab.get(key));assert.equal(c.version,14);c.version=9;h.tab.set(key,JSON.stringify(c));
  h.run("S.ticks.R_75=Array(50).fill(100.01);S.precisionKnown.R_75=2;S.tickTimes.R_75=Date.now(); S.tickEpochs.R_75=Math.floor(Date.now()/1000); S.tickEpochPresent.R_75=true;maybeStartArmedDemo('R_75')");assert.equal(h.run('S.auto.running'),false);assert.equal(h.socket.sent.some(x=>x.buy||x.proposal),false);
 }
 // If same-family dissent appears while awaiting a proposal, it cannot buy.
@@ -657,7 +657,7 @@ for(const variant of ['valid','account-change','socket-change','wrong-duration',
 }
 // Previous unified demo auto-start consent cannot authorize the new method.
 {
- const h=harness();h.el('autoStrategy').value='unified';h.run('armDemoAutoStart()');const key=[...h.tab.keys()][0],c=JSON.parse(h.tab.get(key));assert.equal(c.version,13);c.version=9;h.tab.set(key,JSON.stringify(c));
+ const h=harness();h.el('autoStrategy').value='unified';h.run('armDemoAutoStart()');const key=[...h.tab.keys()][0],c=JSON.parse(h.tab.get(key));assert.equal(c.version,14);c.version=9;h.tab.set(key,JSON.stringify(c));
  h.run("S.ticks.R_75=Array(50).fill(100.01);S.precisionKnown.R_75=2;S.tickTimes.R_75=Date.now(); S.tickEpochs.R_75=Math.floor(Date.now()/1000); S.tickEpochPresent.R_75=true;maybeStartArmedDemo('R_75')");assert.equal(h.run('S.auto.running'),false);assert.equal(h.socket.sent.some(x=>x.buy||x.proposal),false);
 }
 // Mock end-to-end: conditional and ordinary methods can agree, but the
@@ -817,7 +817,7 @@ for(const profit of ['0.09','0.49']){
 // cannot silently start under the revised demo policy.
 {
  const h=harness();h.el('autoMinProfit').value='0.09';let prompt='';h.ctx.window.confirm=x=>(prompt=x,true);h.run('armDemoAutoStart()');
- assert.match(prompt,/Reduced DEMO/);assert.match(prompt,/12 wins/);const key=[...h.tab.keys()][0],consent=JSON.parse(h.tab.get(key));assert.equal(consent.version,13);consent.version=3;h.tab.set(key,JSON.stringify(consent));
+ assert.match(prompt,/Reduced DEMO/);assert.match(prompt,/12 wins/);const key=[...h.tab.keys()][0],consent=JSON.parse(h.tab.get(key));assert.equal(consent.version,14);consent.version=3;h.tab.set(key,JSON.stringify(consent));
  h.run("S.ticks.R_75=Array(50).fill(100.01);S.precisionKnown.R_75=2;S.tickTimes.R_75=Date.now(); S.tickEpochs.R_75=Math.floor(Date.now()/1000); S.tickEpochPresent.R_75=true;maybeStartArmedDemo('R_75')");
  assert.equal(h.run('S.auto.running'),false);assert.equal(h.socket.sent.some(x=>x.proposal||x.buy),false);
 }
@@ -1004,4 +1004,32 @@ for(const sl of [1.5,2]){
  assert.match(h.el('autoBrokerEventList').textContent,/InvalidBarrier · field: barrier/);assert.doesNotMatch(h.el('autoBrokerEventList').textContent,/private-token/);
  h.run("recordAutoBrokerError({kind:'auto',phase:'proposal',symbol:'R_75',type:'DIGITDIFF',barrier:5,dur:5},{code:'ContractBuyValidationError',subcode:'secret-value',details:{field:'secret-value'}})");
  assert.doesNotMatch(h.el('autoBrokerEventList').textContent,/secret-value/);
+}
+// Only an exactly echoed, explicit InvalidBarrier proposal rejection is
+// localized. No buy, stale response, generic rejection or account change may
+// enter the continue-scanning path.
+{
+ const h=scanHarness();h.el('autoStrategy').value='unified';
+ h.run("autoDecision=()=>({type:'DIGITDIFF',barrier:3,win:90}); startAutoTrader(); autoTick()");acceptUnifiedOfferings(h);
+ const q=h.socket.sent.find(x=>x.proposal);h.ctx.reply={req_id:q.req_id,echo_req:q,error:{code:'ContractBuyValidationError',subcode:'InvalidBarrier'}};
+ h.run('handleManualOrderMessage(reply,socket)');
+ assert.equal(h.run('S.auto.running'),true);assert.equal(h.run('S.manualOrder'),null);assert.equal(h.socket.sent.some(x=>x.buy),false);
+ assert.equal(h.run("durationPreviouslyRejected('R_75',{type:'DIGITDIFF',barrier:3,duration:5})"),true);
+ assert.equal(h.run("durationPreviouslyRejected('R_75',{type:'DIGITDIFF',barrier:4,duration:5})"),false);
+ h.run('S.tickCounts.R_75++;S.tickCounts.R_50++;autoTick()');assert.equal(h.socket.sent.filter(x=>x.contracts_for).at(-1).contracts_for,'R_50');assert.equal(h.socket.sent.some(x=>x.buy),false);
+}
+for(const variant of ['generic','noEcho','mismatch','expired','accountChanged','riskChanged']){
+ const h=scanHarness();h.el('autoStrategy').value='unified';h.run("autoDecision=()=>({type:'DIGITDIFF',barrier:3,win:90});startAutoTrader();autoTick()");acceptUnifiedOfferings(h);
+ const q=h.socket.sent.find(x=>x.proposal);h.ctx.reply={req_id:q.req_id,echo_req:{...q},error:{code:'ContractBuyValidationError',subcode:'InvalidBarrier'}};
+ if(variant==='generic')delete h.ctx.reply.error.subcode;
+ if(variant==='noEcho')delete h.ctx.reply.echo_req;
+ if(variant==='mismatch')h.ctx.reply.echo_req.barrier='4';
+ if(variant==='expired')h.run('Date.now=()=>111001');
+ if(variant==='accountChanged')h.run("S.accountId='OTHER'");
+ if(variant==='riskChanged')h.run('S.risk.dailyLoss=0');
+ h.run('handleManualOrderMessage(reply,socket)');
+ assert.equal(h.run('S.auto.running'),false,variant);assert.equal(h.socket.sent.some(x=>x.buy),false,variant);assert.equal(h.run('rejectedDemoDurations.length'),0,variant);
+}
+{
+ const h=harness();h.run("armDemoAutoStart()");const key=[...h.tab.keys()][0],saved=JSON.parse(h.tab.get(key));saved.version=13;h.tab.set(key,JSON.stringify(saved));assert.equal(h.run('readDemoAutoStart()'),null,'prior consent cannot arm changed error handling');
 }
