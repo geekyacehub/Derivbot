@@ -1033,3 +1033,16 @@ for(const variant of ['generic','noEcho','mismatch','expired','accountChanged','
 {
  const h=harness();h.run("armDemoAutoStart()");const key=[...h.tab.keys()][0],saved=JSON.parse(h.tab.get(key));saved.version=13;h.tab.set(key,JSON.stringify(saved));assert.equal(h.run('readDemoAutoStart()'),null,'prior consent cannot arm changed error handling');
 }
+// End-to-end offline regression uses the full unified strategy, not a stubbed
+// decision. Synthetic input and broker responses are test fixtures only; they
+// are not evidence of live prices, execution probability or profitability.
+for(const quotedPayout of [1.09,2.00]){
+ const h=scanHarness();h.el('autoStrategy').value='unified';h.el('autoConf').value='70';
+ h.run(`globalThis.seedRegression=42;globalThis.nextFixture=()=>{seedRegression=(1664525*seedRegression+1013904223)>>>0;return seedRegression/4294967296};
+ globalThis.fixture=()=>Array.from({length:800},()=>100+Math.floor(nextFixture()*100)/100);fixture();S.ticks.R_75=fixture();S.tickCounts.R_75=800;
+ S.tickTimes.R_75=Date.now();S.tickEpochs.R_75=Math.floor(Date.now()/1000);S.tickEpochPresent.R_75=true;S.balanceReceivedAt=Date.now();startAutoTrader();autoTick()`);
+ assert.equal(h.run('S.auto.running'),true);const check=h.socket.sent.find(x=>x.contracts_for);assert.ok(check,'actual strategy finds the fixture agreement');
+ assert.equal(check.contracts_for,'R_75');acceptUnifiedOfferings(h);const quote=h.socket.sent.find(x=>x.proposal);assert.ok(quote);assert.equal(quote.contract_type,'DIGITDIFF');
+ h.ctx.reply={req_id:quote.req_id,proposal:{id:'offline-fixture',ask_price:1,payout:quotedPayout}};h.run('handleManualOrderMessage(reply,socket)');
+ assert.equal(h.socket.sent.some(x=>x.buy),quotedPayout===2,'quoted profit minimum and actual signal must both pass');
+}
