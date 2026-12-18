@@ -1062,3 +1062,25 @@ for(const quotedPayout of [1.09,2.00]){
  assert.equal(h.socket.sent.filter(x=>x.contracts_for).at(-1).contracts_for,'R_75','round robin wraps');
  assert.equal(h.socket.sent.some(x=>x.buy||x.proposal),false,'no buy or quote without a valid preflight');
 }
+// Histogram-based strict comparisons must match the original per-barrier
+// filters for empty, partial, full and biased local test inputs.
+{
+ const h=harness();h.run("S.precisionKnown.R_75=2;globalThis.seedEquivalence=123;globalThis.eqRandom=()=>{seedEquivalence=(1664525*seedEquivalence+1013904223)>>>0;return seedEquivalence/4294967296}");
+ for(const n of [0,1,49,50,301,1500]) for(const variant of [0,1,2,3]){
+  h.ctx.n=n;h.ctx.variant=variant;
+  h.run("globalThis.eqTicks=Array.from({length:n},(_,i)=>variant===0?100.09:variant===1?100+(i%10)/100:100+Math.floor(eqRandom()*100)/100);globalThis.eqStats=digitStats('R_75',eqTicks);globalThis.eqDigits=eqTicks.map(p=>lastDigit(p,'R_75'))");
+  for(let b=0;b<10;b++){h.ctx.b=b;assert.equal(h.run('eqStats.over[b]'),h.run('eqDigits.filter(d=>d>b).length/(eqDigits.length||1)*100'));assert.equal(h.run('eqStats.under[b]'),h.run('eqDigits.filter(d=>d<b).length/(eqDigits.length||1)*100'));}
+ }
+}
+// Timer diagnostics cannot decide trading; they report callback scheduling
+// delays including when a tick callback arrives before the delayed timer.
+{
+ const h=harness();h.ctx.performance={now:()=>h.ctx.mono};h.ctx.mono=1000;
+ h.run("S.auto.running=true;S.auto.mode='account';S.auto.scanTrade=true;S.auto.scanSymbols=['R_75'];S.tickTimes.R_75=90000;feedHeartbeat()");
+ h.ctx.mono=15000;h.run("recordAutoScanReset('R_75','gap',80,82)");
+ assert.match(h.el('autoScanResetDetails').textContent,/timer callback gap 14.0 seconds \(cause unknown\)/);
+ h.run('feedHeartbeat()');h.ctx.mono=16000;h.run("recordAutoScanReset('R_75','gap',82,84)");
+ assert.match(h.el('autoScanResetDetails').textContent,/timer callback gap 14.0 seconds/);
+ h.ctx.mono=50001;h.run("recordAutoScanReset('R_75','invalidQuote')");
+ assert.doesNotMatch(h.el('autoScanResetDetails').textContent.split('\n')[0],/timer callback/);
+}
