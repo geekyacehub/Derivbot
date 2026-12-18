@@ -297,7 +297,7 @@ test('unified bot checks duration offerings before requesting a demo quote',asyn
  page.once('dialog',dialog=>dialog.accept());await page.locator('#autoStartBtn').click();await page.evaluate(()=>autoTick());
  let sent=await page.evaluate(()=>window.testMessages);const check=sent.find(x=>x.contracts_for==='R_75');expect(check).toBeTruthy();expect(sent.some(x=>x.proposal||x.buy)).toBe(false);
  await page.evaluate(req=>handleAutoOfferingsMessage({req_id:req,contracts_for:{available:[{underlying_symbol:'R_75',contract_type:'PUT',expiry_type:'tick',min_contract_duration:'10t',max_contract_duration:'20t'}]}},S.ws),check.req_id);
- await expect(page.locator('#autoRunStatus')).toContainText('outside the currently reported tick ranges');sent=await page.evaluate(()=>window.testMessages);expect(sent.some(x=>x.proposal||x.buy)).toBe(false);
+ await expect(page.locator('#autoRunStatus')).toContainText('outside the currently reported tick ranges');await expect(page.locator('#autoLog')).toContainText('R_75 PUT · 5 ticks');sent=await page.evaluate(()=>window.testMessages);expect(sent.some(x=>x.proposal||x.buy)).toBe(false);
 });
 
 test('unclear duration requests a quote without immediately buying',async({page})=>{

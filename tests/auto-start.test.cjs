@@ -683,6 +683,8 @@ for(const variant of ['unlisted','missing-echo','empty','unknown-expiry','missin
  assert.equal(h.run('rejectedDemoDurations.length'),variant==='unlisted'?1:0,variant);
  if(variant==='unlisted'){
   assert.match(h.el('autoDurationBlocks').textContent,/tick contract not listed/);
+  assert.match(h.el('autoLog').innerHTML,/R_75 DIGITDIFF barrier 3 · 5 ticks/);
+  assert.match(h.el('autoRunStatus').textContent,/R_75 DIGITDIFF barrier 3 · 5 ticks/);
   h.run('S.tickCounts.R_50++;autoTick()');assert.equal(h.socket.sent.filter(x=>x.contracts_for).at(-1).contracts_for,'R_50');
  }
 }
