@@ -402,6 +402,23 @@ function recordAutoFeedInterruption(sym,phase,oldEpoch=null,newEpoch=null){
   panel.hidden=false;
   out.textContent=`${sym} · ${phase==='arrival'?'gap detected when a new tick arrived':'no recent tick at the last check'} · browser receipt gap: ${age} (limit ${(MARKET_FRESH_MS/1000).toFixed(0)} seconds). Tab: ${visibility}; socket: ${socket}. ${broker} The cause is unknown. The bot stopped; it will not restart automatically. Check Deriv for any submitted or open contracts.`;
 }
+// Diagnostic timer only: a delayed callback can indicate browser scheduling or
+// main-thread load, but cannot identify its cause. Never influences trading.
+let feedHeartbeatLast=null, feedHeartbeatDelay=null, feedHeartbeatObserved=null;
+function feedHeartbeat(){
+  const now=brokerMonotonicNow(); if(!Number.isFinite(now)) return;
+  if(Number.isFinite(feedHeartbeatLast) && now>=feedHeartbeatLast){
+    const gap=now-feedHeartbeatLast;
+    if(gap>2500){feedHeartbeatDelay=gap;feedHeartbeatObserved=now;}
+  }
+  feedHeartbeatLast=now;
+}
+function feedHeartbeatEvidence(){
+  const now=brokerMonotonicNow(); if(!Number.isFinite(now) || !Number.isFinite(feedHeartbeatLast) || now<feedHeartbeatLast) return null;
+  const since=now-feedHeartbeatLast;
+  const recent=Number.isFinite(feedHeartbeatObserved) && now>=feedHeartbeatObserved && now-feedHeartbeatObserved<=30000?feedHeartbeatDelay:0;
+  return Math.max(since,recent)>2500?Math.max(since,recent):null;
+}
 // Bounded, session-only feed reset diagnostics. A reset protects against mixing
 // disconnected or incompatible samples; it is not evidence of the cause.
 function recordAutoScanReset(sym,category,oldEpoch=null,newEpoch=null){
@@ -412,7 +429,8 @@ function recordAutoScanReset(sym,category,oldEpoch=null,newEpoch=null){
   if(!Number.isFinite(at) || at<0 || at>8640000000000000) return;
   const visibility=typeof document!=='undefined' && ['visible','hidden'].includes(document.visibilityState)?document.visibilityState:'unknown';
   const brokerGap=Number.isSafeInteger(oldEpoch) && Number.isSafeInteger(newEpoch) && oldEpoch>=0 && newEpoch>=oldEpoch ? newEpoch-oldEpoch : null;
-  const entry={sym,reason:reasons[category],at,age:age!==null && Number.isFinite(age)?age:null,visibility,brokerGap};
+  const heartbeat=category==='gap'?feedHeartbeatEvidence():null;
+  const entry={sym,reason:reasons[category],at,age:age!==null && Number.isFinite(age)?age:null,visibility,brokerGap,heartbeat};
   if(!Array.isArray(S.auto.scanResets)) S.auto.scanResets=[];
   S.auto.scanResets.unshift(entry);S.auto.scanResets=S.auto.scanResets.slice(0,12);
   renderAutoScanResets();
@@ -420,7 +438,7 @@ function recordAutoScanReset(sym,category,oldEpoch=null,newEpoch=null){
 function renderAutoScanResets(){
   const out=$('autoScanResetDetails');if(!out) return;
   const entries=Array.isArray(S.auto.scanResets)?S.auto.scanResets:[];
-  out.textContent=entries.length?entries.map(e=>`${new Date(e.at).toLocaleTimeString()} · ${e.sym} · ${e.reason} · ${e.age===null?'previous arrival unavailable':e.age<0?'browser clock moved backwards':`last arrival ${(e.age/1000).toFixed(1)} seconds earlier`} · tab ${e.visibility}${e.brokerGap==null?' · broker interval unavailable':` · broker timestamps ${e.brokerGap} seconds apart`}`).join('\n'):'No market sample resets recorded in this session.';
+  out.textContent=entries.length?entries.map(e=>`${new Date(e.at).toLocaleTimeString()} · ${e.sym} · ${e.reason} · ${e.age===null?'previous arrival unavailable':e.age<0?'browser clock moved backwards':`last arrival ${(e.age/1000).toFixed(1)} seconds earlier`} · tab ${e.visibility}${e.brokerGap==null?' · broker interval unavailable':` · broker timestamps ${e.brokerGap} seconds apart`}${Number.isFinite(e.heartbeat)?` · timer callback gap ${(e.heartbeat/1000).toFixed(1)} seconds (cause unknown)`:''}`).join('\n'):'No market sample resets recorded in this session.';
 }
 function refreshMarketFreshness(){
   refreshFeedStatus();
@@ -1262,7 +1280,11 @@ function digitStats(sym, ticks=S.ticks[sym]||[]){
   const freq=Array(10).fill(0); digits.forEach(d=>freq[d]++);
   const even=digits.filter(d=>d%2===0).length, odd=n-even;
   const over={}, under={};
-  for(let b=0;b<10;b++){ const cnt=digits.filter(d=>d>b).length; over[b]=cnt/divisor*100; under[b]=digits.filter(d=>d<b).length/divisor*100; }
+  // Compute the same strict digit comparisons from the existing histogram.
+  // Invalid digits are excluded from comparisons exactly as before.
+  const validCount=freq.reduce((sum,count)=>sum+count,0);
+  let less=0;
+  for(let b=0;b<10;b++){under[b]=less/divisor*100;less+=freq[b];over[b]=(validCount-less)/divisor*100;}
   const match={}; for(let b=0;b<10;b++) match[b]=freq[b]/divisor*100;
   // rise/fall
   let rise=0,fall=0; for(let i=1;i<ticks.length;i++){ if(ticks[i]>ticks[i-1])rise++; else if(ticks[i]<ticks[i-1])fall++; }
@@ -4489,6 +4511,8 @@ function init(){
   addAlert('Connect to Deriv for market data and account trading.');
   // mock feed loop (2s ticks, like Deriv synthetic indices)
   if(!REAL_DATA_ONLY) setInterval(mockTick, 2000);
+  feedHeartbeat();
+  setInterval(feedHeartbeat, 1000);
   setInterval(checkAutoTimer, 1000);
   setInterval(refreshMarketFreshness, 5000);
   setInterval(()=>{ if(S.ws&&S.ws.readyState===1){ try{S.ws.send(JSON.stringify({ping:1}));}catch(e){} } }, 25000);
