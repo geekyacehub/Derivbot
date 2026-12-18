@@ -3180,7 +3180,10 @@ function handleAutoOfferingsMessage(d,ws){
   if(decision==='outside' || (decision==='unlisted' && d.echo_req && d.echo_req.contracts_for===order.symbol)){
     if(!rememberRejectedDuration(order,ws,decision==='unlisted'?'unlisted':'offerings')){failManualOrder('Could not safely track the unavailable duration; no purchase sent.');return true;}
     recordDemoScanMetric('unavailable',order.botSessionId);
-    skipDemoBotQuote(order,decision==='unlisted'?'This tick contract type was not listed in Deriv’s offerings; skipping this exact contract for this connection.':'This contract duration is outside the currently reported tick ranges; skipping it for this connection.');return true;
+    // Use only our validated request tuple; never interpolate broker-provided text.
+    const barrier=['DIGITOVER','DIGITUNDER','DIGITMATCH','DIGITDIFF'].includes(order.type)?` barrier ${order.barrier}`:'';
+    const terms=`${order.symbol} ${order.type}${barrier} · ${order.dur} ticks`;
+    skipDemoBotQuote(order,decision==='unlisted'?`${terms}: This tick contract type was not listed in Deriv’s offerings; skipping this exact contract for this connection.`:`${terms}: This contract duration is outside the currently reported tick ranges; skipping it for this connection.`);return true;
   }
   // Absence without a matching request echo is not reliable evidence.
   const approval=decision==='unlisted'?'unknown':decision;
