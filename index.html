@@ -324,7 +324,7 @@
         <div class="auto-signal"><div><span class="scan-eyebrow">BOT STATUS</span><div class="auto-status-head"><h3>Auto-Trader</h3><span class="badge" id="autoBadge">STOPPED</span></div><p id="autoRunStatus" role="status" aria-live="polite">Stopped. Start a session to begin.</p></div><span class="auto-status-note">Connected account</span></div>
         <div class="auto-action-row"><button class="btn btn-green btn-lg" id="autoStartBtn" onclick="toggleAutoTrader()">▶ START AUTO-TRADER</button></div>
         <button class="btn btn-outline btn-sm" onclick="allowOneDollarStake()">Set risk limit for $1 stake</button><p class="muted small">A manually confirmed Real bot session can use exactly $1 above the percentage limit; the start confirmation explains the risk. Larger stakes and manual trades still use the percentage limit. The button changes the shared browser setting only after confirmation.</p>
-        <p class="auto-important">Review your settings before starting. Stop cannot cancel an open contract. Local limits are not account-wide.</p>
+        <p class="auto-important">Real automation stops when a browser timer delay over 10 seconds is detected. Interruptions cannot be prevented; submitted contracts may still settle. Local limits are not account-wide.</p>
         <section id="autoFeedIncident" class="auto-broker-events" aria-label="Last bot feed interruption" hidden>
           <strong>Last bot feed interruption</strong><p id="autoFeedIncidentText" class="auto-broker-events-note"></p>
         </section>

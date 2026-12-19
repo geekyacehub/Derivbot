@@ -1183,3 +1183,29 @@ for(const scenario of ['confirmed','declined','balance-changed','identity-change
  const h=harness();h.run("S.auto={...S.auto,running:true,strategy:'unified',sessionId:'one',curStake:1,quoteCooldowns:[]};globalThis.a={symbol:'R_75',type:'DIGITDIFF',barrier:3,dur:5,stake:1,botSessionId:'one'};globalThis.b={...a,symbol:'R_50'};rememberUnifiedCooldown(a,'below');rememberUnifiedCooldown(b,'below');clearUnifiedLowQuoteHistory(a)");
  assert.equal(h.run("unifiedCooldownReason('R_75',{type:'DIGITDIFF',barrier:8,duration:5})"),'');assert.match(h.run("unifiedCooldownReason('R_50',{type:'DIGITDIFF',barrier:8,duration:5})"),/below-minimum/);assert.equal(h.socket.sent.length,0);
 }
+// A delayed heartbeat stops a Real bot before processing queued callbacks. It
+// cannot cancel a buy already sent, so its acknowledgement still gets handled.
+for(const phase of ['proposal','buy']){
+ const h=harness();h.ctx.performance={now:()=>h.ctx.mono};h.ctx.mono=1000;
+ h.run("S.isDemo=false;S.balance=4.41;S.balanceReceivedAt=Date.now();verifiedRealConnection={ws:socket,accountId:S.accountId,currency:S.currency};startAutoTrader();S.manualOrder={kind:'auto',phase:"+JSON.stringify(phase)+",botSessionId:S.auto.sessionId};globalThis.handled=false;globalThis.cb=instrumentFeedMessages(socket,()=>{handled=true})");
+ assert.equal(h.run('S.auto.running'),true);h.ctx.mono=11001;h.run('cb({})');assert.equal(h.run('S.auto.running'),false);assert.equal(h.run('handled'),true);assert.match(h.el('autoRunStatus').textContent,/timer callbacks were delayed/);assert.equal(h.run('S.manualOrder?.phase||null'),phase==='buy'?'buy':null);if(phase==='buy')assert.match(h.el('autoRunStatus').textContent,/may still settle/);assert.equal(h.socket.sent.some(x=>x.buy),false);
+}
+// A delayed timer catches the stall even without a subsequent socket callback.
+{
+ const h=harness();h.ctx.performance={now:()=>h.ctx.mono};h.ctx.mono=1000;h.run("S.isDemo=false;S.balance=4.41;verifiedRealConnection={ws:socket,accountId:S.accountId,currency:S.currency};startAutoTrader()");h.ctx.mono=11001;h.run('feedHeartbeat()');assert.equal(h.run('S.auto.running'),false);assert.match(h.el('autoRunStatus').textContent,/cause is unknown/);
+}
+// The scheduler diagnostic is not an automatic Demo stop or a trade trigger.
+{
+ const h=harness();h.ctx.performance={now:()=>h.ctx.mono};h.ctx.mono=1000;h.run('feedHeartbeat();startAutoTrader()');h.ctx.mono=11001;h.run('feedHeartbeat()');assert.equal(h.run('S.auto.running'),true);assert.equal(h.socket.sent.some(x=>x.buy),false);
+}
+// A real synthetic proposal queued during a stall cannot reach buy, even if
+// the wall clock fixture and quote still look recent after scheduling resumes.
+{
+ const h=scanHarness();h.ctx.performance={now:()=>h.ctx.mono};h.ctx.mono=1000;
+ h.run("S.isDemo=false;S.balance=4.41;S.balanceReceivedAt=Date.now();verifiedRealConnection={ws:socket,accountId:S.accountId,currency:S.currency};startAutoTrader();autoTick()");
+ const q=h.socket.sent.find(x=>x.proposal);assert.ok(q);h.ctx.reply={req_id:q.req_id,proposal:{id:'fake-quote',ask_price:1,payout:1.95}};
+ h.run('globalThis.processQuote=instrumentFeedMessages(socket,()=>handleManualOrderMessage(reply,socket))');h.ctx.mono=11001;h.run('processQuote({})');assert.equal(h.run('S.auto.running'),false);assert.equal(h.socket.sent.some(x=>x.buy),false);assert.match(h.el('autoRunStatus').textContent,/timer callbacks were delayed/);
+}
+{
+ const h=harness();h.ctx.performance={now:()=>h.ctx.mono};h.ctx.mono=1000;h.run("S.isDemo=false;S.balance=4.41;verifiedRealConnection={ws:socket,accountId:S.accountId,currency:S.currency};startAutoTrader()");h.ctx.mono=2000;h.run('feedHeartbeat()');h.ctx.mono=3000;h.run('feedHeartbeat()');assert.equal(h.run('S.auto.running'),true);assert.equal(h.socket.sent.some(x=>x.buy),false);
+}
