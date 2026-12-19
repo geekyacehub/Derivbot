@@ -6,20 +6,7 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),http
 const {execFileSync}=require('node:child_process');
 const oidc=require('openid-client');
 const {Pool}=require('pg');
-const {createSharedOidcLogin}=require('../server/shared-oidc-login.cjs');
-const {createOidcTransactionStore}=require('../server/oidc-transaction-store.cjs');
-const {createLoginAttempts}=require('../server/login-attempt.cjs');
-const {createDeviceSessions}=require('../server/device-session.cjs');
-const {createUserIdentityMapper}=require('../server/user-identity.cjs');
-const {createSharedLoginTestHandler}=require('../server/shared-login-test-handler.cjs');
-const {createSharedAccountTestHandler}=require('../server/shared-account-test-handler.cjs');
-const {createDerivLinkAttempts}=require('../server/deriv-link-attempt.cjs');
-const {createAtomicDerivBinding}=require('../server/atomic-deriv-binding.cjs');
-const {createAtomicDerivUnlink}=require('../server/atomic-deriv-unlink.cjs');
-const {createDerivAuthorizationStore}=require('../server/deriv-authorization-store.cjs');
-const {createSharedDerivOAuth}=require('../server/shared-deriv-oauth.cjs');
-const {createSharedDerivOAuthRoutes}=require('../server/shared-deriv-oauth-routes.cjs');
-const {createPersistentDerivLink}=require('../server/persistent-deriv-link.cjs');
+const {createSharedAccountTestRuntime}=require('../server/shared-account-test-runtime.cjs');
 test('isolated browser sign-in and per-device logout across shared instances',async({browser})=>{
  test.skip(!process.env.ORDER_LEDGER_TEST_DATABASE_URL,'Dedicated PostgreSQL test database required');
  test.setTimeout(60000);
@@ -31,7 +18,7 @@ test('isolated browser sign-in and per-device logout across shared instances',as
   for(const name of ['user-identity.sql','device-session.sql','login-attempt.sql','oidc-transaction.sql','deriv-link-attempt.sql','deriv-authorization.sql'])await pool.query(fs.readFileSync('server/sql/'+name,'utf8'));
   const keyPath=path.join(tmp,'key.pem'),certPath=path.join(tmp,'cert.pem');
   execFileSync('openssl',['req','-x509','-newkey','rsa:2048','-nodes','-keyout',keyPath,'-out',certPath,'-days','1','-subj','/CN=localhost'],{stdio:'ignore'});
-  let handlers=[],derivHandlers=[],accountHandlers=[],index=0,derivIndex=0,nonce='',origin;const requestChecks=[],callbackChecks=[],derivCallbacks=[],derivInstances=[];
+  let accountHandlers=[],index=0,derivIndex=0,nonce='',origin;const requestChecks=[],callbackChecks=[],derivCallbacks=[],derivInstances=[];
   const tls={key:fs.readFileSync(keyPath),cert:fs.readFileSync(certPath)};
   // A different loopback IP is a different browser site, not merely a port.
   providerServer=https.createServer(tls,(req,res)=>{
@@ -66,7 +53,7 @@ test('isolated browser sign-in and per-device logout across shared instances',as
      }
      return writeHead.call(this,status,headers);
     };
-    const instance=derivIndex++%derivHandlers.length;derivInstances.push(instance);return accountHandlers[instance](req,res);
+    const instance=derivIndex++%accountHandlers.length;derivInstances.push(instance);return accountHandlers[instance](req,res);
    }
    if(req.url.startsWith('/login/callback?'))callbackChecks.push({site:req.headers['sec-fetch-site'],hasPending:/(?:^|;\s*)__Host-dbx_login=/.test(req.headers.cookie||'')});
    if(req.url==='/login/start')requestChecks.push({method:req.method,host:req.headers.host,origin:req.headers.origin,site:req.headers['sec-fetch-site'],length:req.headers['content-length'],transfer:req.headers['transfer-encoding'],type:req.headers['content-type']});return accountHandlers[index++%accountHandlers.length](req,res);
@@ -85,21 +72,7 @@ test('isolated browser sign-in and per-device logout across shared instances',as
    const sig=crypto.sign('RSA-SHA256',Buffer.from(h+'.'+p),pair.privateKey).toString('base64url');
    return json({access_token:'fake-access',token_type:'Bearer',id_token:h+'.'+p+'.'+sig});
   };
-  const sharedKey=crypto.randomBytes(32);
-  for(let i=0;i<2;i++){
-   const config=await oidc.discovery(new URL(issuer),clientId,'fake-secret',undefined,{[oidc.customFetch]:mockFetch});
-   const login=createSharedOidcLogin({config,origin,mapper:createUserIdentityMapper({db:pool,allowedIssuers:[issuer]}),transactions:createOidcTransactionStore({db:pool,key:sharedKey,keyId:'test'}),attempts:createLoginAttempts(pool)});
-   // Rewrite only the test authorization navigation to the local simulated
-   // provider. Playwright routing cannot intercept a redirected request reliably.
-   const testLogin={...login,begin:async()=>{
-    const started=await login.begin(),target=new URL(started.authorizationUrl);
-    if(target.origin!==issuer||target.pathname!=='/o/oauth2/v2/auth')throw Error('Unexpected authorization endpoint');
-    const local=new URL('/mock-provider',providerOrigin);local.search=target.search;
-    return {...started,authorizationUrl:local.href};
-   }};
-   handlers.push(createSharedLoginTestHandler({origin,login:testLogin,sessions:createDeviceSessions(pool),localProviderOrigin:providerOrigin}));
-  }
-  const authKey=crypto.randomBytes(32),authStore=createDerivAuthorizationStore({db:pool,keyId:'auth',key:authKey});
+  const sharedKey=crypto.randomBytes(32),authKey=crypto.randomBytes(32);
   const brokerFetch=async(url,options)=>{
    if(String(url)==='https://auth.deriv.com/oauth2/token'){
     expect(new URLSearchParams(options.body).get('code_verifier')).toBeTruthy();
@@ -107,17 +80,11 @@ test('isolated browser sign-in and per-device logout across shared instances',as
    }
    throw Error('Unexpected simulated broker request');
   };
+  const accountFetch=async()=>json({data:[{account_id:'DEMO-MOCK',account_type:'demo',currency:'USD',balance:100,status:'active'}]});
   for(let i=0;i<2;i++){
-   const sessions=createDeviceSessions(pool),attempts=createLoginAttempts(pool);
-   const linkAttempts=createDerivLinkAttempts({db:pool,attempts,transactions:createOidcTransactionStore({db:pool,key:sharedKey,keyId:'test'})});
-   const binder=createAtomicDerivBinding({db:pool,key:authKey,keyId:'auth'});
-   const oauth=createSharedDerivOAuth({origin,clientId:'fake-client',linkAttempts,attempts,sessions,store:authStore,binder,fetchImpl:brokerFetch});
-   const dummy={getSession:()=>null,withAccessToken:async()=>false,logout:()=>false};
-   const links=createPersistentDerivLink({manager:dummy,store:authStore,fetchImpl:async()=>json({data:[{account_id:'DEMO-MOCK',account_type:'demo',currency:'USD',balance:100,status:'active'}]})});
-   const unlinker=createAtomicDerivUnlink({db:pool,key:authKey,keyId:'auth'});
-   derivHandlers.push(createSharedDerivOAuthRoutes({origin,oauth,attempts:linkAttempts,sessions,links,unlinker}));
+   const config=await oidc.discovery(new URL(issuer),clientId,'fake-secret',undefined,{[oidc.customFetch]:mockFetch});
+   accountHandlers.push(createSharedAccountTestRuntime({origin,providerOrigin,config,db:pool,transactionKey:sharedKey,authorizationKey:authKey,derivClientId:'fake-client',brokerFetch,accountFetch}));
   }
-  accountHandlers=handlers.map((loginHandler,i)=>createSharedAccountTestHandler({origin,loginHandler,derivHandler:derivHandlers[i]}));
   async function device(){
    const context=await browser.newContext({ignoreHTTPSErrors:true});
    await context.route('**/*',async route=>{
