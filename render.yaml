@@ -7,6 +7,8 @@ services:
     env: static
     buildCommand: "bash scripts/build-site.sh"
     staticPublishPath: dist
+    domains:
+      - derivbot.geekyacedigitalhub.com
     routes:
       - type: rewrite
         source: /*
