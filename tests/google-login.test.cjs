@@ -4,6 +4,7 @@
 const assert=require('node:assert/strict');
 const crypto=require('node:crypto');
 const {createGoogleLogin}=require('../server/google-login.cjs');
+const {createDeviceLoginRoutes}=require('../server/device-login-routes.cjs');
 (async()=>{
  const issuer='https://accounts.google.com',origin='https://preview.example',clientId='123-test.apps.googleusercontent.com';
  const pair=crypto.generateKeyPairSync('rsa',{modulusLength:2048});
@@ -30,8 +31,31 @@ const {createGoogleLogin}=require('../server/google-login.cjs');
  nonce=auth.searchParams.get('nonce');const callback=origin+'/login/callback?code=mock&state='+encodeURIComponent(auth.searchParams.get('state'))+'&iss='+encodeURIComponent(issuer);
  const result=await login.complete({handle:first.handle,callbackUrl:callback});assert.deepEqual(result,{ok:true,userId:'00000000-0000-4000-8000-000000000001'});
  assert.deepEqual(stored[0].slice(1),[issuer,'google-subject-123']);assert.doesNotMatch(JSON.stringify(result)+JSON.stringify(stored),/mock-secret|mock-google-access|ignored@example/);
+ // Exercise the Google adapter through the actual unmounted device HTTP routes.
+ // The session store is simulated; neither real Google nor Deriv is contacted.
+ const issued=new Map();
+ const sessions={issue:async userId=>{const token=crypto.randomBytes(32).toString('base64url');issued.set(token,userId);return {token,maxAge:28800};},lookup:async token=>issued.has(token)?{user_id:issued.get(token),expires_at:'test'}:null,revoke:async token=>issued.delete(token)};
+ const handler=createDeviceLoginRoutes({origin,login,sessions});
+ async function call(url,method='GET',headers={}){const response={writeHead(status,headers){this.status=status;this.headers=headers;},end(body){this.body=body;}};assert.equal(await handler({url,method,headers:{host:'preview.example',...headers}},response),true);return response;}
+ const cookie=value=>value.split(';')[0];
+ async function signIn(){
+  const start=await call('/login/start','POST',{origin});assert.equal(start.status,303);
+  const authorization=new URL(start.headers.Location);nonce=authorization.searchParams.get('nonce');
+  const pending=cookie(start.headers['Set-Cookie']);
+  const url='/login/callback?code=mock&state='+encodeURIComponent(authorization.searchParams.get('state'))+'&iss='+encodeURIComponent(issuer);
+  const result=await call(url,'GET',{cookie:pending});assert.equal(result.headers.Location,'/login/result?status=complete');
+  return {session:cookie(result.headers['Set-Cookie'][1]),pending,url};
+ }
+ const pc=await signIn(),phone=await signIn();assert.notEqual(pc.session,phone.session);
+ assert.equal(issued.size,2);assert.equal(new Set(issued.values()).size,1);
+ assert.equal(JSON.parse((await call('/login/session','GET',{cookie:pc.session})).body).authenticated,true);
+ assert.equal((await call('/login/callback'+pc.url.slice('/login/callback'.length),'GET',{cookie:pc.pending})).headers.Location,'/login/result?status=failed');
+ await call('/login/logout','POST',{origin,cookie:pc.session});
+ assert.equal(JSON.parse((await call('/login/session','GET',{cookie:pc.session})).body).authenticated,false);
+ assert.equal(JSON.parse((await call('/login/session','GET',{cookie:phone.session})).body).authenticated,true);
+ const savedCount=stored.length;
  badSignature=true;const second=await login.begin(),a2=new URL(second.authorizationUrl);nonce=a2.searchParams.get('nonce');
- assert.deepEqual(await login.complete({handle:second.handle,callbackUrl:origin+'/login/callback?code=mock&state='+encodeURIComponent(a2.searchParams.get('state'))+'&iss='+encodeURIComponent(issuer)}),{ok:false});assert.equal(stored.length,1);
+ assert.deepEqual(await login.complete({handle:second.handle,callbackUrl:origin+'/login/callback?code=mock&state='+encodeURIComponent(a2.searchParams.get('state'))+'&iss='+encodeURIComponent(issuer)}),{ok:false});assert.equal(stored.length,savedCount);
  const malicious=async()=>json({...metadata,token_endpoint:'https://evil.example/token'});
  await assert.rejects(()=>createGoogleLogin({clientId,clientSecret:'mock-secret',origin,db,fetchImpl:malicious}),/Google login initialization failed/);
  const mismatch=async()=>json({...metadata,issuer:'https://evil.example'});
