@@ -25,11 +25,11 @@ function createDerivAuthorizationStore({db,keyId,key}={}){
   const args=[userId,version,keyId,expiresMs,nonce,ciphertext,tag];
   let result;
   if(expectedVersion===null){
-   result=await db.query(`INSERT INTO deriv_authorization (user_id,version,key_id,expires_ms,nonce,ciphertext,auth_tag)
-    SELECT $1,$2,$3,$4,$5,$6,$7 WHERE $4::bigint > floor(extract(epoch FROM clock_timestamp())*1000)::bigint
+   result=await db.query(`INSERT INTO deriv_authorization (user_id,version,key_id,expires_ms,nonce,ciphertext,auth_tag,state)
+    SELECT $1,$2,$3,$4,$5,$6,$7,'active' WHERE $4::bigint > floor(extract(epoch FROM clock_timestamp())*1000)::bigint
     ON CONFLICT (user_id) DO NOTHING RETURNING version`,args);
   }else{
-   result=await db.query(`UPDATE deriv_authorization SET version=$2,key_id=$3,expires_ms=$4,nonce=$5,ciphertext=$6,auth_tag=$7
+   result=await db.query(`UPDATE deriv_authorization SET version=$2,key_id=$3,expires_ms=$4,nonce=$5,ciphertext=$6,auth_tag=$7,state='active'
     WHERE user_id=$1 AND version=$8 AND $4::bigint > floor(extract(epoch FROM clock_timestamp())*1000)::bigint RETURNING version`,[...args,expectedVersion]);
   }
   return result.rows.length===1?{version:result.rows[0].version}:null;
@@ -41,7 +41,7 @@ function createDerivAuthorizationStore({db,keyId,key}={}){
  async function withToken(userId,callback){
   if(!validUuid(userId)||typeof callback!=='function')throw Error('Invalid authorization request');
   const result=await db.query(`SELECT version,key_id,expires_ms,nonce,ciphertext,auth_tag FROM deriv_authorization
-   WHERE user_id=$1 AND expires_ms > floor(extract(epoch FROM clock_timestamp())*1000)::bigint`,[userId]);
+   WHERE user_id=$1 AND state='active' AND expires_ms > floor(extract(epoch FROM clock_timestamp())*1000)::bigint`,[userId]);
   if(result.rows.length!==1)return {ok:false,error:'reauthorize'};
   const row=result.rows[0];
   if(!validUuid(row.version)||row.key_id!==keyId||typeof row.expires_ms!=='string'||!/^\d{1,16}$/.test(row.expires_ms)||!Number.isSafeInteger(Number(row.expires_ms))||!Buffer.isBuffer(row.nonce)||row.nonce.length!==12||!Buffer.isBuffer(row.ciphertext)||row.ciphertext.length<1||row.ciphertext.length>8192||!Buffer.isBuffer(row.auth_tag)||row.auth_tag.length!==16)return {ok:false,error:'unavailable'};
@@ -63,9 +63,28 @@ function createDerivAuthorizationStore({db,keyId,key}={}){
  // deleting a newer authorization. No automatic retry or refresh is performed.
  async function invalidate(userId,version){
   if(!validUuid(userId)||!validUuid(version))throw Error('Invalid authorization identity');
-  const result=await db.query('DELETE FROM deriv_authorization WHERE user_id=$1 AND version=$2 RETURNING version',[userId,version]);
+  const result=await db.query(`UPDATE deriv_authorization SET version=$3,state='unlinked',key_id=NULL,expires_ms=NULL,nonce=NULL,ciphertext=NULL,auth_tag=NULL
+   WHERE user_id=$1 AND version=$2 AND state='active' RETURNING version`,[userId,version,crypto.randomUUID()]);
   return result.rows.length===1;
  }
- return {put,withToken,invalidate};
+ // Must run even when no prior row exists: the retained tombstone makes an
+ // OAuth callback started before unlink fail its versioned insert/update.
+ async function unlink(userId){
+  if(!validUuid(userId))throw Error('Invalid authorization identity');
+  const result=await db.query(`INSERT INTO deriv_authorization (user_id,version,state) VALUES ($1,$2,'unlinked')
+   ON CONFLICT (user_id) DO UPDATE SET version=EXCLUDED.version,state='unlinked',key_id=NULL,expires_ms=NULL,nonce=NULL,ciphertext=NULL,auth_tag=NULL RETURNING version`,[userId,crypto.randomUUID()]);
+  if(result.rows.length!==1)throw Error('Unlink unavailable');
+  return {version:result.rows[0].version};
+ }
+ // Trusted server use only. Expired active rows still return a version so an
+ // explicit reauthorization can replace them without erasing newer changes.
+ async function status(userId){
+  if(!validUuid(userId))throw Error('Invalid authorization identity');
+  const result=await db.query('SELECT version,state FROM deriv_authorization WHERE user_id=$1',[userId]);
+  if(!result.rows.length)return null;
+  const row=result.rows[0];if(!validUuid(row.version)||!['active','unlinked'].includes(row.state))throw Error('Authorization status unavailable');
+  return {version:row.version,state:row.state};
+ }
+ return {put,withToken,invalidate,unlink,status};
 }
 module.exports={createDerivAuthorizationStore};
