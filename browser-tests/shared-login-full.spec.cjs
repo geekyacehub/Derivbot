@@ -12,6 +12,12 @@ const {createLoginAttempts}=require('../server/login-attempt.cjs');
 const {createDeviceSessions}=require('../server/device-session.cjs');
 const {createUserIdentityMapper}=require('../server/user-identity.cjs');
 const {createSharedLoginTestHandler}=require('../server/shared-login-test-handler.cjs');
+const {createDerivLinkAttempts}=require('../server/deriv-link-attempt.cjs');
+const {createAtomicDerivBinding}=require('../server/atomic-deriv-binding.cjs');
+const {createDerivAuthorizationStore}=require('../server/deriv-authorization-store.cjs');
+const {createSharedDerivOAuth}=require('../server/shared-deriv-oauth.cjs');
+const {createSharedDerivOAuthRoutes}=require('../server/shared-deriv-oauth-routes.cjs');
+const {createPersistentDerivLink}=require('../server/persistent-deriv-link.cjs');
 test('isolated browser sign-in and per-device logout across shared instances',async({browser})=>{
  test.skip(!process.env.ORDER_LEDGER_TEST_DATABASE_URL,'Dedicated PostgreSQL test database required');
  test.setTimeout(60000);
@@ -20,10 +26,10 @@ test('isolated browser sign-in and per-device logout across shared instances',as
  try{
   await admin.query(`CREATE SCHEMA ${schema}`);
   pool=new Pool({connectionString,max:8,options:`-c search_path=${schema}`});
-  for(const name of ['user-identity.sql','device-session.sql','login-attempt.sql','oidc-transaction.sql'])await pool.query(fs.readFileSync('server/sql/'+name,'utf8'));
+  for(const name of ['user-identity.sql','device-session.sql','login-attempt.sql','oidc-transaction.sql','deriv-link-attempt.sql','deriv-authorization.sql'])await pool.query(fs.readFileSync('server/sql/'+name,'utf8'));
   const keyPath=path.join(tmp,'key.pem'),certPath=path.join(tmp,'cert.pem');
   execFileSync('openssl',['req','-x509','-newkey','rsa:2048','-nodes','-keyout',keyPath,'-out',certPath,'-days','1','-subj','/CN=localhost'],{stdio:'ignore'});
-  let handlers=[],index=0,nonce='',origin;const requestChecks=[],callbackChecks=[];
+  let handlers=[],derivHandlers=[],index=0,derivIndex=0,nonce='',origin;const requestChecks=[],callbackChecks=[],derivCallbacks=[],derivInstances=[];
   const tls={key:fs.readFileSync(keyPath),cert:fs.readFileSync(certPath)};
   // A different loopback IP is a different browser site, not merely a port.
   providerServer=https.createServer(tls,(req,res)=>{
@@ -31,6 +37,12 @@ test('isolated browser sign-in and per-device logout across shared instances',as
    if(req.method==='GET'&&url.pathname==='/attack'){
     res.writeHead(200,{'Content-Type':'text/html','Content-Security-Policy':`default-src 'none'; form-action ${origin}`});
     return res.end(`<!doctype html><title>Cross-site test</title><form method="post" action="${origin}/login/start"><button>Cross-site start</button></form><form method="post" action="${origin}/login/logout"><button>Cross-site logout</button></form>`);
+   }
+   if(req.method==='GET'&&url.pathname==='/mock-deriv'){
+    const callback=new URL(url.searchParams.get('redirect_uri'));
+    if(callback.origin!==origin||callback.pathname!=='/auth/callback'){res.writeHead(400);return res.end();}
+    callback.searchParams.set('code','fake-deriv-code');callback.searchParams.set('state',url.searchParams.get('state'));
+    res.writeHead(200,{'Content-Type':'text/html','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'none'"});return res.end(`<!doctype html><title>Simulated Deriv</title><a href="${callback.href.replace(/&/g,'&amp;')}">Approve simulated Deriv link</a>`);
    }
    if(req.method!=='GET'||url.pathname!=='/mock-provider'){res.writeHead(404);return res.end();}
    nonce=url.searchParams.get('nonce');const callback=new URL(url.searchParams.get('redirect_uri'));
@@ -41,6 +53,20 @@ test('isolated browser sign-in and per-device logout across shared instances',as
   await new Promise((resolve,reject)=>{providerServer.once('error',reject);providerServer.listen(0,'127.0.0.2',resolve);});
   const providerOrigin=`https://127.0.0.2:${providerServer.address().port}`;
   server=https.createServer(tls,(req,res)=>{
+   if(req.url.startsWith('/linked-deriv/result')){res.writeHead(200,{'Content-Type':'text/html','Cache-Control':'no-store'});return res.end('<!doctype html><title>Simulated link result</title>Link test returned');}
+   if(req.url.startsWith('/linked-deriv/')||req.url.startsWith('/auth/callback?')){
+    if(req.url.startsWith('/auth/callback?'))derivCallbacks.push({site:req.headers['sec-fetch-site'],hasPending:/(?:^|;\s*)__Host-dbx_deriv=/.test(req.headers.cookie||'')});
+    // Redirect only the synthetic test navigation to the loopback provider;
+    // never allow a browser request to the real Deriv authorization endpoint.
+    const writeHead=res.writeHead;
+    res.writeHead=function(status,headers){
+     if(headers?.Location?.startsWith('https://auth.deriv.com/oauth2/auth?')){
+      const original=new URL(headers.Location),local=new URL('/mock-deriv',providerOrigin);local.search=original.search;headers={...headers,Location:local.href};
+     }
+     return writeHead.call(this,status,headers);
+    };
+    const instance=derivIndex++%derivHandlers.length;derivInstances.push(instance);return derivHandlers[instance](req,res);
+   }
    if(req.url.startsWith('/login/callback?'))callbackChecks.push({site:req.headers['sec-fetch-site'],hasPending:/(?:^|;\s*)__Host-dbx_login=/.test(req.headers.cookie||'')});
    if(req.url==='/login/start')requestChecks.push({method:req.method,host:req.headers.host,origin:req.headers.origin,site:req.headers['sec-fetch-site'],length:req.headers['content-length'],transfer:req.headers['transfer-encoding'],type:req.headers['content-type']});return handlers[index++%handlers.length](req,res);
   });
@@ -72,6 +98,23 @@ test('isolated browser sign-in and per-device logout across shared instances',as
    }};
    handlers.push(createSharedLoginTestHandler({origin,login:testLogin,sessions:createDeviceSessions(pool),localProviderOrigin:providerOrigin}));
   }
+  const authKey=crypto.randomBytes(32),authStore=createDerivAuthorizationStore({db:pool,keyId:'auth',key:authKey});
+  const brokerFetch=async(url,options)=>{
+   if(String(url)==='https://auth.deriv.com/oauth2/token'){
+    expect(new URLSearchParams(options.body).get('code_verifier')).toBeTruthy();
+    return json({access_token:'fake-broker-secret',token_type:'Bearer',expires_in:60});
+   }
+   throw Error('Unexpected simulated broker request');
+  };
+  for(let i=0;i<2;i++){
+   const sessions=createDeviceSessions(pool),attempts=createLoginAttempts(pool);
+   const linkAttempts=createDerivLinkAttempts({db:pool,attempts,transactions:createOidcTransactionStore({db:pool,key:sharedKey,keyId:'test'})});
+   const binder=createAtomicDerivBinding({db:pool,key:authKey,keyId:'auth'});
+   const oauth=createSharedDerivOAuth({origin,clientId:'fake-client',linkAttempts,attempts,sessions,store:authStore,binder,fetchImpl:brokerFetch});
+   const dummy={getSession:()=>null,withAccessToken:async()=>false,logout:()=>false};
+   const links=createPersistentDerivLink({manager:dummy,store:authStore,fetchImpl:async()=>json({data:[{account_id:'DEMO-MOCK',account_type:'demo',currency:'USD',balance:100,status:'active'}]})});
+   derivHandlers.push(createSharedDerivOAuthRoutes({origin,oauth,attempts:linkAttempts,sessions,links,store:authStore}));
+  }
   async function device(){
    const context=await browser.newContext({ignoreHTTPSErrors:true});
    await context.route('**/*',async route=>{
@@ -92,6 +135,19 @@ test('isolated browser sign-in and per-device logout across shared instances',as
   expect(callbackChecks).toEqual([{site:'cross-site',hasPending:true},{site:'cross-site',hasPending:true}]);
   expect((await pool.query('SELECT count(*)::int AS n FROM app_identity')).rows[0].n).toBe(1);
   expect((await pool.query('SELECT count(*)::int AS n FROM app_device_session')).rows[0].n).toBe(2);
+  // Link through a real browser navigation to a different local site, then
+  // fetch the same synthetic account from both independent device contexts.
+  await pc.page.evaluate(()=>{const form=document.createElement('form');form.method='POST';form.action='/linked-deriv/start';document.body.appendChild(form);form.submit();});
+  await expect(pc.page.getByRole('link',{name:'Approve simulated Deriv link'})).toBeVisible();
+  await pc.page.getByRole('link',{name:'Approve simulated Deriv link'}).click();
+  await expect(pc.page).toHaveURL(/\/linked-deriv\/result\?status=complete$/);
+  expect(derivInstances.slice(0,2)).toEqual([0,1]);
+  expect(derivCallbacks).toEqual([{site:'cross-site',hasPending:true}]);
+  await pc.page.goto(origin+'/');
+  async function accounts(device){return device.page.evaluate(async()=>{const r=await fetch('/linked-deriv/accounts',{credentials:'same-origin'});return {status:r.status,body:await r.text()};});}
+  const pcAccounts=await accounts(pc),phoneAccounts=await accounts(phone);
+  expect(pcAccounts.status).toBe(200);expect(phoneAccounts).toEqual(pcAccounts);
+  expect(phoneAccounts.body).toContain('DEMO-MOCK');expect(phoneAccounts.body).not.toContain('fake-broker-secret');
   // Real browser form submissions from an unrelated site must be rejected.
   // Use another tab in the signed-in context and verify the session survives.
   const attacker=await pc.context.newPage();
@@ -109,6 +165,9 @@ test('isolated browser sign-in and per-device logout across shared instances',as
   await expect(pc.page.locator('#session-status')).toHaveText('No test session is active on this device.');
   await phone.page.getByRole('button',{name:'Check session again'}).click();
   await expect(phone.page.locator('#session-status')).toHaveText('A test session is active on this device.');
+  expect((await accounts(phone)).status).toBe(200);
+  const unlink=await phone.page.evaluate(async()=>{const r=await fetch('/linked-deriv/unlink',{method:'POST',credentials:'same-origin'});return r.status;});
+  expect(unlink).toBe(200);expect((await accounts(phone)).status).toBe(401);
  }finally{
   if(pc)await pc.context.close();if(phone)await phone.context.close();if(server)await new Promise(resolve=>server.close(resolve));if(providerServer)await new Promise(resolve=>providerServer.close(resolve));
   if(pool)await pool.end();try{await admin.query(`DROP SCHEMA IF EXISTS ${schema} CASCADE`);}finally{await admin.end();fs.rmSync(tmp,{recursive:true,force:true});}
