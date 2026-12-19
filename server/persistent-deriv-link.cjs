@@ -32,7 +32,7 @@ function createPersistentDerivLink({manager,store,fetchImpl=globalThis.fetch}={}
    }
    const status=await store.status(userId);
    if(!status||status.state!=='active'||status.version!==saved.version)return {ok:false,error:'changed'};
-   return {ok:true};
+   return {ok:true,version:saved.version};
   }catch{return {ok:false,error:'unavailable'};}
   finally{manager.logout(session);}
  }
@@ -60,6 +60,10 @@ function createPersistentDerivLink({manager,store,fetchImpl=globalThis.fetch}={}
   if(!validUser(userId))return false;
   await store.unlink(userId);return true;
  }
- return {version,bind,list,unlink};
+ async function invalidate(userId,version){
+  if(!validUser(userId)||!validUser(version))return false;
+  return store.invalidate(userId,version);
+ }
+ return {version,bind,list,unlink,invalidate};
 }
 module.exports={createPersistentDerivLink};

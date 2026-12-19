@@ -1,7 +1,7 @@
 'use strict';
 
-// Experimental, unmounted, process-local read-only routes. Not suitable for
-// production: linking transactions and Deriv tokens are in process memory,
+// Experimental, unmounted read-only routes. Not suitable for production:
+// pending transactions remain process-local and storage is not reviewed,
 // there is no hosted credential vault, durable revocation, reviewed ingress,
 // rate limiting, trading worker, or real-provider validation. The handler must
 // only be mounted behind an HTTPS server that rejects request bodies, redacts
@@ -16,7 +16,7 @@ const HANDLE=/^[A-Za-z0-9_-]{43}$/;
 const MAX_PENDING=1000, TTL=300000;
 function createSharedDerivRoutes({origin,sessions,manager,links,now=Date.now}={}){
  let base;try{base=new URL(origin);}catch{throw Error('Invalid origin');}
- if(base.protocol!=='https:'||base.origin!==origin||base.username||base.password||manager?.redirectUri!==origin+'/auth/callback'||['begin','complete','cancel','logout'].some(k=>typeof manager[k]!=='function')||typeof sessions?.lookup!=='function'||['bind','unlink','list'].some(k=>typeof links?.[k]!=='function')||typeof now!=='function')throw Error('Invalid shared Deriv routes');
+ if(base.protocol!=='https:'||base.origin!==origin||base.username||base.password||manager?.redirectUri!==origin+'/auth/callback'||['begin','complete','cancel','logout'].some(k=>typeof manager[k]!=='function')||typeof sessions?.lookup!=='function'||['version','bind','invalidate','unlink','list'].some(k=>typeof links?.[k]!=='function')||typeof now!=='function')throw Error('Invalid shared Deriv routes');
  const pending=new Map();
  const headers={'Cache-Control':'no-store','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'none'; frame-ancestors 'none'"};
  const send=(res,status,body,cookies=[])=>{res.writeHead(status,{...headers,'Content-Type':'application/json; charset=utf-8',...(cookies.length?{'Set-Cookie':cookies}:{})});res.end(JSON.stringify(body));};
@@ -38,10 +38,12 @@ function createSharedDerivRoutes({origin,sessions,manager,links,now=Date.now}={}
     if(!post()){send(res,403,{error:'Request rejected.'});return true;}
     const user=await identity(token);if(!user){send(res,401,{error:'Sign in required.'});return true;}
     cancel(handle);
+    const expectedVersion=await links.version(user);
+    if(await identity(token)!==user){send(res,401,{error:'Sign in required.'});return true;}
     if(pending.size>=MAX_PENDING){send(res,503,{error:'Linking temporarily unavailable.'});return true;}
     const entry=manager.begin();const destination=new URL(entry.authorizationUrl);
     if(!HANDLE.test(entry.handle)||destination.origin!=='https://auth.deriv.com'||destination.pathname!=='/oauth2/auth'||destination.username||destination.password||destination.hash){manager.cancel(entry.handle);throw Error('Invalid authorization URL');}
-    const created=time();pending.set(entry.handle,{user,device:token,created,expires:created+TTL,cancelled:false});
+    const created=time();pending.set(entry.handle,{user,device:token,expectedVersion,created,expires:created+TTL,cancelled:false});
     res.writeHead(303,{...headers,Location:destination.href,'Set-Cookie':cookie(PENDING,entry.handle,300)});res.end();return true;
    }
    if(url.pathname==='/auth/callback'){
@@ -51,15 +53,24 @@ function createSharedDerivRoutes({origin,sessions,manager,links,now=Date.now}={}
     // Consume before exchange; hold the record locally so cancellation and the
     // post-exchange user check can reject a stale or signed-out device.
     if(rec.inFlight){redirect(res,false);return true;}rec.inFlight=true;
-    let result,bound=false;
+    let result,boundVersion,completed=false;
     try{
      if(await identity(token)!==rec.user||rec.cancelled||time()<rec.created||time()>=rec.expires){cancel(handle);redirect(res,false);return true;}
      result=await manager.complete({handle,state:states[0],code:codes[0],error:errors[0]});
      const sameUser=await identity(token)===rec.user;
      if(!result.ok||!sameUser||rec.cancelled||time()<rec.created||time()>=rec.expires||pending.get(handle)!==rec){if(result.ok)manager.logout(result.session);redirect(res,false);return true;}
-     if(!links.bind(rec.user,result.session)){manager.logout(result.session);redirect(res,false);return true;}
-     bound=true;redirect(res,true);return true;
-    }finally{if(result?.ok&&!bound)manager.logout(result.session);if(pending.get(handle)===rec)pending.delete(handle);}
+     const linked=await links.bind(rec.user,result.session,rec.expectedVersion);
+     if(!linked.ok){redirect(res,false);return true;}
+     boundVersion=linked.version;
+     if(await identity(token)!==rec.user||rec.cancelled||time()<rec.created||time()>=rec.expires||pending.get(handle)!==rec){
+      await links.invalidate(rec.user,boundVersion);boundVersion=undefined;redirect(res,false);return true;
+     }
+     completed=true;redirect(res,true);return true;
+    }finally{
+     if(boundVersion&&!completed){try{await links.invalidate(rec.user,boundVersion);}catch{/* DB outcome requires manual reconciliation. */}}
+     if(result?.ok)manager.logout(result.session);
+     if(pending.get(handle)===rec)pending.delete(handle);
+    }
    }
    if(url.pathname==='/linked-deriv/unlink'){
     if(!post()){send(res,403,{error:'Request rejected.'});return true;}
@@ -67,7 +78,7 @@ function createSharedDerivRoutes({origin,sessions,manager,links,now=Date.now}={}
     // Cancel every pending link initiated by this user to prevent a delayed
     // callback from undoing an explicit unlink in this process.
     for(const [key,rec] of pending)if(rec.user===user)cancel(key);
-    links.unlink(user);send(res,200,{linked:false},[clear()]);return true;
+    await links.unlink(user);send(res,200,{linked:false},[clear()]);return true;
    }
    if(req.method!=='GET'||url.search||(req.headers.origin&&req.headers.origin!==origin)||(req.headers['sec-fetch-site']&&req.headers['sec-fetch-site']!=='same-origin')){send(res,403,{error:'Request rejected.'});return true;}
    const user=await identity(token);if(!user){send(res,401,{error:'Sign in required.'});return true;}

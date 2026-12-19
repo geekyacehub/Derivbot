@@ -43,7 +43,7 @@ const {createPersistentDerivLink}=require('../server/persistent-deriv-link.cjs')
   const firstManager=oauth(),broker=async()=>new Response(JSON.stringify({data:[{account_id:'DEMO1',account_type:'demo',currency:'USD',balance:100,status:'active'}]}));
   const firstLink=createPersistentDerivLink({manager:firstManager,store:one,fetchImpl:broker});
   const before=await firstLink.version(user),tx=firstManager.begin(),auth=await firstManager.complete({handle:tx.handle,state:new URL(tx.authorizationUrl).searchParams.get('state'),code:'mock'});
-  assert.deepEqual(await firstLink.bind(user,auth.session,before),{ok:true});
+  assert.equal((await firstLink.bind(user,auth.session,before)).ok,true);
   const freshInstance=createPersistentDerivLink({manager:oauth(),store:two,fetchImpl:broker});const view=await freshInstance.list(user);
   assert.equal(view.ok,true);assert.equal(view.accounts[0].accountId,'DEMO1');assert.doesNotMatch(JSON.stringify(view),/mock-broker-token/);
   await freshInstance.unlink(user);assert.deepEqual(await firstLink.list(user),{ok:false,error:'reauthorize'});

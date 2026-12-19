@@ -3,8 +3,7 @@
 const assert=require('node:assert/strict');
 const crypto=require('node:crypto');
 const {createOAuthManager}=require('../server/oauth.cjs');
-const {createDerivAccounts}=require('../server/deriv-accounts.cjs');
-const {createDerivLink}=require('../server/deriv-link.cjs');
+const {createPersistentDerivLink}=require('../server/persistent-deriv-link.cjs');
 const {createSharedDerivRoutes}=require('../server/shared-deriv-routes.cjs');
 const origin='https://app.example',deviceName='__Host-dbx_session';
 const tok=()=>crypto.randomBytes(32).toString('base64url');
@@ -12,12 +11,18 @@ const cookie=v=>v.split(';')[0];
 (async()=>{
  const pc=tok(),phone=tok(),other=tok(),user=crypto.randomUUID(),otherUser=crypto.randomUUID();
  const devices=new Map([[pc,user],[phone,user],[other,otherUser]]),sessions={lookup:async token=>devices.has(token)?{user_id:devices.get(token)}:null};
- let exchangeCount=0,accountCount=0,accountWait=null,authWait=null;
+ let exchangeCount=0,accountCount=0,accountWait=null,authWait=null,holdPut=null;
  const authResponse=()=>new Response(JSON.stringify({access_token:'mock-secret',token_type:'Bearer',expires_in:3600}));
  const manager=createOAuthManager({clientId:'test-client',origin,fetchImpl:async()=>{exchangeCount++;if(authWait)await authWait;return authResponse();}});
  const accountResponse=()=>new Response(JSON.stringify({data:[{account_id:'DEMO1',account_type:'demo',currency:'USD',balance:100,status:'active'}]}));
- const accounts=createDerivAccounts({manager,fetchImpl:async()=>{accountCount++;if(accountWait)await accountWait;return accountResponse();}});
- const links=createDerivLink({manager,accounts});const handler=createSharedDerivRoutes({origin,sessions,manager,links});
+ const rows=new Map();
+ const store={status:async user=>{const r=rows.get(user);return r?{state:r.state,version:r.version}:null;},
+  put:async({userId,token,expiresMs,expectedVersion})=>{const old=rows.get(userId);if((old?.version??null)!==expectedVersion)return null;const r={state:'active',version:crypto.randomUUID(),token,expiresMs};rows.set(userId,r);if(holdPut)await holdPut;return {version:r.version};},
+  withToken:async(user,cb)=>{const r=rows.get(user);if(!r||r.state!=='active')return {ok:false,error:'reauthorize'};try{await cb(r.token,{version:r.version,expiresMs:r.expiresMs});return {ok:true,version:r.version};}catch{return {ok:false,error:'unavailable'};}},
+  invalidate:async(user,v)=>{const r=rows.get(user);if(!r||r.state!=='active'||r.version!==v)return false;rows.set(user,{state:'unlinked',version:crypto.randomUUID()});return true;},
+  unlink:async user=>{rows.set(user,{state:'unlinked',version:crypto.randomUUID()});}};
+ const links=createPersistentDerivLink({manager,store,fetchImpl:async()=>{accountCount++;if(accountWait)await accountWait;return accountResponse();}});
+ const handler=createSharedDerivRoutes({origin,sessions,manager,links});
  async function call(path,method='GET',headers={}){const res={writeHead(status,headers){this.status=status;this.headers=headers;},end(body){this.body=body;}};assert.equal(await handler({url:path,method,headers:{host:'app.example',...headers}},res),true);return res;}
  const dc=t=>deviceName+'='+t;
  assert.equal((await call('/linked-deriv/start','POST',{origin:'https://evil.example',cookie:dc(pc)})).status,403);
@@ -45,6 +50,11 @@ const cookie=v=>v.split(';')[0];
  let unblockAuth;authWait=new Promise(r=>{unblockAuth=r});const during=call('/auth/callback?code=mock&state='+encodeURIComponent(a2.searchParams.get('state')),'GET',{cookie:dc(pc)+'; '+p2});
  await new Promise(r=>setImmediate(r));await call('/linked-deriv/unlink','POST',{origin,cookie:dc(phone)});unblockAuth();
  assert.equal((await during).headers.Location,'/linked-deriv/result?status=failed');assert.equal((await call('/linked-deriv/accounts','GET',{cookie:dc(pc)})).status,401);
+ // A device revoked while encrypted storage commits cannot retain its link.
+ authWait=null;const s3=await call('/linked-deriv/start','POST',{origin,cookie:dc(pc)}),a3=new URL(s3.headers.Location),p3=cookie(s3.headers['Set-Cookie']);
+ let unblockPut;holdPut=new Promise(r=>{unblockPut=r});const storing=call('/auth/callback?code=mock&state='+encodeURIComponent(a3.searchParams.get('state')),'GET',{cookie:dc(pc)+'; '+p3});
+ await new Promise(r=>setImmediate(r));assert.equal(rows.get(user).state,'active');devices.delete(pc);unblockPut();
+ assert.equal((await storing).headers.Location,'/linked-deriv/result?status=failed');assert.equal(rows.get(user).state,'unlinked');
  assert.ok(accountCount>=2);
  console.log('Mock authenticated cross-device Deriv route checks passed');
 })().catch(e=>{console.error(e);process.exitCode=1});
