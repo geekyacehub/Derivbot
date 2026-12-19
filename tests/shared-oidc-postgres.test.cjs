@@ -7,15 +7,13 @@ const os=require('node:os');
 const path=require('node:path');
 const https=require('node:https');
 const {execFileSync}=require('node:child_process');
-const oidc=require('openid-client');
 const {Pool}=require('pg');
-const {createSharedOidcLogin}=require('../server/shared-oidc-login.cjs');
+const {createSharedGoogleLogin}=require('../server/google-login.cjs');
 const {createSharedDeviceLoginRoutes}=require('../server/shared-device-login-routes.cjs');
 const {createSharedLoginTestHandler}=require('../server/shared-login-test-handler.cjs');
 const {createOidcTransactionStore}=require('../server/oidc-transaction-store.cjs');
 const {createLoginAttempts}=require('../server/login-attempt.cjs');
 const {createDeviceSessions}=require('../server/device-session.cjs');
-const {createUserIdentityMapper}=require('../server/user-identity.cjs');
 const {createOAuthManager}=require('../server/oauth.cjs');
 const {createDerivAuthorizationStore}=require('../server/deriv-authorization-store.cjs');
 const {createPersistentDerivLink}=require('../server/persistent-deriv-link.cjs');
@@ -45,8 +43,7 @@ const {createSharedDerivRoutes}=require('../server/shared-deriv-routes.cjs');
   };
   const key=crypto.randomBytes(32);
   async function instance(instanceOrigin=origin){
-   const config=await oidc.discovery(new URL(issuer),clientId,'mock-secret',undefined,{[oidc.customFetch]:fetchImpl});
-   return createSharedOidcLogin({config,origin:instanceOrigin,mapper:createUserIdentityMapper({db:pool,allowedIssuers:[issuer]}),transactions:createOidcTransactionStore({db:pool,key,keyId:'test'}),attempts:createLoginAttempts(pool)});
+   return createSharedGoogleLogin({clientId,clientSecret:'mock-secret',origin:instanceOrigin,db:pool,fetchImpl,transactions:createOidcTransactionStore({db:pool,key,keyId:'test'}),attempts:createLoginAttempts(pool)});
   }
   const a=await instance(),b=await instance(),sessions=createDeviceSessions(pool);
   async function start(){const result=await a.begin(),url=new URL(result.authorizationUrl);nonce=url.searchParams.get('nonce');return {handle:result.handle,callbackUrl:origin+'/login/callback?code=mock&state='+encodeURIComponent(url.searchParams.get('state'))+'&iss='+encodeURIComponent(issuer)};}

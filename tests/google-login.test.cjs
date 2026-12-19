@@ -3,7 +3,7 @@
 // No Google account, client credentials or live network access is used.
 const assert=require('node:assert/strict');
 const crypto=require('node:crypto');
-const {createGoogleLogin}=require('../server/google-login.cjs');
+const {createGoogleLogin,createSharedGoogleLogin}=require('../server/google-login.cjs');
 const {createDeviceLoginRoutes}=require('../server/device-login-routes.cjs');
 (async()=>{
  const issuer='https://accounts.google.com',origin='https://preview.example',clientId='123-test.apps.googleusercontent.com';
@@ -60,5 +60,17 @@ const {createDeviceLoginRoutes}=require('../server/device-login-routes.cjs');
  await assert.rejects(()=>createGoogleLogin({clientId,clientSecret:'mock-secret',origin,db,fetchImpl:malicious}),/Google login initialization failed/);
  const mismatch=async()=>json({...metadata,issuer:'https://evil.example'});
  await assert.rejects(()=>createGoogleLogin({clientId,clientSecret:'mock-secret',origin,db,fetchImpl:mismatch}),/Google login initialization failed/);
+ // The shared adapter must validate its required distributed stores and pin
+ // Google's metadata before exposing a login flow. All responses are mocked.
+ let savedTx;const transactions={begin:async value=>{savedTx=value;return crypto.randomBytes(32).toString('base64url');},claim:async()=>null};
+ const attempts={cancel:async()=>true,cancelAndRevoke:async()=>true,finishAndIssue:async()=>null};
+ const options={clientId,clientSecret:'mock-secret',origin,db,fetchImpl,transactions,attempts};
+ await assert.rejects(()=>createSharedGoogleLogin({...options,transactions:undefined}),/Invalid shared/);
+ await assert.rejects(()=>createSharedGoogleLogin({...options,fetchImpl:malicious}),/Google login initialization failed/);
+ await assert.rejects(()=>createSharedGoogleLogin({...options,fetchImpl:mismatch}),/Google login initialization failed/);
+ const shared=await createSharedGoogleLogin(options),sharedStart=await shared.begin(),sharedAuth=new URL(sharedStart.authorizationUrl);
+ assert.equal(sharedAuth.origin,issuer);assert.equal(sharedAuth.searchParams.get('redirect_uri'),origin+'/login/callback');
+ assert.equal(sharedAuth.searchParams.get('state'),savedTx.state);assert.ok(savedTx.verifier);assert.ok(savedTx.nonce);
+ assert.doesNotMatch(JSON.stringify(sharedStart),/mock-secret|mock-google-access/);
  console.log('Unmounted Google OIDC adapter checks passed using mock provider');
 })().catch(e=>{console.error(e);process.exitCode=1});
