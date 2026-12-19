@@ -3900,6 +3900,24 @@ function checkSimulationRisk(stake){
   if(stake>remaining+1e-9) return 'Stake and open exposure exceed the remaining simulated daily loss budget.';
   return null;
 }
+// Explicitly adjust the shared browser-local percentage, never start a trade.
+function allowOneDollarStake(){
+  if(S.auto.running || readDemoAutoStart()) return autoStartError('Stop the bot and cancel armed auto-start before changing risk settings.');
+  if(!validRiskSettings(S.risk)) return autoStartError('Save valid Risk Manager settings first.');
+  if(!S.connected || S.feed!=='deriv' || !S.ws || S.ws.readyState!==1 || !S.accountId || S.currency!=='USD' || !balanceIsRecent() || !Number.isFinite(S.balance) || S.balance<1 || (!S.isDemo && (verifiedRealConnection?.ws!==S.ws || verifiedRealConnection.accountId!==S.accountId || verifiedRealConnection.currency!==S.currency))) return autoStartError('Connect a verified USD account with a recent balance of at least $1.');
+  const account=S.accountId, ws=S.ws, balance=S.balance, mode=S.isDemo, risk=JSON.stringify(S.risk);
+  let required=Math.ceil((100/balance)*100)/100;
+  if(balance*required/100<1) required=Math.min(100,Math.round((required+0.01)*100)/100);
+  if(required>100 || balance*required/100<1) return autoStartError('The current balance cannot support a $1 stake.');
+  if(S.risk.maxStakePct>=required) return autoStartError('The current maximum stake percentage already allows $1 at the last received balance. Other limits still apply.');
+  if(!window.confirm(`Change maximum stake from ${S.risk.maxStakePct}% to ${required}% of balance?\nAt the last received balance of USD ${fmtAccountAmount(balance)}, a $1 loss is about ${fmtApproxAmount(100/balance)}% of the balance. This setting is shared by manual trades, bots, Demo and Real accounts in this browser. If the balance falls, $1 may exceed the limit again. Other limits remain in force. No trade will be placed. Continue?`)) return autoStartError('Risk setting was not changed.');
+  if(S.auto.running || readDemoAutoStart() || !S.connected || S.feed!=='deriv' || S.accountId!==account || S.ws!==ws || ws.readyState!==1 || S.isDemo!==mode || S.currency!=='USD' || S.balance!==balance || !balanceIsRecent() || JSON.stringify(S.risk)!==risk || (!mode && (verifiedRealConnection?.ws!==ws || verifiedRealConnection.accountId!==account || verifiedRealConnection.currency!=='USD'))) return autoStartError('Account, balance or risk settings changed; no setting was saved.');
+  const updated={...S.risk,maxStakePct:required};
+  try{localStorage.setItem('dbx_risk',JSON.stringify(updated));}catch(e){return autoStartError('Could not save risk settings in this browser.');}
+  S.risk=updated; if($('riskMaxStakePct')) $('riskMaxStakePct').value=String(required);
+  setAutoRunStatus(`Maximum stake set to ${required}% for this browser. Other limits still apply; start separately.`);
+  toast(`Maximum stake set to ${required}%. No trade placed.`);
+}
 function saveRisk(){
   if(S.auto.running || readDemoAutoStart()) return toast('Stop the demo bot and cancel armed auto-start before changing risk settings. Open contracts may still settle.');
   const risk={dailyLoss:+$('riskDailyLoss').value,maxStakePct:+$('riskMaxStakePct').value,maxLossStreak:+$('riskMaxLossStreak').value,timer:+$('riskTimer').value};
