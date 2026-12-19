@@ -26,7 +26,7 @@ const {createSharedAccountApi}=require('../server/shared-account-api.cjs');
  try{
   await admin.query(`CREATE SCHEMA ${schema}`);
   pool=new Pool({connectionString,max:8,options:`-c search_path=${schema}`});
-  for(const file of ['user-identity.sql','device-session.sql','login-attempt.sql','oidc-transaction.sql','deriv-authorization.sql'])await pool.query(fs.readFileSync('server/sql/'+file,'utf8'));
+  for(const file of ['user-identity.sql','device-session.sql','login-attempt.sql','oidc-transaction.sql','deriv-link-attempt.sql','deriv-authorization.sql'])await pool.query(fs.readFileSync('server/sql/'+file,'utf8'));
   const origin='https://preview.example',issuer='https://accounts.google.com',clientId='123-test.apps.googleusercontent.com';
   const pair=crypto.generateKeyPairSync('rsa',{modulusLength:2048}),jwk={...pair.publicKey.export({format:'jwk'}),kid:'mock',alg:'RS256',use:'sig'};
   const metadata={issuer,authorization_endpoint:issuer+'/o/oauth2/v2/auth',token_endpoint:'https://oauth2.googleapis.com/token',jwks_uri:'https://www.googleapis.com/oauth2/v3/certs',response_types_supported:['code'],code_challenge_methods_supported:['S256'],id_token_signing_alg_values_supported:['RS256'],authorization_response_iss_parameter_supported:true};
