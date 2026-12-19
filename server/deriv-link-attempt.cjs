@@ -40,6 +40,10 @@ function createDerivLinkAttempts({db,transactions,attempts}={}){
   if(!after||after.user_id!==before.user_id||after.expected_version!==before.expected_version){try{await attempts.cancel(handle);}catch{}return null;}
   return {userId:after.user_id,expectedVersion:after.expected_version,state:tx.state,verifier:tx.verifier};
  }
- return {begin,claim};
+ async function cancel(handle,session){
+  if(!await binding(handle,session))return false;
+  return attempts.cancel(handle);
+ }
+ return {begin,claim,cancel};
 }
 module.exports={createDerivLinkAttempts};

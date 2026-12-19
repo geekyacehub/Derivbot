@@ -9,6 +9,8 @@ const {createDerivLinkAttempts}=require('../server/deriv-link-attempt.cjs');
 const {createDerivAuthorizationStore}=require('../server/deriv-authorization-store.cjs');
 const {createSharedDerivOAuth}=require('../server/shared-deriv-oauth.cjs');
 const {createAtomicDerivBinding}=require('../server/atomic-deriv-binding.cjs');
+const {createSharedDerivOAuthRoutes}=require('../server/shared-deriv-oauth-routes.cjs');
+const {createPersistentDerivLink}=require('../server/persistent-deriv-link.cjs');
 (async()=>{
  if(!process.env.ORDER_LEDGER_TEST_DATABASE_URL){console.log('PostgreSQL Deriv link attempt test skipped: no dedicated test DB configured');return;}
  const admin=new Pool({connectionString:process.env.ORDER_LEDGER_TEST_DATABASE_URL,max:1}),schema='deriv_attempt_'+crypto.randomBytes(8).toString('hex');let pool;
@@ -95,6 +97,31 @@ const {createAtomicDerivBinding}=require('../server/atomic-deriv-binding.cjs');
    assert.notEqual(bound,cancelledNow);
    if(cancelledNow)assert.equal((await store.status(user)).version,current);
   }
-  console.log('PostgreSQL shared Deriv attempt and simulated OAuth checks passed');
+  // Exercise the new shared HTTP composition across separate instances.
+  // Provider and broker are simulated; no listener or real credentials.
+  const dummyManager={getSession:()=>null,withAccessToken:async()=>false,logout:()=>false};
+  const links=createPersistentDerivLink({manager:dummyManager,store,fetchImpl:async()=>new Response(JSON.stringify({data:[{account_id:'DEMO-MOCK',account_type:'demo',currency:'USD',balance:100,status:'active'}]}))});
+  const route=()=>createSharedDerivOAuthRoutes({origin:'https://app.example',oauth:oauth(),attempts:instance(),sessions,links,store});
+  const routeA=route(),routeB=route(),origin='https://app.example';
+  async function request(handler,url,method='GET',headers={}){
+   const res={writeHead(status,headers){this.status=status;this.headers=headers;},end(body){this.body=body;}};
+   assert.equal(await handler({url,method,headers:{host:'app.example',...headers}},res),true);return res;
+  }
+  const sessionCookie=token=>'__Host-dbx_session='+token;
+  assert.equal((await request(routeA,'/linked-deriv/start','POST',{origin:'https://evil.example',cookie:sessionCookie(phone.token)})).status,403);
+  assert.equal((await request(routeA,'/linked-deriv/start','POST',{origin})).status,401);
+  const begin=await request(routeA,'/linked-deriv/start','POST',{origin,cookie:sessionCookie(phone.token)});
+  assert.equal(begin.status,303);assert.match(begin.headers['Set-Cookie'],/Secure; HttpOnly; SameSite=Lax/);
+  const pendingCookie=begin.headers['Set-Cookie'].split(';')[0],target=new URL(begin.headers.Location);
+  const callback='/auth/callback?code=mock&state='+encodeURIComponent(target.searchParams.get('state'));
+  assert.equal((await request(routeB,callback,'GET',{cookie:sessionCookie(stranger.token)+'; '+pendingCookie})).headers.Location,'/linked-deriv/result?status=failed');
+  assert.equal((await request(routeB,callback,'GET',{cookie:sessionCookie(phone.token)+'; '+pendingCookie})).headers.Location,'/linked-deriv/result?status=complete');
+  assert.equal((await request(routeA,callback,'GET',{cookie:sessionCookie(phone.token)+'; '+pendingCookie})).headers.Location,'/linked-deriv/result?status=failed');
+  const accounts=await request(routeB,'/linked-deriv/accounts','GET',{cookie:sessionCookie(phone.token)});
+  assert.equal(accounts.status,200);assert.match(accounts.body,/DEMO-MOCK/);assert.doesNotMatch(accounts.body,/synthetic-broker-token/);
+  assert.equal((await request(routeB,'/linked-deriv/accounts','GET',{cookie:sessionCookie(stranger.token)})).status,401);
+  assert.equal((await request(routeB,'/linked-deriv/unlink','POST',{origin,cookie:sessionCookie(phone.token)})).status,200);
+  assert.equal((await request(routeA,'/linked-deriv/accounts','GET',{cookie:sessionCookie(phone.token)})).status,401);
+  console.log('PostgreSQL shared Deriv attempt and simulated OAuth route checks passed');
  }finally{if(pool)await pool.end();try{await admin.query(`DROP SCHEMA IF EXISTS ${schema} CASCADE`);}finally{await admin.end();}}
 })().catch(e=>{console.error(e);process.exitCode=1});

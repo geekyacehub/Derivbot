@@ -20,6 +20,7 @@ jobs:
       - run: node --check server/deriv-link-attempt.cjs
       - run: node --check server/shared-deriv-oauth.cjs
       - run: node --check server/atomic-deriv-binding.cjs
+      - run: node --check server/shared-deriv-oauth-routes.cjs
       - run: node --check server/shared-oidc-login.cjs
       - run: node --check server/shared-device-login-routes.cjs
       - run: node --check server/shared-login-test.js
