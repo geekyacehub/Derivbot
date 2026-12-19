@@ -1,0 +1,25 @@
+# Google sign-in setup (preparation only)
+
+## Current status
+
+Google was selected as the DerivBot identity provider. The code in `server/google-login.cjs` is an **unmounted test prototype**. No public backend, Google OAuth client, Render database, managed encryption key, live Deriv connection or hosted bot has been created or validated. Do not enter actual credentials into a preview or deploy the prototype for real accounts. The existing static site and its manual account trading are unchanged.
+
+## Google Cloud preparation
+
+1. Sign in to the Google Cloud Console with the account that will own the app, and select or create a project.
+2. Open **Google Auth Platform** (or **APIs & Services → OAuth consent screen**, depending on the console layout). Configure the branding and the appropriate audience. For an external app in testing, add only the intended test Google accounts as test users. Google may require domain verification and app review before public use.
+3. Under **Clients**, create an **OAuth client ID** of type **Web application**. Give it a recognizable name for the separate staging environment.
+4. Once the separate HTTPS test-backend hostname is actually provisioned, add the exact authorized redirect URI: that hostname followed by `/login/callback`. Example format only: `https://<staging-host>/login/callback`. Do not enter the placeholder; use the real staging hostname and match the path exactly. The current `derivbot.geekyacedigitalhub.com` site is static and does not serve this callback yet.
+5. Keep the client secret private. When a reviewed staging deployment is ready, configure the client ID and secret directly in the hosting dashboard's protected environment settings. **Never paste a client secret, password, access token or verification code into chat or a repository.** No configuration variable names or deployment commands are specified yet because a production entry point and key-management design have not been finalized.
+
+The current prototype requests `openid email` because Google's OIDC documentation requires `openid` plus `email` or `profile`. It maps the verified Google issuer and stable subject to an internal ID; it does not use or store the email in its identity table. The app's eventual consent screen, privacy policy, retention and deletion procedures require review. A Google login does **not** itself authorize Deriv: a separate, explicit Deriv OAuth consent is required. Google and Deriv OAuth clients and callback paths are separate.
+
+## Remaining work before any live account
+
+- Finish same-origin HTTPS backend, shared transaction/session persistence, device and credential revocation, access controls, rate limiting and callback log redaction.
+- Configure a durable database and independently managed encryption keys; review backups, rotation and recovery. Render resources may incur charges and have not been created here.
+- Integrate a reviewed UI without breaking existing manual account trading, and register both the Google client and the separate Deriv OAuth application for their exact callbacks.
+- Obtain an independent security review and test with a mocked provider, then a controlled read-only Demo connection. Real-account trading must not be enabled solely because these tests pass.
+- Deriv OAuth access expires and Deriv documents no refresh tokens; the user must reauthorize after expiry or revocation. A running bot cannot be assumed uninterrupted.
+
+References: https://developers.google.com/identity/openid-connect/openid-connect and https://developers.deriv.com/docs/intro/oauth/.

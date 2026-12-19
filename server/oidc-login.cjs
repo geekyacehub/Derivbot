@@ -10,9 +10,9 @@ const crypto=require('node:crypto');
 const random=()=>crypto.randomBytes(32).toString('base64url');
 const PENDING_MS=300000, MAX_PENDING=1000;
 
-function createOidcLogin({config,origin,mapper,now=Date.now}={}){
+function createOidcLogin({config,origin,mapper,now=Date.now,scope='openid'}={}){
   let base;try{base=new URL(origin);}catch{throw Error('Invalid origin');}
-  if(base.origin!==origin || base.protocol!=='https:' || base.username || base.password || !config || typeof config.serverMetadata!=='function' || !mapper || typeof mapper.resolveVerifiedSubject!=='function' || typeof now!=='function') throw Error('Invalid login configuration');
+  if(base.origin!==origin || base.protocol!=='https:' || base.username || base.password || !config || typeof config.serverMetadata!=='function' || !mapper || typeof mapper.resolveVerifiedSubject!=='function' || typeof now!=='function' || !['openid','openid email'].includes(scope)) throw Error('Invalid login configuration');
   const metadata=config.serverMetadata();
   if(typeof metadata.issuer!=='string' || !metadata.issuer.startsWith('https://') || !metadata.supportsPKCE('S256')) throw Error('Invalid provider configuration');
   // Check JWT signatures through the library as well as its OIDC claim checks.
@@ -30,7 +30,7 @@ function createOidcLogin({config,origin,mapper,now=Date.now}={}){
       const challenge=await oidc.calculatePKCECodeChallenge(verifier);
       const current=time();prune(current);
       if(pending.get(handle)!==record || current<t || current>=record.expires)throw Error('Login expired');
-      const url=oidc.buildAuthorizationUrl(config,{redirect_uri:callback,scope:'openid',response_type:'code',state,nonce,code_challenge:challenge,code_challenge_method:'S256'});
+      const url=oidc.buildAuthorizationUrl(config,{redirect_uri:callback,scope,response_type:'code',state,nonce,code_challenge:challenge,code_challenge_method:'S256'});
       return {handle,authorizationUrl:url.href};
     }catch(e){pending.delete(handle);throw e;}
   }
