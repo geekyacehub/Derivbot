@@ -1,0 +1,80 @@
+'use strict';
+// Isolated browser + local HTTPS + PostgreSQL + mock Google OIDC. No real
+// provider, broker, credentials or trades. Never exposes the test server.
+const {test,expect}=require('@playwright/test');
+const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),https=require('node:https'),crypto=require('node:crypto');
+const {execFileSync}=require('node:child_process');
+const oidc=require('openid-client');
+const {Pool}=require('pg');
+const {createSharedOidcLogin}=require('../server/shared-oidc-login.cjs');
+const {createOidcTransactionStore}=require('../server/oidc-transaction-store.cjs');
+const {createLoginAttempts}=require('../server/login-attempt.cjs');
+const {createDeviceSessions}=require('../server/device-session.cjs');
+const {createUserIdentityMapper}=require('../server/user-identity.cjs');
+const {createSharedLoginTestHandler}=require('../server/shared-login-test-handler.cjs');
+test('isolated browser sign-in and per-device logout across shared instances',async({browser})=>{
+ test.skip(!process.env.ORDER_LEDGER_TEST_DATABASE_URL,'Dedicated PostgreSQL test database required');
+ test.setTimeout(60000);
+ const connectionString=process.env.ORDER_LEDGER_TEST_DATABASE_URL,admin=new Pool({connectionString,max:1});
+ const schema='browser_login_'+crypto.randomBytes(8).toString('hex'),tmp=fs.mkdtempSync(path.join(os.tmpdir(),'dbx-browser-test-'));let pool,server,pc,phone;
+ try{
+  await admin.query(`CREATE SCHEMA ${schema}`);
+  pool=new Pool({connectionString,max:8,options:`-c search_path=${schema}`});
+  for(const name of ['user-identity.sql','device-session.sql','login-attempt.sql','oidc-transaction.sql'])await pool.query(fs.readFileSync('server/sql/'+name,'utf8'));
+  const keyPath=path.join(tmp,'key.pem'),certPath=path.join(tmp,'cert.pem');
+  execFileSync('openssl',['req','-x509','-newkey','rsa:2048','-nodes','-keyout',keyPath,'-out',certPath,'-days','1','-subj','/CN=localhost'],{stdio:'ignore'});
+  let handlers=[],index=0;
+  server=https.createServer({key:fs.readFileSync(keyPath),cert:fs.readFileSync(certPath)},(req,res)=>handlers[index++%handlers.length](req,res));
+  await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve);});
+  const origin=`https://127.0.0.1:${server.address().port}`,issuer='https://accounts.google.com',clientId='123-test.apps.googleusercontent.com';
+  const pair=crypto.generateKeyPairSync('rsa',{modulusLength:2048}),jwk={...pair.publicKey.export({format:'jwk'}),kid:'mock',alg:'RS256',use:'sig'};
+  const metadata={issuer,authorization_endpoint:issuer+'/o/oauth2/v2/auth',token_endpoint:'https://oauth2.googleapis.com/token',jwks_uri:'https://www.googleapis.com/oauth2/v3/certs',response_types_supported:['code'],code_challenge_methods_supported:['S256'],id_token_signing_alg_values_supported:['RS256'],authorization_response_iss_parameter_supported:true};
+  let nonce='';const json=x=>new Response(JSON.stringify(x),{status:200,headers:{'content-type':'application/json'}});
+  const mockFetch=async(url,options)=>{
+   if(String(url)===issuer+'/.well-known/openid-configuration')return json(metadata);
+   if(String(url)===metadata.jwks_uri)return json({keys:[jwk]});
+   expect(String(url)).toBe(metadata.token_endpoint);expect(new URLSearchParams(options.body).get('code_verifier')).toBeTruthy();
+   const now=Math.floor(Date.now()/1000),enc=x=>Buffer.from(JSON.stringify(x)).toString('base64url');
+   const h=enc({alg:'RS256',kid:'mock'}),p=enc({iss:issuer,sub:'simulated-user',aud:clientId,iat:now,exp:now+300,nonce});
+   const sig=crypto.sign('RSA-SHA256',Buffer.from(h+'.'+p),pair.privateKey).toString('base64url');
+   return json({access_token:'fake-access',token_type:'Bearer',id_token:h+'.'+p+'.'+sig});
+  };
+  const sharedKey=crypto.randomBytes(32);
+  for(let i=0;i<2;i++){
+   const config=await oidc.discovery(new URL(issuer),clientId,'fake-secret',undefined,{[oidc.customFetch]:mockFetch});
+   const login=createSharedOidcLogin({config,origin,mapper:createUserIdentityMapper({db:pool,allowedIssuers:[issuer]}),transactions:createOidcTransactionStore({db:pool,key:sharedKey,keyId:'test'}),attempts:createLoginAttempts(pool)});
+   handlers.push(createSharedLoginTestHandler({origin,login,sessions:createDeviceSessions(pool)}));
+  }
+  async function device(){
+   const context=await browser.newContext({ignoreHTTPSErrors:true});
+   await context.route('**/*',async route=>{
+    const url=new URL(route.request().url());
+    if(url.origin===origin)return route.continue();
+    if(url.origin===issuer&&url.pathname==='/o/oauth2/v2/auth'){
+     nonce=url.searchParams.get('nonce');const callback=new URL(url.searchParams.get('redirect_uri'));
+     expect(callback.origin).toBe(origin);callback.searchParams.set('code','mock');callback.searchParams.set('state',url.searchParams.get('state'));callback.searchParams.set('iss',issuer);
+     return route.fulfill({status:200,contentType:'text/html',body:`<!doctype html><title>Simulated provider</title><a href="${callback.href.replace(/&/g,'&amp;')}">Approve simulated sign-in</a>`});
+    }
+    return route.abort();
+   });
+   const page=await context.newPage();await page.goto(origin+'/');return {context,page};
+  }
+  async function signIn(device){
+   await expect(device.page.locator('#session-status')).toHaveText('No test session is active on this device.');
+   await device.page.getByRole('button',{name:'Start simulated sign-in'}).click();
+   await expect(device.page.getByRole('link',{name:'Approve simulated sign-in'})).toBeVisible();
+   await device.page.getByRole('link',{name:'Approve simulated sign-in'}).click();
+   await expect(device.page.locator('#session-status')).toHaveText('A test session is active on this device.');
+  }
+  pc=await device();await signIn(pc);phone=await device();await signIn(phone);
+  expect((await pool.query('SELECT count(*)::int AS n FROM app_identity')).rows[0].n).toBe(1);
+  expect((await pool.query('SELECT count(*)::int AS n FROM app_device_session')).rows[0].n).toBe(2);
+  await pc.page.getByRole('button',{name:'Sign out this device'}).click();
+  await expect(pc.page.locator('#session-status')).toHaveText('No test session is active on this device.');
+  await phone.page.getByRole('button',{name:'Check session again'}).click();
+  await expect(phone.page.locator('#session-status')).toHaveText('A test session is active on this device.');
+ }finally{
+  if(pc)await pc.context.close();if(phone)await phone.context.close();if(server)await new Promise(resolve=>server.close(resolve));
+  if(pool)await pool.end();try{await admin.query(`DROP SCHEMA IF EXISTS ${schema} CASCADE`);}finally{await admin.end();fs.rmSync(tmp,{recursive:true,force:true});}
+ }
+});
