@@ -6,6 +6,7 @@ const fs=require('node:fs');
 const oidc=require('openid-client');
 const {Pool}=require('pg');
 const {createSharedOidcLogin}=require('../server/shared-oidc-login.cjs');
+const {createSharedDeviceLoginRoutes}=require('../server/shared-device-login-routes.cjs');
 const {createOidcTransactionStore}=require('../server/oidc-transaction-store.cjs');
 const {createLoginAttempts}=require('../server/login-attempt.cjs');
 const {createDeviceSessions}=require('../server/device-session.cjs');
@@ -49,6 +50,43 @@ const {createUserIdentityMapper}=require('../server/user-identity.cjs');
   const inflight=b.complete(race);await started;assert.equal(await a.cancel(race.handle),true);unblock();
   assert.deepEqual(await inflight,{ok:false});waiting=null;
   assert.equal((await pool.query('SELECT count(*)::int AS n FROM app_device_session')).rows[0].n,1);
+  // Exercise the actual unmounted HTTP handler across instances with mock
+  // Google responses. The browser-bound handle is never placed in the URL.
+  const routeA=createSharedDeviceLoginRoutes({origin,login:a,sessions});
+  const routeB=createSharedDeviceLoginRoutes({origin,login:b,sessions});
+  async function call(handler,url,method='GET',headers={}){
+   const res={writeHead(status,headers){this.status=status;this.headers=headers;},end(body){this.body=body;}};
+   assert.equal(await handler({url,method,headers:{host:'preview.example',...headers}},res),true);return res;
+  }
+  const cookie=value=>value.split(';')[0];
+  async function startRoute(){
+   const response=await call(routeA,'/login/start','POST',{origin});assert.equal(response.status,303);
+   const auth=new URL(response.headers.Location);nonce=auth.searchParams.get('nonce');
+   return {pending:cookie(response.headers['Set-Cookie']),url:'/login/callback?code=mock&state='+encodeURIComponent(auth.searchParams.get('state'))+'&iss='+encodeURIComponent(issuer)};
+  }
+  assert.equal((await call(routeA,'/login/start','POST',{origin:'https://evil.example'})).status,403);
+  const pc=await startRoute();const pcResult=await call(routeB,pc.url,'GET',{cookie:pc.pending});
+  assert.equal(pcResult.headers.Location,'/login/result?status=complete');const pcCookie=cookie(pcResult.headers['Set-Cookie'][1]);
+  assert.match(pcResult.headers['Set-Cookie'][1],/Secure; HttpOnly; SameSite=Lax/);
+  assert.equal(JSON.parse((await call(routeA,'/login/session','GET',{cookie:pcCookie})).body).authenticated,true);
+  assert.equal((await call(routeA,pc.url,'GET',{cookie:pc.pending})).headers.Location,'/login/result?status=failed');
+  const phone=await startRoute();const phoneResult=await call(routeB,phone.url,'GET',{cookie:phone.pending});const phoneCookie=cookie(phoneResult.headers['Set-Cookie'][1]);
+  assert.notEqual(pcCookie,phoneCookie);
+  await call(routeA,'/login/logout','POST',{origin,cookie:pcCookie});
+  assert.equal(JSON.parse((await call(routeB,'/login/session','GET',{cookie:pcCookie})).body).authenticated,false);
+  assert.equal(JSON.parse((await call(routeA,'/login/session','GET',{cookie:phoneCookie})).body).authenticated,true);
+  const during=await startRoute();let resume;waiting=new Promise(r=>{resume=r});let startedExchange;const exchange=new Promise(r=>{startedExchange=r});entered=startedExchange;
+  const callback=call(routeB,during.url,'GET',{cookie:during.pending});await exchange;
+  assert.equal((await call(routeA,'/login/logout','POST',{origin,cookie:during.pending})).status,200);resume();
+  assert.equal((await callback).headers.Location,'/login/result?status=failed');waiting=null;
+  // Logout after the DB issued a session but before the callback sends a cookie.
+  const late=await startRoute();let unblockLookup,seenLookup;const held=new Promise(r=>{unblockLookup=r}),observed=new Promise(r=>{seenLookup=r});
+  const delayedSessions={...sessions,lookup:async token=>{seenLookup();await held;return sessions.lookup(token);}};
+  const delayedRoute=createSharedDeviceLoginRoutes({origin,login:b,sessions:delayedSessions});
+  const lateCallback=call(delayedRoute,late.url,'GET',{cookie:late.pending});await observed;
+  assert.equal((await call(routeA,'/login/logout','POST',{origin,cookie:late.pending})).status,200);unblockLookup();
+  assert.equal((await lateCallback).headers.Location,'/login/result?status=failed');
+  assert.equal(JSON.parse((await call(routeB,'/login/session','GET',{cookie:phoneCookie})).body).authenticated,true);
   console.log('Simulated cross-instance OIDC login and cancellation checks passed');
  }finally{if(pool)await pool.end();try{await admin.query(`DROP SCHEMA IF EXISTS ${schema} CASCADE`);}finally{await admin.end();}}
 })().catch(e=>{console.error(e);process.exitCode=1});

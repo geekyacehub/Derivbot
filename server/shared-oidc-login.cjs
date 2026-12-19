@@ -7,7 +7,7 @@
 const oidc=require('openid-client');
 function createSharedOidcLogin({config,origin,mapper,transactions,attempts,scope='openid email'}={}){
  let base;try{base=new URL(origin);}catch{throw Error('Invalid origin');}
- if(base.protocol!=='https:'||base.origin!==origin||base.username||base.password||!config||typeof config.serverMetadata!=='function'||!mapper||typeof mapper.resolveVerifiedSubject!=='function'||!transactions||typeof transactions.begin!=='function'||typeof transactions.claim!=='function'||!attempts||typeof attempts.cancel!=='function'||typeof attempts.finishAndIssue!=='function'||!['openid','openid email'].includes(scope))throw Error('Invalid login configuration');
+ if(base.protocol!=='https:'||base.origin!==origin||base.username||base.password||!config||typeof config.serverMetadata!=='function'||!mapper||typeof mapper.resolveVerifiedSubject!=='function'||!transactions||typeof transactions.begin!=='function'||typeof transactions.claim!=='function'||!attempts||typeof attempts.cancel!=='function'||typeof attempts.cancelAndRevoke!=='function'||typeof attempts.finishAndIssue!=='function'||!['openid','openid email'].includes(scope))throw Error('Invalid login configuration');
  const metadata=config.serverMetadata();
  if(typeof metadata.issuer!=='string'||!metadata.issuer.startsWith('https://')||!metadata.supportsPKCE('S256'))throw Error('Invalid provider configuration');
  oidc.enableNonRepudiationChecks(config);
@@ -22,6 +22,7 @@ function createSharedOidcLogin({config,origin,mapper,transactions,attempts,scope
   }catch(e){await attempts.cancel(handle);throw e;}
  }
  async function cancel(handle){return attempts.cancel(handle);}
+ async function cancelForLogout(handle){return attempts.cancelAndRevoke(handle);}
  async function complete({handle,callbackUrl}={}){
   let url;try{url=new URL(callbackUrl);}catch{return {ok:false};}
   if(url.origin!==origin||url.pathname!=='/login/callback'||url.hash||url.username||url.password)return {ok:false};
@@ -37,6 +38,6 @@ function createSharedOidcLogin({config,origin,mapper,transactions,attempts,scope
   }catch{return {ok:false};}
   finally{try{await attempts.cancel(handle);}catch{/* fail closed; attempt expires */}}
  }
- return {begin,complete,cancel};
+ return {begin,complete,cancel,cancelForLogout};
 }
 module.exports={createSharedOidcLogin};
