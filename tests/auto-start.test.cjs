@@ -1143,3 +1143,22 @@ for(const scenario of ['confirmed','declined','balance-changed','identity-change
  assert.equal(h.run('S.risk.dailyLoss'),20);assert.equal(h.run('S.auto.running'),false);assert.equal(h.socket.sent.length,0);
  if(scenario==='confirmed'){assert.equal(h.el('riskMaxStakePct').value,'22.68');assert.match(h.el('autoRunStatus').textContent,/start separately/);}
 }
+// User-confirmed real $1 exception applies only to that session and exact
+// stake; balance, identity, loss limits and all other checks remain enforced.
+{
+ const h=harness();h.run("S.isDemo=false;S.balance=4.41;S.balanceReceivedAt=Date.now();S.risk.maxStakePct=5;verifiedRealConnection={ws:socket,accountId:S.accountId,currency:S.currency}");
+ let prompt='';h.ctx.window.confirm=x=>{prompt=x;return true};h.run('startAutoTrader()');
+ assert.match(prompt,/\$1 STAKE EXCEPTION/);assert.equal(h.run('S.auto.running'),true);assert.equal(h.run('S.auto.realOneDollarOverride'),true);assert.equal(h.run('S.risk.maxStakePct'),5);assert.equal(h.run('checkAccountBotRisk(1)'),null);assert.match(h.run('checkAccountBotRisk(1.01)'),/percentage limit/);assert.equal(h.socket.sent.some(x=>x.buy),false);
+ h.run('S.balance=0.99');assert.match(h.run('checkAccountBotRisk(1)'),/balance or percentage/);
+ h.run("S.balance=4.41;S.risk.dailyLoss=0.5");assert.match(h.run('checkAccountBotRisk(1)'),/session loss limit budget/);
+ h.run('S.risk.dailyLoss=20;verifiedRealConnection=null');assert.match(h.run('checkAccountBotRisk(1)'),/connection or session changed/);
+}
+{
+ const h=harness();h.run("S.isDemo=false;S.balance=4.41;S.risk.maxStakePct=5;verifiedRealConnection={ws:socket,accountId:S.accountId,currency:S.currency}");h.ctx.window.confirm=()=>false;h.run('startAutoTrader()');assert.equal(h.run('S.auto.running'),false);assert.equal(h.socket.sent.some(x=>x.buy),false);
+}
+{
+ const h=harness();h.run("S.isDemo=false;S.balance=4.41;S.risk.maxStakePct=5;verifiedRealConnection={ws:socket,accountId:S.accountId,currency:S.currency};document.getElementById('autoStake').value='1.01';startAutoTrader()");assert.equal(h.run('S.auto.running'),false);assert.match(h.el('autoRunStatus').textContent,/5% of balance limit/);
+}
+{
+ const h=harness();h.run("S.isDemo=false;S.balance=4.41;S.risk.maxStakePct=5;verifiedRealConnection={ws:socket,accountId:S.accountId,currency:S.currency}");h.ctx.window.confirm=()=>{h.run("S.accountId='changed'");return true};h.run('startAutoTrader()');assert.equal(h.run('S.auto.running'),false);assert.equal(h.socket.sent.some(x=>x.buy),false);
+}
