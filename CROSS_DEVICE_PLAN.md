@@ -24,3 +24,9 @@ This is groundwork, **not a working cross-device login or hosted bot**. The live
 ## Device safety until migration
 
 The current app does not synchronize devices. Check Deriv directly for outstanding or uncertain orders before switching devices. Do not run trading sessions simultaneously on different devices or origins; local locks and session limits do not coordinate them. A PC power loss can interrupt the current bot; opening the site on a phone does not resume that session.
+
+## Experimental PostgreSQL ledger groundwork
+
+`server/sql/order-ledger.sql` and `server/order-ledger.cjs` add an **unmounted test-only** PostgreSQL schema and parameterized adapter. The partial unique index blocks multiple active ledger rows for the same canonical broker account across owners, and state changes use account/owner/order-bound atomic conditional updates. Sending or uncertain rows continue to block, including after a process restart, if the database commit survived. Broker acceptances and settlements require matching IDs, but the caller must verify those messages and identity: this adapter does not do that. A database error or lost response does not establish whether an operation committed. There is intentionally no automatic retry, reconciliation bypass, broker connection or route.
+
+The PostgreSQL integration test creates and drops an isolated schema in a dedicated test database; never point it at production. CI runs it using a PostgreSQL service; without the test database URL it is skipped locally. It tests competing inserts and updates, not production availability or every crash/failure scenario. Authentication, ownership mapping, privileges preventing direct SQL mutation/deletion, immutable audit, migration management, verified account ID normalization, broker correlation, legacy browser bypass, worker fencing, and independent security review are still required. Do not deploy this schema or adapter for trading.
