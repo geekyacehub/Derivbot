@@ -43,6 +43,18 @@ const {createDeviceSessions}=require('../server/device-session.cjs');
    assert.notEqual(cancelled,Boolean(session));
    if(session)assert.equal((await sessions.lookup(session.token)).user_id,user);
   }
+  // Logging out using the pending handle also revokes a just-issued session.
+  const independent=await sessions.issue(user);
+  const late=await a.begin();assert.equal(await a.claim(late),true);
+  const lateSession=await b.finishAndIssue(late,user);assert.ok(await sessions.lookup(lateSession.token));
+  assert.equal(await a.cancelAndRevoke(late),true);assert.equal(await sessions.lookup(lateSession.token),null);
+  assert.ok(await sessions.lookup(independent.token));assert.equal(await a.cancelAndRevoke(late),false);
+  for(let i=0;i<20;i++){
+   const attempt=await a.begin();assert.equal(await a.claim(attempt),true);
+   const [cancelled,session]=await Promise.all([a.cancelAndRevoke(attempt),b.finishAndIssue(attempt,user)]);
+   assert.equal(cancelled,true);if(session)assert.equal(await sessions.lookup(session.token),null);
+   assert.equal(await b.finishAndIssue(attempt,user),null);
+  }
   const rows=await pool.query('SELECT handle_digest FROM app_login_attempt');
   assert.equal(rows.rows.some(r=>r.handle_digest.toString('utf8')===handle),false);
   console.log('PostgreSQL login attempt contention, cancellation and expiry checks passed');
