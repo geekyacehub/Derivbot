@@ -426,9 +426,10 @@ function instrumentFeedMessages(ws,handler){
   return ev=>{
     if(S.ws!==ws) return;
     const start=brokerMonotonicNow();
-    if(!feedMessageTiming || feedMessageTiming.ws!==ws) feedMessageTiming={ws,last:null,gap:null,slow:null,slowAt:null};
+    if(!feedMessageTiming || feedMessageTiming.ws!==ws) feedMessageTiming={ws,last:null,gap:null,slow:null,slowAt:null,longGap:null,longGapAt:null};
     const timing=feedMessageTiming;
     timing.gap=Number.isFinite(start) && Number.isFinite(timing.last) && start>=timing.last?start-timing.last:null;
+    if(Number.isFinite(timing.gap) && timing.gap>2500){timing.longGap=timing.gap;timing.longGapAt=start;}
     timing.last=Number.isFinite(start)?start:null;
     try{return handler(ev);}finally{
       const end=brokerMonotonicNow(), duration=end-start;
@@ -440,10 +441,11 @@ function feedTimingSnapshot(){
   const now=brokerMonotonicNow(), t=feedMessageTiming;
   const same=t && t.ws===S.ws && Number.isFinite(now) && Number.isFinite(t.last) && now>=t.last;
   const recentSlow=same && Number.isFinite(t.slowAt) && now>=t.slowAt && now-t.slowAt<=30000?t.slow:null;
+  const longGap=same && Number.isFinite(t.longGapAt) && now>=t.longGapAt && now-t.longGapAt<=5000?t.longGap:null;
   const p=brokerClockPending, c=brokerClockSample;
   const pending=p && p.ws===S.ws && Number.isFinite(now) && now>=p.sent?now-p.sent:null;
   const rtt=c && c.ws===S.ws && Number.isFinite(now) && now>=c.received && now-c.received<=30000?c.received-c.sent:null;
-  return {messageGap:same && Number.isFinite(t.gap)?t.gap:null,slow:recentSlow,pending,rtt:Number.isFinite(rtt)&&rtt>=0?rtt:null};
+  return {messageGap:same && Number.isFinite(t.gap)?t.gap:null,longGap,slow:recentSlow,pending,rtt:Number.isFinite(rtt)&&rtt>=0?rtt:null};
 }
 // Bounded, session-only feed reset diagnostics. A reset protects against mixing
 // disconnected or incompatible samples; it is not evidence of the cause.
@@ -465,7 +467,7 @@ function recordAutoScanReset(sym,category,oldEpoch=null,newEpoch=null){
 function renderAutoScanResets(){
   const out=$('autoScanResetDetails');if(!out) return;
   const entries=Array.isArray(S.auto.scanResets)?S.auto.scanResets:[];
-  out.textContent=entries.length?entries.map(e=>`${new Date(e.at).toLocaleTimeString()} · ${e.sym} · ${e.reason} · ${e.age===null?'previous arrival unavailable':e.age<0?'browser clock moved backwards':`last arrival ${(e.age/1000).toFixed(1)} seconds earlier`} · tab ${e.visibility}${e.brokerGap==null?' · broker interval unavailable':` · broker timestamps ${e.brokerGap} seconds apart`}${Number.isFinite(e.heartbeat)?` · timer callback gap ${(e.heartbeat/1000).toFixed(1)} seconds (cause unknown)`:''}${e.timing?` · prior socket callback ${Number.isFinite(e.timing.messageGap)?(e.timing.messageGap/1000).toFixed(1)+'s earlier':'unavailable'} · ${Number.isFinite(e.timing.slow)?'recent completed socket handler '+(e.timing.slow/1000).toFixed(2)+'s':'no completed socket handler ≥0.1s observed in last 30s (or timing unavailable)'} · ${Number.isFinite(e.timing.pending)?'clock request pending '+(e.timing.pending/1000).toFixed(1)+'s':Number.isFinite(e.timing.rtt)?'last accepted clock round trip '+(e.timing.rtt/1000).toFixed(2)+'s':'clock timing unavailable'} · callback timing is not network arrival; cause unknown`:''}`).join('\n'):'No market sample resets recorded in this session.';
+  out.textContent=entries.length?entries.map(e=>`${new Date(e.at).toLocaleTimeString()} · ${e.sym} · ${e.reason} · ${e.age===null?'previous arrival unavailable':e.age<0?'browser clock moved backwards':`last arrival ${(e.age/1000).toFixed(1)} seconds earlier`} · tab ${e.visibility}${e.brokerGap==null?' · broker interval unavailable':` · broker timestamps ${e.brokerGap} seconds apart`}${Number.isFinite(e.heartbeat)?` · timer callback gap ${(e.heartbeat/1000).toFixed(1)} seconds (cause unknown)`:''}${e.timing?` · prior socket callback ${Number.isFinite(e.timing.messageGap)?(e.timing.messageGap/1000).toFixed(1)+'s earlier':'unavailable'} · ${Number.isFinite(e.timing.longGap)?'recent socket callback gap '+(e.timing.longGap/1000).toFixed(1)+'s (ended within 5s)':'no socket callback gap >2.5s retained in last 5s (or timing unavailable)'} · ${Number.isFinite(e.timing.slow)?'recent completed socket handler '+(e.timing.slow/1000).toFixed(2)+'s':'no completed socket handler ≥0.1s observed in last 30s (or timing unavailable)'} · ${Number.isFinite(e.timing.pending)?'clock request pending '+(e.timing.pending/1000).toFixed(1)+'s':Number.isFinite(e.timing.rtt)?'last accepted clock round trip '+(e.timing.rtt/1000).toFixed(2)+'s':'clock timing unavailable'} · callback timing is not network arrival; cause unknown`:''}`).join('\n'):'No market sample resets recorded in this session.';
 }
 function refreshMarketFreshness(){
   refreshFeedStatus();

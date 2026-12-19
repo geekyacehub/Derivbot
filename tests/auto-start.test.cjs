@@ -1113,3 +1113,12 @@ for(const scenario of ['valid','declined','wrong-account','low-profit','stale-br
  h.run("S.ws={readyState:1};recordAutoScanReset('R_75','gap',82,84)");assert.match(h.el('autoScanResetDetails').textContent.split('\n')[0],/prior socket callback unavailable/);
  assert.equal(h.socket.sent.length,0);
 }
+// A burst of market callbacks must not erase a preceding long callback gap.
+{
+ const h=harness();h.ctx.performance={now:()=>h.ctx.mono};h.ctx.mono=1000;
+ h.run("S.auto.running=true;S.auto.mode='account';S.auto.scanTrade=true;S.auto.scanSymbols=['R_75'];S.tickTimes.R_75=90000;globalThis.cb=instrumentFeedMessages(socket,()=>recordAutoScanReset('R_75','gap',80,82));cb({})");
+ h.ctx.mono=14000;h.run('cb({})');h.ctx.mono=14010;h.run('cb({})');
+ let text=h.el('autoScanResetDetails').textContent.split('\n')[0];assert.match(text,/prior socket callback 0.0s earlier/);assert.match(text,/recent socket callback gap 13.0s \(ended within 5s\)/);
+ h.ctx.mono=19001;h.run("recordAutoScanReset('R_75','gap',82,84)");assert.match(h.el('autoScanResetDetails').textContent.split('\n')[0],/no socket callback gap >2.5s retained/);
+ h.run("S.ws={readyState:1};recordAutoScanReset('R_75','gap')");assert.doesNotMatch(h.el('autoScanResetDetails').textContent.split('\n')[0],/recent socket callback gap 13/);assert.equal(h.socket.sent.length,0);
+}
