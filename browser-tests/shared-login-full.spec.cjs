@@ -23,13 +23,22 @@ test('isolated browser sign-in and per-device logout across shared instances',as
   for(const name of ['user-identity.sql','device-session.sql','login-attempt.sql','oidc-transaction.sql'])await pool.query(fs.readFileSync('server/sql/'+name,'utf8'));
   const keyPath=path.join(tmp,'key.pem'),certPath=path.join(tmp,'cert.pem');
   execFileSync('openssl',['req','-x509','-newkey','rsa:2048','-nodes','-keyout',keyPath,'-out',certPath,'-days','1','-subj','/CN=localhost'],{stdio:'ignore'});
-  let handlers=[],index=0;const requestChecks=[];
-  server=https.createServer({key:fs.readFileSync(keyPath),cert:fs.readFileSync(certPath)},(req,res)=>{if(req.url==='/login/start')requestChecks.push({method:req.method,host:req.headers.host,origin:req.headers.origin,site:req.headers['sec-fetch-site'],length:req.headers['content-length'],transfer:req.headers['transfer-encoding'],type:req.headers['content-type']});return handlers[index++%handlers.length](req,res)});
+  let handlers=[],index=0,nonce='',origin;const requestChecks=[];
+  server=https.createServer({key:fs.readFileSync(keyPath),cert:fs.readFileSync(certPath)},(req,res)=>{
+   const url=new URL(req.url,origin);
+   if(url.pathname==='/mock-provider'){
+    nonce=url.searchParams.get('nonce');const callback=new URL(url.searchParams.get('redirect_uri'));
+    if(callback.origin!==origin||callback.pathname!=='/login/callback'){res.writeHead(400);return res.end();}
+    callback.searchParams.set('code','mock');callback.searchParams.set('state',url.searchParams.get('state'));callback.searchParams.set('iss','https://accounts.google.com');
+    res.writeHead(200,{'Content-Type':'text/html','Content-Security-Policy':"default-src 'none'"});return res.end(`<!doctype html><title>Simulated provider</title><a href="${callback.href.replace(/&/g,'&amp;')}">Approve simulated sign-in</a>`);
+   }
+   if(req.url==='/login/start')requestChecks.push({method:req.method,host:req.headers.host,origin:req.headers.origin,site:req.headers['sec-fetch-site'],length:req.headers['content-length'],transfer:req.headers['transfer-encoding'],type:req.headers['content-type']});return handlers[index++%handlers.length](req,res)
+  });
   await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve);});
-  const origin=`https://127.0.0.1:${server.address().port}`,issuer='https://accounts.google.com',clientId='123-test.apps.googleusercontent.com';
+  origin=`https://127.0.0.1:${server.address().port}`;const issuer='https://accounts.google.com',clientId='123-test.apps.googleusercontent.com';
   const pair=crypto.generateKeyPairSync('rsa',{modulusLength:2048}),jwk={...pair.publicKey.export({format:'jwk'}),kid:'mock',alg:'RS256',use:'sig'};
   const metadata={issuer,authorization_endpoint:issuer+'/o/oauth2/v2/auth',token_endpoint:'https://oauth2.googleapis.com/token',jwks_uri:'https://www.googleapis.com/oauth2/v3/certs',response_types_supported:['code'],code_challenge_methods_supported:['S256'],id_token_signing_alg_values_supported:['RS256'],authorization_response_iss_parameter_supported:true};
-  let nonce='';const json=x=>new Response(JSON.stringify(x),{status:200,headers:{'content-type':'application/json'}});
+  const json=x=>new Response(JSON.stringify(x),{status:200,headers:{'content-type':'application/json'}});
   const mockFetch=async(url,options)=>{
    if(String(url)===issuer+'/.well-known/openid-configuration')return json(metadata);
    if(String(url)===metadata.jwks_uri)return json({keys:[jwk]});
@@ -43,18 +52,21 @@ test('isolated browser sign-in and per-device logout across shared instances',as
   for(let i=0;i<2;i++){
    const config=await oidc.discovery(new URL(issuer),clientId,'fake-secret',undefined,{[oidc.customFetch]:mockFetch});
    const login=createSharedOidcLogin({config,origin,mapper:createUserIdentityMapper({db:pool,allowedIssuers:[issuer]}),transactions:createOidcTransactionStore({db:pool,key:sharedKey,keyId:'test'}),attempts:createLoginAttempts(pool)});
-   handlers.push(createSharedLoginTestHandler({origin,login,sessions:createDeviceSessions(pool)}));
+   // Rewrite only the test authorization navigation to the local simulated
+   // provider. Playwright routing cannot intercept a redirected request reliably.
+   const testLogin={...login,begin:async()=>{
+    const started=await login.begin(),target=new URL(started.authorizationUrl);
+    if(target.origin!==issuer||target.pathname!=='/o/oauth2/v2/auth')throw Error('Unexpected authorization endpoint');
+    const local=new URL('/mock-provider',origin);local.search=target.search;
+    return {...started,authorizationUrl:local.href};
+   }};
+   handlers.push(createSharedLoginTestHandler({origin,login:testLogin,sessions:createDeviceSessions(pool)}));
   }
   async function device(){
    const context=await browser.newContext({ignoreHTTPSErrors:true});
    await context.route('**/*',async route=>{
     const url=new URL(route.request().url());
     if(url.origin===origin)return route.continue();
-    if(url.origin===issuer&&url.pathname==='/o/oauth2/v2/auth'){
-     nonce=url.searchParams.get('nonce');const callback=new URL(url.searchParams.get('redirect_uri'));
-     expect(callback.origin).toBe(origin);callback.searchParams.set('code','mock');callback.searchParams.set('state',url.searchParams.get('state'));callback.searchParams.set('iss',issuer);
-     return route.fulfill({status:200,contentType:'text/html',body:`<!doctype html><title>Simulated provider</title><a href="${callback.href.replace(/&/g,'&amp;')}">Approve simulated sign-in</a>`});
-    }
     return route.abort();
    });
    const page=await context.newPage(),events=[];page.on('response',r=>{const u=new URL(r.url());events.push(`${u.origin}${u.pathname} ${r.status()}`)});page.on('console',m=>{if(m.type()==='error')events.push('browser console error: '+m.text().replace(/\?[^\s]*/g,'?[redacted]').slice(0,240));});await page.goto(origin+'/');return {context,page,events};
