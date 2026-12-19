@@ -3,10 +3,15 @@
 const assert=require('node:assert/strict');
 const crypto=require('node:crypto');
 const fs=require('node:fs');
+const os=require('node:os');
+const path=require('node:path');
+const https=require('node:https');
+const {execFileSync}=require('node:child_process');
 const oidc=require('openid-client');
 const {Pool}=require('pg');
 const {createSharedOidcLogin}=require('../server/shared-oidc-login.cjs');
 const {createSharedDeviceLoginRoutes}=require('../server/shared-device-login-routes.cjs');
+const {createSharedLoginTestHandler}=require('../server/shared-login-test-handler.cjs');
 const {createOidcTransactionStore}=require('../server/oidc-transaction-store.cjs');
 const {createLoginAttempts}=require('../server/login-attempt.cjs');
 const {createDeviceSessions}=require('../server/device-session.cjs');
@@ -35,9 +40,9 @@ const {createUserIdentityMapper}=require('../server/user-identity.cjs');
    return json({access_token:'mock-access',token_type:'Bearer',id_token:h+'.'+p+'.'+sig});
   };
   const key=crypto.randomBytes(32);
-  async function instance(){
+  async function instance(instanceOrigin=origin){
    const config=await oidc.discovery(new URL(issuer),clientId,'mock-secret',undefined,{[oidc.customFetch]:fetchImpl});
-   return createSharedOidcLogin({config,origin,mapper:createUserIdentityMapper({db:pool,allowedIssuers:[issuer]}),transactions:createOidcTransactionStore({db:pool,key,keyId:'test'}),attempts:createLoginAttempts(pool)});
+   return createSharedOidcLogin({config,origin:instanceOrigin,mapper:createUserIdentityMapper({db:pool,allowedIssuers:[issuer]}),transactions:createOidcTransactionStore({db:pool,key,keyId:'test'}),attempts:createLoginAttempts(pool)});
   }
   const a=await instance(),b=await instance(),sessions=createDeviceSessions(pool);
   async function start(){const result=await a.begin(),url=new URL(result.authorizationUrl);nonce=url.searchParams.get('nonce');return {handle:result.handle,callbackUrl:origin+'/login/callback?code=mock&state='+encodeURIComponent(url.searchParams.get('state'))+'&iss='+encodeURIComponent(issuer)};}
@@ -87,6 +92,38 @@ const {createUserIdentityMapper}=require('../server/user-identity.cjs');
   assert.equal((await call(routeA,'/login/logout','POST',{origin,cookie:late.pending})).status,200);unblockLookup();
   assert.equal((await lateCallback).headers.Location,'/login/result?status=failed');
   assert.equal(JSON.parse((await call(routeB,'/login/session','GET',{cookie:phoneCookie})).body).authenticated,true);
+  // Actual local HTTPS transport to the test page and the shared handlers;
+  // mock provider only. Certificates are generated afresh in a temp directory.
+  const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'dbx-test-'));let server;
+  try{
+   const privateKey=path.join(tmp,'key.pem'),certificate=path.join(tmp,'cert.pem');
+   execFileSync('openssl',['req','-x509','-newkey','rsa:2048','-nodes','-keyout',privateKey,'-out',certificate,'-days','1','-subj','/CN=preview.example'],{stdio:'ignore'});
+   let handlers=[],counter=0;
+   server=https.createServer({key:fs.readFileSync(privateKey),cert:fs.readFileSync(certificate)},(req,res)=>handlers[counter++%handlers.length](req,res));
+   await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve);});
+   const port=server.address().port,httpOrigin=`https://preview.example:${port}`,host=`preview.example:${port}`;
+   const first=await instance(httpOrigin),second=await instance(httpOrigin);
+   handlers=[first,second].map(login=>createSharedLoginTestHandler({origin:httpOrigin,login,sessions:createDeviceSessions(pool)}));
+   function request(url,method='GET',extra={}){return new Promise((resolve,reject)=>{
+    const req=https.request({hostname:'127.0.0.1',port,path:url,method,rejectUnauthorized:false,headers:{host,...extra}},res=>{
+     let body='';res.setEncoding('utf8');res.on('data',chunk=>body+=chunk);res.on('end',()=>resolve({status:res.statusCode,headers:res.headers,body}));
+    });req.on('error',reject);req.end();
+   });}
+   const page=await request('/');assert.equal(page.status,200);assert.match(page.body,/ISOLATED TEST INTERFACE/);assert.match(page.headers['content-security-policy'],/form-action 'self'/);
+   assert.equal((await request('/shared-login-test.js')).status,200);
+   assert.equal((await request('/login/start','POST',{origin:'https://wrong.example'})).status,403);
+   const startHttp=await request('/login/start','POST',{origin:httpOrigin});assert.equal(startHttp.status,303);
+   const auth=new URL(startHttp.headers.location);nonce=auth.searchParams.get('nonce');const pendingCookie=startHttp.headers['set-cookie'][0].split(';')[0];
+   const callbackUrl='/login/callback?code=mock&state='+encodeURIComponent(auth.searchParams.get('state'))+'&iss='+encodeURIComponent(issuer);
+   const finished=await request(callbackUrl,'GET',{cookie:pendingCookie});assert.equal(finished.status,303);assert.equal(finished.headers.location,'/login/result?status=complete');
+   const sessionCookie=finished.headers['set-cookie'][1].split(';')[0];assert.match(finished.headers['set-cookie'][1],/Secure; HttpOnly; SameSite=Lax/);
+   assert.equal(JSON.parse((await request('/login/session','GET',{cookie:sessionCookie})).body).authenticated,true);
+   assert.equal((await request('/login/result?status=complete')).status,200);
+   assert.equal((await request(callbackUrl,'GET',{cookie:pendingCookie})).headers.location,'/login/result?status=failed');
+   assert.equal((await request('/login/logout','POST',{origin:httpOrigin,cookie:sessionCookie})).status,200);
+   assert.equal(JSON.parse((await request('/login/session','GET',{cookie:sessionCookie})).body).authenticated,false);
+   assert.equal((await request('/missing')).status,404);
+  }finally{if(server)await new Promise(resolve=>server.close(resolve));fs.rmSync(tmp,{recursive:true,force:true});}
   console.log('Simulated cross-instance OIDC login and cancellation checks passed');
  }finally{if(pool)await pool.end();try{await admin.query(`DROP SCHEMA IF EXISTS ${schema} CASCADE`);}finally{await admin.end();}}
 })().catch(e=>{console.error(e);process.exitCode=1});
