@@ -16,6 +16,10 @@ const {createOidcTransactionStore}=require('../server/oidc-transaction-store.cjs
 const {createLoginAttempts}=require('../server/login-attempt.cjs');
 const {createDeviceSessions}=require('../server/device-session.cjs');
 const {createUserIdentityMapper}=require('../server/user-identity.cjs');
+const {createOAuthManager}=require('../server/oauth.cjs');
+const {createDerivAuthorizationStore}=require('../server/deriv-authorization-store.cjs');
+const {createPersistentDerivLink}=require('../server/persistent-deriv-link.cjs');
+const {createSharedDerivRoutes}=require('../server/shared-deriv-routes.cjs');
 (async()=>{
  if(!process.env.ORDER_LEDGER_TEST_DATABASE_URL){console.log('PostgreSQL shared OIDC test skipped: no dedicated test DB configured');return;}
  const connectionString=process.env.ORDER_LEDGER_TEST_DATABASE_URL,admin=new Pool({connectionString,max:1});
@@ -23,7 +27,7 @@ const {createUserIdentityMapper}=require('../server/user-identity.cjs');
  try{
   await admin.query(`CREATE SCHEMA ${schema}`);
   pool=new Pool({connectionString,max:8,options:`-c search_path=${schema}`});
-  for(const file of ['user-identity.sql','device-session.sql','login-attempt.sql','oidc-transaction.sql'])await pool.query(fs.readFileSync('server/sql/'+file,'utf8'));
+  for(const file of ['user-identity.sql','device-session.sql','login-attempt.sql','oidc-transaction.sql','deriv-authorization.sql'])await pool.query(fs.readFileSync('server/sql/'+file,'utf8'));
   const origin='https://preview.example',issuer='https://accounts.google.com',clientId='123-test.apps.googleusercontent.com';
   const pair=crypto.generateKeyPairSync('rsa',{modulusLength:2048}),jwk={...pair.publicKey.export({format:'jwk'}),kid:'mock',alg:'RS256',use:'sig'};
   const metadata={issuer,authorization_endpoint:issuer+'/o/oauth2/v2/auth',token_endpoint:'https://oauth2.googleapis.com/token',jwks_uri:'https://www.googleapis.com/oauth2/v3/certs',response_types_supported:['code'],code_challenge_methods_supported:['S256'],id_token_signing_alg_values_supported:['RS256'],authorization_response_iss_parameter_supported:true};
@@ -77,7 +81,35 @@ const {createUserIdentityMapper}=require('../server/user-identity.cjs');
   assert.equal((await call(routeA,pc.url,'GET',{cookie:pc.pending})).headers.Location,'/login/result?status=failed');
   const phone=await startRoute();const phoneResult=await call(routeB,phone.url,'GET',{cookie:phone.pending});const phoneCookie=cookie(phoneResult.headers['Set-Cookie'][1]);
   assert.notEqual(pcCookie,phoneCookie);
+  // Compose the actual OIDC-issued device cookies with the isolated, read-only
+  // Deriv link. Both providers and all broker responses are simulated.
+  const derivKey=crypto.randomBytes(32),store=createDerivAuthorizationStore({db:pool,keyId:'test',key:derivKey});
+  function derivInstance(){
+   const manager=createOAuthManager({clientId:'fake-client',origin,fetchImpl:async()=>json({access_token:'mock-broker-secret',token_type:'Bearer',expires_in:60})});
+   const links=createPersistentDerivLink({manager,store,fetchImpl:async()=>json({data:[{account_id:'DEMO-MOCK',account_type:'demo',currency:'USD',balance:100,status:'active'}]})});
+   return createSharedDerivRoutes({origin,sessions,manager,links});
+  }
+  const derivA=derivInstance(),derivB=derivInstance();
+  assert.equal((await call(derivA,'/linked-deriv/accounts','GET',{cookie:pcCookie})).status,401);
+  assert.equal((await call(derivA,'/linked-deriv/start','POST',{origin})).status,401);
+  const derivStart=await call(derivA,'/linked-deriv/start','POST',{origin,cookie:pcCookie});assert.equal(derivStart.status,303);
+  const derivAuth=new URL(derivStart.headers.Location),derivPending=cookie(derivStart.headers['Set-Cookie']);
+  const derivCallback='/auth/callback?code=mock&state='+encodeURIComponent(derivAuth.searchParams.get('state'));
+  const linked=await call(derivA,derivCallback,'GET',{cookie:pcCookie+'; '+derivPending});
+  assert.equal(linked.headers.Location,'/linked-deriv/result?status=complete');
+  const pcAccounts=await call(derivA,'/linked-deriv/accounts','GET',{cookie:pcCookie});
+  const phoneAccounts=await call(derivB,'/linked-deriv/accounts','GET',{cookie:phoneCookie});
+  assert.equal(pcAccounts.status,200);assert.equal(phoneAccounts.status,200);
+  assert.deepEqual(JSON.parse(pcAccounts.body),JSON.parse(phoneAccounts.body));
+  assert.match(phoneAccounts.body,/DEMO-MOCK/);assert.doesNotMatch(phoneAccounts.body,/mock-broker-secret/);
+  const unrelated=crypto.randomUUID();await pool.query('INSERT INTO app_identity(user_id,issuer,subject) VALUES ($1,$2,$3)',[unrelated,issuer,'unrelated-mock-user']);
+  const stranger=await sessions.issue(unrelated),strangerCookie='__Host-dbx_session='+stranger.token;
+  assert.equal((await call(derivB,'/linked-deriv/accounts','GET',{cookie:strangerCookie})).status,401);
   await call(routeA,'/login/logout','POST',{origin,cookie:pcCookie});
+  assert.equal((await call(derivA,'/linked-deriv/accounts','GET',{cookie:pcCookie})).status,401);
+  assert.equal((await call(derivB,'/linked-deriv/accounts','GET',{cookie:phoneCookie})).status,200);
+  assert.equal((await call(derivB,'/linked-deriv/unlink','POST',{origin,cookie:phoneCookie})).status,200);
+  assert.equal((await call(derivA,'/linked-deriv/accounts','GET',{cookie:phoneCookie})).status,401);
   assert.equal(JSON.parse((await call(routeB,'/login/session','GET',{cookie:pcCookie})).body).authenticated,false);
   assert.equal(JSON.parse((await call(routeA,'/login/session','GET',{cookie:phoneCookie})).body).authenticated,true);
   const during=await startRoute();let resume;waiting=new Promise(r=>{resume=r});let startedExchange;const exchange=new Promise(r=>{startedExchange=r});entered=startedExchange;
