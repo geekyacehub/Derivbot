@@ -497,5 +497,5 @@ test('scanner explains actual unified no-signal checks for each market',async({p
 test('scanner reports real sample resets without calling them trades',async({page})=>{
  await page.evaluate(()=>{S.auto={...S.auto,running:true,mode:'account',scanTrade:true,scanSymbols:['R_75'],scanResets:[]};S.tickTimes.R_75=Date.now()-12000;recordAutoScanReset('R_75','gap');showView('autotrader')});
  await page.locator('#autoScanDetails > summary').click();await expect(page.locator('#autoScanResetDetails')).toContainText('R_75');await expect(page.locator('#autoScanResetDetails')).toContainText('Tick arrival gap or clock change');
- await expect(page.locator('#autoScanDetails')).toContainText('cause may be unknown');expect(await page.evaluate(()=>window.testMessages.some(x=>x.buy||x.proposal))).toBe(false);
+ await expect(page.locator('#autoScanDetails')).toContainText('they cannot prove the cause');await expect(page.locator('#autoScanResetDetails')).toContainText('callback timing is not network arrival');expect(await page.evaluate(()=>window.testMessages.some(x=>x.buy||x.proposal))).toBe(false);
 });

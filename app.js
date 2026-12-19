@@ -419,6 +419,32 @@ function feedHeartbeatEvidence(){
   const recent=Number.isFinite(feedHeartbeatObserved) && now>=feedHeartbeatObserved && now-feedHeartbeatObserved<=30000?feedHeartbeatDelay:0;
   return Math.max(since,recent)>2500?Math.max(since,recent):null;
 }
+// Measures browser WebSocket callback timing, not packet arrival or broker latency.
+// State is in-memory, bound to the current socket, and never affects trading.
+let feedMessageTiming=null;
+function instrumentFeedMessages(ws,handler){
+  return ev=>{
+    if(S.ws!==ws) return;
+    const start=brokerMonotonicNow();
+    if(!feedMessageTiming || feedMessageTiming.ws!==ws) feedMessageTiming={ws,last:null,gap:null,slow:null,slowAt:null};
+    const timing=feedMessageTiming;
+    timing.gap=Number.isFinite(start) && Number.isFinite(timing.last) && start>=timing.last?start-timing.last:null;
+    timing.last=Number.isFinite(start)?start:null;
+    try{return handler(ev);}finally{
+      const end=brokerMonotonicNow(), duration=end-start;
+      if(Number.isFinite(duration) && duration>=100 && Number.isFinite(end)){timing.slow=duration;timing.slowAt=end;}
+    }
+  };
+}
+function feedTimingSnapshot(){
+  const now=brokerMonotonicNow(), t=feedMessageTiming;
+  const same=t && t.ws===S.ws && Number.isFinite(now) && Number.isFinite(t.last) && now>=t.last;
+  const recentSlow=same && Number.isFinite(t.slowAt) && now>=t.slowAt && now-t.slowAt<=30000?t.slow:null;
+  const p=brokerClockPending, c=brokerClockSample;
+  const pending=p && p.ws===S.ws && Number.isFinite(now) && now>=p.sent?now-p.sent:null;
+  const rtt=c && c.ws===S.ws && Number.isFinite(now) && now>=c.received && now-c.received<=30000?c.received-c.sent:null;
+  return {messageGap:same && Number.isFinite(t.gap)?t.gap:null,slow:recentSlow,pending,rtt:Number.isFinite(rtt)&&rtt>=0?rtt:null};
+}
 // Bounded, session-only feed reset diagnostics. A reset protects against mixing
 // disconnected or incompatible samples; it is not evidence of the cause.
 function recordAutoScanReset(sym,category,oldEpoch=null,newEpoch=null){
@@ -430,7 +456,8 @@ function recordAutoScanReset(sym,category,oldEpoch=null,newEpoch=null){
   const visibility=typeof document!=='undefined' && ['visible','hidden'].includes(document.visibilityState)?document.visibilityState:'unknown';
   const brokerGap=Number.isSafeInteger(oldEpoch) && Number.isSafeInteger(newEpoch) && oldEpoch>=0 && newEpoch>=oldEpoch ? newEpoch-oldEpoch : null;
   const heartbeat=category==='gap'?feedHeartbeatEvidence():null;
-  const entry={sym,reason:reasons[category],at,age:age!==null && Number.isFinite(age)?age:null,visibility,brokerGap,heartbeat};
+  const timing=category==='gap'?feedTimingSnapshot():null;
+  const entry={sym,reason:reasons[category],at,age:age!==null && Number.isFinite(age)?age:null,visibility,brokerGap,heartbeat,timing};
   if(!Array.isArray(S.auto.scanResets)) S.auto.scanResets=[];
   S.auto.scanResets.unshift(entry);S.auto.scanResets=S.auto.scanResets.slice(0,12);
   renderAutoScanResets();
@@ -438,7 +465,7 @@ function recordAutoScanReset(sym,category,oldEpoch=null,newEpoch=null){
 function renderAutoScanResets(){
   const out=$('autoScanResetDetails');if(!out) return;
   const entries=Array.isArray(S.auto.scanResets)?S.auto.scanResets:[];
-  out.textContent=entries.length?entries.map(e=>`${new Date(e.at).toLocaleTimeString()} · ${e.sym} · ${e.reason} · ${e.age===null?'previous arrival unavailable':e.age<0?'browser clock moved backwards':`last arrival ${(e.age/1000).toFixed(1)} seconds earlier`} · tab ${e.visibility}${e.brokerGap==null?' · broker interval unavailable':` · broker timestamps ${e.brokerGap} seconds apart`}${Number.isFinite(e.heartbeat)?` · timer callback gap ${(e.heartbeat/1000).toFixed(1)} seconds (cause unknown)`:''}`).join('\n'):'No market sample resets recorded in this session.';
+  out.textContent=entries.length?entries.map(e=>`${new Date(e.at).toLocaleTimeString()} · ${e.sym} · ${e.reason} · ${e.age===null?'previous arrival unavailable':e.age<0?'browser clock moved backwards':`last arrival ${(e.age/1000).toFixed(1)} seconds earlier`} · tab ${e.visibility}${e.brokerGap==null?' · broker interval unavailable':` · broker timestamps ${e.brokerGap} seconds apart`}${Number.isFinite(e.heartbeat)?` · timer callback gap ${(e.heartbeat/1000).toFixed(1)} seconds (cause unknown)`:''}${e.timing?` · prior socket callback ${Number.isFinite(e.timing.messageGap)?(e.timing.messageGap/1000).toFixed(1)+'s earlier':'unavailable'} · ${Number.isFinite(e.timing.slow)?'recent completed socket handler '+(e.timing.slow/1000).toFixed(2)+'s':'no completed socket handler ≥0.1s observed in last 30s (or timing unavailable)'} · ${Number.isFinite(e.timing.pending)?'clock request pending '+(e.timing.pending/1000).toFixed(1)+'s':Number.isFinite(e.timing.rtt)?'last accepted clock round trip '+(e.timing.rtt/1000).toFixed(2)+'s':'clock timing unavailable'} · callback timing is not network arrival; cause unknown`:''}`).join('\n'):'No market sample resets recorded in this session.';
 }
 function refreshMarketFreshness(){
   refreshFeedStatus();
@@ -746,7 +773,7 @@ function openNewDerivWS(wsUrl, acc){
     subscribeAccountBalance(ws);
     fetchPortfolio(false);
   };
-  ws.onmessage=(ev)=>{
+  ws.onmessage=instrumentFeedMessages(ws,(ev)=>{
     if(S.ws!==ws) return;
     let d; try{d=JSON.parse(ev.data);}catch(e){return;}
     const clockHandled=handleBrokerClockMessage(d,ws);
@@ -767,7 +794,7 @@ function openNewDerivWS(wsUrl, acc){
     if(!recoveryHandled) handleAccountContractMessage(d,ws);
     // Account settlement is not yet reconciled into simulator statistics.
     if(d.error && !clockHandled && !autoOfferingsHandled && !rejectedProbeHandled && !quoteComparisonHandled && !availabilityHandled && !marketHandled && !portfolioHandled && !statementHandled && !monitorHandled && !pairHandled && !previewHandled && !recoveryHandled && !balanceHandled){ logConn('Deriv error: '+safeBrokerErrorCode(d.error)+'. Check Deriv.'); toast('Deriv error: '+safeBrokerErrorCode(d.error)+'.'); }
-  };
+  });
   ws.onclose=(ev)=>{ if(S.ws!==ws) return; clearTimeout(_connTimer); rememberDisconnect(); if(S.auto.running && S.auto.mode==='account') stopAutoTrader(); stopQuoteMonitor('Connection closed; observation incomplete.'); failManualOrder('Connection closed; check your Deriv account before placing another order.'); logConn(`WebSocket closed (code ${Number.isInteger(ev.code)?ev.code:'unknown'}).`); S.connected=false; setConnecting(false); S.accountId=''; S.ws=null; clearBalanceRequest(); S.balanceReceivedAt=null; clearRecoveryRequests(); invalidatePortfolio(); restoreSimulationFeed(); updateConnUI(); renderAccountTracking(); scheduleReconnect(); };
   ws.onerror=()=>{ logConn('WebSocket error.'); };
 }
@@ -788,7 +815,7 @@ function tryConnect(token){
     if(token){ ws.send(JSON.stringify({authorize:token, req_id:3})); logConn('Authorizing token…'); _connTimer=setTimeout(()=>{if(S.ws===ws && !authorized){logConn('Authorization timed out.'); ws.close();}},10000); }
     else logConn('No token supplied. Paste a token to connect.');
   };
-  ws.onmessage=(ev)=>{
+  ws.onmessage=instrumentFeedMessages(ws,(ev)=>{
     if(S.ws!==ws) return;
     let d; try{d=JSON.parse(ev.data);}catch(e){return;}
     const clockHandled=handleBrokerClockMessage(d,ws);
@@ -812,7 +839,7 @@ function tryConnect(token){
     if(!recoveryHandled) handleAccountContractMessage(d,ws);
     if(d.history){ /* journal sync */ }
     if(d.contract){ /* open contract update */ }
-  };
+  });
   ws.onclose=(ev)=>{
     if(S.ws!==ws) return;
     const wasConnected=S.connected; rememberDisconnect();
