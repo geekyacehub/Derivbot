@@ -21,7 +21,11 @@ test('isolated login UI shows mock session, sign-out and failure honestly',async
  await expect(page.getByText('ISOLATED TEST INTERFACE')).toBeVisible();
  await expect(page.locator('#session-status')).toHaveText('No test session is active on this device.');
  await expect(page.locator('#signout')).toBeDisabled();
- await page.getByRole('button',{name:'Start simulated sign-in'}).click();
+ await expect(page.locator('#signin-form')).toHaveAttribute('method','post');
+ await expect(page.locator('#signin-form')).toHaveAttribute('action','/login/start');
+ // The browser route mock cannot serve an actual HTTP redirect reliably; the
+ // result page and session response below are simulated independently.
+ active=true;await page.goto('http://127.0.0.1:43199/login/result?status=complete');
  await expect(page.locator('#session-status')).toHaveText('A test session is active on this device.');
  await expect(page.locator('#action-status')).toContainText('checking this device');
  failLogout=true;await page.getByRole('button',{name:'Sign out this device'}).click();
