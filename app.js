@@ -1133,12 +1133,34 @@ function loadedStatementComparison(cache,records,trackingDamaged=false,minPages=
   const snapshot={accountId:cache.accountId,currency:cache.currency,transactions};
   return {pages,results:compareStatementPage(snapshot,records)};
 }
+// Only use a loaded statement bound to the currently verified account.
+function currentTradeStatementPage(){
+  const page=S.accountStatement;
+  if(!S.accountId || !S.currency || !autoHistoryAccountValid(S.accountId,S.currency) || S.statementStatus!=='loaded' || !page || page.accountId!==S.accountId || page.currency!==S.currency || !Array.isArray(page.transactions)) return null;
+  return page;
+}
+function exportTradeStatementPage(){
+  const page=currentTradeStatementPage();
+  if(!page) return toast('Connect the same verified account and load a statement page first.');
+  const transactions=page.transactions.filter(t=>t && ['buy','sell'].includes(String(t.action).toLowerCase()));
+  if(!transactions.length) return toast('No buy or sell transactions on this page.');
+  const rows=[['Account mode','Transaction time UTC','Action','Currency','Amount','Contract ID','Transaction ID','Coverage'],...transactions.map(t=>[
+    S.isDemo?'Demo':'Real',t.time===null?'':new Date(t.time*1000).toISOString(),t.action,S.currency,t.amount===null?'':t.amount,t.contractId||'',t.transactionId||'','One loaded statement page; not complete history'
+  ])];
+  let url;
+  try{
+    const csv=rows.map(r=>r.map(csvCell).join(',')).join('\r\n');
+    const a=document.createElement('a');url=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));
+    a.href=url;a.download='derivbot-deriv-transactions-page.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+    toast('Exported this statement page. Check Deriv for complete history.');
+  }catch(e){if(url) URL.revokeObjectURL(url);toast('Could not export this page.');}
+}
 // Read-only, account-scoped browser records plus unmatched broker transactions.
 // Absence of a local match does not imply a manual trade or an app trade.
 function renderTradeHistory(){
-  const status=$('tradeHistoryStatus'), manual=$('tradeHistoryManual'), automated=$('tradeHistoryAuto'), unknown=$('tradeHistoryUnknown'), broker=$('tradeHistoryBroker');
-  if(!status || !manual || !automated || !unknown || !broker) return;
-  manual.textContent=automated.textContent=unknown.textContent=broker.textContent='';
+  const status=$('tradeHistoryStatus'), manual=$('tradeHistoryManual'), automated=$('tradeHistoryAuto'), unknown=$('tradeHistoryUnknown'), broker=$('tradeHistoryBroker'), allBroker=$('tradeHistoryAllBroker'), pageStatus=$('tradeHistoryPageStatus');
+  if(!status || !manual || !automated || !unknown || !broker || !allBroker || !pageStatus) return;
+  manual.textContent=automated.textContent=unknown.textContent=broker.textContent=allBroker.textContent=pageStatus.textContent='';
   if(!S.accountId || !S.currency || !autoHistoryAccountValid(S.accountId,S.currency)){
     status.textContent='Connect a verified Demo or Real account to see its history.'; return;
   }
@@ -1158,11 +1180,18 @@ function renderTradeHistory(){
   }
   const show=items=>items.length?items.sort((a,b)=>b.time-a.time).map(x=>x.text).join('\n'):'No records in this category on this device.';
   manual.textContent=show(groups.manual);automated.textContent=show(groups.auto);unknown.textContent=show(groups.unknown);
-  const snapshot=S.accountStatement;
-  if(S.statementStatus==='loaded' && snapshot && snapshot.accountId===S.accountId && snapshot.currency===S.currency && Array.isArray(snapshot.transactions)){
-    const unmatched=snapshot.transactions.filter(t=>t && ['buy','sell'].includes(String(t.action).toLowerCase()) && (!t.contractId || !matched.has(t.contractId)));
-    broker.textContent=unmatched.length?unmatched.map(t=>`${t.time===null?'Time unavailable':new Date(t.time*1000).toLocaleString()} · ${t.action} · ${t.amount===null?'amount unavailable':S.currency+' '+fmtAccountAmount(t.amount)}${t.contractId?' · contract '+t.contractId:''}`).join('\n'):'No unmatched buy/sell transactions on this loaded page.';
-  }else broker.textContent=S.statementStatus==='loading'?'Loading Deriv transactions…':'Load a Deriv transaction page to see unmatched activity.';
+  const snapshot=currentTradeStatementPage();
+  if(snapshot){
+    const transactions=snapshot.transactions.filter(t=>t && ['buy','sell'].includes(String(t.action).toLowerCase()));
+    const describe=t=>`${t.time===null?'Time unavailable':new Date(t.time*1000).toLocaleString()} · ${t.action} · ${t.amount===null?'amount unavailable':S.currency+' '+fmtAccountAmount(t.amount)}${t.contractId?' · contract '+t.contractId:''}${t.transactionId?' · transaction '+t.transactionId:''}`;
+    const unmatched=transactions.filter(t=>!t.contractId || !matched.has(t.contractId));
+    pageStatus.textContent=`${S.isDemo?'DEMO':'REAL'} · Page offset ${snapshot.offset} · ${transactions.length} buy/sell transaction(s). This page may be incomplete.`;
+    allBroker.textContent=transactions.length?transactions.map(describe).join('\n'):'No buy/sell transactions on this loaded page.';
+    broker.textContent=unmatched.length?unmatched.map(describe).join('\n'):'No unmatched buy/sell transactions on this loaded page.';
+  }else {
+    pageStatus.textContent=S.statementStatus==='loading'?'Loading Deriv transactions…':'Load a Deriv transaction page.';
+    broker.textContent=allBroker.textContent=S.statementStatus==='loading'?'Loading Deriv transactions…':'Load a Deriv transaction page to see activity.';
+  }
   status.textContent=`${S.isDemo?'DEMO':'REAL'} account · ${S.currency} · ${records.length} local record(s) on this device.${trackingOk?'':' Local tracking is unavailable or damaged.'}${skipped?' '+skipped+' invalid or different-currency record(s) omitted.':''}${S.uncertainOrder && !S.uncertainOrder.trackingDamaged?' An order may be uncertain; check Deriv.':''} Local history can be incomplete; check Deriv for the authoritative account history.`;
 }
 function renderStatement(){
