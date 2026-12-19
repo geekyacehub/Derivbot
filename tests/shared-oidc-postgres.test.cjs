@@ -18,6 +18,7 @@ const {createOAuthManager}=require('../server/oauth.cjs');
 const {createDerivAuthorizationStore}=require('../server/deriv-authorization-store.cjs');
 const {createPersistentDerivLink}=require('../server/persistent-deriv-link.cjs');
 const {createSharedDerivRoutes}=require('../server/shared-deriv-routes.cjs');
+const {createSharedAccountApi}=require('../server/shared-account-api.cjs');
 (async()=>{
  if(!process.env.ORDER_LEDGER_TEST_DATABASE_URL){console.log('PostgreSQL shared OIDC test skipped: no dedicated test DB configured');return;}
  const connectionString=process.env.ORDER_LEDGER_TEST_DATABASE_URL,admin=new Pool({connectionString,max:1});
@@ -121,6 +122,33 @@ const {createSharedDerivRoutes}=require('../server/shared-deriv-routes.cjs');
   assert.equal((await call(routeA,'/login/logout','POST',{origin,cookie:late.pending})).status,200);unblockLookup();
   assert.equal((await lateCallback).headers.Location,'/login/result?status=failed');
   assert.equal(JSON.parse((await call(routeB,'/login/session','GET',{cookie:phoneCookie})).body).authenticated,true);
+  // Assemble the non-listening API using simulated Google and broker services.
+  // Start on one instance and finish on the other; no real credentials/trades.
+  const apiKey=crypto.randomBytes(32),apiTokenKey=crypto.randomBytes(32);
+  const config={origin,db:pool,googleClientId:clientId,googleClientSecret:'mock-secret',derivClientId:'fake-client',transactionKey:apiKey,transactionKeyId:'api-test',authorizationKey:apiTokenKey,authorizationKeyId:'api-auth',googleFetch:fetchImpl,
+   brokerFetch:async()=>json({access_token:'fake-api-broker-secret',token_type:'Bearer',expires_in:60}),
+   accountFetch:async()=>json({data:[{account_id:'DEMO-API',account_type:'demo',currency:'USD',balance:100,status:'active'}]})};
+  const apiA=await createSharedAccountApi(config),apiB=await createSharedAccountApi(config);
+  async function apiCall(api,url,method='GET',headers={}){
+   const res={writeHead(status,headers){this.status=status;this.headers=headers;},end(body){this.body=body;}};
+   await api({url,method,headers:{host:'preview.example',...headers}},res);return res;
+  }
+  assert.equal((await apiCall(apiA,'/does-not-exist')).status,404);
+  assert.equal((await apiCall(apiA,'/login/start','POST',{origin:'https://evil.example'})).status,403);
+  const apiStart=await apiCall(apiA,'/login/start','POST',{origin});assert.equal(apiStart.status,303);
+  const apiAuth=new URL(apiStart.headers.Location);nonce=apiAuth.searchParams.get('nonce');
+  const apiCallback='/login/callback?code=mock&state='+encodeURIComponent(apiAuth.searchParams.get('state'))+'&iss='+encodeURIComponent(issuer);
+  const apiLogin=await apiCall(apiB,apiCallback,'GET',{cookie:cookie(apiStart.headers['Set-Cookie'])});
+  assert.equal(apiLogin.headers.Location,'/login/result?status=complete');const apiSession=cookie(apiLogin.headers['Set-Cookie'][1]);
+  const apiDerivStart=await apiCall(apiA,'/linked-deriv/start','POST',{origin,cookie:apiSession});assert.equal(apiDerivStart.status,303);
+  const apiDerivAuth=new URL(apiDerivStart.headers.Location),apiDerivPending=cookie(apiDerivStart.headers['Set-Cookie']);
+  const apiDerivCallback='/auth/callback?code=mock&state='+encodeURIComponent(apiDerivAuth.searchParams.get('state'));
+  const apiLinked=await apiCall(apiB,apiDerivCallback,'GET',{cookie:apiSession+'; '+apiDerivPending});assert.equal(apiLinked.headers.Location,'/linked-deriv/result?status=complete');
+  const apiAccounts=await apiCall(apiB,'/linked-deriv/accounts','GET',{cookie:apiSession});assert.equal(apiAccounts.status,200);
+  assert.match(apiAccounts.body,/DEMO-API/);assert.doesNotMatch(apiAccounts.body,/fake-api-broker-secret|mock-secret/);
+  assert.equal((await apiCall(apiA,'/linked-deriv/unlink','POST',{origin,cookie:apiSession})).status,200);
+  assert.equal((await apiCall(apiB,'/login/logout','POST',{origin,cookie:apiSession})).status,200);
+  assert.equal((await apiCall(apiA,'/linked-deriv/accounts','GET',{cookie:apiSession})).status,401);
   // Actual local HTTPS transport to the test page and the shared handlers;
   // mock provider only. Certificates are generated afresh in a temp directory.
   const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'dbx-test-'));let server;
