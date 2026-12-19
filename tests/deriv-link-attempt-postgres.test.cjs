@@ -8,6 +8,7 @@ const {createOidcTransactionStore}=require('../server/oidc-transaction-store.cjs
 const {createDerivLinkAttempts}=require('../server/deriv-link-attempt.cjs');
 const {createDerivAuthorizationStore}=require('../server/deriv-authorization-store.cjs');
 const {createSharedDerivOAuth}=require('../server/shared-deriv-oauth.cjs');
+const {createAtomicDerivBinding}=require('../server/atomic-deriv-binding.cjs');
 (async()=>{
  if(!process.env.ORDER_LEDGER_TEST_DATABASE_URL){console.log('PostgreSQL Deriv link attempt test skipped: no dedicated test DB configured');return;}
  const admin=new Pool({connectionString:process.env.ORDER_LEDGER_TEST_DATABASE_URL,max:1}),schema='deriv_attempt_'+crypto.randomBytes(8).toString('hex');let pool;
@@ -37,7 +38,8 @@ const {createSharedDerivOAuth}=require('../server/shared-deriv-oauth.cjs');
   assert.equal(await b.claim(damaged,phone.token),null);assert.equal(await a.claim(damaged,phone.token),null);
   // Exercise the shared authorization composition across instances. This is
   // synthetic transport, with no real broker, HTTP routes or trading.
-  const store=createDerivAuthorizationStore({db:pool,keyId:'auth',key:crypto.randomBytes(32)});
+  const authKey=crypto.randomBytes(32),store=createDerivAuthorizationStore({db:pool,keyId:'auth',key:authKey});
+  const binder=createAtomicDerivBinding({db:pool,keyId:'auth',key:authKey});
   let exchangeCount=0,wait=null,entered=null,lastVerifier;
   const mockFetch=async(url,options)=>{
    assert.equal(url,'https://auth.deriv.com/oauth2/token');exchangeCount++;
@@ -45,7 +47,7 @@ const {createSharedDerivOAuth}=require('../server/shared-deriv-oauth.cjs');
    if(entered)entered();if(wait)await wait;
    return new Response(JSON.stringify({access_token:'synthetic-broker-token',token_type:'Bearer',expires_in:60}),{status:200});
   };
-  const oauth=()=>createSharedDerivOAuth({origin:'https://app.example',clientId:'fake-client',linkAttempts:instance(),attempts,sessions,store,fetchImpl:mockFetch});
+  const oauth=()=>createSharedDerivOAuth({origin:'https://app.example',clientId:'fake-client',linkAttempts:instance(),attempts,sessions,store,binder,fetchImpl:mockFetch});
   const first=oauth(),second=oauth();
   const started=await first.begin(phone.token),auth=new URL(started.authorizationUrl);
   assert.equal(await second.complete({handle:started.handle,session:stranger.token,state:auth.searchParams.get('state'),code:'mock'}).then(r=>r.ok),false);
@@ -67,6 +69,32 @@ const {createSharedDerivOAuth}=require('../server/shared-deriv-oauth.cjs');
   wait=new Promise(r=>{resume=r});const observedLogout=new Promise(r=>{signal=r});entered=signal;
   const duringLogout=second.complete({handle:pending.handle,session:revocable.token,state:pendingState,code:'mock'});await observedLogout;
   await sessions.revoke(revocable.token);resume();assert.equal((await duringLogout).ok,false);assert.equal((await store.status(user)).state,'unlinked');
+  wait=null;entered=null;
+  // Cancellation while the provider is in flight must win before atomic bind.
+  const cancelledFlow=await first.begin(phone.token),cancelState=new URL(cancelledFlow.authorizationUrl).searchParams.get('state');
+  wait=new Promise(r=>{resume=r});const observedCancel=new Promise(r=>{signal=r});entered=signal;
+  const duringCancel=second.complete({handle:cancelledFlow.handle,session:phone.token,state:cancelState,code:'mock'});await observedCancel;
+  assert.equal(await attempts.cancel(cancelledFlow.handle),true);resume();assert.equal((await duringCancel).ok,false);assert.equal((await store.status(user)).state,'unlinked');
+  wait=null;entered=null;
+  // Direct binder cannot use a wrong device or wrong version after a claim.
+  const directState=random(),directVerifier=random(),direct=await a.begin({session:phone.token,userId:user,expectedVersion:(await store.status(user)).version,state:directState,verifier:directVerifier});
+  const record=await b.claim(direct,phone.token);assert.ok(record);
+  const payload={handle:direct,session:phone.token,userId:user,expectedVersion:record.expectedVersion,token:'fake',expiresMs:Date.now()+60000};
+  assert.equal(await binder.bind({...payload,session:stranger.token}),false);
+  assert.equal(await binder.bind({...payload,expectedVersion:crypto.randomUUID()}),false);
+  assert.equal(await binder.bind(payload),true);assert.equal(await binder.bind(payload),false);
+  // Cancellation and binding race for the same claimed attempt. Exactly one
+  // operation wins; a cancelled attempt cannot write a credential afterward.
+  for(let i=0;i<8;i++){
+   const current=(await store.status(user)).version;
+   const h=await a.begin({session:phone.token,userId:user,expectedVersion:current,state:random(),verifier:random()});
+   assert.ok(await b.claim(h,phone.token));
+   const [bound,cancelledNow]=await Promise.all([
+    binder.bind({handle:h,session:phone.token,userId:user,expectedVersion:current,token:'fake-race',expiresMs:Date.now()+60000}),attempts.cancel(h)
+   ]);
+   assert.notEqual(bound,cancelledNow);
+   if(cancelledNow)assert.equal((await store.status(user)).version,current);
+  }
   console.log('PostgreSQL shared Deriv attempt and simulated OAuth checks passed');
  }finally{if(pool)await pool.end();try{await admin.query(`DROP SCHEMA IF EXISTS ${schema} CASCADE`);}finally{await admin.end();}}
 })().catch(e=>{console.error(e);process.exitCode=1});
