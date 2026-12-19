@@ -47,6 +47,8 @@ test('history separates local records and pages through read-only Deriv data',as
  const next=await page.evaluate(()=>window.testMessages.at(-1));expect(next).toMatchObject({statement:1,offset:100,date_to:request.date_to});
  await page.evaluate(req=>handleStatementMessage({req_id:req,statement:{transactions:[{action_type:'buy',amount:-2,contract_id:888,transaction_id:900,transaction_time:90}]}},S.ws),next.req_id);
  await expect(panel.locator('#tradeHistoryAllBroker')).toContainText('contract 888');await expect(panel.locator('#tradeHistoryAllBroker')).not.toContainText('contract 101');
+ await panel.locator('#tradeHistoryDate').fill('2024-02-29');await panel.getByRole('button',{name:'Go to date'}).click();
+ const dated=await page.evaluate(()=>window.testMessages.at(-1));expect(dated).toMatchObject({statement:1,offset:0,date_to:1709251199});
  expect((await page.evaluate(()=>window.testMessages)).some(x=>x.buy||x.proposal)).toBe(false);
 });
 test('switching account removes previous account data',async({page})=>{

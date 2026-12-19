@@ -25,3 +25,9 @@ run("verifiedRealConnection={ws:S.ws,accountId:'VRTC1',currency:'USD'};renderTra
 run("S.connected=false;renderTradeHistory()");assert.equal(el('tradeHistoryManual').textContent,'');assert.equal(el('tradeHistoryBroker').textContent,'');
 const html=fs.readFileSync('index.html','utf8');for(const id of ['tradeHistoryPanel','tradeHistoryManual','tradeHistoryAuto','tradeHistoryUnknown','tradeHistoryBroker','tradeHistoryAllBroker','tradeHistoryPageStatus'])assert.ok(html.includes(`id=\"${id}\"`));
 console.log('Separated read-only trade history checks passed');
+// Date navigation requests only a statement and applies a UTC end-of-day cutoff.
+run("S.connected=true; S.isDemo=true; S.accountId='VRTC1'; S.currency='USD'; S.statementRequest=null; globalThis.sent=[]; S.ws={readyState:1,send(s){globalThis.sent.push(JSON.parse(s))}};");
+el('tradeHistoryDate').value='2024-02-29';run('loadTradeHistoryDate()');
+assert.equal(ctx.sent.length,1);assert.equal(ctx.sent[0].statement,1);assert.equal(ctx.sent[0].offset,0);assert.equal(ctx.sent[0].date_to,Date.parse('2024-02-29T23:59:59Z')/1000);assert.equal('buy' in ctx.sent[0],false);
+run('S.statementRequest=null');for(const value of ['','2023-02-29','bad','1960-01-01','9999-12-31']){el('tradeHistoryDate').value=value;run('loadTradeHistoryDate()');}
+assert.equal(ctx.sent.length,1);

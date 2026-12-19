@@ -1228,6 +1228,16 @@ function renderStatement(){
     target.appendChild(row);
   }
 }
+// User-selected cutoff is a UTC calendar date, not browser-local midnight.
+function loadTradeHistoryDate(){
+  const value=$('tradeHistoryDate')?.value;
+  if(typeof value!=='string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return toast('Choose a valid UTC date.');
+  const parsed=new Date(value+'T00:00:00.000Z'),ms=parsed.getTime();
+  if(!Number.isFinite(ms) || parsed.toISOString().slice(0,10)!==value) return toast('Choose a valid UTC date.');
+  const dateTo=ms/1000+86399;
+  if(!Number.isSafeInteger(dateTo) || dateTo<0 || dateTo>9999999999) return toast('Date is outside the supported range.');
+  fetchStatement(0,dateTo,false);
+}
 function fetchStatement(offset=0, dateTo=Math.floor(Date.now()/1000), append=false){
   const ws=S.ws;
   if(!Number.isSafeInteger(offset) || offset<0 || offset>1000000 || !Number.isSafeInteger(dateTo) || dateTo<0 || dateTo>9999999999) return toast('Invalid statement page.');
