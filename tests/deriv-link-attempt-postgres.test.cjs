@@ -6,13 +6,15 @@ const {createDeviceSessions}=require('../server/device-session.cjs');
 const {createLoginAttempts}=require('../server/login-attempt.cjs');
 const {createOidcTransactionStore}=require('../server/oidc-transaction-store.cjs');
 const {createDerivLinkAttempts}=require('../server/deriv-link-attempt.cjs');
+const {createDerivAuthorizationStore}=require('../server/deriv-authorization-store.cjs');
+const {createSharedDerivOAuth}=require('../server/shared-deriv-oauth.cjs');
 (async()=>{
  if(!process.env.ORDER_LEDGER_TEST_DATABASE_URL){console.log('PostgreSQL Deriv link attempt test skipped: no dedicated test DB configured');return;}
  const admin=new Pool({connectionString:process.env.ORDER_LEDGER_TEST_DATABASE_URL,max:1}),schema='deriv_attempt_'+crypto.randomBytes(8).toString('hex');let pool;
  try{
   await admin.query(`CREATE SCHEMA ${schema}`);
   pool=new Pool({connectionString:process.env.ORDER_LEDGER_TEST_DATABASE_URL,max:8,options:`-c search_path=${schema}`});
-  for(const file of ['user-identity.sql','device-session.sql','login-attempt.sql','oidc-transaction.sql','deriv-link-attempt.sql'])await pool.query(fs.readFileSync('server/sql/'+file,'utf8'));
+  for(const file of ['user-identity.sql','device-session.sql','login-attempt.sql','oidc-transaction.sql','deriv-link-attempt.sql','deriv-authorization.sql'])await pool.query(fs.readFileSync('server/sql/'+file,'utf8'));
   const user=crypto.randomUUID(),other=crypto.randomUUID();
   await pool.query('INSERT INTO app_identity(user_id,issuer,subject) VALUES ($1,$2,$3),($4,$2,$5)',[user,'https://example.test','user',other,'other']);
   const sessions=createDeviceSessions(pool),pc=await sessions.issue(user),phone=await sessions.issue(user),stranger=await sessions.issue(other),key=crypto.randomBytes(32);
@@ -33,6 +35,38 @@ const {createDerivLinkAttempts}=require('../server/deriv-link-attempt.cjs');
   const damaged=await a.begin({...data,session:phone.token});
   await pool.query("UPDATE app_oidc_transaction SET auth_tag=decode(repeat('00',16),'hex') WHERE handle_digest=$1",[crypto.createHash('sha256').update(damaged,'ascii').digest()]);
   assert.equal(await b.claim(damaged,phone.token),null);assert.equal(await a.claim(damaged,phone.token),null);
-  console.log('PostgreSQL shared Deriv link attempt binding and contention checks passed');
+  // Exercise the shared authorization composition across instances. This is
+  // synthetic transport, with no real broker, HTTP routes or trading.
+  const store=createDerivAuthorizationStore({db:pool,keyId:'auth',key:crypto.randomBytes(32)});
+  let exchangeCount=0,wait=null,entered=null,lastVerifier;
+  const mockFetch=async(url,options)=>{
+   assert.equal(url,'https://auth.deriv.com/oauth2/token');exchangeCount++;
+   lastVerifier=new URLSearchParams(options.body).get('code_verifier');
+   if(entered)entered();if(wait)await wait;
+   return new Response(JSON.stringify({access_token:'synthetic-broker-token',token_type:'Bearer',expires_in:60}),{status:200});
+  };
+  const oauth=()=>createSharedDerivOAuth({origin:'https://app.example',clientId:'fake-client',linkAttempts:instance(),attempts,sessions,store,fetchImpl:mockFetch});
+  const first=oauth(),second=oauth();
+  const started=await first.begin(phone.token),auth=new URL(started.authorizationUrl);
+  assert.equal(await second.complete({handle:started.handle,session:stranger.token,state:auth.searchParams.get('state'),code:'mock'}).then(r=>r.ok),false);
+  assert.equal(exchangeCount,0);
+  assert.equal((await second.complete({handle:started.handle,session:phone.token,state:auth.searchParams.get('state'),code:'mock'})).ok,true);
+  assert.equal(crypto.createHash('sha256').update(lastVerifier,'ascii').digest('base64url'),auth.searchParams.get('code_challenge'));
+  assert.equal((await first.complete({handle:started.handle,session:phone.token,state:auth.searchParams.get('state'),code:'mock'})).ok,false);
+  assert.equal((await store.status(user)).state,'active');
+  let token;assert.equal((await store.withToken(user,async v=>{token=v;})).ok,true);assert.equal(token,'synthetic-broker-token');
+  const invalid=await first.begin(phone.token);assert.equal((await second.complete({handle:invalid.handle,session:phone.token,state:'wrong',code:'mock'})).ok,false);assert.equal(exchangeCount,1);
+  // Unlink while a token exchange is in flight must prevent stale binding via
+  // the authorization-store version tombstone, even across instances.
+  const stale=await first.begin(phone.token),staleState=new URL(stale.authorizationUrl).searchParams.get('state');
+  let resume,signal;wait=new Promise(r=>{resume=r});const observed=new Promise(r=>{signal=r});entered=signal;
+  const inFlight=second.complete({handle:stale.handle,session:phone.token,state:staleState,code:'mock'});await observed;
+  await store.unlink(user);resume();assert.equal((await inFlight).ok,false);assert.equal((await store.status(user)).state,'unlinked');wait=null;entered=null;
+  // Revoking the initiating device during the exchange prevents binding.
+  const revocable=await sessions.issue(user),pending=await first.begin(revocable.token),pendingState=new URL(pending.authorizationUrl).searchParams.get('state');
+  wait=new Promise(r=>{resume=r});const observedLogout=new Promise(r=>{signal=r});entered=signal;
+  const duringLogout=second.complete({handle:pending.handle,session:revocable.token,state:pendingState,code:'mock'});await observedLogout;
+  await sessions.revoke(revocable.token);resume();assert.equal((await duringLogout).ok,false);assert.equal((await store.status(user)).state,'unlinked');
+  console.log('PostgreSQL shared Deriv attempt and simulated OAuth checks passed');
  }finally{if(pool)await pool.end();try{await admin.query(`DROP SCHEMA IF EXISTS ${schema} CASCADE`);}finally{await admin.end();}}
 })().catch(e=>{console.error(e);process.exitCode=1});
