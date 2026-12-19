@@ -3,6 +3,7 @@ const assert=require('node:assert/strict');
 const crypto=require('node:crypto');
 const oidc=require('openid-client');
 const {createOidcLogin}=require('../server/oidc-login.cjs');
+const {createDeviceLoginRoutes}=require('../server/device-login-routes.cjs');
 (async()=>{
  const issuer='https://id.example',origin='https://app.example',clientId='client123';
  const pair=crypto.generateKeyPairSync('rsa',{modulusLength:2048});
@@ -38,5 +39,15 @@ const {createOidcLogin}=require('../server/oidc-login.cjs');
  assert.deepEqual(await login.complete({handle:cancelled.handle,callbackUrl:callback}),{ok:false});
  let clock=1000000;const short=createOidcLogin({config,origin,mapper,now:()=>clock});const expired=await short.begin();clock+=300000;
  assert.deepEqual(await short.complete({handle:expired.handle,callbackUrl:callback}),{ok:false});
+ // Compose the actual OIDC manager and HTTP handler using a mock provider and
+ // an in-memory fake session store. This is not a browser or live provider test.
+ const saved=new Map(),browserLogin=createOidcLogin({config,origin,mapper});
+ const handler=createDeviceLoginRoutes({origin,login:browserLogin,sessions:{issue:async userId=>{const token=crypto.randomBytes(32).toString('base64url');saved.set(token,userId);return {token,maxAge:28800};},lookup:async token=>saved.has(token)?{expires_at:'test'}:null,revoke:async token=>saved.delete(token)}});
+ async function request(url,method,headers={}){const res={writeHead(status,headers){this.status=status;this.headers=headers;},end(body){this.body=body;}};await handler({url,method,headers:{host:'app.example',...headers}},res);return res;}
+ const firstBrowser=await request('/login/start','POST',{origin});const providerUrl=new URL(firstBrowser.headers.Location);nonce=providerUrl.searchParams.get('nonce');
+ const pendingCookie=firstBrowser.headers['Set-Cookie'].split(';')[0];
+ const returned=await request('/login/callback?code=mock&state='+encodeURIComponent(providerUrl.searchParams.get('state')),'GET',{cookie:pendingCookie});
+ assert.equal(returned.headers.Location,'/login/result?status=complete');const deviceCookie=returned.headers['Set-Cookie'][1].split(';')[0];
+ assert.equal(JSON.parse((await request('/login/session','GET',{cookie:deviceCookie})).body).authenticated,true);
  console.log('Unmounted OIDC transaction checks passed with mocked provider');
 })().catch(e=>{console.error(e);process.exitCode=1});
