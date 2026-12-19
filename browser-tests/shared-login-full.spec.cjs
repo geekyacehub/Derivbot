@@ -57,12 +57,12 @@ test('isolated browser sign-in and per-device logout across shared instances',as
     }
     return route.abort();
    });
-   const page=await context.newPage();await page.goto(origin+'/');return {context,page};
+   const page=await context.newPage(),events=[];page.on('response',r=>{const u=new URL(r.url());events.push(`${u.origin}${u.pathname} ${r.status()}`)});page.on('console',m=>{if(m.type()==='error')events.push('browser console error: '+m.text().replace(/\?[^\s]*/g,'?[redacted]').slice(0,240));});await page.goto(origin+'/');return {context,page,events};
   }
   async function signIn(device){
    await expect(device.page.locator('#session-status')).toHaveText('No test session is active on this device.');
    await device.page.getByRole('button',{name:'Start simulated sign-in'}).click();
-   await expect(device.page.getByRole('link',{name:'Approve simulated sign-in'})).toBeVisible();
+   try{await expect(device.page.getByRole('link',{name:'Approve simulated sign-in'})).toBeVisible();}catch(e){const u=new URL(device.page.url());throw Error('Provider page not shown; current '+u.origin+u.pathname+'; events: '+JSON.stringify(device.events)+'; body: '+(await device.page.locator('body').innerText().catch(()=>'' )).slice(0,200));}
    await device.page.getByRole('link',{name:'Approve simulated sign-in'}).click();
    await expect(device.page.locator('#session-status')).toHaveText('A test session is active on this device.');
   }
