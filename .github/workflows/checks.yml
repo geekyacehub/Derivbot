@@ -15,6 +15,7 @@ jobs:
       - run: node --check server/oauth.cjs
       - run: node --check server/google-login.cjs
       - run: node --check server/login-attempt.cjs
+      - run: node --check server/login-attempt-cleanup.cjs
       - run: node --check server/oidc-login.cjs
       - run: node --check server/oidc-transaction-store.cjs
       - run: node --check server/deriv-link-attempt.cjs
@@ -106,6 +107,7 @@ jobs:
           node tests/device-session-postgres.test.cjs
           node tests/google-device-postgres.test.cjs
           node tests/login-attempt-postgres.test.cjs
+          node tests/login-attempt-cleanup-postgres.test.cjs
           node tests/oidc-transaction-postgres.test.cjs
           node tests/deriv-link-attempt-postgres.test.cjs
           node tests/shared-oidc-postgres.test.cjs
