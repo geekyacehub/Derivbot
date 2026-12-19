@@ -12,6 +12,7 @@ const {createLoginAttempts}=require('../server/login-attempt.cjs');
 const {createDeviceSessions}=require('../server/device-session.cjs');
 const {createUserIdentityMapper}=require('../server/user-identity.cjs');
 const {createSharedLoginTestHandler}=require('../server/shared-login-test-handler.cjs');
+const {createSharedAccountTestHandler}=require('../server/shared-account-test-handler.cjs');
 const {createDerivLinkAttempts}=require('../server/deriv-link-attempt.cjs');
 const {createAtomicDerivBinding}=require('../server/atomic-deriv-binding.cjs');
 const {createAtomicDerivUnlink}=require('../server/atomic-deriv-unlink.cjs');
@@ -30,7 +31,7 @@ test('isolated browser sign-in and per-device logout across shared instances',as
   for(const name of ['user-identity.sql','device-session.sql','login-attempt.sql','oidc-transaction.sql','deriv-link-attempt.sql','deriv-authorization.sql'])await pool.query(fs.readFileSync('server/sql/'+name,'utf8'));
   const keyPath=path.join(tmp,'key.pem'),certPath=path.join(tmp,'cert.pem');
   execFileSync('openssl',['req','-x509','-newkey','rsa:2048','-nodes','-keyout',keyPath,'-out',certPath,'-days','1','-subj','/CN=localhost'],{stdio:'ignore'});
-  let handlers=[],derivHandlers=[],index=0,derivIndex=0,nonce='',origin;const requestChecks=[],callbackChecks=[],derivCallbacks=[],derivInstances=[];
+  let handlers=[],derivHandlers=[],accountHandlers=[],index=0,derivIndex=0,nonce='',origin;const requestChecks=[],callbackChecks=[],derivCallbacks=[],derivInstances=[];
   const tls={key:fs.readFileSync(keyPath),cert:fs.readFileSync(certPath)};
   // A different loopback IP is a different browser site, not merely a port.
   providerServer=https.createServer(tls,(req,res)=>{
@@ -54,8 +55,7 @@ test('isolated browser sign-in and per-device logout across shared instances',as
   await new Promise((resolve,reject)=>{providerServer.once('error',reject);providerServer.listen(0,'127.0.0.2',resolve);});
   const providerOrigin=`https://127.0.0.2:${providerServer.address().port}`;
   server=https.createServer(tls,(req,res)=>{
-   if(req.url.startsWith('/linked-deriv/result')){res.writeHead(200,{'Content-Type':'text/html','Cache-Control':'no-store'});return res.end('<!doctype html><title>Simulated link result</title>Link test returned');}
-   if(req.url.startsWith('/linked-deriv/')||req.url.startsWith('/auth/callback?')){
+   if((req.url.startsWith('/linked-deriv/')&&!req.url.startsWith('/linked-deriv/result'))||req.url.startsWith('/auth/callback?')){
     if(req.url.startsWith('/auth/callback?'))derivCallbacks.push({site:req.headers['sec-fetch-site'],hasPending:/(?:^|;\s*)__Host-dbx_deriv=/.test(req.headers.cookie||'')});
     // Redirect only the synthetic test navigation to the loopback provider;
     // never allow a browser request to the real Deriv authorization endpoint.
@@ -66,10 +66,10 @@ test('isolated browser sign-in and per-device logout across shared instances',as
      }
      return writeHead.call(this,status,headers);
     };
-    const instance=derivIndex++%derivHandlers.length;derivInstances.push(instance);return derivHandlers[instance](req,res);
+    const instance=derivIndex++%derivHandlers.length;derivInstances.push(instance);return accountHandlers[instance](req,res);
    }
    if(req.url.startsWith('/login/callback?'))callbackChecks.push({site:req.headers['sec-fetch-site'],hasPending:/(?:^|;\s*)__Host-dbx_login=/.test(req.headers.cookie||'')});
-   if(req.url==='/login/start')requestChecks.push({method:req.method,host:req.headers.host,origin:req.headers.origin,site:req.headers['sec-fetch-site'],length:req.headers['content-length'],transfer:req.headers['transfer-encoding'],type:req.headers['content-type']});return handlers[index++%handlers.length](req,res);
+   if(req.url==='/login/start')requestChecks.push({method:req.method,host:req.headers.host,origin:req.headers.origin,site:req.headers['sec-fetch-site'],length:req.headers['content-length'],transfer:req.headers['transfer-encoding'],type:req.headers['content-type']});return accountHandlers[index++%accountHandlers.length](req,res);
   });
   await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve);});
   origin=`https://127.0.0.1:${server.address().port}`;const issuer='https://accounts.google.com',clientId='123-test.apps.googleusercontent.com';
@@ -117,6 +117,7 @@ test('isolated browser sign-in and per-device logout across shared instances',as
    const unlinker=createAtomicDerivUnlink({db:pool,key:authKey,keyId:'auth'});
    derivHandlers.push(createSharedDerivOAuthRoutes({origin,oauth,attempts:linkAttempts,sessions,links,unlinker}));
   }
+  accountHandlers=handlers.map((loginHandler,i)=>createSharedAccountTestHandler({origin,loginHandler,derivHandler:derivHandlers[i]}));
   async function device(){
    const context=await browser.newContext({ignoreHTTPSErrors:true});
    await context.route('**/*',async route=>{
