@@ -19,6 +19,7 @@ const {createDerivAuthorizationStore}=require('../server/deriv-authorization-sto
 const {createPersistentDerivLink}=require('../server/persistent-deriv-link.cjs');
 const {createSharedDerivRoutes}=require('../server/shared-deriv-routes.cjs');
 const {createSharedAccountApi}=require('../server/shared-account-api.cjs');
+const {createSharedAccountServer}=require('../server/shared-account-server.cjs');
 (async()=>{
  if(!process.env.ORDER_LEDGER_TEST_DATABASE_URL){console.log('PostgreSQL shared OIDC test skipped: no dedicated test DB configured');return;}
  const connectionString=process.env.ORDER_LEDGER_TEST_DATABASE_URL,admin=new Pool({connectionString,max:1});
@@ -151,7 +152,7 @@ const {createSharedAccountApi}=require('../server/shared-account-api.cjs');
   assert.equal((await apiCall(apiA,'/linked-deriv/accounts','GET',{cookie:apiSession})).status,401);
   // Actual local HTTPS transport to the test page and the shared handlers;
   // mock provider only. Certificates are generated afresh in a temp directory.
-  const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'dbx-test-'));let server;
+  const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'dbx-test-'));let server,apiServer;
   try{
    const privateKey=path.join(tmp,'key.pem'),certificate=path.join(tmp,'cert.pem');
    execFileSync('openssl',['req','-x509','-newkey','rsa:2048','-nodes','-keyout',privateKey,'-out',certificate,'-days','1','-subj','/CN=preview.example'],{stdio:'ignore'});
@@ -180,7 +181,25 @@ const {createSharedAccountApi}=require('../server/shared-account-api.cjs');
    assert.equal((await request('/login/logout','POST',{origin:httpOrigin,cookie:sessionCookie})).status,200);
    assert.equal(JSON.parse((await request('/login/session','GET',{cookie:sessionCookie})).body).authenticated,false);
    assert.equal((await request('/missing')).status,404);
-  }finally{if(server)await new Promise(resolve=>server.close(resolve));fs.rmSync(tmp,{recursive:true,force:true});}
+   // The assembled API through its network boundary on local self-signed HTTPS.
+   apiServer=createSharedAccountServer({origin,handler:apiA,tls:{key:fs.readFileSync(privateKey),cert:fs.readFileSync(certificate)}});
+   await new Promise((resolve,reject)=>{apiServer.once('error',reject);apiServer.listen(0,'127.0.0.1',resolve);});
+   function apiRequest(url,method='GET',extra={}){return new Promise((resolve,reject)=>{
+    const req=https.request({hostname:'127.0.0.1',port:apiServer.address().port,path:url,method,rejectUnauthorized:false,headers:{host:'preview.example',...extra}},res=>{
+     let body='';res.setEncoding('utf8');res.on('data',chunk=>body+=chunk);res.on('end',()=>resolve({status:res.statusCode,headers:res.headers,body}));
+    });req.on('error',reject);req.end();
+   });}
+   assert.equal((await apiRequest('/login/start','POST',{origin:'https://wrong.example'})).status,403);
+   const networkStart=await apiRequest('/login/start','POST',{origin});assert.equal(networkStart.status,303);
+   const networkAuth=new URL(networkStart.headers.location);nonce=networkAuth.searchParams.get('nonce');
+   const networkCallback='/login/callback?code=mock&state='+encodeURIComponent(networkAuth.searchParams.get('state'))+'&iss='+encodeURIComponent(issuer);
+   const networkLogin=await apiRequest(networkCallback,'GET',{cookie:networkStart.headers['set-cookie'][0].split(';')[0]});
+   assert.equal(networkLogin.headers.location,'/login/result?status=complete');
+   const networkSession=networkLogin.headers['set-cookie'][1].split(';')[0];
+   assert.equal(JSON.parse((await apiRequest('/login/session','GET',{cookie:networkSession})).body).authenticated,true);
+   assert.equal((await apiRequest('/login/logout','POST',{origin,cookie:networkSession})).status,200);
+   assert.equal(JSON.parse((await apiRequest('/login/session','GET',{cookie:networkSession})).body).authenticated,false);
+  }finally{if(apiServer)await new Promise(resolve=>apiServer.close(resolve));if(server)await new Promise(resolve=>server.close(resolve));fs.rmSync(tmp,{recursive:true,force:true});}
   console.log('Simulated cross-instance OIDC login and cancellation checks passed');
  }finally{if(pool)await pool.end();try{await admin.query(`DROP SCHEMA IF EXISTS ${schema} CASCADE`);}finally{await admin.end();}}
 })().catch(e=>{console.error(e);process.exitCode=1});
