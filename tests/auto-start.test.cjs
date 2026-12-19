@@ -1099,3 +1099,17 @@ for(const scenario of ['valid','declined','wrong-account','low-profit','stale-br
  h.run('handleManualOrderMessage(response,socket)');
  assert.equal(h.socket.sent.some(x=>x.buy),scenario==='valid',scenario);
 }
+// Diagnostics measure callback scheduling and completed handler time, not
+// network delivery. They stay scoped to the active socket and send nothing.
+{
+ const h=harness();h.ctx.performance={now:()=>h.ctx.mono};h.ctx.mono=1000;
+ h.run("S.auto.running=true;S.auto.mode='account';S.auto.scanTrade=true;S.auto.scanSymbols=['R_75'];S.tickTimes.R_75=90000;globalThis.callback=instrumentFeedMessages(socket,()=>{mono+=250})");
+ h.run('callback({})');h.ctx.mono=12000;
+ h.run("brokerClockPending={ws:socket,sent:9000};callback=instrumentFeedMessages(socket,()=>recordAutoScanReset('R_75','gap',80,82));callback({})");
+ let text=h.el('autoScanResetDetails').textContent;
+ assert.match(text,/prior socket callback 11.0s earlier/);assert.match(text,/recent completed socket handler 0.25s/);assert.match(text,/clock request pending 3.0s/);assert.match(text,/not network arrival; cause unknown/);assert.equal(h.socket.sent.length,0);
+ h.run("brokerClockPending=null;brokerClockSample={ws:socket,sent:11000,received:11200};callback({})");assert.match(h.el('autoScanResetDetails').textContent.split('\n')[0],/clock round trip 0.20s/);
+ h.ctx.mono=50000;h.run('callback({})');assert.match(h.el('autoScanResetDetails').textContent.split('\n')[0],/no completed socket handler/);assert.match(h.el('autoScanResetDetails').textContent.split('\n')[0],/clock timing unavailable/);
+ h.run("S.ws={readyState:1};recordAutoScanReset('R_75','gap',82,84)");assert.match(h.el('autoScanResetDetails').textContent.split('\n')[0],/prior socket callback unavailable/);
+ assert.equal(h.socket.sent.length,0);
+}
