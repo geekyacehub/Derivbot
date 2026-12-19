@@ -2257,11 +2257,34 @@ function submitCoordinatedBuy(order,ws,quote,ask,quoteReceivedAt){
   const marker={accountId:order.accountId,symbol:order.symbol,type:order.type,stake:ask,currency:order.currency,createdAt:Date.now(),kind:order.kind||'manual',botSessionId:order.botSessionId||null};
   if(!saveAccountData('dbx_uncertain_order',marker)) return failManualOrder('Unable to save order safety marker; no purchase sent.');
   S.uncertainOrder=marker; order.ask=ask; order.phase='buy'; order.req=++S.orderSeq;
-  invalidatePortfolio(); renderAccountTracking();
+  const cancelBeforeSend=message=>{
+    if(S.manualOrder!==order){logConn(message+' Check local tracking and Deriv before retrying.');return;}
+    // Do not clear a marker that changed in memory or storage, including in
+    // another tab. Preserve uncertainty if ownership can no longer be proved.
+    const stored=readAccountState().order;
+    return failManualOrder(message,S.uncertainOrder===marker && JSON.stringify(stored)===JSON.stringify(marker));
+  };
+  // Storage and rendering can stall. Recheck after the write-ahead marker and
+  // immediately before sending, so a stale decision cannot pass an earlier check.
+  // No buy has been sent yet: definitive failure may safely clear this marker.
+  if(order.kind==='auto'){
+    checkAutoTimer();
+    stopRealBotOnSchedulerGap(brokerMonotonicNow());
+    if(S.manualOrder!==order || !autoAccountValid() || S.auto.sessionId!==order.botSessionId) return cancelBeforeSend('Bot or account changed before buy; no purchase sent.');
+    if(!demoOrderSignalStillValid(order)) return cancelBeforeSend('Market condition changed before buy; no purchase sent.');
+    // The decision evaluation itself can be delayed; recheck elapsed time after it.
+    stopRealBotOnSchedulerGap(brokerMonotonicNow());
+    if(!autoAccountValid() || S.auto.sessionId!==order.botSessionId || !timestampWithin(order.createdAt,10000) || (order.scanStartedAt!=null && !timestampWithin(order.scanStartedAt,10000)) || (REAL_DATA_ONLY && (!autoMarketTickCurrent(order.symbol) || S.precisionKnown[order.symbol]===undefined)) || checkAccountBotRisk(ask)) return cancelBeforeSend('Bot, market data or risk changed before buy; no purchase sent.');
+  }else{
+    const cap=Number(S.risk && S.risk.maxStakePct);
+    if(S.isDemo!==order.confirmedDemoMode || !timestampWithin(quoteReceivedAt,30000) || !Number.isFinite(S.balance) || ask>S.balance || !Number.isFinite(cap) || cap<=0 || cap>100 || ask>S.balance*cap/100) return cancelBeforeSend('Quote, account or stake limit changed before buy; no purchase sent.');
+  }
+  if(S.manualOrder!==order || S.uncertainOrder!==marker || !S.connected || S.ws!==ws || ws.readyState!==1 || S.accountId!==order.accountId || S.currency!==order.currency || (REAL_DATA_ONLY && (!balanceIsRecent() || !S.activeMarkets?.includes(order.symbol)))) return cancelBeforeSend('Connection, balance or market changed before buy; no purchase sent.');
   try { ws.send(JSON.stringify({buy:quote.id, price:ask, req_id:order.req})); }
   catch(e){ return failManualOrder('Buy could not be confirmed.'); }
   const request=order.req;
   setTimeout(()=>{ if(S.manualOrder===order && order.phase==='buy' && order.req===request) failManualOrder('No buy response received.'); },15000);
+  invalidatePortfolio(); renderAccountTracking();
 }
 function balanceIsRecent(){
   const age=Date.now()-S.balanceReceivedAt;

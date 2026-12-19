@@ -1209,3 +1209,38 @@ for(const phase of ['proposal','buy']){
 {
  const h=harness();h.ctx.performance={now:()=>h.ctx.mono};h.ctx.mono=1000;h.run("S.isDemo=false;S.balance=4.41;verifiedRealConnection={ws:socket,accountId:S.accountId,currency:S.currency};startAutoTrader()");h.ctx.mono=2000;h.run('feedHeartbeat()');h.ctx.mono=3000;h.run('feedHeartbeat()');assert.equal(h.run('S.auto.running'),true);assert.equal(h.socket.sent.some(x=>x.buy),false);
 }
+// A storage stall after the write-ahead marker must not send a real buy, even
+// when the previously checked quote looked fresh. No broker/network used.
+{
+ const h=scanHarness();h.ctx.performance={now:()=>h.ctx.mono};h.ctx.mono=1000;
+ h.run("S.isDemo=false;S.balance=4.41;S.balanceReceivedAt=Date.now();verifiedRealConnection={ws:socket,accountId:S.accountId,currency:S.currency};startAutoTrader();autoTick()");
+ const q=h.socket.sent.find(x=>x.proposal);assert.ok(q);const save=h.ctx.localStorage.setItem;h.ctx.localStorage.setItem=(k,v)=>{save(k,v);if(k==='dbx_uncertain_order'&&v!=='null')h.ctx.mono=12001};
+ h.ctx.reply={req_id:q.req_id,proposal:{id:'fake-quote',ask_price:1,payout:1.95}};h.run('handleManualOrderMessage(reply,socket)');
+ assert.equal(h.socket.sent.some(x=>x.buy),false);assert.equal(h.run('S.auto.running'),false);assert.equal(h.run('S.uncertainOrder'),null);assert.equal(JSON.parse(h.ctx.localStorage.getItem('dbx_uncertain_order')),null);assert.match(h.el('autoRunStatus').textContent,/timer callbacks were delayed/);
+}
+// A changed marker must never be cleared as though it were this unsent buy.
+{
+ const h=scanHarness();h.run("S.isDemo=false;S.balance=4.41;S.balanceReceivedAt=Date.now();verifiedRealConnection={ws:socket,accountId:S.accountId,currency:S.currency};startAutoTrader();autoTick()");
+ const q=h.socket.sent.find(x=>x.proposal);const save=h.ctx.localStorage.setItem;h.ctx.localStorage.setItem=(k,v)=>{save(k,v);if(k==='dbx_uncertain_order'&&v!=='null'){save(k,JSON.stringify({accountId:'other',symbol:'R_75',type:'CALL',currency:'USD',stake:1,createdAt:100000}));h.run('Date.now=()=>111001')}};
+ h.ctx.reply={req_id:q.req_id,proposal:{id:'fake-quote',ask_price:1,payout:1.95}};h.run('handleManualOrderMessage(reply,socket)');assert.equal(h.socket.sent.some(x=>x.buy),false);assert.equal(JSON.parse(h.ctx.localStorage.getItem('dbx_uncertain_order')).accountId,'other');assert.notEqual(h.run('S.uncertainOrder'),null);
+}
+// Manual confirmation also cannot use a quote that expired while tracking was written.
+{
+ const h=harness();h.run("S.balanceReceivedAt=Date.now();S.manualOrder={kind:'manual',phase:'locking',accountId:S.accountId,currency:'USD',symbol:'R_75',type:'CALL',stake:1,confirmedDemoMode:true};globalThis.ord=S.manualOrder");
+ const save=h.ctx.localStorage.setItem;h.ctx.localStorage.setItem=(k,v)=>{save(k,v);if(k==='dbx_uncertain_order'&&v!=='null')h.run('Date.now=()=>131001')};
+ h.run("submitCoordinatedBuy(ord,socket,{id:'fake',payout:1.95},1,100000)");assert.equal(h.socket.sent.some(x=>x.buy),false);assert.equal(h.run('S.uncertainOrder'),null);
+}
+// If a signal changes while the write-ahead marker is saved, the final
+// pre-send check clears the unsent marker and never buys.
+{
+ const h=scanHarness();h.run("S.isDemo=false;S.balance=4.41;S.balanceReceivedAt=Date.now();verifiedRealConnection={ws:socket,accountId:S.accountId,currency:S.currency};startAutoTrader();autoTick()");
+ const q=h.socket.sent.find(x=>x.proposal);const save=h.ctx.localStorage.setItem;h.ctx.localStorage.setItem=(k,v)=>{save(k,v);if(k==='dbx_uncertain_order'&&v!=='null')h.run('demoOrderSignalStillValid=()=>false')};
+ h.ctx.reply={req_id:q.req_id,proposal:{id:'fake-quote',ask_price:1,payout:1.95}};h.run('handleManualOrderMessage(reply,socket)');assert.equal(h.socket.sent.some(x=>x.buy),false);assert.equal(h.run('S.uncertainOrder'),null);assert.match(h.el('autoRunStatus').textContent,/Market condition changed before buy/);
+}
+// Normal confirmed Real flow still passes the final checks and records a
+// correlated mocked settlement; this is not a live broker test.
+{
+ const h=scanHarness();h.run("S.isDemo=false;S.balance=4.41;S.balanceReceivedAt=Date.now();verifiedRealConnection={ws:socket,accountId:S.accountId,currency:S.currency};startAutoTrader();autoTick()");
+ const q=h.socket.sent.find(x=>x.proposal);h.ctx.reply={req_id:q.req_id,proposal:{id:'fake-quote',ask_price:1,payout:1.95}};h.run('handleManualOrderMessage(reply,socket)');assert.equal(h.socket.sent.filter(x=>x.buy).length,1);
+ h.run("handleManualOrderMessage({req_id:S.manualOrder.req,buy:{contract_id:987654}},socket);handleAccountContractMessage({proposal_open_contract:{contract_id:987654,is_sold:1,profit:0.95}},socket)");assert.equal(h.run('S.accountContracts[0].status'),'SETTLED');assert.equal(h.run('S.auto.pnl'),0.95);assert.equal(h.socket.sent.filter(x=>x.buy).length,1);
+}
