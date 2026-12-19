@@ -2796,7 +2796,7 @@ function newDemoScanMetrics(){return {evaluations:0,offerings:0,unavailable:0,of
 function renderDemoScanMetrics(){
   const out=$('autoScanMetrics'); if(!out) return;
   const m=S.auto.mode==='account' && S.auto.sessionId?S.auto.scanMetrics:null;
-  if(!m){out.innerHTML='<p class="scan-caption">No demo session yet.</p>';return;}
+  if(!m){out.innerHTML='<p class="scan-caption">No account session yet.</p>';return;}
   const fields=[['evaluations','Strategy checks'],['offerings','Contract checks'],['unavailable','Contract unavailable'],['offeringsChanged','Signal changed before quote'],['requests','Quote requests'],['below','Below minimum'],['meets','Met profit minimum'],['rechecks','Pre-buy rechecks'],['changed','Condition changed']];
   out.innerHTML=fields.map(([key,label])=>`<div><strong>${Number.isSafeInteger(m[key]) && m[key]>=0?m[key].toLocaleString():'—'}</strong><span>${label}</span></div>`).join('');
 }

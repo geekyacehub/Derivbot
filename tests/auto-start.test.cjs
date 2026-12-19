@@ -371,7 +371,7 @@ for(const [ask,payout] of [[1,1.02],[1,1.10],[1,1.49],[0.35,1]]){
 // Activity counts reflect actual local events only, not ticks, predictions or
 // settled outcomes; stale replies and old session IDs cannot add counts.
 {
- const h=harness();h.run('renderDemoScanMetrics()');assert.match(h.el('autoScanMetrics').innerHTML,/No demo session yet/);
+ const h=harness();h.run('renderDemoScanMetrics()');assert.match(h.el('autoScanMetrics').innerHTML,/No account session yet/);
  h.run("S.balanceReceivedAt=Date.now(); S.ticks.R_75=Array(50).fill(100.01); S.tickCounts.R_75=50; S.tickTimes.R_75=Date.now(); S.tickEpochs.R_75=Math.floor(Date.now()/1000); S.tickEpochPresent.R_75=true; S.precisionKnown.R_75=2; startAutoTrader(); autoTick()");
  assert.equal(h.run('S.auto.scanMetrics.evaluations'),1);assert.equal(h.run('S.auto.scanMetrics.requests'),1);
  h.run("globalThis.oldQuoteReq=S.manualOrder.req; handleManualOrderMessage({req_id:oldQuoteReq,proposal:{id:'too-small',ask_price:1,payout:1.02}},socket); handleManualOrderMessage({req_id:oldQuoteReq,proposal:{id:'duplicate',ask_price:1,payout:1.02}},socket); recordDemoScanMetric('below','wrong-session')");
@@ -1083,4 +1083,19 @@ for(const quotedPayout of [1.09,2.00]){
  assert.match(h.el('autoScanResetDetails').textContent,/timer callback gap 14.0 seconds/);
  h.ctx.mono=50001;h.run("recordAutoScanReset('R_75','invalidQuote')");
  assert.doesNotMatch(h.el('autoScanResetDetails').textContent.split('\n')[0],/timer callback/);
+}
+// Real multi-market support is tested only with a fake socket and explicit
+// confirmation. No network calls, live prices or real orders occur here.
+for(const scenario of ['valid','declined','wrong-account','low-profit','stale-broker']){
+ const h=scanHarness();h.el('autoStrategy').value='unified';h.el('autoMinProfit').value='0.50';
+ h.run("S.isDemo=false;verifiedRealConnection={ws:socket,accountId:S.accountId,currency:S.currency};S.balanceReceivedAt=Date.now();autoDecision=()=>({type:'PUT',barrier:0,duration:5,win:80})");
+ let prompt='';h.ctx.window.confirm=message=>{prompt=message;return scenario!=='declined'};
+ h.run('startAutoTrader();autoTick()');assert.match(prompt,/REAL-MONEY/);assert.match(prompt,/REAL MONEY IS AT RISK/);
+ if(scenario==='declined'){assert.equal(h.run('S.auto.running'),false);assert.equal(h.socket.sent.some(x=>x.contracts_for||x.proposal||x.buy),false);continue;}
+ assert.equal(h.run('S.auto.confirmedReal'),true);assert.ok(h.socket.sent.some(x=>x.contracts_for));acceptUnifiedOfferings(h);
+ const q=h.socket.sent.find(x=>x.proposal);assert.ok(q);h.ctx.response={req_id:q.req_id,proposal:{id:'mock-real-quote',ask_price:1,payout:scenario==='low-profit'?1.09:1.95}};
+ if(scenario==='wrong-account')h.run("S.accountId='different-account'");
+ if(scenario==='stale-broker')h.run("S.tickEpochs.R_75=80");
+ h.run('handleManualOrderMessage(response,socket)');
+ assert.equal(h.socket.sent.some(x=>x.buy),scenario==='valid',scenario);
 }
