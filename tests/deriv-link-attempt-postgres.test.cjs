@@ -9,6 +9,7 @@ const {createDerivLinkAttempts}=require('../server/deriv-link-attempt.cjs');
 const {createDerivAuthorizationStore}=require('../server/deriv-authorization-store.cjs');
 const {createSharedDerivOAuth}=require('../server/shared-deriv-oauth.cjs');
 const {createAtomicDerivBinding}=require('../server/atomic-deriv-binding.cjs');
+const {createAtomicDerivUnlink}=require('../server/atomic-deriv-unlink.cjs');
 const {createSharedDerivOAuthRoutes}=require('../server/shared-deriv-oauth-routes.cjs');
 const {createPersistentDerivLink}=require('../server/persistent-deriv-link.cjs');
 (async()=>{
@@ -97,11 +98,33 @@ const {createPersistentDerivLink}=require('../server/persistent-deriv-link.cjs')
    assert.notEqual(bound,cancelledNow);
    if(cancelledNow)assert.equal((await store.status(user)).version,current);
   }
+  // Serialize logout and unlink in both lock orderings. If logout commits
+  // first, the revoked device cannot change the shared authorization.
+  const unlinkerTest=createAtomicDerivUnlink({db:pool,key:authKey,keyId:'auth'}),revokedFirst=await sessions.issue(user);
+  const beforeUnlink=await store.status(user),locker=await pool.connect();
+  await locker.query('BEGIN');
+  await locker.query('DELETE FROM app_device_session WHERE session_digest=$1',[crypto.createHash('sha256').update(revokedFirst.token,'ascii').digest()]);
+  const blockedUnlink=unlinkerTest.unlink(revokedFirst.token);
+  await locker.query('COMMIT');locker.release();
+  assert.equal(await blockedUnlink,false);assert.deepEqual(await store.status(user),beforeUnlink);
+  // Hold the unlink transaction after it has acquired the session row; logout
+  // must wait until the unlink commits instead of interleaving with the write.
+  const unlinkFirst=await sessions.issue(user);let releaseLock,acquired;
+  const gate=new Promise(r=>{releaseLock=r}),locked=new Promise(r=>{acquired=r});
+  const gatedDb={connect:async()=>{
+   const client=await pool.connect(),query=client.query.bind(client);
+   return {query:async(sql,args)=>{const result=await query(sql,args);if(typeof sql==='string'&&sql.includes('FROM app_device_session')&&sql.includes('FOR UPDATE')){acquired();await gate;}return result;},release:()=>client.release()};
+  }};
+  const lockedUnlink=createAtomicDerivUnlink({db:gatedDb,key:authKey,keyId:'auth'}).unlink(unlinkFirst.token);
+  await locked;const racingLogout=sessions.revoke(unlinkFirst.token);releaseLock();
+  assert.equal(await lockedUnlink,true);assert.equal(await racingLogout,true);assert.equal((await store.status(user)).state,'unlinked');
+  assert.equal(await unlinkerTest.unlink(unlinkFirst.token),false);
   // Exercise the new shared HTTP composition across separate instances.
   // Provider and broker are simulated; no listener or real credentials.
   const dummyManager={getSession:()=>null,withAccessToken:async()=>false,logout:()=>false};
   const links=createPersistentDerivLink({manager:dummyManager,store,fetchImpl:async()=>new Response(JSON.stringify({data:[{account_id:'DEMO-MOCK',account_type:'demo',currency:'USD',balance:100,status:'active'}]}))});
-  const route=()=>createSharedDerivOAuthRoutes({origin:'https://app.example',oauth:oauth(),attempts:instance(),sessions,links,store});
+  const unlinker=createAtomicDerivUnlink({db:pool,key:authKey,keyId:'auth'});
+  const route=()=>createSharedDerivOAuthRoutes({origin:'https://app.example',oauth:oauth(),attempts:instance(),sessions,links,unlinker});
   const routeA=route(),routeB=route(),origin='https://app.example';
   async function request(handler,url,method='GET',headers={}){
    const res={writeHead(status,headers){this.status=status;this.headers=headers;},end(body){this.body=body;}};

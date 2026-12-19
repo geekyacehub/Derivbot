@@ -8,9 +8,9 @@ const SESSION='__Host-dbx_session',PENDING='__Host-dbx_deriv';
 const FLAGS='Path=/; Secure; HttpOnly; SameSite=Lax';
 const cookie=(value,age)=>`${PENDING}=${value}; ${FLAGS}; Max-Age=${age}`;
 const HANDLE=/^[A-Za-z0-9_-]{43}$/;
-function createSharedDerivOAuthRoutes({origin,oauth,attempts,sessions,links,store}={}){
+function createSharedDerivOAuthRoutes({origin,oauth,attempts,sessions,links,unlinker}={}){
  let base;try{base=new URL(origin);}catch{throw Error('Invalid origin');}
- if(base.protocol!=='https:'||base.origin!==origin||base.username||base.password||['begin','complete'].some(k=>typeof oauth?.[k]!=='function')||typeof attempts?.cancel!=='function'||typeof sessions?.lookup!=='function'||typeof links?.list!=='function'||typeof store?.unlink!=='function')throw Error('Invalid Deriv routes');
+ if(base.protocol!=='https:'||base.origin!==origin||base.username||base.password||['begin','complete'].some(k=>typeof oauth?.[k]!=='function')||typeof attempts?.cancel!=='function'||typeof sessions?.lookup!=='function'||typeof links?.list!=='function'||typeof unlinker?.unlink!=='function')throw Error('Invalid Deriv routes');
  const headers={'Cache-Control':'no-store','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'none'; frame-ancestors 'none'"};
  const send=(res,status,body,cookies=[])=>{res.writeHead(status,{...headers,'Content-Type':'application/json; charset=utf-8',...(cookies.length?{'Set-Cookie':cookies}:{})});res.end(JSON.stringify(body));};
  const redirect=(res,ok)=>{res.writeHead(303,{...headers,Location:ok?'/linked-deriv/result?status=complete':'/linked-deriv/result?status=failed','Set-Cookie':cookie('',0)});res.end();};
@@ -37,9 +37,11 @@ function createSharedDerivOAuthRoutes({origin,oauth,attempts,sessions,links,stor
    }
    if(url.pathname==='/linked-deriv/unlink'){
     if(!post()){send(res,403,{error:'Request rejected.'});return true;}
-    const user=await sessions.lookup(session);if(!user){send(res,401,{error:'Sign in required.'});return true;}
-    if(pending)await attempts.cancel(pending,session);
-    await store.unlink(user.user_id);send(res,200,{linked:false},[cookie('',0)]);return true;
+    if(!await unlinker.unlink(session)){send(res,401,{error:'Sign in required.'});return true;}
+    // The version tombstone blocks earlier link attempts; cancellation is best
+    // effort after the unlink commits and cannot change its reported outcome.
+    if(pending){try{await attempts.cancel(pending,session);}catch{}}
+    send(res,200,{linked:false},[cookie('',0)]);return true;
    }
    if(req.method!=='GET'||url.search||(req.headers.origin&&req.headers.origin!==origin)||(req.headers['sec-fetch-site']&&req.headers['sec-fetch-site']!=='same-origin')){send(res,403,{error:'Request rejected.'});return true;}
    const user=await sessions.lookup(session);if(!user){send(res,401,{error:'Sign in required.'});return true;}

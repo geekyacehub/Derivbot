@@ -14,6 +14,7 @@ const {createUserIdentityMapper}=require('../server/user-identity.cjs');
 const {createSharedLoginTestHandler}=require('../server/shared-login-test-handler.cjs');
 const {createDerivLinkAttempts}=require('../server/deriv-link-attempt.cjs');
 const {createAtomicDerivBinding}=require('../server/atomic-deriv-binding.cjs');
+const {createAtomicDerivUnlink}=require('../server/atomic-deriv-unlink.cjs');
 const {createDerivAuthorizationStore}=require('../server/deriv-authorization-store.cjs');
 const {createSharedDerivOAuth}=require('../server/shared-deriv-oauth.cjs');
 const {createSharedDerivOAuthRoutes}=require('../server/shared-deriv-oauth-routes.cjs');
@@ -113,7 +114,8 @@ test('isolated browser sign-in and per-device logout across shared instances',as
    const oauth=createSharedDerivOAuth({origin,clientId:'fake-client',linkAttempts,attempts,sessions,store:authStore,binder,fetchImpl:brokerFetch});
    const dummy={getSession:()=>null,withAccessToken:async()=>false,logout:()=>false};
    const links=createPersistentDerivLink({manager:dummy,store:authStore,fetchImpl:async()=>json({data:[{account_id:'DEMO-MOCK',account_type:'demo',currency:'USD',balance:100,status:'active'}]})});
-   derivHandlers.push(createSharedDerivOAuthRoutes({origin,oauth,attempts:linkAttempts,sessions,links,store:authStore}));
+   const unlinker=createAtomicDerivUnlink({db:pool,key:authKey,keyId:'auth'});
+   derivHandlers.push(createSharedDerivOAuthRoutes({origin,oauth,attempts:linkAttempts,sessions,links,unlinker}));
   }
   async function device(){
    const context=await browser.newContext({ignoreHTTPSErrors:true});
