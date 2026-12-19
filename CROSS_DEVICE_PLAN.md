@@ -1,0 +1,26 @@
+# Cross-device connection and server-side bot: implementation plan
+
+## Status
+
+This is groundwork, **not a working cross-device login or hosted bot**. The live site remains the existing static app; it stores connection and order state per browser origin/device. Its current OAuth preview is unmounted, read-only, in-memory and not production-ready. No production authentication, shared credential storage, cross-device coordination or server-side purchases have been enabled.
+
+`server/order-state.cjs` introduces a small, unmounted domain model for a future authoritative order ledger. It is not a database, lock, authorization system or broker adapter. It keeps an unknown buy outcome blocking until reconciled and requires matching order, account and contract identifiers for state transitions. Its tests use synthetic data only.
+
+## Required milestones
+
+1. **Identity and deployment:** choose and configure a vetted identity provider and production-capable same-origin HTTPS backend; use independently reviewed session management, CSRF and WebSocket origin checks, secure cookies, rate limits, auditing and per-user authorization. The user signs into the same DerivBot identity on each device. Do not implement custom password handling or share a browser cookie between devices.
+2. **Broker authorization:** register and live-test the correct Deriv OAuth application and callback; validate provider-supported scopes, token lifetimes, refresh/revocation and reconnect behavior. Store only necessary credentials in a managed encrypted secret store with a separately managed key, strict access controls, rotation, redacted logs and deletion/revocation flows. One initial Deriv authorization should support subsequent device sign-ins only while the provider authorization remains valid; reauthorization can be required. Never send tokens, OTP URLs, passwords or one-time codes in chat.
+3. **Read-only integration first:** bind each verified Deriv account to its owner; retrieve fresh identity, account mode, balance, positions and history on the server. Add device/session management, disconnect and revocation. Test two separate browsers and demonstrate isolation between distinct users, expired or revoked sessions and account changes. The current static token connection remains available during migration.
+4. **Durable order coordination:** use an authoritative transactional database with account-scoped unique active order constraints across all devices/workers, a write-ahead buy record committed before sending, strict account ownership and explicit reconciliation of ambiguous sends. Never automatically retry an ambiguous buy. Validate order and contract correlation against Deriv; preserve evidence and audit actions. `order-state.cjs` alone provides none of these guarantees. Browser-direct and older app versions can bypass server coordination; migration must prevent simultaneous buy paths before enabling server trades.
+5. **Server-owned bot:** implement a single authoritative worker per account with a fenced lease, durable state, verified market and balance freshness, Real-account confirmation, all current risk and signal checks and fail-closed recovery. Running contracts require settlement monitoring after disconnect or restart. Lease expiry, infrastructure failure, broker delays and gaps still make uninterrupted operation impossible to guarantee. Keep manual trading supported and independent explicit control over Real sessions.
+6. **Security and release:** threat model and independent security review, privacy/retention and operational recovery plan, database concurrency and failure-injection tests, controlled read-only live Demo validation, then explicitly authorized Demo trading validation. Deploy separately before any cutover; verify mobile behavior and revoke/reconnect paths. Real trading must not be enabled merely because mock tests pass.
+
+## Decisions and external setup still required
+
+- Identity provider, hosting and durable database/secret-management services, billing and access ownership.
+- Deriv developer application registration and tested OAuth authorization/refresh requirements. No credentials should be sent via chat or committed to the repo.
+- Independent review, production ingress configuration and operational support. The existing Render static site cannot run a worker or safeguard shared credentials by itself.
+
+## Device safety until migration
+
+The current app does not synchronize devices. Check Deriv directly for outstanding or uncertain orders before switching devices. Do not run trading sessions simultaneously on different devices or origins; local locks and session limits do not coordinate them. A PC power loss can interrupt the current bot; opening the site on a phone does not resume that session.
