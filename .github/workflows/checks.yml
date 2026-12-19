@@ -17,6 +17,7 @@ jobs:
       - run: node --check server/login-attempt.cjs
       - run: node --check server/oidc-login.cjs
       - run: node --check server/oidc-transaction-store.cjs
+      - run: node --check server/shared-oidc-login.cjs
       - run: node --check server/oauth-routes.cjs
       - run: node --check server/deriv-accounts.cjs
       - run: node --check server/readonly-bridge.cjs
@@ -82,6 +83,7 @@ jobs:
           node tests/google-device-postgres.test.cjs
           node tests/login-attempt-postgres.test.cjs
           node tests/oidc-transaction-postgres.test.cjs
+          node tests/shared-oidc-postgres.test.cjs
           node tests/deriv-authorization-postgres.test.cjs
           node tests/shared-deriv-postgres.test.cjs
         env:
