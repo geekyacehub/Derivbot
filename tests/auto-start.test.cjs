@@ -1122,3 +1122,12 @@ for(const scenario of ['valid','declined','wrong-account','low-profit','stale-br
  h.ctx.mono=19001;h.run("recordAutoScanReset('R_75','gap',82,84)");assert.match(h.el('autoScanResetDetails').textContent.split('\n')[0],/no socket callback gap >2.5s retained/);
  h.run("S.ws={readyState:1};recordAutoScanReset('R_75','gap')");assert.doesNotMatch(h.el('autoScanResetDetails').textContent.split('\n')[0],/recent socket callback gap 13/);assert.equal(h.socket.sent.length,0);
 }
+// Starting explains which limit blocks the stake; no limit is changed or bypassed.
+for(const [setup,expected] of [
+ ["S.balance=0.75;S.risk.maxStakePct=100",/last received account balance/],
+ ["S.balance=4;S.risk.maxStakePct=5",/5% of balance limit \(approximately USD 0.20/],
+ ["S.balance=4;S.risk.maxStakePct=30;document.getElementById('autoSL').value='0.5'",/Auto-Trader stop loss/],
+ ["S.balance=4;S.risk.maxStakePct=30;S.risk.dailyLoss=0.5",/Risk Manager bot session loss limit/]
+]){
+ const h=harness();h.run(setup+';startAutoTrader()');assert.match(h.el('autoRunStatus').textContent,expected);assert.equal(h.run('S.auto.running'),false);assert.equal(h.socket.sent.some(x=>x.buy),false);
+}

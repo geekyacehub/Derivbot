@@ -2871,7 +2871,10 @@ function startAutoTraderAttempt(permit,revision){
     if(S.feed!=='deriv' || !S.ws || S.ws.readyState!==1 || !S.accountId || !S.currency || !Number.isFinite(S.balance) || S.balance<=0) return autoStartError('Connect and authorize an account with a valid balance.');
     if(S.manualOrder || S.uncertainOrder || (Array.isArray(S.accountContracts) && S.accountContracts.some(x=>x.accountId===S.accountId && x.status==='OPEN'))) return autoStartError('Resolve pending or locally tracked open account contracts before starting.');
     if(c.strategy==='multi_market' || c.recovery==='kelly') return autoStartError('Multi-market and Kelly modes are simulator-only.');
-    if(c.stake>S.balance*S.risk.maxStakePct/100 || c.stake>S.balance || c.stake>c.sl || c.stake>S.risk.dailyLoss) return autoStartError('Base stake exceeds an account balance, stake or session loss limit.');
+    if(c.stake>S.balance) return autoStartError(`Base stake exceeds the last received account balance (${S.currency} ${fmtAccountAmount(S.balance)}).`);
+    if(c.stake>S.balance*S.risk.maxStakePct/100) return autoStartError(`Base stake exceeds Risk Manager's ${S.risk.maxStakePct}% of balance limit (approximately ${S.currency} ${fmtApproxAmount(S.balance*S.risk.maxStakePct/100)} at the last received balance). Review Max Stake % of Balance in Risk Manager.`);
+    if(c.stake>c.sl) return autoStartError('Base stake exceeds the Auto-Trader stop loss. Review Bot settings.');
+    if(c.stake>S.risk.dailyLoss) return autoStartError('Base stake exceeds the Risk Manager bot session loss limit.');
     if(c.scanTrade){
       const subscribed=new Set(Object.values(S.tickRequests||{}));
       scanSymbols=SYMBOLS.filter(m=>S.activeMarkets?.includes(m.sym) && subscribed.has(m.sym)).slice(0,12).map(m=>m.sym);
