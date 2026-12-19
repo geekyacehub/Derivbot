@@ -1162,3 +1162,24 @@ for(const scenario of ['confirmed','declined','balance-changed','identity-change
 {
  const h=harness();h.run("S.isDemo=false;S.balance=4.41;S.risk.maxStakePct=5;verifiedRealConnection={ws:socket,accountId:S.accountId,currency:S.currency}");h.ctx.window.confirm=()=>{h.run("S.accountId='changed'");return true};h.run('startAutoTrader()');assert.equal(h.run('S.auto.running'),false);assert.equal(h.socket.sent.some(x=>x.buy),false);
 }
+// Repeated low quotes back off only their bounded key; each recheck needs a
+// fresh signal and quote. Another market remains eligible and no buy is sent.
+{
+ const h=harness();h.run("S.auto={...S.auto,running:true,mode:'account',strategy:'unified',sessionId:'one',curStake:1,quoteCooldowns:[]};globalThis.order={symbol:'R_75',type:'DIGITDIFF',barrier:3,dur:5,stake:1,botSessionId:'one'};rememberUnifiedCooldown(order,'below')");
+ const reason="unifiedCooldownReason('R_75',{type:'DIGITDIFF',barrier:4,duration:5})";
+ assert.match(h.run(reason),/below-minimum/);h.run('Date.now=()=>130001');assert.equal(h.run(reason),'');
+ h.run("rememberUnifiedCooldown(order,'below');Date.now=()=>190000");assert.match(h.run(reason),/below-minimum/);assert.equal(h.run("unifiedCooldownReason('R_50',{type:'DIGITDIFF',barrier:3,duration:5})"),'');
+ h.run('Date.now=()=>190002');assert.equal(h.run(reason),'');h.run("rememberUnifiedCooldown(order,'below');Date.now=()=>310001");assert.match(h.run(reason),/below-minimum/);
+ h.run('Date.now=()=>310003');assert.equal(h.run(reason),'');h.run('Date.now=()=>800003;rememberUnifiedCooldown(order,\'below\')');assert.equal(h.run('S.auto.quoteCooldowns[0].count'),1);assert.equal(h.socket.sent.length,0);
+}
+// Stop reasons distinguish explicit user action from an unrelated last quote.
+{
+ const h=harness();h.run("startAutoTrader();autoLog('Quote below minimum; no purchase sent.','info');toggleAutoTrader()");assert.match(h.el('autoRunStatus').textContent,/Stopped: Stopped by user/);assert.match(h.el('autoRunStatus').textContent,/Last event: Quote below minimum/);
+}
+{
+ const h=harness();h.run("startAutoTrader();S.manualOrder={kind:'auto',phase:'buy',botSessionId:S.auto.sessionId};stopAutoTrader('Deriv connection closed.')");assert.match(h.el('autoRunStatus').textContent,/Deriv connection closed/);assert.match(h.el('autoRunStatus').textContent,/may still settle/);
+}
+{
+ const h=harness();h.run("S.auto={...S.auto,running:true,strategy:'unified',sessionId:'one',curStake:1,quoteCooldowns:[]};globalThis.a={symbol:'R_75',type:'DIGITDIFF',barrier:3,dur:5,stake:1,botSessionId:'one'};globalThis.b={...a,symbol:'R_50'};rememberUnifiedCooldown(a,'below');rememberUnifiedCooldown(b,'below');clearUnifiedLowQuoteHistory(a)");
+ assert.equal(h.run("unifiedCooldownReason('R_75',{type:'DIGITDIFF',barrier:8,duration:5})"),'');assert.match(h.run("unifiedCooldownReason('R_50',{type:'DIGITDIFF',barrier:8,duration:5})"),/below-minimum/);assert.equal(h.socket.sent.length,0);
+}

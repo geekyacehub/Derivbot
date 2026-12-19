@@ -259,7 +259,7 @@ function handleMarketDiscovery(d,ws){
     if(digitRecorder.running && digitRecorder.symbol===symbol) stopDigitRecorder('Market subscription failed; recording ended.');
     if(S.monitor.running && S.monitor.symbol===symbol) stopQuoteMonitor('Market subscription failed; observation incomplete.');
     if(S.manualOrder && ['proposal','confirm','balance','locking'].includes(S.manualOrder.phase) && S.manualOrder.symbol===symbol) failManualOrder('Market subscription failed; no purchase sent.');
-    if(S.auto.running && S.auto.mode==='account' && botTracksMarket(symbol)){ autoLog(`Market ${symbol} is unavailable; stopping the bot.`, 'warn'); stopAutoTrader(); }
+    if(S.auto.running && S.auto.mode==='account' && botTracksMarket(symbol)){ autoLog(`Market ${symbol} is unavailable; stopping the bot.`, 'warn'); stopAutoTrader(`Market ${symbol} is unavailable.`); }
     recordAutoScanReset(symbol,'subscription');
     S.ticks[symbol]=[]; S.candles[symbol]=[]; delete S.precisionKnown[symbol]; delete S.tickTimes[symbol]; delete S.tickEpochs[symbol]; delete S.tickEpochPresent[symbol];
     renderMarketSelectors(); updatePriceChip(); renderDigitWorkspace();
@@ -485,7 +485,7 @@ function refreshMarketFreshness(){
   const botFeedSymbol=S.auto.scanTrade?(S.manualOrder?.kind==='auto'?S.manualOrder.symbol:null):S.auto.symbol;
   if(S.auto.running && S.auto.mode==='account' && botFeedSymbol && Number.isFinite(S.tickTimes[botFeedSymbol]) && !marketHasRecentTick(botFeedSymbol)){
     recordAutoFeedInterruption(botFeedSymbol,'stale');
-    autoLog('Market tick feed is stale; stopping the bot. Check any open contract in Deriv.','warn'); stopAutoTrader();
+    autoLog('Market tick feed is stale; stopping the bot. Check any open contract in Deriv.','warn'); stopAutoTrader('Market tick feed is stale; stopping the bot. Check any open contract in Deriv.');
   }
   if(S.monitor.running && !marketHasRecentTick(S.monitor.symbol)) stopQuoteMonitor('Tick feed stale; observation incomplete.');
   updatePriceChip(); if(!marketHasRecentTick(S.selected)) ['heroDigit','heroEdge','heroParity','heroAI'].forEach(id=>{ if($(id)) $(id).textContent='—'; }); renderSignals(); renderTicker();
@@ -511,7 +511,7 @@ function invalidateDigitFeed(sym,reason='Tick precision or quote is invalid',cat
   if(digitRecorder.running && digitRecorder.symbol===sym) stopDigitRecorder(`${reason}; recording ended.`);
   if(pairQuote?.symbol===sym) invalidatePairQuote(`${reason}; request new quotes.`);
   if(S.monitor.running && S.monitor.symbol===sym) stopQuoteMonitor(`${reason}; observation incomplete.`);
-  if(S.auto.running && S.auto.mode==='account' && botTracksMarket(sym)){autoLog(`${reason}; stopping bot. Check any open contract in Deriv.`,'warn'); stopAutoTrader();}
+  if(S.auto.running && S.auto.mode==='account' && botTracksMarket(sym)){autoLog(`${reason}; stopping bot. Check any open contract in Deriv.`,'warn'); stopAutoTrader(`${reason}; check any open contract in Deriv.`);}
   expireSymbolPredictions(sym,reason);
   S.ticks[sym]=[]; S.candles[sym]=[]; S.tickCounts[sym]=0;
   if(S.auto.scanCounts) delete S.auto.scanCounts[sym];
@@ -533,7 +533,7 @@ function handleTickFeedGap(sym,oldEpoch=null,newEpoch=null){
   if(pairQuote?.symbol===sym) invalidatePairQuote('Tick feed interrupted; request new quotes.');
   expireSymbolPredictions(sym,'Tick feed interrupted');
   if(S.monitor.running && S.monitor.symbol===sym) stopQuoteMonitor('Tick feed interrupted; observation incomplete.');
-  if(S.auto.running && S.auto.mode==='account' && botTracksMarket(sym)){recordAutoFeedInterruption(sym,'arrival',oldEpoch,newEpoch);autoLog('Market tick feed interrupted; stopping the bot. Check any open contract in Deriv.','warn'); stopAutoTrader();}
+  if(S.auto.running && S.auto.mode==='account' && botTracksMarket(sym)){recordAutoFeedInterruption(sym,'arrival',oldEpoch,newEpoch);autoLog('Market tick feed interrupted; stopping the bot. Check any open contract in Deriv.','warn'); stopAutoTrader('Market tick feed interrupted; stopping the bot. Check any open contract in Deriv.');}
   S.ticks[sym]=[]; S.candles[sym]=[];
   if(S.auto.scanCounts) delete S.auto.scanCounts[sym];
   if(S.auto.scanEvaluations) delete S.auto.scanEvaluations[sym];
@@ -567,7 +567,7 @@ function receiveDerivTick(tick,ws){
       if(pairQuote?.symbol===sym) invalidatePairQuote('Market precision changed; request new quotes.');
       expirePendingPredictions('Deriv precision changed');
       if(S.monitor.running && S.monitor.symbol===sym) stopQuoteMonitor('Market precision changed; observation incomplete.');
-      if(S.auto.running && S.auto.mode==='account' && botTracksMarket(sym)){ autoLog('Deriv precision changed; stopping bot. Check any submitted or open contract in Deriv.','warn'); stopAutoTrader(); }
+      if(S.auto.running && S.auto.mode==='account' && botTracksMarket(sym)){ autoLog('Deriv precision changed; stopping bot. Check any submitted or open contract in Deriv.','warn'); stopAutoTrader('Deriv precision changed; stopping bot. Check any submitted or open contract in Deriv.'); }
       S.ticks[sym]=[]; S.candles[sym]=[]; S.tickCounts[sym]=0;
       if(S.auto.scanCounts) delete S.auto.scanCounts[sym];
       if(S.auto.scanEvaluations) delete S.auto.scanEvaluations[sym];
@@ -797,7 +797,7 @@ function openNewDerivWS(wsUrl, acc){
     // Account settlement is not yet reconciled into simulator statistics.
     if(d.error && !clockHandled && !autoOfferingsHandled && !rejectedProbeHandled && !quoteComparisonHandled && !availabilityHandled && !marketHandled && !portfolioHandled && !statementHandled && !monitorHandled && !pairHandled && !previewHandled && !recoveryHandled && !balanceHandled){ logConn('Deriv error: '+safeBrokerErrorCode(d.error)+'. Check Deriv.'); toast('Deriv error: '+safeBrokerErrorCode(d.error)+'.'); }
   });
-  ws.onclose=(ev)=>{ if(S.ws!==ws) return; clearTimeout(_connTimer); rememberDisconnect(); if(S.auto.running && S.auto.mode==='account') stopAutoTrader(); stopQuoteMonitor('Connection closed; observation incomplete.'); failManualOrder('Connection closed; check your Deriv account before placing another order.'); logConn(`WebSocket closed (code ${Number.isInteger(ev.code)?ev.code:'unknown'}).`); S.connected=false; setConnecting(false); S.accountId=''; S.ws=null; clearBalanceRequest(); S.balanceReceivedAt=null; clearRecoveryRequests(); invalidatePortfolio(); restoreSimulationFeed(); updateConnUI(); renderAccountTracking(); scheduleReconnect(); };
+  ws.onclose=(ev)=>{ if(S.ws!==ws) return; clearTimeout(_connTimer); rememberDisconnect(); if(S.auto.running && S.auto.mode==='account') stopAutoTrader('Deriv connection closed.'); stopQuoteMonitor('Connection closed; observation incomplete.'); failManualOrder('Connection closed; check your Deriv account before placing another order.'); logConn(`WebSocket closed (code ${Number.isInteger(ev.code)?ev.code:'unknown'}).`); S.connected=false; setConnecting(false); S.accountId=''; S.ws=null; clearBalanceRequest(); S.balanceReceivedAt=null; clearRecoveryRequests(); invalidatePortfolio(); restoreSimulationFeed(); updateConnUI(); renderAccountTracking(); scheduleReconnect(); };
   ws.onerror=()=>{ logConn('WebSocket error.'); };
 }
 function tryConnect(token){
@@ -845,7 +845,7 @@ function tryConnect(token){
   ws.onclose=(ev)=>{
     if(S.ws!==ws) return;
     const wasConnected=S.connected; rememberDisconnect();
-    if(S.auto.running && S.auto.mode==='account') stopAutoTrader();
+    if(S.auto.running && S.auto.mode==='account') stopAutoTrader('Deriv connection closed.');
     stopQuoteMonitor('Connection closed; observation incomplete.');
     failManualOrder('Connection closed; check your Deriv account before placing another order.');
     clearTimeout(_connTimer);
@@ -858,7 +858,7 @@ function tryConnect(token){
   };
   ws.onerror=()=>{ logConn('WebSocket error — check app_id / network.'); };
 }
-function disconnectDeriv(options={}){ verifiedRealConnection=null; cancelReconnect(); stopQuoteMonitor('Disconnected; observation incomplete.'); const autoCleared=disarmDemoAutoStart(false); let storageCleared=true; ++_connectionGeneration; setConnecting(false); if(_restAbort){_restAbort.abort(); _restAbort=null;} clearTimeout(_connTimer); if(S.auto.running) stopAutoTrader(); const ws=S.ws; S.ws=null; try{ws&&ws.close();}catch(e){} failManualOrder('Disconnected; verify any pending order in Deriv.'); S.connected=false; S.accountId=''; clearBalanceRequest(); S.balanceReceivedAt=null; clearRecoveryRequests(); invalidatePortfolio(); if(!options.preserveToken){ storageCleared=clearTabConnection(); if($('rememberTab')) $('rememberTab').checked=false; S.token=''; if($('tokenInput')) $('tokenInput').value=''; if($('gateTokenInput')) $('gateTokenInput').value=''; try{localStorage.removeItem('dbx_token');}catch(e){} } restoreSimulationFeed(); updateConnUI(); renderAccountTracking(); logConn('Disconnected.'); toast(storageCleared && autoCleared?'Disconnected from Deriv':'Disconnected; could not clear tab storage. Close the tab or clear site data.'); }
+function disconnectDeriv(options={}){ verifiedRealConnection=null; cancelReconnect(); stopQuoteMonitor('Disconnected; observation incomplete.'); const autoCleared=disarmDemoAutoStart(false); let storageCleared=true; ++_connectionGeneration; setConnecting(false); if(_restAbort){_restAbort.abort(); _restAbort=null;} clearTimeout(_connTimer); if(S.auto.running) stopAutoTrader('Account disconnected.'); const ws=S.ws; S.ws=null; try{ws&&ws.close();}catch(e){} failManualOrder('Disconnected; verify any pending order in Deriv.'); S.connected=false; S.accountId=''; clearBalanceRequest(); S.balanceReceivedAt=null; clearRecoveryRequests(); invalidatePortfolio(); if(!options.preserveToken){ storageCleared=clearTabConnection(); if($('rememberTab')) $('rememberTab').checked=false; S.token=''; if($('tokenInput')) $('tokenInput').value=''; if($('gateTokenInput')) $('gateTokenInput').value=''; try{localStorage.removeItem('dbx_token');}catch(e){} } restoreSimulationFeed(); updateConnUI(); renderAccountTracking(); logConn('Disconnected.'); toast(storageCleared && autoCleared?'Disconnected from Deriv':'Disconnected; could not clear tab storage. Close the tab or clear site data.'); }
 function switchAccountMode(mode){
   cancelReconnect();
   if(S.connected || S.ws || _connecting) disconnectDeriv({preserveToken:true});
@@ -1406,9 +1406,9 @@ function rememberRejectedDuration(order,ws,source='rejected'){
 // repeated duration errors across barriers. A low Differs quote pauses all
 // Differs barriers on that market/duration/stake, not other contract types.
 // These are not broker eligibility
-// claims: after 30 seconds new observations may be checked again. Never use a
-// previous quote to authorize a buy or to predict current payout.
-const UNIFIED_QUOTE_COOLDOWN_MS=30000;
+// claims: repeated below-minimum quotes extend the pause from 30 to 60 to 120
+// seconds, so improved quotes could be missed. Never reuse a previous quote.
+const UNIFIED_QUOTE_COOLDOWN_MS=30000, UNIFIED_LOW_QUOTE_MEMORY_MS=600000;
 function unifiedCooldownKey(symbol,type,barrier,duration,stake,kind){
   const exact=rejectedDurationKey(symbol,type,barrier,duration);
   if(!exact || !Number.isFinite(stake) || stake<=0) return null;
@@ -1419,16 +1419,24 @@ function rememberUnifiedCooldown(order,kind){
   const key=unifiedCooldownKey(order.symbol,order.type,order.barrier,order.dur,order.stake,kind), now=Date.now();
   if(!key || !Number.isFinite(now)) return;
   if(!Array.isArray(S.auto.quoteCooldowns)) S.auto.quoteCooldowns=[];
-  S.auto.quoteCooldowns=S.auto.quoteCooldowns.filter(x=>Number.isFinite(x.at) && now>=x.at && now-x.at<UNIFIED_QUOTE_COOLDOWN_MS && !(x.kind===kind && x.key===key)).slice(-199);
-  S.auto.quoteCooldowns.push({kind,key,at:now});
+  S.auto.quoteCooldowns=S.auto.quoteCooldowns.filter(x=>Number.isFinite(x.at) && now>=x.at && now-x.at<(x.kind==='below'?UNIFIED_LOW_QUOTE_MEMORY_MS:UNIFIED_QUOTE_COOLDOWN_MS));
+  const previous=S.auto.quoteCooldowns.find(x=>x.kind===kind && x.key===key);
+  const count=kind==='below'?Math.min(3,(Number.isInteger(previous?.count)?previous.count:0)+1):1;
+  S.auto.quoteCooldowns=S.auto.quoteCooldowns.filter(x=>!(x.kind===kind && x.key===key)).slice(-199);
+  S.auto.quoteCooldowns.push({kind,key,at:now,count});
+}
+function clearUnifiedLowQuoteHistory(order){
+  if(S.auto.strategy!=='unified' || !S.auto.running || S.auto.sessionId!==order.botSessionId || !Array.isArray(S.auto.quoteCooldowns)) return;
+  const key=unifiedCooldownKey(order.symbol,order.type,order.barrier,order.dur,order.stake,'below');
+  if(key) S.auto.quoteCooldowns=S.auto.quoteCooldowns.filter(x=>x.kind!=='below' || x.key!==key);
 }
 function unifiedCooldownReason(symbol,decision){
   if(S.auto.strategy!=='unified' || !Array.isArray(S.auto.quoteCooldowns)) return '';
   const now=Date.now(), dur=decision?.duration||decision?.dur||5;
   if(!Number.isFinite(now)) return 'quote cooldown';
   const keys={duration:unifiedCooldownKey(symbol,decision?.type,decision?.barrier,dur,S.auto.curStake,'duration'),below:unifiedCooldownKey(symbol,decision?.type,decision?.barrier,dur,S.auto.curStake,'below')};
-  S.auto.quoteCooldowns=S.auto.quoteCooldowns.filter(x=>Number.isFinite(x.at) && now>=x.at && now-x.at<UNIFIED_QUOTE_COOLDOWN_MS);
-  const match=S.auto.quoteCooldowns.find(x=>keys[x.kind] && x.key===keys[x.kind]);
+  S.auto.quoteCooldowns=S.auto.quoteCooldowns.filter(x=>Number.isFinite(x.at) && now>=x.at && now-x.at<(x.kind==='below'?UNIFIED_LOW_QUOTE_MEMORY_MS:UNIFIED_QUOTE_COOLDOWN_MS));
+  const match=S.auto.quoteCooldowns.find(x=>keys[x.kind] && x.key===keys[x.kind] && now-x.at<UNIFIED_QUOTE_COOLDOWN_MS*(x.kind==='below'?2**Math.min(2,Math.max(0,(x.count||1)-1)):1));
   return match?(match.kind==='duration'?'duration error cooldown':'below-minimum quote cooldown'):'';
 }
 // Read-only broker offerings diagnostic. Results never control automated
@@ -2076,7 +2084,7 @@ function failManualOrder(message,definitive=false){
       if(saveAccountData('dbx_uncertain_order',null)) S.uncertainOrder=null;
     }
   }
-  if(isBot && S.auto.running && S.auto.mode==='account'){ autoLog(message,'warn'); stopAutoTrader(); }
+  if(isBot && S.auto.running && S.auto.mode==='account'){ autoLog(message,'warn'); stopAutoTrader(message); }
   renderAccountTracking(); logConn(message); toast(message);
 }
 function safeContractId(id){ return (typeof id==='string' || typeof id==='number') && /^\d+$/.test(String(id)) && Number.isSafeInteger(Number(id)) && Number(id)>0; }
@@ -2394,6 +2402,7 @@ function handleManualOrderMessage(d, ws){
         }
         return skipDemoBotQuote(order,`Quote skipped: approximate potential profit ${order.currency} ${fmtApproxAmount(payout-ask)} is below your minimum ${order.currency} ${fmtAccountAmount(minimum)}.`);
       }
+      clearUnifiedLowQuoteHistory(order);
       recordDemoScanMetric('meets',order.botSessionId);
       autoLog(`Quote: cost ${order.currency} ${fmtAccountAmount(ask)}, approximate potential profit ${order.currency} ${fmtApproxAmount(payout-ask)}, break-even win rate ${(ask/payout*100).toFixed(1)}%. Not a profit forecast.`, 'info');
       const guard=checkAccountBotRisk(ask);
@@ -2796,7 +2805,7 @@ function armDemoAutoStartAttempt(revision){
   if(c.stake>S.risk.dailyLoss) return reportDemoAutoStartError('Base stake exceeds the Risk Manager loss limit.');
   if(!validDemoAutoStart(c)) return reportDemoAutoStartError('Could not validate the demo account or auto-start authorization.');
   const account=S.accountId, ws=S.ws, riskAtConfirm=JSON.stringify(S.risk);
-  if(!window.confirm(`ARM ONE AUTOMATIC DEMO SESSION?${c.minProfit<REAL_MIN_USD_WIN_PROFIT?'\nReduced DEMO profit minimum: small wins can require a high win rate to offset losses. A $1 loss at $0.09 per win needs about 12 wins to recover, ignoring adjustments.':''}\n${c.strategy} on ${c.symbol}; stake ${c.stake} ${c.currency}; maximum ${c.maxTrades} trades; take profit ${c.tp}; maximum session loss ${c.sl}; stop after 2 consecutive losses; score ${c.conf}%; recovery ${c.recovery}; minimum quoted win profit ${c.minProfit}; quote search ${c.quoteSearch?'up to 18 quotes':'off'}; drawdown guard ${c.guard?'on':'off'}.\nRisk settings: session loss ${c.risk.dailyLoss}, max stake ${c.risk.maxStakePct}% of balance, max loss streak ${c.risk.maxLossStreak}, timer ${c.risk.timer} minutes.\n\n${rejectedDemoDurations.filter(x=>x.ws===S.ws && x.accountId===S.accountId && x.currency===S.currency).length?'Exact contracts previously rejected, not listed, outside reported ranges or unverified will be skipped for this connection.\n':''}${c.strategy==='unified'?'Unified pauses below-minimum exact quotes for 30 seconds; for Differs, the pause covers all barriers on that market, duration and stake. After a duration rejection, the same market/type/duration pauses across barriers. Other markets and types remain eligible; different barriers may have different payouts. Quotes can change. Unified requires at least two groups to agree on exact terms. Opposite directions or different barriers/durations in the same contract family block that family; unrelated single-group signals do not. Multiple qualifying contracts wait. Conditional fifth-tick methods use overlapping observations from the same feed, including samples conditioned on the last price movement; they are not independent evidence or a forecast. Custom builder and simulator-only multi-market are excluded. Agreement is not a prediction.\n':''}A fully echoed InvalidBarrier quote rejection skips that exact contract until reconnect; other validation errors stop the bot.\n${hasBuyLock()?'':'Cross-tab coordination is unavailable in this browser; avoid other tabs.\n'}This tab may start and buy automatically when data is ready, including after a refresh. Consent expires in 8 hours and is used once. Closing, duplicating, or restoring tabs may affect tab storage; copies may start separate sessions. Limits are local and cannot guarantee protection. Continue?`)) return;
+  if(!window.confirm(`ARM ONE AUTOMATIC DEMO SESSION?${c.minProfit<REAL_MIN_USD_WIN_PROFIT?'\nReduced DEMO profit minimum: small wins can require a high win rate to offset losses. A $1 loss at $0.09 per win needs about 12 wins to recover, ignoring adjustments.':''}\n${c.strategy} on ${c.symbol}; stake ${c.stake} ${c.currency}; maximum ${c.maxTrades} trades; take profit ${c.tp}; maximum session loss ${c.sl}; stop after 2 consecutive losses; score ${c.conf}%; recovery ${c.recovery}; minimum quoted win profit ${c.minProfit}; quote search ${c.quoteSearch?'up to 18 quotes':'off'}; drawdown guard ${c.guard?'on':'off'}.\nRisk settings: session loss ${c.risk.dailyLoss}, max stake ${c.risk.maxStakePct}% of balance, max loss streak ${c.risk.maxLossStreak}, timer ${c.risk.timer} minutes.\n\n${rejectedDemoDurations.filter(x=>x.ws===S.ws && x.accountId===S.accountId && x.currency===S.currency).length?'Exact contracts previously rejected, not listed, outside reported ranges or unverified will be skipped for this connection.\n':''}${c.strategy==='unified'?'Unified pauses below-minimum exact quotes for 30, 60 or 120 seconds after repeated low quotes; for Differs, the pause covers all barriers on that market, duration and stake. After a duration rejection, the same market/type/duration pauses across barriers. Other markets and types remain eligible; different barriers may have different payouts. Improved quotes may be missed during a pause. Quotes can change. Unified requires at least two groups to agree on exact terms. Opposite directions or different barriers/durations in the same contract family block that family; unrelated single-group signals do not. Multiple qualifying contracts wait. Conditional fifth-tick methods use overlapping observations from the same feed, including samples conditioned on the last price movement; they are not independent evidence or a forecast. Custom builder and simulator-only multi-market are excluded. Agreement is not a prediction.\n':''}A fully echoed InvalidBarrier quote rejection skips that exact contract until reconnect; other validation errors stop the bot.\n${hasBuyLock()?'':'Cross-tab coordination is unavailable in this browser; avoid other tabs.\n'}This tab may start and buy automatically when data is ready, including after a refresh. Consent expires in 8 hours and is used once. Closing, duplicating, or restoring tabs may affect tab storage; copies may start separate sessions. Limits are local and cannot guarantee protection. Continue?`)) return;
   if(revision!==autoIntentRevision || !S.connected || !S.isDemo || S.feed!=='deriv' || S.accountId!==account || S.currency!==c.currency || S.ws!==ws || ws.readyState!==1 || S.auto.running || S.monitor.running || S.manualOrder || S.uncertainOrder || (S.accountContracts||[]).some(x=>x.accountId===account && x.status==='OPEN') || !S.activeMarkets?.includes(c.symbol) || JSON.stringify(S.risk)!==riskAtConfirm || !Number.isFinite(S.balance) || c.stake>S.balance || c.stake>S.balance*S.risk.maxStakePct/100 || readDemoAutoStart()) return reportDemoAutoStartError('Session, account, market or risk settings changed; auto-start not armed.');
   try{sessionStorage.setItem(DEMO_AUTO_KEY,JSON.stringify(c)); if(!readDemoAutoStart()) throw Error('not saved');}
   catch(e){return reportDemoAutoStartError('Could not save auto-start consent.');}
@@ -2837,7 +2846,7 @@ function recordDemoScanMetric(key,sessionId){
 }
 function autoLog(msg,cls='info'){ S.auto.latestMessage=msg; if(S.auto.running) setAutoRunStatus(msg); const style=['info','win','loss','warn'].includes(cls)?cls:'info'; S.auto.log.unshift(`<div class="${style}">[${new Date().toLocaleTimeString()}] ${htmlEscape(msg)}</div>`); if(S.auto.log.length>120)S.auto.log.pop(); $('autoLog').innerHTML=S.auto.log.join(''); }
 function clearAutoLog(){ S.auto.log=[]; $('autoLog').innerHTML=''; }
-function toggleAutoTrader(){ S.auto.running? stopAutoTrader() : startAutoTrader(); }
+function toggleAutoTrader(){ S.auto.running? stopAutoTrader('Stopped by user.') : startAutoTrader(); }
 function startAutoTrader(permit){
   if(S.auto.running) return toast('A bot is already running. Stop it before starting another session.');
   if(autoIntentInProgress) return toast('An automation confirmation is already in progress.');
@@ -2882,7 +2891,7 @@ function startAutoTraderAttempt(permit,revision){
       if(!scanSymbols.length) return autoStartError('No subscribed markets are available to scan.');
     }
     const accountAtConfirm=S.accountId, currencyAtConfirm=S.currency, wsAtConfirm=S.ws, demoAtConfirm=S.isDemo, verifiedAtConfirm=verifiedRealConnection, riskAtConfirm=JSON.stringify(S.risk);
-    const confirmed=permit===DEMO_AUTO_PERMIT || window.confirm(`START AUTOMATED DERIV ${demoAtConfirm?'DEMO':'REAL-MONEY'} TRADING?${demoAtConfirm?'':'\nREAL MONEY IS AT RISK. Losses are possible and not limited by local controls.'}${realOneDollarOverride?`\n$1 STAKE EXCEPTION: this session permits an exact $1 stake above your ${S.risk.maxStakePct}% maximum stake setting. At the last received USD ${fmtAccountAmount(S.balance)} balance, losing $1 is approximately ${fmtApproxAmount(100/S.balance)}% of the balance. Larger stakes still require the percentage limit. Other limits still apply.`:''}${demoAtConfirm && c.minProfit<REAL_MIN_USD_WIN_PROFIT?'\nReduced DEMO profit minimum: small wins can require a high win rate to offset losses. A $1 loss at $0.09 per win needs about 12 wins to recover, ignoring adjustments.':''}\nAccount: ${accountAtConfirm} (${currencyAtConfirm})\nStrategy: ${STRATEGIES[c.strategy]} on ${c.scanTrade?'approved subscribed markets: '+scanSymbols.join(', '):c.symbol}\n${c.scanTrade?(c.strategy==='unified'?'The first agreeing market in rotating order is checked; other qualifying markets can be re-evaluated after a skip using fresh data. No score ranking. Markets are fixed for this session.\n':'Highest eligible historical frequency is chosen; it is not a forecast. Markets are fixed for this session.\n'):''}${rejectedDemoDurations.filter(x=>x.ws===S.ws && x.accountId===S.accountId && x.currency===S.currency).length?'Exact contracts previously rejected, not listed, outside reported ranges or unverified will be skipped for this connection; see Check market contracts.\n':''}Initial stake: ${c.stake}; max trades: ${c.maxTrades}; take profit: ${c.tp}; maximum session loss: ${c.sl}; stop after 2 consecutive settled losses; minimum strategy score: ${c.conf}%; recovery: ${c.recovery}; minimum quoted win profit: ${c.minProfit}; quote search: ${c.quoteSearch?'up to 18 Over/Under quotes':'off'}; drawdown guard: ${c.guard?'on':'off'}.${c.strategy==='custom'?'\nBuilder blocks: '+c.blocks.map(k=>BLOCKS[k]?.label||'unknown').join(' → '):''}${c.strategy==='unified'?'\nUnified: below-minimum exact quotes pause for 30 seconds; a below-minimum Differs quote pauses all Differs barriers on that market, duration and stake. Duration rejections pause the same market/type/duration across barriers. Other markets and types remain eligible; different barriers may have different payouts. Quotes can change. At least two distinct logic groups must agree on the same contract and duration. Related presets share a vote. Opposite directions or different barriers/durations in the same contract family block that family; unrelated single-group signals do not. Multiple qualifying contracts wait. Conditional fifth-tick methods use overlapping observations from the same feed, including samples conditioned on the last price movement; they are not independent evidence or a forecast. Recovery presets share related votes; simulator-only scanner is excluded. Custom signal blocks: '+(c.blocks.length?c.blocks.map(k=>BLOCKS[k]?.label||'unknown').join(' → '):'none')+'. Recovery and stop blocks are not supported here. No quote search. Agreement is not a prediction.':''}\nRisk settings: session loss ${S.risk.dailyLoss}, max stake ${S.risk.maxStakePct}% of balance, max loss streak ${S.risk.maxLossStreak}, timer ${S.risk.timer} minutes.\n\nA fully echoed InvalidBarrier quote rejection skips that exact contract until reconnect; other validation errors stop the bot.\n${hasBuyLock()?'':'Cross-tab coordination is unavailable in this browser; avoid other tabs.\n'}Orders will be placed automatically. Limits only track this browser session and cannot guarantee protection; other account activity is not included. This experimental flow needs further live verification. Continue?`);
+    const confirmed=permit===DEMO_AUTO_PERMIT || window.confirm(`START AUTOMATED DERIV ${demoAtConfirm?'DEMO':'REAL-MONEY'} TRADING?${demoAtConfirm?'':'\nREAL MONEY IS AT RISK. Losses are possible and not limited by local controls.'}${realOneDollarOverride?`\n$1 STAKE EXCEPTION: this session permits an exact $1 stake above your ${S.risk.maxStakePct}% maximum stake setting. At the last received USD ${fmtAccountAmount(S.balance)} balance, losing $1 is approximately ${fmtApproxAmount(100/S.balance)}% of the balance. Larger stakes still require the percentage limit. Other limits still apply.`:''}${demoAtConfirm && c.minProfit<REAL_MIN_USD_WIN_PROFIT?'\nReduced DEMO profit minimum: small wins can require a high win rate to offset losses. A $1 loss at $0.09 per win needs about 12 wins to recover, ignoring adjustments.':''}\nAccount: ${accountAtConfirm} (${currencyAtConfirm})\nStrategy: ${STRATEGIES[c.strategy]} on ${c.scanTrade?'approved subscribed markets: '+scanSymbols.join(', '):c.symbol}\n${c.scanTrade?(c.strategy==='unified'?'The first agreeing market in rotating order is checked; other qualifying markets can be re-evaluated after a skip using fresh data. No score ranking. Markets are fixed for this session.\n':'Highest eligible historical frequency is chosen; it is not a forecast. Markets are fixed for this session.\n'):''}${rejectedDemoDurations.filter(x=>x.ws===S.ws && x.accountId===S.accountId && x.currency===S.currency).length?'Exact contracts previously rejected, not listed, outside reported ranges or unverified will be skipped for this connection; see Check market contracts.\n':''}Initial stake: ${c.stake}; max trades: ${c.maxTrades}; take profit: ${c.tp}; maximum session loss: ${c.sl}; stop after 2 consecutive settled losses; minimum strategy score: ${c.conf}%; recovery: ${c.recovery}; minimum quoted win profit: ${c.minProfit}; quote search: ${c.quoteSearch?'up to 18 Over/Under quotes':'off'}; drawdown guard: ${c.guard?'on':'off'}.${c.strategy==='custom'?'\nBuilder blocks: '+c.blocks.map(k=>BLOCKS[k]?.label||'unknown').join(' → '):''}${c.strategy==='unified'?'\nUnified: below-minimum exact quotes pause for 30, 60 or 120 seconds after repeated low quotes; a below-minimum Differs quote pauses all Differs barriers on that market, duration and stake. Duration rejections pause the same market/type/duration across barriers. Other markets and types remain eligible; different barriers may have different payouts. Improved quotes may be missed during a pause. Quotes can change. At least two distinct logic groups must agree on the same contract and duration. Related presets share a vote. Opposite directions or different barriers/durations in the same contract family block that family; unrelated single-group signals do not. Multiple qualifying contracts wait. Conditional fifth-tick methods use overlapping observations from the same feed, including samples conditioned on the last price movement; they are not independent evidence or a forecast. Recovery presets share related votes; simulator-only scanner is excluded. Custom signal blocks: '+(c.blocks.length?c.blocks.map(k=>BLOCKS[k]?.label||'unknown').join(' → '):'none')+'. Recovery and stop blocks are not supported here. No quote search. Agreement is not a prediction.':''}\nRisk settings: session loss ${S.risk.dailyLoss}, max stake ${S.risk.maxStakePct}% of balance, max loss streak ${S.risk.maxLossStreak}, timer ${S.risk.timer} minutes.\n\nA fully echoed InvalidBarrier quote rejection skips that exact contract until reconnect; other validation errors stop the bot.\n${hasBuyLock()?'':'Cross-tab coordination is unavailable in this browser; avoid other tabs.\n'}Orders will be placed automatically. Limits only track this browser session and cannot guarantee protection; other account activity is not included. This experimental flow needs further live verification. Continue?`);
     if(!confirmed){setAutoRunStatus('Not started: confirmation cancelled.'); return;}
     if(revision!==autoIntentRevision || S.auto.running || S.monitor.running || readDemoAutoStart()) return autoStartError('Session or automation consent changed; bot was not started.');
     if(c.scanTrade && scanSymbols.some(sym=>!S.activeMarkets?.includes(sym) || !Object.values(S.tickRequests||{}).includes(sym))) return autoStartError('Approved market subscriptions changed; review and start again.');
@@ -2912,12 +2921,12 @@ function checkAutoTimer(){
   if(!S.auto.running) return;
   const now=Date.now(), started=S.auto.startedAt, previous=S.auto.lastClockAt ?? started;
   if(!Number.isFinite(now) || !Number.isFinite(started) || !Number.isFinite(previous) || now<started || now<previous){
-    autoLog('Browser clock changed or is invalid; stopping the bot. Check any open contract in Deriv.','warn'); stopAutoTrader(); return;
+    autoLog('Browser clock changed or is invalid; stopping the bot. Check any open contract in Deriv.','warn'); stopAutoTrader('Browser clock changed or is invalid; stopping the bot. Check any open contract in Deriv.'); return;
   }
   S.auto.lastClockAt=now;
-  if(S.risk.timer>0 && now-started>=S.risk.timer*60000){ autoLog('Session timer reached — stopping; any open contract may still settle','warn'); stopAutoTrader(); }
+  if(S.risk.timer>0 && now-started>=S.risk.timer*60000){ autoLog('Session timer reached — stopping; any open contract may still settle','warn'); stopAutoTrader('Session timer reached — stopping; any open contract may still settle'); }
 }
-function stopAutoTrader(){ autoIntentRevision++; const wasRunning=S.auto.running, lastEvent=S.auto.latestMessage; const disarmed=disarmDemoAutoStart(false); if(!disarmed) toast('Could not clear auto-start consent; close this tab or clear site data.'); S.auto.running=false; if(S.manualOrder && S.manualOrder.kind==='auto' && ['offerings','proposal','balance','locking'].includes(S.manualOrder.phase)){ releaseBuyLock(S.manualOrder); S.manualOrder=null; renderAccountTracking(); } const outstanding=(S.manualOrder && S.manualOrder.kind==='auto' && S.manualOrder.phase==='buy') || (Array.isArray(S.accountContracts) && S.accountContracts.some(c=>c.botSessionId && c.botSessionId===S.auto.sessionId && c.status==='OPEN')); $('autoBadge').textContent='STOPPED'; $('autoBadge').style.background=''; $('autoPill').textContent='OFF'; $('autoStartBtn').textContent='▶ START AUTO-TRADER'; autoLog(outstanding?'■ Bot stopped. A submitted or open account contract may still settle.':'■ Auto-Trader stopped','warn'); setAutoRunStatus((outstanding?'Stopped. A submitted or open contract may still settle. ':'Stopped. ')+(wasRunning && lastEvent?'Last event: '+lastEvent:'')); }
+function stopAutoTrader(reason='Stop reason was not recorded.'){  autoIntentRevision++; const wasRunning=S.auto.running, lastEvent=S.auto.latestMessage; const disarmed=disarmDemoAutoStart(false); if(!disarmed) toast('Could not clear auto-start consent; close this tab or clear site data.'); S.auto.running=false; if(S.manualOrder && S.manualOrder.kind==='auto' && ['offerings','proposal','balance','locking'].includes(S.manualOrder.phase)){ releaseBuyLock(S.manualOrder); S.manualOrder=null; renderAccountTracking(); } const outstanding=(S.manualOrder && S.manualOrder.kind==='auto' && S.manualOrder.phase==='buy') || (Array.isArray(S.accountContracts) && S.accountContracts.some(c=>c.botSessionId && c.botSessionId===S.auto.sessionId && c.status==='OPEN')); $('autoBadge').textContent='STOPPED'; $('autoBadge').style.background=''; $('autoPill').textContent='OFF'; $('autoStartBtn').textContent='▶ START AUTO-TRADER'; autoLog('■ Auto-Trader stopped: '+reason+(outstanding?' A submitted or open contract may still settle.':''),'warn'); setAutoRunStatus('Stopped: '+reason+(outstanding?' A submitted or open contract may still settle.':'')+(wasRunning && lastEvent?' Last event: '+lastEvent:'')); }
 // Historical conditional counts, not broker outcomes or predictions. Each
 // sample pairs an earlier occurrence of the current digit with the fifth later
 // observed tick. Samples can overlap and use the same feed as other signals.
@@ -3253,7 +3262,7 @@ function handleAutoOfferingsMessage(d,ws){
 }
 function requestDemoBotOrder(dec,sym,remainingCandidates=[],scanStartedAt=null,offeringsApproved=false,offeringsInfo=''){
   if(S.manualOrder || S.uncertainOrder || !S.auto.running) return;
-  if(!autoAccountValid()){autoLog('Account connection changed; stopping.','warn');stopAutoTrader();return;}
+  if(!autoAccountValid()){autoLog('Account connection changed; stopping.','warn'); stopAutoTrader('Account connection changed; stopping.');return;}
   if(REAL_DATA_ONLY && !autoMarketTickCurrent(sym)){setAutoRunStatus('Waiting: broker tick timestamp is missing or stale, or device clock differs. No order sent.');return;}
   if(durationPreviouslyRejected(sym,dec)){setAutoRunStatus('Waiting: this exact contract duration was previously rejected, not listed, outside reported ranges or unverified in this connection. No order sent.');return;}
   if(S.auto.strategy==='unified' && !offeringsApproved){
@@ -3423,25 +3432,25 @@ function autoTick(){
   checkAutoTimer(); if(!S.auto.running) return;
   const accountMode=S.auto.mode==='account';
   if(accountMode) requestBrokerClock();
-  if(accountMode && !autoAccountValid()){ autoLog('Account connection or authorization changed; stopping.','warn'); stopAutoTrader(); return; }
-  if(!accountMode && S.connected){ stopAutoTrader(); return; }
+  if(accountMode && !autoAccountValid()){ autoLog('Account connection or authorization changed; stopping.','warn'); stopAutoTrader('Account connection or authorization changed; stopping.'); return; }
+  if(!accountMode && S.connected){ stopAutoTrader('Account connection changed.'); return; }
   const configuredSym=S.auto.symbol;
-  if(S.auto.strategy==='multi_market' && (S.feed!=='simulation' || !alignedSimulationMarkets(S.ticks,S.tickCounts))){ autoLog('Multi-market scanner requires aligned simulated ticks.','warn'); return stopAutoTrader(); }
+  if(S.auto.strategy==='multi_market' && (S.feed!=='simulation' || !alignedSimulationMarkets(S.ticks,S.tickCounts))){ autoLog('Multi-market scanner requires aligned simulated ticks.','warn'); return stopAutoTrader('Multi-market scanner requires aligned simulated ticks.'); }
   // Wait for settlement before evaluating session limits or placing another trade.
   if(S.openContracts.some(c=>c.auto)) return;
   if(accountMode && (S.manualOrder || S.uncertainOrder || (Array.isArray(S.accountContracts) && S.accountContracts.some(c=>c.accountId===S.accountId && c.status==='OPEN')))){ setAutoRunStatus('Waiting: an order is pending or a locally tracked contract is open; verify in Deriv.'); return; }
   // guards
-  if(S.auto.trades>=S.auto.maxTrades){ autoLog('Max trades reached — stopping','warn'); return stopAutoTrader(); }
-  if(S.auto.pnl>=S.auto.tp){ playBeep(1046,0.15); autoLog('Take profit hit — stopping','win'); return stopAutoTrader(); }
-  if(S.auto.lossStreak>=Math.min(AUTO_MAX_CONSECUTIVE_LOSSES,S.risk.maxLossStreak)){ autoLog('Maximum consecutive losses reached — stopping','warn'); return stopAutoTrader(); }
-  if(S.auto.pnl<=-S.auto.sl){ playBeep(330,0.25); autoLog('Stop loss hit — stopping','loss'); return stopAutoTrader(); }
-  if(S.auto.guard && S.auto.pnl <= -S.auto.startBalance*0.1){ autoLog('Drawdown guard triggered — pausing','warn'); return stopAutoTrader(); }
+  if(S.auto.trades>=S.auto.maxTrades){ autoLog('Max trades reached — stopping','warn'); return stopAutoTrader('Max trades reached — stopping'); }
+  if(S.auto.pnl>=S.auto.tp){ playBeep(1046,0.15); autoLog('Take profit hit — stopping','win'); return stopAutoTrader('Take profit hit — stopping'); }
+  if(S.auto.lossStreak>=Math.min(AUTO_MAX_CONSECUTIVE_LOSSES,S.risk.maxLossStreak)){ autoLog('Maximum consecutive losses reached — stopping','warn'); return stopAutoTrader('Maximum consecutive losses reached — stopping'); }
+  if(S.auto.pnl<=-S.auto.sl){ playBeep(330,0.25); autoLog('Stop loss hit — stopping','loss'); return stopAutoTrader('Stop loss hit — stopping'); }
+  if(S.auto.guard && S.auto.pnl <= -S.auto.startBalance*0.1){ autoLog('Drawdown guard triggered — pausing','warn'); return stopAutoTrader('Drawdown guard triggered — pausing'); }
   // A session cannot place its next fixed-stake order if it exceeds either
   // remaining loss budget. Report that immediately rather than appearing to
   // scan indefinitely until the next signal. Keep all pre-buy checks too.
   if(accountMode && Number.isFinite(S.auto.curStake) && (S.auto.curStake>S.auto.sl+S.auto.pnl || S.auto.curStake>S.risk.dailyLoss+Math.min(0,S.auto.pnl))){
     const reason=checkAccountBotRisk(S.auto.curStake);
-    if(reason){autoLog(reason,'warn');return stopAutoTrader();}
+    if(reason){autoLog(reason,'warn');return stopAutoTrader(reason);}
   }
   if(accountMode && !S.auto.scanTrade){
     const count=S.tickCounts[configuredSym]||0;
@@ -3512,8 +3521,8 @@ function autoTick(){
     S.auto.curStake=stake;
   }
   const riskError=accountMode?checkAccountBotRisk(S.auto.curStake):checkSimulationRisk(S.auto.curStake);
-  if(riskError){ autoLog(riskError,'warn'); return stopAutoTrader(); }
-  if(S.auto.curStake>S.auto.sl+S.auto.pnl+1e-9){ autoLog('Next stake exceeds the remaining session stop-loss budget','warn'); return stopAutoTrader(); }
+  if(riskError){ autoLog(riskError,'warn'); return stopAutoTrader(riskError); }
+  if(S.auto.curStake>S.auto.sl+S.auto.pnl+1e-9){ autoLog('Next stake exceeds the remaining session stop-loss budget','warn'); return stopAutoTrader('Next stake exceeds the remaining session stop-loss budget'); }
   if(accountMode){
     if(S.auto.quoteSearch){
       const candidates=overUnderQuoteCandidates(sym,S.ticks[sym]||[],S.auto.conf).filter(candidate=>!durationPreviouslyRejected(sym,candidate));
@@ -3534,8 +3543,8 @@ function onAutoSettle(entry){
   S.auto.pnl+=entry.profit; S.auto.totalPayout=(S.auto.totalPayout||0)+Math.max(0,entry.stake+entry.profit); if(entry.win){S.auto.wins++; S.auto.grossWins=(S.auto.grossWins||0)+entry.profit; S.auto.lossStreak=0;} else {S.auto.losses++; S.auto.grossLosses=(S.auto.grossLosses||0)-entry.profit; S.auto.lossStreak++;} S.auto.curStake=nextSimStake(entry.stake,S.auto.stake,S.auto.recovery,entry.win,S.auto.recoveryState||(S.auto.recoveryState={}),entry.profit);
   const currency=S.auto.mode==='account'?S.currency:'USD';
   autoLog(`${entry.win?'✅ WIN':'❌ LOSS'} ${entry.type} — ${entry.profit>=0?'+':''}${currency} ${fmtAccountAmount(entry.profit)} · Session P/L ${S.auto.pnl>=0?'+':''}${currency} ${fmtApproxAmount(S.auto.pnl)} · ${S.auto.recovery==='kelly'?'Next stake recalculated from next score':`Next stake ${currency} ${fmtAccountAmount(S.auto.curStake)}`}`, entry.win?'win':'loss');
-  if(S.auto.running && S.auto.lossStreak>=Math.min(AUTO_MAX_CONSECUTIVE_LOSSES,S.risk.maxLossStreak)){autoLog('Consecutive loss limit reached — stopping.','warn');stopAutoTrader();renderAutoStats();return;}
-  if(S.auto.strategy==='custom' && S.auto.lossStreak>=3 && (S.auto.blocks||[]).includes('stop')){ autoLog('Builder stop: 3 consecutive losses','warn'); stopAutoTrader(); }
+  if(S.auto.running && S.auto.lossStreak>=Math.min(AUTO_MAX_CONSECUTIVE_LOSSES,S.risk.maxLossStreak)){autoLog('Consecutive loss limit reached — stopping.','warn'); stopAutoTrader('Consecutive loss limit reached — stopping.');renderAutoStats();return;}
+  if(S.auto.strategy==='custom' && S.auto.lossStreak>=3 && (S.auto.blocks||[]).includes('stop')){ autoLog('Builder stop: 3 consecutive losses','warn'); stopAutoTrader('Builder stop: 3 consecutive losses'); }
   renderAutoStats();
 }
 function resetAutoStats(){
