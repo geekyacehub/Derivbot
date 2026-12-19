@@ -16,6 +16,7 @@ jobs:
       - run: node --check server/google-login.cjs
       - run: node --check server/login-attempt.cjs
       - run: node --check server/login-attempt-cleanup.cjs
+      - run: node --check server/worker-control.cjs
       - run: node --check server/oidc-login.cjs
       - run: node --check server/oidc-transaction-store.cjs
       - run: node --check server/deriv-link-attempt.cjs
@@ -110,6 +111,7 @@ jobs:
             set -e
             node tests/order-ledger-postgres.test.cjs
             node tests/worker-lease-postgres.test.cjs
+            node tests/worker-control-postgres.test.cjs
             node tests/user-identity-postgres.test.cjs
             node tests/device-session-postgres.test.cjs
             node tests/google-device-postgres.test.cjs
