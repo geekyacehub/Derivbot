@@ -16,23 +16,29 @@ test('isolated browser sign-in and per-device logout across shared instances',as
  test.skip(!process.env.ORDER_LEDGER_TEST_DATABASE_URL,'Dedicated PostgreSQL test database required');
  test.setTimeout(60000);
  const connectionString=process.env.ORDER_LEDGER_TEST_DATABASE_URL,admin=new Pool({connectionString,max:1});
- const schema='browser_login_'+crypto.randomBytes(8).toString('hex'),tmp=fs.mkdtempSync(path.join(os.tmpdir(),'dbx-browser-test-'));let pool,server,pc,phone;
+ const schema='browser_login_'+crypto.randomBytes(8).toString('hex'),tmp=fs.mkdtempSync(path.join(os.tmpdir(),'dbx-browser-test-'));let pool,server,providerServer,pc,phone;
  try{
   await admin.query(`CREATE SCHEMA ${schema}`);
   pool=new Pool({connectionString,max:8,options:`-c search_path=${schema}`});
   for(const name of ['user-identity.sql','device-session.sql','login-attempt.sql','oidc-transaction.sql'])await pool.query(fs.readFileSync('server/sql/'+name,'utf8'));
   const keyPath=path.join(tmp,'key.pem'),certPath=path.join(tmp,'cert.pem');
   execFileSync('openssl',['req','-x509','-newkey','rsa:2048','-nodes','-keyout',keyPath,'-out',certPath,'-days','1','-subj','/CN=localhost'],{stdio:'ignore'});
-  let handlers=[],index=0,nonce='',origin;const requestChecks=[];
-  server=https.createServer({key:fs.readFileSync(keyPath),cert:fs.readFileSync(certPath)},(req,res)=>{
-   const url=new URL(req.url,origin);
-   if(url.pathname==='/mock-provider'){
-    nonce=url.searchParams.get('nonce');const callback=new URL(url.searchParams.get('redirect_uri'));
-    if(callback.origin!==origin||callback.pathname!=='/login/callback'){res.writeHead(400);return res.end();}
-    callback.searchParams.set('code','mock');callback.searchParams.set('state',url.searchParams.get('state'));callback.searchParams.set('iss','https://accounts.google.com');
-    res.writeHead(200,{'Content-Type':'text/html','Content-Security-Policy':"default-src 'none'"});return res.end(`<!doctype html><title>Simulated provider</title><a href="${callback.href.replace(/&/g,'&amp;')}">Approve simulated sign-in</a>`);
-   }
-   if(req.url==='/login/start')requestChecks.push({method:req.method,host:req.headers.host,origin:req.headers.origin,site:req.headers['sec-fetch-site'],length:req.headers['content-length'],transfer:req.headers['transfer-encoding'],type:req.headers['content-type']});return handlers[index++%handlers.length](req,res)
+  let handlers=[],index=0,nonce='',origin;const requestChecks=[],callbackChecks=[];
+  const tls={key:fs.readFileSync(keyPath),cert:fs.readFileSync(certPath)};
+  // A different loopback IP is a different browser site, not merely a port.
+  providerServer=https.createServer(tls,(req,res)=>{
+   const url=new URL(req.url,'https://127.0.0.2');
+   if(req.method!=='GET'||url.pathname!=='/mock-provider'){res.writeHead(404);return res.end();}
+   nonce=url.searchParams.get('nonce');const callback=new URL(url.searchParams.get('redirect_uri'));
+   if(callback.origin!==origin||callback.pathname!=='/login/callback'){res.writeHead(400);return res.end();}
+   callback.searchParams.set('code','mock');callback.searchParams.set('state',url.searchParams.get('state'));callback.searchParams.set('iss','https://accounts.google.com');
+   res.writeHead(200,{'Content-Type':'text/html','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'none'"});return res.end(`<!doctype html><title>Simulated provider</title><a href="${callback.href.replace(/&/g,'&amp;')}">Approve simulated sign-in</a>`);
+  });
+  await new Promise((resolve,reject)=>{providerServer.once('error',reject);providerServer.listen(0,'127.0.0.2',resolve);});
+  const providerOrigin=`https://127.0.0.2:${providerServer.address().port}`;
+  server=https.createServer(tls,(req,res)=>{
+   if(req.url.startsWith('/login/callback?'))callbackChecks.push({site:req.headers['sec-fetch-site'],hasPending:/(?:^|;\s*)__Host-dbx_login=/.test(req.headers.cookie||'')});
+   if(req.url==='/login/start')requestChecks.push({method:req.method,host:req.headers.host,origin:req.headers.origin,site:req.headers['sec-fetch-site'],length:req.headers['content-length'],transfer:req.headers['transfer-encoding'],type:req.headers['content-type']});return handlers[index++%handlers.length](req,res);
   });
   await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve);});
   origin=`https://127.0.0.1:${server.address().port}`;const issuer='https://accounts.google.com',clientId='123-test.apps.googleusercontent.com';
@@ -57,16 +63,16 @@ test('isolated browser sign-in and per-device logout across shared instances',as
    const testLogin={...login,begin:async()=>{
     const started=await login.begin(),target=new URL(started.authorizationUrl);
     if(target.origin!==issuer||target.pathname!=='/o/oauth2/v2/auth')throw Error('Unexpected authorization endpoint');
-    const local=new URL('/mock-provider',origin);local.search=target.search;
+    const local=new URL('/mock-provider',providerOrigin);local.search=target.search;
     return {...started,authorizationUrl:local.href};
    }};
-   handlers.push(createSharedLoginTestHandler({origin,login:testLogin,sessions:createDeviceSessions(pool)}));
+   handlers.push(createSharedLoginTestHandler({origin,login:testLogin,sessions:createDeviceSessions(pool),localProviderOrigin:providerOrigin}));
   }
   async function device(){
    const context=await browser.newContext({ignoreHTTPSErrors:true});
    await context.route('**/*',async route=>{
     const url=new URL(route.request().url());
-    if(url.origin===origin)return route.continue();
+    if(url.origin===origin||url.origin===providerOrigin)return route.continue();
     return route.abort();
    });
    const page=await context.newPage(),events=[];page.on('response',r=>{const u=new URL(r.url());events.push(`${u.origin}${u.pathname} ${r.status()}`)});page.on('console',m=>{if(m.type()==='error')events.push('browser console error: '+m.text().replace(/\?[^\s]*/g,'?[redacted]').slice(0,240));});await page.goto(origin+'/');return {context,page,events};
@@ -79,6 +85,7 @@ test('isolated browser sign-in and per-device logout across shared instances',as
    await expect(device.page.locator('#session-status')).toHaveText('A test session is active on this device.');
   }
   pc=await device();await signIn(pc);phone=await device();await signIn(phone);
+  expect(callbackChecks).toEqual([{site:'cross-site',hasPending:true},{site:'cross-site',hasPending:true}]);
   expect((await pool.query('SELECT count(*)::int AS n FROM app_identity')).rows[0].n).toBe(1);
   expect((await pool.query('SELECT count(*)::int AS n FROM app_device_session')).rows[0].n).toBe(2);
   await pc.page.getByRole('button',{name:'Sign out this device'}).click();
@@ -86,7 +93,7 @@ test('isolated browser sign-in and per-device logout across shared instances',as
   await phone.page.getByRole('button',{name:'Check session again'}).click();
   await expect(phone.page.locator('#session-status')).toHaveText('A test session is active on this device.');
  }finally{
-  if(pc)await pc.context.close();if(phone)await phone.context.close();if(server)await new Promise(resolve=>server.close(resolve));
+  if(pc)await pc.context.close();if(phone)await phone.context.close();if(server)await new Promise(resolve=>server.close(resolve));if(providerServer)await new Promise(resolve=>providerServer.close(resolve));
   if(pool)await pool.end();try{await admin.query(`DROP SCHEMA IF EXISTS ${schema} CASCADE`);}finally{await admin.end();fs.rmSync(tmp,{recursive:true,force:true});}
  }
 });
