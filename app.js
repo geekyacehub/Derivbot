@@ -1133,8 +1133,40 @@ function loadedStatementComparison(cache,records,trackingDamaged=false,minPages=
   const snapshot={accountId:cache.accountId,currency:cache.currency,transactions};
   return {pages,results:compareStatementPage(snapshot,records)};
 }
+// Read-only, account-scoped browser records plus unmatched broker transactions.
+// Absence of a local match does not imply a manual trade or an app trade.
+function renderTradeHistory(){
+  const status=$('tradeHistoryStatus'), manual=$('tradeHistoryManual'), automated=$('tradeHistoryAuto'), unknown=$('tradeHistoryUnknown'), broker=$('tradeHistoryBroker');
+  if(!status || !manual || !automated || !unknown || !broker) return;
+  manual.textContent=automated.textContent=unknown.textContent=broker.textContent='';
+  if(!S.accountId || !S.currency || !autoHistoryAccountValid(S.accountId,S.currency)){
+    status.textContent='Connect a verified Demo or Real account to see its history.'; return;
+  }
+  const trackingOk=Array.isArray(S.accountContracts) && !S.uncertainOrder?.trackingDamaged;
+  const records=trackingOk?S.accountContracts.filter(c=>c && c.accountId===S.accountId):[];
+  const valid=c=>safeContractId(c.id) && c.currency===S.currency && typeof c.symbol==='string' && c.symbol.length>0 && typeof c.type==='string' && c.type.length>0 && Number.isFinite(c.stake) && c.stake>0 && Number.isFinite(c.createdAt) && c.createdAt>=0 && c.createdAt<=8640000000000000 && (c.status==='OPEN'||c.status==='SETTLED');
+  const counts=new Map();
+  for(const c of records) if(safeContractId(c.id)){const id=String(Number(c.id));counts.set(id,(counts.get(id)||0)+1);}
+  const matched=new Set(records.filter(c=>valid(c) && counts.get(String(Number(c.id)))===1).map(c=>String(Number(c.id))));
+  const groups={manual:[],auto:[],unknown:[]};let skipped=0;
+  for(const c of records){
+    if(!valid(c)){skipped++;continue;}
+    const unique=counts.get(String(Number(c.id)))===1;
+    const category=unique && c.botSessionId===null?'manual':unique && typeof c.botSessionId==='string' && c.botSessionId.length>0?'auto':'unknown';
+    const pnl=c.status==='SETTLED' && Number.isFinite(c.profit)?` · reported P/L ${S.currency} ${fmtAccountAmount(c.profit)}`:'';
+    groups[category].push({time:c.createdAt,text:`${new Date(c.createdAt).toLocaleString()} · ${c.type.slice(0,60)} ${c.symbol.slice(0,60)} · ID ${String(Number(c.id))} · stake ${S.currency} ${fmtAccountAmount(c.stake)} · ${c.status}${pnl}`});
+  }
+  const show=items=>items.length?items.sort((a,b)=>b.time-a.time).map(x=>x.text).join('\n'):'No records in this category on this device.';
+  manual.textContent=show(groups.manual);automated.textContent=show(groups.auto);unknown.textContent=show(groups.unknown);
+  const snapshot=S.accountStatement;
+  if(S.statementStatus==='loaded' && snapshot && snapshot.accountId===S.accountId && snapshot.currency===S.currency && Array.isArray(snapshot.transactions)){
+    const unmatched=snapshot.transactions.filter(t=>t && ['buy','sell'].includes(String(t.action).toLowerCase()) && (!t.contractId || !matched.has(t.contractId)));
+    broker.textContent=unmatched.length?unmatched.map(t=>`${t.time===null?'Time unavailable':new Date(t.time*1000).toLocaleString()} · ${t.action} · ${t.amount===null?'amount unavailable':S.currency+' '+fmtAccountAmount(t.amount)}${t.contractId?' · contract '+t.contractId:''}`).join('\n'):'No unmatched buy/sell transactions on this loaded page.';
+  }else broker.textContent=S.statementStatus==='loading'?'Loading Deriv transactions…':'Load a Deriv transaction page to see unmatched activity.';
+  status.textContent=`${S.isDemo?'DEMO':'REAL'} account · ${S.currency} · ${records.length} local record(s) on this device.${trackingOk?'':' Local tracking is unavailable or damaged.'}${skipped?' '+skipped+' invalid or different-currency record(s) omitted.':''}${S.uncertainOrder && !S.uncertainOrder.trackingDamaged?' An order may be uncertain; check Deriv.':''} Local history can be incomplete; check Deriv for the authoritative account history.`;
+}
 function renderStatement(){
-  renderLocalAutoHistory();
+  renderLocalAutoHistory(); renderTradeHistory();
   const target=$('accountStatement'); if(!target) return;
   const snapshot=S.accountStatement;
   if(S.statementStatus==='loading'){target.textContent='Loading recent transactions…'; return;}
@@ -2031,7 +2063,7 @@ function saveAccountData(key,value){
   catch(e){ return false; }
 }
 function renderAccountTracking(){
-  renderAutoSessionContracts(); renderLocalAutoHistory();
+  renderAutoSessionContracts(); renderLocalAutoHistory(); renderTradeHistory();
   renderPortfolioComparison();
   const status=$('accountOrderStatus');
   if(status){
