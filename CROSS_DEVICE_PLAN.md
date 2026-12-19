@@ -158,3 +158,7 @@ The browser integration signs two independent contexts into the simulated app, l
 ## Test-only attempt cleanup
 
 `server/login-attempt-cleanup.cjs` provides an explicitly invoked, bounded PostgreSQL cleanup prototype. It removes attempts only after at least 24 hours beyond expiry, skips locked rows, retains attempts linked to unexpired device sessions, and cascades to test transaction and device-binding records. PostgreSQL tests cover retention, batch limits, locks and cascades. No scheduler is configured and no deployed database is affected. Production retention policy, quota enforcement, privileges, monitoring, time/restore handling and independent review remain required; this cleanup cannot recall requests in flight or resolve uncertain commits.
+
+## Shared-account test handler composition
+
+`server/shared-account-test-handler.cjs` composes the isolated login and Deriv handlers without starting a server, loading secrets or exposing trading operations. Its simulated result page never echoes callback parameters. Unit tests cover routing, host checks and result-page validation; the isolated Chromium/PostgreSQL integration uses two instances of this composition. It is excluded from the static site build and is not an operational backend. Production configuration, safe ingress, lifecycle and failure handling, provider testing, integration with the real UI and independent security review remain outstanding.
