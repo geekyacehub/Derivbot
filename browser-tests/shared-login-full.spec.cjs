@@ -23,8 +23,8 @@ test('isolated browser sign-in and per-device logout across shared instances',as
   for(const name of ['user-identity.sql','device-session.sql','login-attempt.sql','oidc-transaction.sql'])await pool.query(fs.readFileSync('server/sql/'+name,'utf8'));
   const keyPath=path.join(tmp,'key.pem'),certPath=path.join(tmp,'cert.pem');
   execFileSync('openssl',['req','-x509','-newkey','rsa:2048','-nodes','-keyout',keyPath,'-out',certPath,'-days','1','-subj','/CN=localhost'],{stdio:'ignore'});
-  let handlers=[],index=0;
-  server=https.createServer({key:fs.readFileSync(keyPath),cert:fs.readFileSync(certPath)},(req,res)=>handlers[index++%handlers.length](req,res));
+  let handlers=[],index=0;const requestChecks=[];
+  server=https.createServer({key:fs.readFileSync(keyPath),cert:fs.readFileSync(certPath)},(req,res)=>{if(req.url==='/login/start')requestChecks.push({method:req.method,host:req.headers.host,origin:req.headers.origin,site:req.headers['sec-fetch-site'],length:req.headers['content-length'],transfer:req.headers['transfer-encoding'],type:req.headers['content-type']});return handlers[index++%handlers.length](req,res)});
   await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve);});
   const origin=`https://127.0.0.1:${server.address().port}`,issuer='https://accounts.google.com',clientId='123-test.apps.googleusercontent.com';
   const pair=crypto.generateKeyPairSync('rsa',{modulusLength:2048}),jwk={...pair.publicKey.export({format:'jwk'}),kid:'mock',alg:'RS256',use:'sig'};
@@ -62,7 +62,7 @@ test('isolated browser sign-in and per-device logout across shared instances',as
   async function signIn(device){
    await expect(device.page.locator('#session-status')).toHaveText('No test session is active on this device.');
    await device.page.getByRole('button',{name:'Start simulated sign-in'}).click();
-   try{await expect(device.page.getByRole('link',{name:'Approve simulated sign-in'})).toBeVisible();}catch(e){const u=new URL(device.page.url());throw Error('Provider page not shown; current '+u.origin+u.pathname+'; events: '+JSON.stringify(device.events)+'; body: '+(await device.page.locator('body').innerText().catch(()=>'' )).slice(0,200));}
+   try{await expect(device.page.getByRole('link',{name:'Approve simulated sign-in'})).toBeVisible();}catch(e){const u=new URL(device.page.url());throw Error('Provider page not shown; current '+u.origin+u.pathname+'; events: '+JSON.stringify(device.events)+'; request checks: '+JSON.stringify(requestChecks)+'; body: '+(await device.page.locator('body').innerText().catch(()=>'' )).slice(0,200));}
    await device.page.getByRole('link',{name:'Approve simulated sign-in'}).click();
    await expect(device.page.locator('#session-status')).toHaveText('A test session is active on this device.');
   }
