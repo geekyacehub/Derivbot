@@ -12,7 +12,7 @@ const assets=new Map([
 ].map(([route,file])=>[route,{body:fs.readFileSync(path.join(__dirname,file)),type:file.endsWith('.html')?'text/html; charset=utf-8':file.endsWith('.css')?'text/css; charset=utf-8':'text/javascript; charset=utf-8'}]));
 function createSharedLoginTestHandler({origin,login,sessions}={}){
  const base=new URL(origin),routes=createSharedDeviceLoginRoutes({origin,login,sessions});
- const headers={'Cache-Control':'no-store','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; form-action 'self' https://accounts.google.com; base-uri 'none'; frame-ancestors 'none'"};
+ const headers={'Cache-Control':'no-store','Referrer-Policy':'same-origin','X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; form-action 'self' https://accounts.google.com; base-uri 'none'; frame-ancestors 'none'"};
  return async function handle(req,res){
   try{
    if(req.headers.host!==base.host || typeof req.url!=='string' || req.url.length>8192 || !req.url.startsWith('/') || req.url.startsWith('//')){res.writeHead(403,headers);res.end();return;}
