@@ -3513,6 +3513,9 @@ function resetAutoStats(){
   toast('Auto-Trader stats reset');
 }
 // Session records are partial local data, never a broker statement.
+function autoHistoryAccountValid(accountId,currency){
+  return !!S.connected && S.accountId===accountId && S.currency===currency && (S.isDemo===true || (S.isDemo===false && verifiedRealConnection?.ws===S.ws && S.ws?.readyState===1 && verifiedRealConnection.accountId===accountId && verifiedRealConnection.currency===currency));
+}
 function autoSessionRecordsFor(sessionId,accountId,currency,allowReal=false){
   const realAllowed=allowReal && S.isDemo===false && verifiedRealConnection?.ws===S.ws && S.ws?.readyState===1 && verifiedRealConnection.accountId===accountId && verifiedRealConnection.currency===currency;
   if(!S.connected || (!S.isDemo && !realAllowed) || S.accountId!==accountId || S.currency!==currency) return {error:allowReal?'Connect the same verified account and currency to export history.':'Connect the same demo account and currency to view this session.'};
@@ -3524,8 +3527,9 @@ function autoSessionRecordsFor(sessionId,accountId,currency,allowReal=false){
 }
 function autoSessionContractData(){
   const a=S.auto;
-  if(!a || a.mode!=='account' || !a.sessionId || !a.accountId) return {error:'No demo account session is available in this tab.'};
-  return autoSessionRecordsFor(a.sessionId,a.accountId,a.currency);
+  if(!a || a.mode!=='account' || !a.sessionId || !a.accountId) return {error:'No account session is available in this tab.'};
+  if((a.confirmedReal===true)!==(!S.isDemo)) return {error:'Connect the account used for this session.'};
+  return autoSessionRecordsFor(a.sessionId,a.accountId,a.currency,true);
 }
 function renderAutoSessionContracts(){
   const status=$('autoSessionContractStatus'), list=$('autoSessionContracts'); if(!status || !list) return;
@@ -3549,7 +3553,7 @@ function exportCurrentAutoContractHistory(){
   exportAutoSessionData(autoSessionRecordsFor(a.sessionId,a.accountId,a.currency,true),'derivbot-current-auto-session.csv');
 }
 function exportAutoSessionContracts(){
-  exportAutoSessionData(autoSessionContractData(),'derivbot-demo-session-contracts.csv');
+  exportAutoSessionData(autoSessionContractData(),'derivbot-session-contracts.csv');
 }
 function exportAutoSessionData(data,filename){
   if(data.error || !data.records?.length) return toast(data.error || 'No locally tracked session contracts to export.');
@@ -3568,7 +3572,7 @@ function listLocalAutoSessions(){
   const status=$('autoHistoryStatus'), select=$('autoHistorySelect');
   if(!status || !select) return;
   localAutoHistory=null; select.innerHTML='<option value="">Choose a local session</option>'; select.value='';
-  if(!S.connected || !S.isDemo || !S.accountId || !S.currency){status.textContent='Connect the demo account to review its local sessions.'; renderLocalAutoHistory(); return;}
+  if(!S.accountId || !S.currency || !autoHistoryAccountValid(S.accountId,S.currency)){status.textContent='Connect the same verified account to review its local sessions; check local tracking in Deriv if unavailable.'; renderLocalAutoHistory(); return;}
   if(!Array.isArray(S.accountContracts) || S.uncertainOrder?.trackingDamaged){status.textContent='Local tracking is unavailable or damaged. Verify in Deriv.'; renderLocalAutoHistory(); return;}
   const grouped=new Map();
   for(const c of S.accountContracts){
@@ -3578,18 +3582,18 @@ function listLocalAutoSessions(){
     if(Number.isFinite(c.createdAt) && c.createdAt>=0 && c.createdAt<=8640000000000000 && (item.latest===null || c.createdAt>item.latest)) item.latest=c.createdAt;
   }
   const groups=[...grouped.values()].sort((a,b)=>(b.latest??-1)-(a.latest??-1)).slice(0,20);
-  localAutoHistory={accountId:S.accountId,currency:S.currency,groups};
+  localAutoHistory={accountId:S.accountId,currency:S.currency,isDemo:S.isDemo,groups};
   select.innerHTML='<option value="">Choose a local session</option>'+groups.map((g,i)=>`<option value="${i}">${htmlEscape(g.latest===null?'Time unavailable':new Date(g.latest).toISOString())} · ${g.count} local record(s)</option>`).join('');
   select.value='';
-  status.textContent=groups.length?`${groups.length} local session group(s) available${grouped.size>20?' (newest 20 only)':''}. Select one. Local records may be incomplete.`:'No locally tracked demo sessions found for this account.';
+  status.textContent=groups.length?`${groups.length} local session group(s) available${grouped.size>20?' (newest 20 only)':''}. Select one. Local records may be incomplete.`:'No locally tracked sessions found for this account.';
   renderLocalAutoHistory();
 }
 function selectedLocalAutoHistory(){
   const h=localAutoHistory, raw=$('autoHistorySelect')?.value;
   if(!h || !/^(0|[1-9]\d*)$/.test(raw||'')) return {error:'List and select a local session first.'};
-  if(!S.connected || !S.isDemo || S.accountId!==h.accountId || S.currency!==h.currency) return {error:'Account or currency changed. List sessions again for the connected demo account.'};
+  if(S.isDemo!==h.isDemo || !autoHistoryAccountValid(h.accountId,h.currency)) return {error:'Account, currency or local tracking changed. List sessions again for the connected account.'};
   const group=h.groups[Number(raw)]; if(!group) return {error:'Session selection is unavailable. List sessions again.'};
-  const data=autoSessionRecordsFor(group.id,h.accountId,h.currency);
+  const data=autoSessionRecordsFor(group.id,h.accountId,h.currency,true);
   if(!data.error && !data.records.length) return {error:'Local session records are no longer available. List sessions again.'};
   return data;
 }
@@ -3626,10 +3630,10 @@ function renderLocalSessionStatement(data){
 }
 function renderLocalAutoHistory(){
   const out=$('autoHistoryRecords'), summary=$('autoHistorySummary'); if(!out) return;
-  if(localAutoHistory && (!S.connected || !S.isDemo || S.accountId!==localAutoHistory.accountId || S.currency!==localAutoHistory.currency)){
+  if(localAutoHistory && (S.isDemo!==localAutoHistory.isDemo || !autoHistoryAccountValid(localAutoHistory.accountId,localAutoHistory.currency))){
     localAutoHistory=null;
     if($('autoHistorySelect')){ $('autoHistorySelect').innerHTML='<option value="">Choose a local session</option>'; $('autoHistorySelect').value=''; }
-    if($('autoHistoryStatus')) $('autoHistoryStatus').textContent='Account or currency changed. List sessions again for the connected demo account.';
+    if($('autoHistoryStatus')) $('autoHistoryStatus').textContent='Account or currency changed. List sessions again for the connected account.';
   }
   const data=selectedLocalAutoHistory();
   if(data.error){out.textContent=data.error; if(summary){summary.textContent=''; summary.hidden=true;} renderLocalSessionStatement(null); return;}
@@ -3637,7 +3641,7 @@ function renderLocalAutoHistory(){
   renderLocalSessionStatement(data);
   out.textContent=`${data.records.length} local record(s)${data.uncertain?' · an order may be uncertain':''}. Not complete account history.\n`+data.records.map(c=>`${c.status} · ${c.type} ${c.symbol} · ID ${c.id} · Stake ${c.currency} ${fmtAccountAmount(c.stake)}${c.status==='SETTLED'?` · P/L ${c.currency} ${fmtAccountAmount(c.profit)}`:''}`).join('\n');
 }
-function exportLocalAutoHistory(){ exportAutoSessionData(selectedLocalAutoHistory(),'derivbot-local-demo-session.csv'); }
+function exportLocalAutoHistory(){ exportAutoSessionData(selectedLocalAutoHistory(),'derivbot-local-session.csv'); }
 
 function renderAutoStats(){
   renderAutoSessionContracts();
