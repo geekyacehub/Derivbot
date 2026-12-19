@@ -17,6 +17,7 @@ jobs:
       - run: node --check server/login-attempt.cjs
       - run: node --check server/login-attempt-cleanup.cjs
       - run: node --check server/worker-control.cjs
+      - run: node --check server/worker-risk-review.cjs
       - run: node --check server/oidc-login.cjs
       - run: node --check server/oidc-transaction-store.cjs
       - run: node --check server/deriv-link-attempt.cjs
