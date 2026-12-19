@@ -1131,3 +1131,15 @@ for(const [setup,expected] of [
 ]){
  const h=harness();h.run(setup+';startAutoTrader()');assert.match(h.el('autoRunStatus').textContent,expected);assert.equal(h.run('S.auto.running'),false);assert.equal(h.socket.sent.some(x=>x.buy),false);
 }
+// User-confirmed one-dollar limit adjustment changes only the percentage,
+// remains account and balance bound, and never starts a session or sends orders.
+for(const scenario of ['confirmed','declined','balance-changed','identity-changed','stale','storage-fails']){
+ const h=harness();h.run("S.isDemo=false;S.balance=4.41;S.balanceReceivedAt=Date.now();S.risk.maxStakePct=5;verifiedRealConnection={ws:socket,accountId:S.accountId,currency:S.currency}");
+ h.ctx.window.confirm=()=>{if(scenario==='balance-changed')h.run('S.balance=4.40');if(scenario==='identity-changed')h.run('S.accountId="other"');return scenario!=='declined'};
+ if(scenario==='stale')h.run('S.balanceReceivedAt=0');
+ if(scenario==='storage-fails')h.ctx.localStorage.setItem=()=>{throw Error('blocked')};
+ h.run('allowOneDollarStake()');
+ assert.equal(h.run('S.risk.maxStakePct'),scenario==='confirmed'?22.68:5,scenario);
+ assert.equal(h.run('S.risk.dailyLoss'),20);assert.equal(h.run('S.auto.running'),false);assert.equal(h.socket.sent.length,0);
+ if(scenario==='confirmed'){assert.equal(h.el('riskMaxStakePct').value,'22.68');assert.match(h.el('autoRunStatus').textContent,/start separately/);}
+}
