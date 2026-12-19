@@ -77,6 +77,7 @@ jobs:
           node tests/worker-lease-postgres.test.cjs
           node tests/user-identity-postgres.test.cjs
           node tests/device-session-postgres.test.cjs
+          node tests/google-device-postgres.test.cjs
           node tests/deriv-authorization-postgres.test.cjs
           node tests/shared-deriv-postgres.test.cjs
         env:
