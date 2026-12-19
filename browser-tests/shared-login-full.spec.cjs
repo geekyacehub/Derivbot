@@ -28,6 +28,10 @@ test('isolated browser sign-in and per-device logout across shared instances',as
   // A different loopback IP is a different browser site, not merely a port.
   providerServer=https.createServer(tls,(req,res)=>{
    const url=new URL(req.url,'https://127.0.0.2');
+   if(req.method==='GET'&&url.pathname==='/attack'){
+    res.writeHead(200,{'Content-Type':'text/html','Content-Security-Policy':`default-src 'none'; form-action ${origin}`});
+    return res.end(`<!doctype html><title>Cross-site test</title><form method="post" action="${origin}/login/start"><button>Cross-site start</button></form><form method="post" action="${origin}/login/logout"><button>Cross-site logout</button></form>`);
+   }
    if(req.method!=='GET'||url.pathname!=='/mock-provider'){res.writeHead(404);return res.end();}
    nonce=url.searchParams.get('nonce');const callback=new URL(url.searchParams.get('redirect_uri'));
    if(callback.origin!==origin||callback.pathname!=='/login/callback'){res.writeHead(400);return res.end();}
@@ -87,6 +91,19 @@ test('isolated browser sign-in and per-device logout across shared instances',as
   pc=await device();await signIn(pc);phone=await device();await signIn(phone);
   expect(callbackChecks).toEqual([{site:'cross-site',hasPending:true},{site:'cross-site',hasPending:true}]);
   expect((await pool.query('SELECT count(*)::int AS n FROM app_identity')).rows[0].n).toBe(1);
+  expect((await pool.query('SELECT count(*)::int AS n FROM app_device_session')).rows[0].n).toBe(2);
+  // Real browser form submissions from an unrelated site must be rejected.
+  // Use another tab in the signed-in context and verify the session survives.
+  const attacker=await pc.context.newPage();
+  for(const [action,label] of [['start','Cross-site start'],['logout','Cross-site logout']]){
+   await attacker.goto(providerOrigin+'/attack');
+   const result=attacker.waitForResponse(r=>r.url()===origin+'/login/'+action&&r.request().method()==='POST');
+   await attacker.getByRole('button',{name:label}).click();
+   expect((await result).status()).toBe(403);
+  }
+  await attacker.close();
+  await pc.page.getByRole('button',{name:'Check session again'}).click();
+  await expect(pc.page.locator('#session-status')).toHaveText('A test session is active on this device.');
   expect((await pool.query('SELECT count(*)::int AS n FROM app_device_session')).rows[0].n).toBe(2);
   await pc.page.getByRole('button',{name:'Sign out this device'}).click();
   await expect(pc.page.locator('#session-status')).toHaveText('No test session is active on this device.');
