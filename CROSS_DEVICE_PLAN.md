@@ -170,3 +170,9 @@ The browser integration signs two independent contexts into the simulated app, l
 ## Google adapter for shared sessions
 
 `createSharedGoogleLogin` in `server/google-login.cjs` composes Google's pinned discovery/endpoint checks with the shared OIDC transaction and device-session lifecycle. The PostgreSQL cross-instance OIDC tests now use this adapter with simulated discovery, token and signing-key responses; they do not contact Google. The older process-local `createGoogleLogin` remains separate. No Google client is configured, no listener is mounted and no production deployment is implied. Trusted ingress, logging/privacy, key management, quotas, cleanup scheduling, live provider validation and independent review remain required.
+
+## Non-listening shared account API composition
+
+`server/shared-account-api.cjs` assembles the shared Google adapter, device sessions, shared Deriv authorization and read-only account routes without the simulated provider UI. It accepts supplied dependencies and keys but does not listen, read environment variables, serve the app, schedule cleanup or implement trades. PostgreSQL tests exercise two instances using simulated Google and Deriv responses; no real provider has been contacted. It requires independent transaction/authorization keys. The first CI attempt exposed a missing test schema; after adding it, all checks passed.
+
+This is **not a deployable service**. Ingress and proxy trust, body/connection limits, distributed abuse controls, callback and cookie log redaction, session races, key lifecycle, database privileges/migrations, operational recovery, frontend integration, live provider testing and independent security review remain prerequisites. Do not supply real credentials or enable trading with this composition.
