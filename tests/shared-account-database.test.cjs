@@ -6,11 +6,12 @@ const {createManagedSharedAccount}=require('../server/shared-account-managed.cjs
 const {candidateVersion,candidateChecksum}=require('../server/shared-account-migration.cjs');
 const env={SHARED_ORIGIN:'https://app.example',SHARED_DATABASE_URL:'postgresql://fake:synthetic-password@db.example/dbx',SHARED_GOOGLE_CLIENT_ID:'123-test.apps.googleusercontent.com',SHARED_GOOGLE_CLIENT_SECRET:'synthetic-secret',SHARED_DERIV_CLIENT_ID:'fake',SHARED_TRANSACTION_KEY:Buffer.alloc(32,1).toString('base64url'),SHARED_TRANSACTION_KEY_ID:'tx',SHARED_AUTHORIZATION_KEY:Buffer.alloc(32,2).toString('base64url'),SHARED_AUTHORIZATION_KEY_ID:'auth'};
 class FakePool extends EventEmitter{
- static latest;static ssl=true;static fail=false;static schema=true;
+ static latest;static ssl=true;static fail=false;static schema=true;static role=true;
  constructor(config){super();this.config=config;this.ended=0;FakePool.latest=this;}
  async query(sql,args){
   if(FakePool.fail)throw Error('synthetic-password');
   if(sql.includes('pg_stat_ssl'))return {rows:[{ssl:FakePool.ssl}]};
+  if(sql.includes('FROM pg_catalog.pg_roles r'))return {rows:[{rolname:'dbx_shared_runtime',safe:FakePool.role}]};
   if(sql.includes('pg_catalog.pg_class'))return {rows:FakePool.schema?args[0].map(relname=>({relname,relkind:'r'})):[]};
   if(sql.includes('dbx_schema_manifest'))return {rows:[{version:candidateVersion,checksum:candidateChecksum}]};
   throw Error('Unexpected query');
@@ -25,6 +26,7 @@ class FakePool extends EventEmitter{
  FakePool.ssl=false;await assert.rejects(()=>openSharedAccountDatabase({env,PoolClass:FakePool}),e=>e.message==='Shared account database unavailable');assert.equal(FakePool.latest.ended,1);FakePool.ssl=true;
  FakePool.fail=true;await assert.rejects(()=>openSharedAccountDatabase({env,PoolClass:FakePool}),e=>e.message==='Shared account database unavailable');assert.equal(FakePool.latest.ended,1);FakePool.fail=false;
  FakePool.schema=false;await assert.rejects(()=>openSharedAccountDatabase({env,PoolClass:FakePool}),e=>e.message==='Shared account database unavailable');assert.equal(FakePool.latest.ended,1);FakePool.schema=true;
+ FakePool.role=false;await assert.rejects(()=>openSharedAccountDatabase({env,PoolClass:FakePool}),e=>e.message==='Shared account database unavailable');assert.equal(FakePool.latest.ended,1);FakePool.role=true;
  const previous=FakePool.latest;await assert.rejects(()=>openSharedAccountDatabase({env:{...env,SHARED_DATABASE_URL:env.SHARED_DATABASE_URL+'?sslmode=disable'},PoolClass:FakePool}),/Shared account database unavailable/);assert.equal(FakePool.latest,previous);
  db=await openSharedAccountDatabase({env,PoolClass:FakePool});const idle=FakePool.latest;idle.emit('error',Error('synthetic-password'));assert.equal(db.healthy(),false);await db.close();assert.equal(idle.ended,1);
  const issuer='https://accounts.google.com';

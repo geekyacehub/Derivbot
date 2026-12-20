@@ -25,7 +25,7 @@ async function openSharedAccountDatabase({env,PoolClass=Pool}={}){
   pool.on('error',()=>{void close();});
   const result=await pool.query('SELECT ssl FROM pg_catalog.pg_stat_ssl WHERE pid = pg_catalog.pg_backend_pid()');
   if(failed||result.rows.length!==1||result.rows[0].ssl!==true)throw Error('TLS unavailable');
-  await checkCandidateSharedAccountSchema(pool);
+  await checkCandidateSharedAccountSchema(pool,{requireRuntimeRole:true});
   if(failed)throw Error('Pool unavailable');
   return Object.freeze({pool,healthy:()=>!failed,close});
  }catch{
