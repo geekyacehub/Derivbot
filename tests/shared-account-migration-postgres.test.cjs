@@ -56,7 +56,8 @@ const {createAtomicDerivUnlink}=require('../server/atomic-deriv-unlink.cjs');
   // Actual account stores use unqualified table names. Verify they resolve to
   // the dedicated schema under the restricted role, using only synthetic data.
   const mapper=createUserIdentityMapper({db:runtime,allowedIssuers:['https://example.test']});
-  const mapped=await mapper.resolveVerifiedSubject({issuer:'https://example.test',subject:'synthetic-runtime'});
+  const mappedIds=await Promise.all(Array.from({length:10},()=>mapper.resolveVerifiedSubject({issuer:'https://example.test',subject:'synthetic-runtime'})));
+  assert.equal(new Set(mappedIds).size,1);const mapped=mappedIds[0];
   const sessions=createDeviceSessions(runtime),session=await sessions.issue(mapped);
   assert.equal((await sessions.lookup(session.token)).user_id,mapped);
   const attempts=createLoginAttempts(runtime),tx=createOidcTransactionStore({db:runtime,key:crypto.randomBytes(32),keyId:'test'}),random=()=>crypto.randomBytes(32).toString('base64url');
@@ -69,6 +70,7 @@ const {createAtomicDerivUnlink}=require('../server/atomic-deriv-unlink.cjs');
   await assert.rejects(()=>runtime.query('DELETE FROM dbx_shared.deriv_authorization'));
   await assert.rejects(()=>runtime.query('DELETE FROM dbx_shared.app_identity'));
   await assert.rejects(()=>runtime.query('UPDATE dbx_shared.app_identity SET user_id=$1',[crypto.randomUUID()]));
+  await assert.rejects(()=>runtime.query("UPDATE dbx_shared.app_identity SET subject='different'"));
   assert.equal(await sessions.revoke(session.token),true);
   const user=crypto.randomUUID();await pool.query("INSERT INTO dbx_shared.app_identity(user_id,issuer,subject) VALUES ($1,'https://example.test','synthetic')",[user]);
   assert.equal((await applyCandidateSharedAccountMigration({db:pool})).state,'already-initialized');

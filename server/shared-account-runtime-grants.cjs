@@ -53,7 +53,7 @@ async function grantCandidateRuntimePrivileges({db}={}){
   if(direct.rows.length!==1||direct.rows[0].granted!==false)throw Error('Role already has grants');
   await client.query(`GRANT USAGE ON SCHEMA dbx_shared TO dbx_shared_runtime;
    GRANT SELECT ON dbx_shared.dbx_schema_manifest TO dbx_shared_runtime;
-   GRANT SELECT, INSERT, UPDATE(subject) ON dbx_shared.app_identity TO dbx_shared_runtime;
+   GRANT SELECT, INSERT ON dbx_shared.app_identity TO dbx_shared_runtime;
    GRANT SELECT, INSERT, DELETE, UPDATE(expires_at) ON dbx_shared.app_device_session TO dbx_shared_runtime;
    GRANT SELECT, INSERT, UPDATE(status,issued_session_digest) ON dbx_shared.app_login_attempt TO dbx_shared_runtime;
    GRANT SELECT, INSERT, DELETE ON dbx_shared.app_oidc_transaction TO dbx_shared_runtime;

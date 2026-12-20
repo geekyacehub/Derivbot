@@ -18,11 +18,14 @@ function createUserIdentityMapper({db,allowedIssuers}={}){
   const allow=new Set(allowedIssuers);
   async function resolveVerifiedSubject({issuer,subject}={}){
     if(!allow.has(issuer) || !validSubject(subject)) throw Error('Invalid verified identity');
-    // Single statement prevents two first-time devices from creating separate
-    // users. The verified issuer+subject pair, never email, defines identity.
-    const result=await db.query(`INSERT INTO app_identity (user_id,issuer,subject) VALUES ($1,$2,$3)
-      ON CONFLICT (issuer,subject) DO UPDATE SET subject=EXCLUDED.subject
-      RETURNING user_id`,[randomUUID(),issuer,subject]);
+    // The uniqueness constraint coordinates concurrent first sign-ins. On a
+    // conflict, a separate read (normally a new READ COMMITTED statement) sees
+    // the winning row without updating any identity. The runtime role must not
+    // be able to update or delete identities; admin writes/restores remain risks.
+    const inserted=await db.query(`INSERT INTO app_identity (user_id,issuer,subject) VALUES ($1,$2,$3)
+      ON CONFLICT (issuer,subject) DO NOTHING RETURNING user_id`,[randomUUID(),issuer,subject]);
+    if(inserted.rows.length>1)throw Error('Identity mapping unavailable');
+    const result=inserted.rows.length===1?inserted:await db.query('SELECT user_id FROM app_identity WHERE issuer=$1 AND subject=$2',[issuer,subject]);
     if(result.rows.length!==1 || typeof result.rows[0].user_id!=='string') throw Error('Identity mapping unavailable');
     return result.rows[0].user_id;
   }
