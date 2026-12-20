@@ -29,6 +29,36 @@ The gateway must preserve the browser's exact public `Host` and `Origin` for the
 
 This is a target contract, not a claim that the current Render static configuration can implement it. The checked-in Blueprint has only a static catch-all rewrite; no suitable path proxy is configured or verified. A platform capability and ownership review is required before choosing any front door. **Do not change Render, DNS, or the static service to test this proposal.**
 
+## Request flow and trust boundaries
+
+```text
+                         +--> / and static assets --> current static origin
+Browser --> one HTTPS edge |
+                         +--> exact /login/* -----> isolated Node identity API
+                                                        |              |
+                                                        v              v
+                                               identity PostgreSQL   Google OIDC
+                                                                   (outbound only)
+```
+
+The edge owns the one approved public app origin. The browser sees that same host for both the app and identity endpoints; the Node service does not appear in browser URLs. The gateway forwards only the documented routes, does not follow or rewrite provider redirects, and must preserve the public `Host`, `Origin`, cookies, and `Set-Cookie` behavior expected by the API. Configure the backend so it cannot be reached around the gateway; the candidate's `Host`/`Origin` checks are not a substitute for network or edge-to-origin access control. Do not trust arbitrary `X-Forwarded-*` headers.
+
+Path matching must happen **before** any SPA fallback. Only the listed method/path pairs are routed; unknown `/login/*` paths return a fixed 404/405, never `/index.html`. The callback query is passed unchanged to the OIDC handler but omitted from access logs, traces, analytics and error records. Do not log request headers, cookie values, authorization codes, state, provider tokens, secrets, or transaction keys. Apply rate/connection limits at the trusted edge and at the backend; do not derive a client IP from untrusted forwarding headers.
+
+For app assets, preserve the static build's content-hashed query strings (for example, `?v=...`) while keeping those values out of security-sensitive route matching. For identity routes, reject unexpected methods and query parameters except the provider callback query and the fixed allowlisted `status` on the result route. Keep the browser's API URLs relative; no CORS exception or direct backend hostname is needed.
+
+The identity API factory currently handles only its four JSON/OIDC routes. A future production composition must add the fixed `/login/prepare` and `/login/result` responses or route them to an equally reviewed same-origin responder. Those pages are currently available only from the test handler. Enabling the UI in a reviewed release is a separate approval gate; it must remain disabled during gateway feasibility work.
+
+## Non-production feasibility sequence (no changes to the live service)
+
+1. **Identify the operator and capability, read-only.** Establish who controls the app hostname and whether an approved edge can own it and route to a static origin plus a separately isolated Node origin. Confirm how TLS, private origin access, headers, redirects, access logs and rollback work. The repository does not answer these questions; do not infer them from the existing static service.
+2. **Keep the existing static service as an unchanged upstream.** A future edge could fetch its built assets as a static origin, but that path must be proven in a non-production copy. The current Blueprint's `/* -> /index.html` rule is not itself an API proxy and will swallow unknown paths if traffic reaches it directly.
+3. **Use synthetic upstreams first.** Before a provider callback, test a gateway with a mock static origin and mock identity origin under an approved non-production host. Verify exact path/method mapping, preserved public `Host` and `Origin`, cookie pass-through, status/redirect handling, unknown-path 404s, request-size/time limits, and that direct requests cannot bypass the gateway. Do not deploy the candidate API or configure Google as part of this routing-only proof.
+4. **Prove log hygiene.** Send a unique fake query sentinel through the mocked callback route and inspect edge, platform, application, trace, and error sinks. Check retention/access policies. Do not use a real callback, authorization code, secret, or user identity.
+5. **Write down cost, owner, and rollback.** A front door could require DNS or TLS ownership and a future public-domain cutover. Record the responsible operator, recurring cost, incident access, old-origin behavior, and exact rollback path before asking for any change approval.
+
+No non-production hostname, DNS record, proxy, Render service, database, callback registration, or secret is created by this plan.
+
 ## Alternative if a path-routing front door is not available
 
 A new, separately approved Node web service could serve the static assets and identity routes from one origin. That would require a non-production proof first and a deliberate future domain/cutover decision; it is not the existing `derivbot-pro-x` static service and must not be treated as a production replacement without explicit approval. A backend on a separate browser origin would violate this candidate's same-origin and `__Host-` design unless the authentication architecture were redesigned and independently reviewed; do not solve routing with permissive CORS.
@@ -49,6 +79,8 @@ A new, separately approved Node web service could serve the static assets and id
 5. Validate database separation, exact runtime grants, TLS hostname verification, key delivery/rotation, cleanup and restore behavior, rate limits, health/readiness, safe error reporting, rollback, and independent security/operations review.
 6. Only after explicit approval, register the exact callback for the approved non-production origin, keep Google OAuth in Testing with only the intended test user, and run a distinct integration test. This is not a repeat of the staging smoke flow and must not connect or authorize Deriv.
 
-## Decision requested before implementation
+## Decision and next gate
 
-The lowest-change logical target is the **path-routing front door** above because it preserves the current static app as an asset origin and keeps identity handling separate. Its platform feasibility is unknown and no existing proxy has been established. Before implementation, choose whether to investigate that architecture, investigate a new same-origin Node app in non-production, or keep the host decision open. No service or production change follows from this proposal.
+The user selected the **path-routing front door** for further design. This is not approval to implement, deploy, register a callback, or change DNS/Render. It remains the lowest-change logical target because it can preserve the current static service as a read-only asset origin while keeping identity handling separate.
+
+Its platform feasibility is unknown: the repository's static Blueprint has no proxy route, and no hosting or DNS control plane was inspected. The next gate is a read-only feasibility/ownership review for an edge that can own the approved app origin and route to both upstreams. If no such capability is approved, return to the architecture decision rather than changing the production service. No service or production change follows from this selection.
