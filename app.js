@@ -4806,4 +4806,9 @@ function initSharedAccountPanel(){
   unlink.addEventListener('click',()=>{if(!busy&&['linked','reauthorize'].includes(state)&&window.confirm('Disconnect shared Deriv authorization for all devices? This does not disconnect the current terminal.'))mutate('/linked-deriv/unlink',x=>x?.linked===false,'Shared Deriv disconnected.','Disconnect could not be confirmed; authorization may remain active.');});
   refresh.addEventListener('click',()=>{message.textContent='';check();});
   panel.hidden=false;controls();check();
+  // Result pages use a fixed, token-free fragment; never consume arbitrary URLs.
+  if(window.location?.hash==='#shared-account'){
+    showView('connect');
+    try{window.history.replaceState(null,'',window.location.pathname+window.location.search);}catch(e){}
+  }
 }

@@ -28,7 +28,7 @@ const {createSharedAccountServer}=require('../server/shared-account-server.cjs')
   for(const path of ['/login/start','/login/callback?code=mock&state=mock','/login/session','/login/logout','/linked-deriv/start','/linked-deriv/accounts','/linked-deriv/unlink','/auth/callback?code=mock&state=mock'])assert.equal((await request(path)).status,204);
   assert.equal(calls.length,8);
   for(const path of ['/login/result?status=complete','/linked-deriv/result?status=failed']){
-   const result=await request(path);assert.equal(result.status,200);assert.match(result.body,/Test only/);assert.equal(result.headers['cache-control'],'no-store');assert.equal(result.headers['referrer-policy'],'no-referrer');assert.match(result.headers['content-security-policy'],/default-src 'none'/);
+   const result=await request(path);assert.equal(result.status,200);assert.match(result.body,/Test only/);assert.match(result.body,/href="\/#shared-account"/);assert.doesNotMatch(result.body,/code=|state=|token=/);assert.equal(result.headers['cache-control'],'no-store');assert.equal(result.headers['referrer-policy'],'no-referrer');assert.match(result.headers['content-security-policy'],/default-src 'none'/);
   }
   for(const path of ['/login/result','/login/result?status=complete&status=failed','/login/result?status=complete&token=synthetic','/linked-deriv/result?status=unknown'])assert.equal((await request(path)).status,400);
   for(const path of ['/auth/unknown','/login/unknown','/linked-deriv/unknown','/private','/server/shared-account-api.cjs','/login/%2e%2e/app.js','/foo/../app.js','/%61pp.js','/app.js/']){

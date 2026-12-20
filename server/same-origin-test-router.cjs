@@ -29,7 +29,7 @@ function createSameOriginTestRouter({origin,assets,api}={}){
     if(req.method!=='GET'||values.length!==1||!['complete','failed'].includes(values[0])||[...url.searchParams.keys()].some(k=>k!=='status')){error(res,400);return;}
     const message=values[0]==='complete'?'The test flow returned.':'The test flow did not complete.';
     res.writeHead(200,{...headers,'Cache-Control':'no-store','Content-Type':'text/html; charset=utf-8','Content-Security-Policy':"default-src 'none'; frame-ancestors 'none'; base-uri 'none'"});
-    res.end(`<!doctype html><html lang="en"><meta charset="utf-8"><title>Test sign-in</title><h1>Test only</h1><p>${message}</p><a href="/">Return to the test site</a></html>`);return;
+    res.end(`<!doctype html><html lang="en"><meta charset="utf-8"><title>Test sign-in</title><h1>Test only</h1><p>${message}</p><a href="/#shared-account">Return to shared account</a></html>`);return;
    }
    const file=files.get(rawPath);
    if(file){if(req.method!=='GET'){error(res,405);return;}res.writeHead(200,{...headers,'Cache-Control':'no-cache','Content-Type':file.type,'Content-Length':file.body.length});res.end(file.body);return;}
