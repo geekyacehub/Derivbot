@@ -4780,7 +4780,7 @@ function initSharedAccountPanel(){
     historyLoad.disabled=busy||state!=='linked'||!socket||!streamReady||!!historyPending;
     historyNewer.disabled=busy||!socket||!streamReady||!!historyPending||!historyPage||historyPage.offset<=0;
     historyOlder.disabled=busy||!socket||!streamReady||!!historyPending||!historyPage||historyPage.transactions.length<100||historyPage.offset>=1000000;
-    historyExport.disabled=busy||!socket||!streamReady||!!historyPending||!historyPage;
+    historyExport.disabled=busy||state!=='linked'||!!historyPending||!historyPage;
   }
   function clearAccounts(){
     accounts=[];streamAccount.replaceChildren();
@@ -4793,17 +4793,21 @@ function initSharedAccountPanel(){
     if(historyTimeout!==null){clearTimeout(historyTimeout);historyTimeout=null;}
     historyPending=null;historyPage=null;historyList.replaceChildren();historyStatus.textContent=note;
   }
-  function closeStream(note='Read-only market stream is closed.'){
+  function closeStream(note='Read-only market stream is closed.',preserveHistory=false){
     clearStreamStaleTimer();
     const active=socket;socket=null;streamReady=false;activeStreamAccount=null;
-    clearSharedHistory(active?'Read-only connection closed; history cleared. Reopen it to request a statement page.':'No statement page loaded. Open the read-only connection to request one.');
+    if(preserveHistory){
+      if(historyTimeout!==null){clearTimeout(historyTimeout);historyTimeout=null;}
+      const wasPending=!!historyPending;historyPending=null;
+      historyStatus.textContent=historyPage?'Read-only connection closed. The loaded statement page remains available locally in this tab; CSV export is available.':wasPending?'Connection closed before the statement response arrived. Reconnect to retry.':'No statement page loaded. Reopen the read-only connection to request one.';
+    }else clearSharedHistory(active?'Read-only connection closed; history cleared. Reopen it to request a statement page.':'No statement page loaded. Open the read-only connection to request one.');
     if(active)try{active.close(1000,'User closed stream');}catch{}
     streamStatus.textContent=note;controls();
   }
   function armStreamStaleTimer(ws){
     clearStreamStaleTimer();
     streamStaleTimer=setTimeout(()=>{
-      if(socket===ws&&streamReady){streamStaleTimer=null;closeStream('No fresh R_75 tick for 10 seconds. The last price is stale; no orders were sent.');}
+      if(socket===ws&&streamReady){streamStaleTimer=null;closeStream('No fresh R_75 tick for 10 seconds. The last price is stale; no orders were sent.',true);}
     },10000);
   }
   function historyDateUtc(value,endOfDay=false){
@@ -4853,7 +4857,7 @@ function initSharedAccountPanel(){
     const selected=activeStreamAccount;
     if(!selected||selected.accountId!==pending.accountId||selected.mode!==pending.mode||selected.currency!==pending.currency){closeStream('Shared account selection changed; history was cleared.');return true;}
     const trades=rows.filter(row=>['buy','sell'].includes(row.action.toLowerCase()));
-    historyPage={offset:pending.offset,dateFrom:pending.dateFrom,dateTo:pending.dateTo,transactions:rows};
+    historyPage={offset:pending.offset,dateFrom:pending.dateFrom,dateTo:pending.dateTo,accountId:pending.accountId,mode:pending.mode,currency:pending.currency,transactions:rows};
     for(const row of rows){
       const time=row.time===null?'time unavailable':new Date(row.time*1000).toLocaleString();
       const amount=row.amount===null?'amount unavailable':`${selected.currency} ${String(row.amount)}`;
@@ -4866,8 +4870,9 @@ function initSharedAccountPanel(){
     controls();return true;
   }
   function exportSharedHistoryPage(){
-    const selected=activeStreamAccount,page=historyPage;
-    if(historyExport.disabled||!selected||!page||!Array.isArray(page.transactions))return;
+    const page=historyPage;
+    if(historyExport.disabled||!page||!Array.isArray(page.transactions))return;
+    const selected={mode:page.mode,accountId:page.accountId,currency:page.currency};
     const csvCell=value=>`"${String(value??'').replace(/"/g,'""')}"`;
     const header=['account_mode','account_id','currency','transaction_time_utc','action','amount','contract_id','transaction_id'];
     const rows=page.transactions.map(row=>[
@@ -4962,9 +4967,9 @@ function initSharedAccountPanel(){
       streamStatus.textContent=wasReady?'Read-only stream closed. No orders were sent.':'Read-only stream unavailable; no order was sent.';controls();
     });
   }
-  streamAccount.addEventListener('change',controls);
+  streamAccount.addEventListener('change',()=>{if(historyPage||historyPending)clearSharedHistory('Account selection changed. Load a new statement page for the selected account.');controls();});
   streamOpen.addEventListener('click',openStream);
-  streamClose.addEventListener('click',()=>closeStream('Read-only stream closed. No orders were sent.'));
+  streamClose.addEventListener('click',()=>closeStream('Read-only stream closed. No orders were sent.',true));
   const historyRangeChanged=()=>{if(historyPending)return;clearSharedHistory('Date range changed. Load a new Deriv statement page.');controls();};
   historyFrom.addEventListener('change',historyRangeChanged);historyTo.addEventListener('change',historyRangeChanged);
   historyLoad.addEventListener('click',loadSharedHistory);

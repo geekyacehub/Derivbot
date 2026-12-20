@@ -178,7 +178,9 @@ test('isolated browser sign-in and per-device logout across shared instances',as
   expect(sharedFramesReceived.join(' ')).not.toMatch(/fake-broker-secret|fake-otp/);
   await phone.page.locator('#sharedStreamClose').click();
   await expect(phone.page.locator('#sharedStreamStatus')).toContainText('Read-only stream closed. No orders were sent.');
-  await expect(phone.page.locator('#sharedHistoryList')).toBeEmpty();
+  await expect(phone.page.locator('#sharedHistoryList')).toContainText('deposit · USD 50 · transaction 203');
+  await expect(phone.page.locator('#sharedHistoryStatus')).toContainText('loaded statement page remains available locally');
+  await expect(phone.page.locator('#sharedHistoryExport')).toBeEnabled();
   brokerMessages.length=0;
   await pc.page.goto(origin+'/account-test');
   await expect(pc.page.locator('#connection-status')).toHaveText('Simulated Deriv connected.');
