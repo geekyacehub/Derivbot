@@ -9,7 +9,7 @@ async function createManagedSharedAccount({env,assets,PoolClass,googleFetch,brok
  let database;
  try{
   database=await openSharedAccountDatabase({env,...(PoolClass===undefined?{}:{PoolClass})});
-  const server=await createSharedAccountAssembly({env,db:database.pool,assets,googleFetch,brokerFetch,accountFetch,tls});
+  const server=await createSharedAccountAssembly({env,db:database.pool,assets,googleFetch,brokerFetch,accountFetch,tls,healthy:database.healthy});
   let closing;
   const close=()=>{
    if(!closing)closing=(async()=>{

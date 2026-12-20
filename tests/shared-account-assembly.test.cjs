@@ -11,19 +11,21 @@ const {createSharedAccountAssembly}=require('../server/shared-account-assembly.c
  const brokerFetch=async()=>{throw Error('Broker must not be contacted');};
  await assert.rejects(()=>createSharedAccountAssembly({env:{...env,SHARED_DATABASE_URL:env.SHARED_DATABASE_URL+'?sslmode=disable'},db,assets,googleFetch}),/Shared account assembly initialization failed/);assert.equal(discovered,0);
  await assert.rejects(()=>createSharedAccountAssembly({env,db,assets,googleFetch:async()=>{throw Error('synthetic-google-secret');}}),e=>e.message==='Shared account assembly initialization failed');
- const server=await createSharedAccountAssembly({env,db,assets,googleFetch,brokerFetch,accountFetch:brokerFetch});
+ let healthy=true;const server=await createSharedAccountAssembly({env,db,assets,googleFetch,brokerFetch,accountFetch:brokerFetch,healthy:()=>healthy});
  assert.equal(server.listening,false);assert.equal(discovered,1);assert.equal(queries,0);
  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
  async function request(path,method='GET',headers={}){return new Promise((resolve,reject)=>{
   const req=http.request({host:'127.0.0.1',port:server.address().port,path,method,headers:{host:'app.example',...headers}},res=>{let body='';res.setEncoding('utf8');res.on('data',chunk=>body+=chunk);res.on('end',()=>resolve({status:res.statusCode,headers:res.headers,body}));});req.on('error',reject);req.end();
  });}
  try{
+  const health=await request('/health');assert.equal(health.status,200);assert.deepEqual(JSON.parse(health.body),{status:'ok'});assert.equal(health.headers['cache-control'],'no-store');
   const home=await request('/');assert.equal(home.status,200);assert.match(home.body,/id="sharedAccountPanel" data-enabled="false" hidden/);
   const session=await request('/login/session');assert.equal(session.status,200);assert.deepEqual(JSON.parse(session.body),{authenticated:false});
   const cross=await request('/login/start','POST',{origin:'https://evil.example'});assert.equal(cross.status,403);assert.equal(queries,0);
   const start=await request('/login/start','POST',{origin:env.SHARED_ORIGIN});assert.equal(start.status,303);assert.equal(new URL(start.headers.location).origin,issuer);assert.equal(queries,1);
   const unknown=await request('/secret');assert.equal(unknown.status,404);
-  for(const response of [home,session,cross,start,unknown])assert.doesNotMatch(JSON.stringify(response),/synthetic-password|synthetic-google-secret/);
+  healthy=false;assert.equal((await request('/health')).status,503);assert.equal((await request('/login/session')).status,503);assert.equal((await request('/')).status,503);
+  for(const response of [health,home,session,cross,start,unknown])assert.doesNotMatch(JSON.stringify(response),/synthetic-password|synthetic-google-secret/);
  }finally{await new Promise(resolve=>server.close(resolve));}
  console.log('Unmounted shared account service assembly checks passed');
 })().catch(e=>{console.error(e);process.exitCode=1});
