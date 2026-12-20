@@ -14,6 +14,9 @@ jobs:
       - run: node --check app.js
       - run: node --check server/oauth.cjs
       - run: node --check server/google-login.cjs
+      - run: node --check server/google-identity-api.cjs
+      - run: node --check server/google-identity-test-handler.cjs
+      - run: node --check server/opaque-cookie.cjs
       - run: node --check server/google-login-smoke.cjs
       - run: node --check server/google-login-smoke-entry.cjs
       - run: node --check server/login-attempt.cjs
@@ -135,6 +138,7 @@ jobs:
             node tests/user-identity-postgres.test.cjs
             node tests/device-session-postgres.test.cjs
             node tests/google-device-postgres.test.cjs
+            node tests/google-identity-api-postgres.test.cjs
             node tests/login-attempt-postgres.test.cjs
             node tests/login-attempt-cleanup-postgres.test.cjs
             node tests/oidc-transaction-postgres.test.cjs

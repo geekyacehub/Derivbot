@@ -3,7 +3,7 @@
 // credentials. Secure key management, deployment, abuse limits, real provider
 // validation, recovery, logging/privacy, cleanup, browser races and independent
 // review remain unresolved. It has no Deriv or trading capabilities.
-const {parseCookie}=require('./oauth-routes.cjs');
+const {parseOpaqueCookie:parseCookie}=require('./opaque-cookie.cjs');
 const PENDING='__Host-dbx_login',SESSION='__Host-dbx_session';
 const FLAGS='Path=/; Secure; HttpOnly; SameSite=Lax';
 const cookie=(name,value,maxAge)=>`${name}=${value}; ${FLAGS}; Max-Age=${maxAge}`;

@@ -8,6 +8,8 @@ const html=fs.readFileSync('dist/index.html','utf8');
 const hash=path=>crypto.createHash('sha256').update(fs.readFileSync(path)).digest('hex').slice(0,16);
 assert.ok(html.includes(`src="app.js?v=${hash('dist/app.js')}"`));
 assert.ok(html.includes(`href="style.css?v=${hash('dist/style.css')}"`));
+assert.match(html,/id="googleIdentityPanel" data-enabled="false" hidden/);
+assert.match(html,/id="sharedAccountPanel" data-enabled="false" hidden/);
 assert.equal((html.match(/src="app\.js\?v=/g)||[]).length,1);
 assert.equal((html.match(/href="style\.css\?v=/g)||[]).length,1);
 assert.deepEqual(fs.readdirSync('dist').sort(),['app.js','index.html','style.css']);

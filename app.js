@@ -4744,12 +4744,70 @@ function loginWithToken(){
 }
 document.addEventListener('DOMContentLoaded',()=>{
   init();
+  initGoogleIdentityPanel();
   initSharedAccountPanel();
   if(readLocalValue('dbx_entered')==='1' || S.token){
     if($('loginGate')) $('loginGate').style.display='none';
   }
   if(S.token){ logConn('Restoring saved connection; waiting for Deriv authorization.'); connectDeriv(); }
 });
+
+// Optional Google identity UI for an isolated same-origin backend candidate.
+// The static app keeps this panel disabled. This session never connects Deriv,
+// reads or changes browser trading state, stores identity data, or enables orders.
+function initGoogleIdentityPanel(){
+  const panel=document.getElementById('googleIdentityPanel');
+  if(!panel||panel.dataset?.enabled!=='true')return;
+  const get=id=>document.getElementById(id);
+  const status=get('googleIdentityStatus'),message=get('googleIdentityMessage');
+  const signin=get('googleIdentitySignin'),signout=get('googleIdentitySignout'),refresh=get('googleIdentityRefresh'),signinForm=get('googleIdentitySigninForm');
+  if([status,message,signin,signout,refresh,signinForm].some(x=>!x))return;
+  let state='unknown',busy=false;
+  function controls(){
+    signin.disabled=busy||state!=='signed-out';
+    signout.disabled=busy||state!=='signed-in';
+    refresh.disabled=busy;
+  }
+  const request=(url,method='GET')=>fetch(url,{method,credentials:'same-origin',cache:'no-store',redirect:'error',referrerPolicy:'origin',headers:{Accept:'application/json'}});
+  async function check(preserveMessage=false){
+    if(busy)return;
+    busy=true;state='unknown';if(!preserveMessage)message.textContent='';
+    status.textContent='Checking Google sign-in…';controls();
+    try{
+      const response=await request('/login/session');if(!response.ok)throw Error('Unavailable');
+      const result=await response.json();if(typeof result?.authenticated!=='boolean')throw Error('Invalid session');
+      if(result.authenticated){
+        state='signed-in';status.textContent='Google identity signed in on this device. This does not connect Deriv or authorize trading.';
+      }else{
+        state='signed-out';status.textContent='No Google identity is signed in on this device. Deriv login remains separate.';
+      }
+    }catch{
+      state='unknown';status.textContent='Google sign-in status is unavailable. Do not assume this device is signed out.';
+    }finally{busy=false;controls();}
+  }
+  signinForm.addEventListener('submit',event=>{
+    if(busy||state!=='signed-out'){event.preventDefault();return;}
+    busy=true;controls();message.textContent='Opening Google sign-in…';
+  });
+  signout.addEventListener('click',async()=>{
+    if(busy||state!=='signed-in')return;
+    busy=true;controls();message.textContent='Signing out this device…';
+    let confirmed=false;
+    try{
+      const response=await request('/login/logout','POST');if(!response.ok)throw Error('Unavailable');
+      const result=await response.json();if(result?.authenticated!==false)throw Error('Unconfirmed');
+      confirmed=true;
+    }catch{}
+    busy=false;await check(true);
+    message.textContent=confirmed?'Signed out on this device.':'Sign-out could not be confirmed; the session may remain active.';
+  });
+  refresh.addEventListener('click',()=>{if(!busy)void check();});
+  panel.hidden=false;controls();void check();
+  if(window.location?.hash==='#google-identity'){
+    showView('connect');
+    try{window.history.replaceState(null,'',window.location.pathname+window.location.search);}catch(e){}
+  }
+}
 
 // Test-only shared account UI. The panel stays disabled in the static site.
 // Its separate market-data socket is read-only and never touches S.ws, S.token,
