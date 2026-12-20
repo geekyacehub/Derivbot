@@ -25,6 +25,7 @@ test('mock shared account status distinguishes sign-in, reauthorization and outa
  await page.goto('http://127.0.0.1:43199/account-test');
  await expect(page.locator('#connection-status')).toHaveText('Sign in to this test device first.');
  await expect(page.locator('#link')).toBeDisabled();await expect(page.locator('#unlink')).toBeDisabled();
+ await expect(page.locator('#open-stream')).toBeDisabled();await expect(page.locator('#mock-account')).toBeDisabled();
  signedIn=true;await page.locator('#refresh-link').click();
  await expect(page.locator('#connection-status')).toHaveText('Simulated Deriv connection needed or expired.');
  await expect(page.locator('#link')).toBeEnabled();await expect(page.locator('#unlink')).toBeDisabled();
@@ -32,6 +33,7 @@ test('mock shared account status distinguishes sign-in, reauthorization and outa
  mode='linked';await page.locator('#refresh-link').click();
  await expect(page.locator('#connection-status')).toHaveText('Simulated Deriv connected.');
  await expect(page.locator('#account-list')).toHaveText('Demo · DEMO-TEST · USD');
+ await expect(page.locator('#open-stream')).toBeDisabled();await page.locator('#mock-account').selectOption('0');await expect(page.locator('#open-stream')).toBeEnabled();
  await expect(page.locator('#link')).toBeDisabled();await expect(page.locator('#unlink')).toBeEnabled();
  unlinkFails=true;page.once('dialog',d=>d.accept());await page.locator('#unlink').click();
  await expect(page.locator('#link-action-status')).toContainText('could not be confirmed');

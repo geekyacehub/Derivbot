@@ -6,12 +6,14 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),http
 const {execFileSync}=require('node:child_process');
 const oidc=require('openid-client');
 const {Pool}=require('pg');
+const WebSocket=require('ws');
+const {WebSocketServer}=WebSocket;
 const {createSharedAccountTestRuntime}=require('../server/shared-account-test-runtime.cjs');
 test('isolated browser sign-in and per-device logout across shared instances',async({browser})=>{
  test.skip(!process.env.ORDER_LEDGER_TEST_DATABASE_URL,'Dedicated PostgreSQL test database required');
  test.setTimeout(60000);
  const connectionString=process.env.ORDER_LEDGER_TEST_DATABASE_URL,admin=new Pool({connectionString,max:1});
- const schema='browser_login_'+crypto.randomBytes(8).toString('hex'),tmp=fs.mkdtempSync(path.join(os.tmpdir(),'dbx-browser-test-'));let pool,server,providerServer,pc,phone;
+ const schema='browser_login_'+crypto.randomBytes(8).toString('hex'),tmp=fs.mkdtempSync(path.join(os.tmpdir(),'dbx-browser-test-'));let pool,server,providerServer,mockBroker,pc,phone;
  try{
   await admin.query(`CREATE SCHEMA ${schema}`);
   pool=new Pool({connectionString,max:8,options:`-c search_path=${schema}`});
@@ -20,6 +22,10 @@ test('isolated browser sign-in and per-device logout across shared instances',as
   execFileSync('openssl',['req','-x509','-newkey','rsa:2048','-nodes','-keyout',keyPath,'-out',certPath,'-days','1','-subj','/CN=localhost'],{stdio:'ignore'});
   let accountHandlers=[],index=0,derivIndex=0,nonce='',origin;const requestChecks=[],callbackChecks=[],derivCallbacks=[],derivInstances=[];
   const tls={key:fs.readFileSync(keyPath),cert:fs.readFileSync(certPath)};
+  const brokerMessages=[];
+  mockBroker=new WebSocketServer({port:0,host:'127.0.0.1'});
+  await new Promise((resolve,reject)=>{mockBroker.once('listening',resolve);mockBroker.once('error',reject);});
+  mockBroker.on('connection',socket=>socket.on('message',raw=>{const msg=JSON.parse(raw);brokerMessages.push(msg);if(msg.ticks)socket.send(JSON.stringify({req_id:msg.req_id,tick:{symbol:msg.ticks,quote:100.01,pip_size:2}}));}));
   // A different loopback IP is a different browser site, not merely a port.
   providerServer=https.createServer(tls,(req,res)=>{
    const url=new URL(req.url,'https://127.0.0.2');
@@ -58,6 +64,7 @@ test('isolated browser sign-in and per-device logout across shared instances',as
    if(req.url.startsWith('/login/callback?'))callbackChecks.push({site:req.headers['sec-fetch-site'],hasPending:/(?:^|;\s*)__Host-dbx_login=/.test(req.headers.cookie||'')});
    if(req.url==='/login/start')requestChecks.push({method:req.method,host:req.headers.host,origin:req.headers.origin,site:req.headers['sec-fetch-site'],length:req.headers['content-length'],transfer:req.headers['transfer-encoding'],type:req.headers['content-type']});return accountHandlers[index++%accountHandlers.length](req,res);
   });
+  server.on('upgrade',(req,socket,head)=>accountHandlers[index++%accountHandlers.length].acceptUpgrade(req,socket,head));
   await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve);});
   origin=`https://127.0.0.1:${server.address().port}`;const issuer='https://accounts.google.com',clientId='123-test.apps.googleusercontent.com';
   const pair=crypto.generateKeyPairSync('rsa',{modulusLength:2048}),jwk={...pair.publicKey.export({format:'jwk'}),kid:'mock',alg:'RS256',use:'sig'};
@@ -80,10 +87,16 @@ test('isolated browser sign-in and per-device logout across shared instances',as
    }
    throw Error('Unexpected simulated broker request');
   };
-  const accountFetch=async()=>json({data:[{account_id:'DEMO-MOCK',account_type:'demo',currency:'USD',balance:100,status:'active'}]});
+  const accountFetch=async(url,options)=>{
+   expect(options.headers.Authorization).toBe('Bearer fake-broker-secret');
+   if(String(url).endsWith('/otp'))return json({data:{url:'wss://api.derivws.com/trading/v1/options/ws/demo?otp=fake-otp'}});
+   expect(String(url)).toBe('https://api.derivws.com/trading/v1/options/accounts');
+   return json({data:[{account_id:'DEMO-MOCK',account_type:'demo',currency:'USD',balance:100,status:'active'}]});
+  };
+  const connectUpstream=url=>{expect(url).toBe('wss://api.derivws.com/trading/v1/options/ws/demo?otp=fake-otp');return new WebSocket(`ws://127.0.0.1:${mockBroker.address().port}`);};
   for(let i=0;i<2;i++){
    const config=await oidc.discovery(new URL(issuer),clientId,'fake-secret',undefined,{[oidc.customFetch]:mockFetch});
-   accountHandlers.push(createSharedAccountTestRuntime({origin,providerOrigin,config,db:pool,transactionKey:sharedKey,authorizationKey:authKey,derivClientId:'fake-client',brokerFetch,accountFetch}));
+   accountHandlers.push(createSharedAccountTestRuntime({origin,providerOrigin,config,db:pool,transactionKey:sharedKey,authorizationKey:authKey,derivClientId:'fake-client',brokerFetch,accountFetch,connectUpstream}));
   }
   async function device(){
    const context=await browser.newContext({ignoreHTTPSErrors:true});
@@ -123,6 +136,14 @@ test('isolated browser sign-in and per-device logout across shared instances',as
   await phone.page.goto(origin+'/account-test');
   await expect(phone.page.locator('#connection-status')).toHaveText('Simulated Deriv connected.');
   await expect(phone.page.locator('#account-list')).toContainText('DEMO-MOCK');
+  const frames=[];phone.page.on('websocket',ws=>{ws.on('framesent',e=>frames.push(String(e.payload)));ws.on('framereceived',e=>frames.push(String(e.payload)));});
+  await phone.page.locator('#mock-account').selectOption('0');
+  await phone.page.getByRole('button',{name:'Open simulated read-only connection'}).click();
+  await expect(phone.page.locator('#stream-status')).toHaveText('Simulated price: 100.01');
+  expect(brokerMessages).toEqual([{ticks:'R_75',subscribe:1,req_id:1}]);
+  expect(frames.join(' ')).not.toMatch(/fake-broker-secret|fake-otp/);
+  await phone.page.getByRole('button',{name:'Close simulated connection'}).click();
+  await expect(phone.page.locator('#stream-status')).toHaveText('No simulated connection open.');
   await pc.page.goto(origin+'/');await phone.page.goto(origin+'/');
   async function accounts(device){return device.page.evaluate(async()=>{const r=await fetch('/linked-deriv/accounts',{credentials:'same-origin'});return {status:r.status,body:await r.text()};});}
   const pcAccounts=await accounts(pc),phoneAccounts=await accounts(phone);
@@ -154,7 +175,7 @@ test('isolated browser sign-in and per-device logout across shared instances',as
   await expect(phone.page.locator('#link-action-status')).toHaveText('Simulated disconnect confirmed.');
   expect((await accounts(phone)).status).toBe(401);
  }finally{
-  if(pc)await pc.context.close();if(phone)await phone.context.close();if(server)await new Promise(resolve=>server.close(resolve));if(providerServer)await new Promise(resolve=>providerServer.close(resolve));
+  if(pc)await pc.context.close();if(phone)await phone.context.close();if(server)await new Promise(resolve=>server.close(resolve));if(providerServer)await new Promise(resolve=>providerServer.close(resolve));if(mockBroker)await new Promise(resolve=>mockBroker.close(resolve));
   if(pool)await pool.end();try{await admin.query(`DROP SCHEMA IF EXISTS ${schema} CASCADE`);}finally{await admin.end();fs.rmSync(tmp,{recursive:true,force:true});}
  }
 });

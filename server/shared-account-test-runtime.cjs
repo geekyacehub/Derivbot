@@ -17,11 +17,13 @@ const {createAtomicDerivUnlink}=require('./atomic-deriv-unlink.cjs');
 const {createSharedDerivOAuth}=require('./shared-deriv-oauth.cjs');
 const {createSharedDerivOAuthRoutes}=require('./shared-deriv-oauth-routes.cjs');
 const {createPersistentDerivLink}=require('./persistent-deriv-link.cjs');
+const {createSharedReadOnlyBootstrap}=require('./shared-readonly-bootstrap.cjs');
+const {createSharedReadOnlyUpgrade}=require('./shared-readonly-upgrade.cjs');
 const ISSUER='https://accounts.google.com';
 function endpoint(value,host){
  try{const u=new URL(value);return u.protocol==='https:'&&u.hostname===host&&!u.port&&!u.username&&!u.password&&!u.search&&!u.hash;}catch{return false;}
 }
-function createSharedAccountTestRuntime({origin,providerOrigin,config,db,transactionKey,authorizationKey,derivClientId,brokerFetch,accountFetch}={}){
+function createSharedAccountTestRuntime({origin,providerOrigin,config,db,transactionKey,authorizationKey,derivClientId,brokerFetch,accountFetch,connectUpstream}={}){
  let local;try{local=new URL(providerOrigin);}catch{throw Error('Invalid test provider');}
  if(local.protocol!=='https:'||local.hostname!=='127.0.0.2'||local.origin!==providerOrigin||local.username||local.password||typeof config?.serverMetadata!=='function'||!db||typeof db.query!=='function'||typeof db.connect!=='function'||!Buffer.isBuffer(transactionKey)||transactionKey.length!==32||!Buffer.isBuffer(authorizationKey)||authorizationKey.length!==32||typeof brokerFetch!=='function'||typeof accountFetch!=='function')throw Error('Invalid test runtime');
  const metadata=config.serverMetadata();
@@ -45,6 +47,14 @@ function createSharedAccountTestRuntime({origin,providerOrigin,config,db,transac
  const dummy={getSession:()=>null,withAccessToken:async()=>false,logout:()=>false};
  const links=createPersistentDerivLink({manager:dummy,store,fetchImpl:accountFetch});
  const derivHandler=createSharedDerivOAuthRoutes({origin,oauth,attempts:linkAttempts,sessions,links,unlinker});
- return createSharedAccountTestHandler({origin,loginHandler,derivHandler,localProviderOrigin:providerOrigin});
+ const handler=createSharedAccountTestHandler({origin,loginHandler,derivHandler,localProviderOrigin:providerOrigin});
+ // Only test callers may opt in, with an injected loopback mock connector. This
+ // runtime does not create a listener or implement a live broker connection.
+ if(connectUpstream!==undefined){
+  if(typeof connectUpstream!=='function')throw Error('Invalid simulated connector');
+  const bootstrap=createSharedReadOnlyBootstrap({sessions,store,fetchImpl:accountFetch});
+  handler.acceptUpgrade=createSharedReadOnlyUpgrade({origin,sessions,bootstrap,connectUpstream}).accept;
+ }
+ return handler;
 }
 module.exports={createSharedAccountTestRuntime};

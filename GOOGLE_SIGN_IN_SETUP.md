@@ -43,3 +43,7 @@ The unmounted test runtime serves `/account-test`, a clearly labeled simulated-o
 ## Local shared read-only socket boundary
 
 `server/shared-readonly-upgrade.cjs` combines the experimental shared session, account bootstrap and read-only bridge behind an unmounted WebSocket upgrade boundary. Local loopback tests cover two synthetic devices, mock account selection, tick requests, rejected buy attempts, wrong origins, logout, unlink and an interrupted account connection. The upstream connector is supplied by the test; no real broker is contacted. The boundary is not wired to the app, has only process-local capacity limits, cannot fence in-flight data or orders, and does not implement trades. A live service requires secure ingress and deployment controls, account and broker compatibility, session/connection lifecycle review, cross-device coordination and independent security review. Do not use real credentials with this prototype.
+
+## Simulated phone read-only flow
+
+The isolated shared-account test runtime can optionally receive a loopback mock socket connector. Its test-only account page lets a simulated user explicitly choose an account and view a fabricated test tick. The browser integration test uses separate simulated PC and phone contexts, PostgreSQL, local HTTPS and a loopback mock broker, and checks that the synthetic token and one-use URL are not sent as browser messages. It cannot trade and is not available on the live site. Real broker compatibility, secure hosting, reviewed integration and a separately designed trading path remain incomplete.

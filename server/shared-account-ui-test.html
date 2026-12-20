@@ -25,6 +25,15 @@
       <p id="link-action-status" role="status" aria-live="polite"></p>
       <p>Disconnecting removes the shared test connection for every test device. It does not sign out the devices.</p>
     </section>
+    <section aria-labelledby="market-heading">
+      <h2 id="market-heading">Simulated market connection</h2>
+      <label for="mock-account">Choose a test account</label>
+      <select id="mock-account" disabled><option value="">Select a test account</option></select>
+      <button id="open-stream" type="button" disabled>Open simulated read-only connection</button>
+      <button id="close-stream" type="button" disabled>Close simulated connection</button>
+      <p id="stream-status" role="status" aria-live="polite">No simulated connection open.</p>
+      <p>This test uses a fabricated market price and cannot buy or sell.</p>
+    </section>
     <a href="/">Return to simulated device sign-in</a>
   </main>
 </body>
