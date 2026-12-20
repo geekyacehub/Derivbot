@@ -7,9 +7,9 @@ const PENDING='__Host-dbx_login', SESSION='__Host-dbx_session';
 const FLAGS='Path=/; Secure; HttpOnly; SameSite=Lax';
 const setCookie=(name,value,maxAge)=>`${name}=${value}; ${FLAGS}; Max-Age=${maxAge}`;
 const clear=name=>setCookie(name,'',0);
-function createDeviceLoginRoutes({origin,login,sessions}={}){
+function createDeviceLoginRoutes({origin,login,sessions,allowGetLoginStart=false}={}){
  let base;try{base=new URL(origin);}catch{throw Error('Invalid origin');}
- if(base.protocol!=='https:'||base.origin!==origin||base.username||base.password||!login||['begin','complete','cancel'].some(k=>typeof login[k]!=='function')||!sessions||['issue','lookup','revoke'].some(k=>typeof sessions[k]!=='function'))throw Error('Invalid login routes');
+ if(base.protocol!=='https:'||base.origin!==origin||base.username||base.password||!login||['begin','complete','cancel'].some(k=>typeof login[k]!=='function')||!sessions||['issue','lookup','revoke'].some(k=>typeof sessions[k]!=='function')||typeof allowGetLoginStart!=='boolean')throw Error('Invalid login routes');
  const inflight=new Map();
  function cancel(handle){if(!handle)return;login.cancel(handle);const rec=inflight.get(handle);if(rec)rec.cancelled=true;}
  const headers={'Cache-Control':'no-store','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'none'; frame-ancestors 'none'"};
@@ -22,10 +22,14 @@ function createDeviceLoginRoutes({origin,login,sessions}={}){
   const body=req.headers['transfer-encoding']||(req.headers['content-length']!==undefined&&req.headers['content-length']!=='0');
   if(req.headers.host!==base.host||body){send(res,403,{error:'Request rejected.'});return true;}
   const post=()=>req.method==='POST'&&!url.search&&req.headers.origin===origin&&(!req.headers['sec-fetch-site']||req.headers['sec-fetch-site']==='same-origin');
+  // The test-only smoke page may initiate OAuth with a top-level GET. OIDC
+  // state is still bound to its host-only pending cookie; reject cross-site
+  // fetch-metadata and query-string variants. Keep this opt-in for smoke only.
+  const getLoginStart=()=>allowGetLoginStart&&req.method==='GET'&&!url.search&&!body&&(!req.headers.origin||req.headers.origin===origin)&&(!req.headers['sec-fetch-site']||['same-origin','none'].includes(req.headers['sec-fetch-site']));
   const pending=()=>parseCookie(req.headers.cookie,PENDING),session=()=>parseCookie(req.headers.cookie,SESSION);
   try{
    if(url.pathname==='/login/start'){
-    if(!post()){send(res,403,{error:'Request rejected.'});return true;}
+    if(!post()&&!getLoginStart()){send(res,403,{error:'Request rejected.'});return true;}
     cancel(pending());const started=await login.begin();
     const target=new URL(started.authorizationUrl);
     if(target.protocol!=='https:'||target.username||target.password||typeof started.handle!=='string'||!/^[A-Za-z0-9_-]{43}$/.test(started.handle)){cancel(started.handle);throw Error('Invalid provider response');}

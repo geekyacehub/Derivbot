@@ -17,7 +17,7 @@ const HEADERS={
  'X-Content-Type-Options':'nosniff',
  'X-Frame-Options':'DENY'
 };
-const HOME='<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Google sign-in test</title></head><body><main><h1>Google sign-in test</h1><p>Temporary test only. This page does not connect a Deriv account or place trades.</p><form method="post" action="/login/start"><button type="submit">Continue with Google</button></form></main></body></html>';
+const HOME='<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Google sign-in test</title></head><body><main><h1>Google sign-in test</h1><p>Temporary test only. This page does not connect a Deriv account or place trades.</p><form method="get" action="/login/start"><button type="submit">Continue with Google</button></form></main></body></html>';
 const COMPLETE='<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Sign-in test complete</title></head><body><main><h1>Google sign-in succeeded</h1><p>This smoke test did not save your email or connect a Deriv account.</p><form method="post" action="/login/logout"><button type="submit">Clear test session</button></form><p><a href="/">Return</a></p></main></body></html>';
 const FAILED='<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Sign-in test failed</title></head><body><main><h1>Google sign-in did not complete</h1><p>No account information was saved. Return to the test page and try again.</p><p><a href="/">Return</a></p></main></body></html>';
 function createSmokeSessions({now=Date.now}={}){
@@ -45,7 +45,7 @@ function createSmokeSessions({now=Date.now}={}){
 function createGoogleLoginSmokeServer({origin,login,now=Date.now}={}){
  let base;try{base=new URL(origin);}catch{throw Error('Invalid Google smoke origin');}
  if(base.protocol!=='https:'||base.origin!==origin||base.username||base.password||!login||['begin','complete','cancel'].some(k=>typeof login[k]!=='function')||typeof now!=='function')throw Error('Invalid Google smoke server configuration');
- const routes=createDeviceLoginRoutes({origin,login,sessions:createSmokeSessions({now})});
+ const routes=createDeviceLoginRoutes({origin,login,sessions:createSmokeSessions({now}),allowGetLoginStart:true});
  let windowStart=0,starts=0;
  function send(res,status,body,contentType='text/html; charset=utf-8',extra={}){
   res.writeHead(status,{...HEADERS,'Content-Type':contentType,...extra});res.end(body);
@@ -65,7 +65,7 @@ function createGoogleLoginSmokeServer({origin,login,now=Date.now}={}){
     if(status==='complete'){send(res,200,COMPLETE);return;}
     if(status==='failed'){send(res,200,FAILED);return;}
    }
-   if(req.method==='POST'&&url.pathname==='/login/start'){
+   if((req.method==='GET'||req.method==='POST')&&url.pathname==='/login/start'){
     const t=now();if(!Number.isSafeInteger(t)||t<0){send(res,503,'Service unavailable.');return;}
     if(t<windowStart||t-windowStart>=WINDOW_MS){windowStart=t;starts=0;}
     if(starts>=MAX_STARTS){send(res,429,'Too many sign-in attempts. Try again later.','text/plain; charset=utf-8',{'Retry-After':'60'});return;}

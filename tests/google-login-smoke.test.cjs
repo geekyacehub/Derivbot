@@ -26,11 +26,12 @@ for(const bad of [undefined,{...env,ENABLE_GOOGLE_LOGIN_SMOKE:'0'},{...env,SHARE
   });req.on('error',reject);req.end();
  });
  try{
-  const home=await request('/');assert.equal(home.status,200);assert.match(await home.text(),/Temporary test only/);assert.match(home.headers.get('content-security-policy'),/form-action 'self'/);assert.equal(home.headers.get('cache-control'),'no-store');
+  const home=await request('/');assert.equal(home.status,200);const homeText=await home.text();assert.match(homeText,/Temporary test only/);assert.match(homeText,/form method="get" action="\/login\/start"/);assert.match(home.headers.get('content-security-policy'),/form-action 'self'/);assert.equal(home.headers.get('cache-control'),'no-store');
   const health=await request('/health');assert.equal(health.status,200);assert.equal(await health.text(),'ok');
   const wrongHost=await request('/',{headers:{host:'evil.example'}});assert.equal(wrongHost.status,403);
   const wrongOrigin=await request('/login/start',{method:'POST',headers:{origin:'https://evil.example'}});assert.equal(wrongOrigin.status,403);assert.equal(begins,0);
-  const started=await request('/login/start',{method:'POST',headers:{origin, 'sec-fetch-site':'same-origin'}});assert.equal(started.status,303);assert.equal(new URL(started.headers.get('location')).origin,'https://accounts.google.com');
+  const crossSiteGet=await request('/login/start',{headers:{'sec-fetch-site':'cross-site'}});assert.equal(crossSiteGet.status,403);assert.equal(begins,0);
+  const started=await request('/login/start',{headers:{'sec-fetch-site':'same-origin'}});assert.equal(started.status,303);assert.equal(new URL(started.headers.get('location')).origin,'https://accounts.google.com');
   const pendingCookie=started.setCookies[0].split(';')[0];assert.match(started.setCookies[0],/__Host-dbx_login=.*Secure; HttpOnly; SameSite=Lax/);assert.equal(begins,1);
   const callback=await request('/login/callback?code=one-time-code&state=mock',{headers:{cookie:pendingCookie}});assert.equal(callback.status,303);assert.equal(callback.headers.get('location'),'/login/result?status=complete');assert.equal(completes,1);
   const cookies=callback.setCookies.join(', ');assert.match(cookies,/__Host-dbx_session=/);assert.match(cookies,/__Host-dbx_login=; Path=\/; Secure; HttpOnly; SameSite=Lax; Max-Age=0/);
