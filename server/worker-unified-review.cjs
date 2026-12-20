@@ -10,10 +10,7 @@ const GROUPS=[
  ['conditional_diff_5','conditional_parity_5','conditional_over_5'],
  ['movement_rise_fall_5','movement_parity_5','movement_over_5']
 ];
-const CONDITIONS=new Set(['digit_over','digit_under','even','odd','streak','rsi']);
-const ACTIONS=new Set(['buy_over','buy_under','buy_even','buy_odd']);
-const RISKS=new Set(['martingale','stop']);
-function validBlocks(blocks){return Array.isArray(blocks)&&blocks.length>0&&blocks.length<=50&&blocks.every(k=>typeof k==='string'&&(CONDITIONS.has(k)||ACTIONS.has(k)||RISKS.has(k)))&&blocks.filter(k=>ACTIONS.has(k)).length===1;}
+const {validBuilderBlocks}=require('./worker-builder-review.cjs');
 function family(type){
  if(type==='CALL'||type==='PUT')return 'rise-fall';
  if(type==='DIGITOVER'||type==='DIGITUNDER')return 'over-under';
@@ -24,7 +21,7 @@ function family(type){
 function reviewUnifiedSignals({symbol,ticks,minimum,evaluate,blocks=[]}={}){
  if(typeof symbol!=='string'||!Array.isArray(ticks)||typeof evaluate!=='function')throw Error('Invalid review inputs');
  if(!Number.isFinite(minimum)||minimum<0||minimum>100)return {decision:null,diagnostic:null};
- const votes=new Map(),groups=validBlocks(blocks)?[...GROUPS,['custom']]:GROUPS,conflictingFamilies=new Set();
+ const votes=new Map(),groups=validBuilderBlocks(blocks)?[...GROUPS,['custom']]:GROUPS,conflictingFamilies=new Set();
  let below=0,inactive=0,conflicting=0;
  for(const group of groups){
   const groupVotes=new Map();let hadBelow=false,hadSignal=false;
