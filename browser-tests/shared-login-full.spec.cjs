@@ -53,7 +53,7 @@ test('isolated browser sign-in and per-device logout across shared instances',as
      }
      return writeHead.call(this,status,headers);
     };
-    const instance=derivIndex++%accountHandlers.length;derivInstances.push(instance);return accountHandlers[instance](req,res);
+    const instance=derivIndex++%accountHandlers.length;derivInstances.push({path:new URL(req.url,origin).pathname,instance});return accountHandlers[instance](req,res);
    }
    if(req.url.startsWith('/login/callback?'))callbackChecks.push({site:req.headers['sec-fetch-site'],hasPending:/(?:^|;\s*)__Host-dbx_login=/.test(req.headers.cookie||'')});
    if(req.url==='/login/start')requestChecks.push({method:req.method,host:req.headers.host,origin:req.headers.origin,site:req.headers['sec-fetch-site'],length:req.headers['content-length'],transfer:req.headers['transfer-encoding'],type:req.headers['content-type']});return accountHandlers[index++%accountHandlers.length](req,res);
@@ -107,13 +107,23 @@ test('isolated browser sign-in and per-device logout across shared instances',as
   expect((await pool.query('SELECT count(*)::int AS n FROM app_device_session')).rows[0].n).toBe(2);
   // Link through a real browser navigation to a different local site, then
   // fetch the same synthetic account from both independent device contexts.
-  await pc.page.evaluate(()=>{const form=document.createElement('form');form.method='POST';form.action='/linked-deriv/start';document.body.appendChild(form);form.submit();});
+  await pc.page.goto(origin+'/account-test');
+  await expect(pc.page.locator('#connection-status')).toHaveText('Simulated Deriv connection needed or expired.');
+  await pc.page.getByRole('button',{name:'Connect simulated Deriv'}).click();
   await expect(pc.page.getByRole('link',{name:'Approve simulated Deriv link'})).toBeVisible();
   await pc.page.getByRole('link',{name:'Approve simulated Deriv link'}).click();
   await expect(pc.page).toHaveURL(/\/linked-deriv\/result\?status=complete$/);
-  expect(derivInstances.slice(0,2)).toEqual([0,1]);
+  const linkInstances=derivInstances.filter(x=>x.path==='/linked-deriv/start'||x.path==='/auth/callback');
+  expect(linkInstances.map(x=>x.path)).toEqual(['/linked-deriv/start','/auth/callback']);
+  expect(new Set(linkInstances.map(x=>x.instance)).size).toBe(2);
   expect(derivCallbacks).toEqual([{site:'cross-site',hasPending:true}]);
-  await pc.page.goto(origin+'/');
+  await pc.page.goto(origin+'/account-test');
+  await expect(pc.page.locator('#connection-status')).toHaveText('Simulated Deriv connected.');
+  await expect(pc.page.locator('#account-list')).toContainText('DEMO-MOCK');
+  await phone.page.goto(origin+'/account-test');
+  await expect(phone.page.locator('#connection-status')).toHaveText('Simulated Deriv connected.');
+  await expect(phone.page.locator('#account-list')).toContainText('DEMO-MOCK');
+  await pc.page.goto(origin+'/');await phone.page.goto(origin+'/');
   async function accounts(device){return device.page.evaluate(async()=>{const r=await fetch('/linked-deriv/accounts',{credentials:'same-origin'});return {status:r.status,body:await r.text()};});}
   const pcAccounts=await accounts(pc),phoneAccounts=await accounts(phone);
   expect(pcAccounts.status).toBe(200);expect(phoneAccounts).toEqual(pcAccounts);
@@ -136,8 +146,13 @@ test('isolated browser sign-in and per-device logout across shared instances',as
   await phone.page.getByRole('button',{name:'Check session again'}).click();
   await expect(phone.page.locator('#session-status')).toHaveText('A test session is active on this device.');
   expect((await accounts(phone)).status).toBe(200);
-  const unlink=await phone.page.evaluate(async()=>{const r=await fetch('/linked-deriv/unlink',{method:'POST',credentials:'same-origin'});return r.status;});
-  expect(unlink).toBe(200);expect((await accounts(phone)).status).toBe(401);
+  await phone.page.goto(origin+'/account-test');
+  await expect(phone.page.locator('#connection-status')).toHaveText('Simulated Deriv connected.');
+  phone.page.once('dialog',dialog=>dialog.accept());
+  await phone.page.getByRole('button',{name:'Disconnect simulated Deriv'}).click();
+  await expect(phone.page.locator('#connection-status')).toHaveText('Simulated Deriv connection needed or expired.');
+  await expect(phone.page.locator('#link-action-status')).toHaveText('Simulated disconnect confirmed.');
+  expect((await accounts(phone)).status).toBe(401);
  }finally{
   if(pc)await pc.context.close();if(phone)await phone.context.close();if(server)await new Promise(resolve=>server.close(resolve));if(providerServer)await new Promise(resolve=>providerServer.close(resolve));
   if(pool)await pool.end();try{await admin.query(`DROP SCHEMA IF EXISTS ${schema} CASCADE`);}finally{await admin.end();fs.rmSync(tmp,{recursive:true,force:true});}

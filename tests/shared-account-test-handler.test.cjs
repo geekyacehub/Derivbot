@@ -12,6 +12,9 @@ const {createSharedAccountTestHandler}=require('../server/shared-account-test-ha
  }
  assert.equal((await request('/login/session')).body,'login');assert.deepEqual(calls,['deriv','login']);calls.length=0;
  assert.equal((await request('/linked-deriv/accounts')).body,'deriv');assert.deepEqual(calls,['deriv']);calls.length=0;
+ const ui=await request('/account-test');assert.equal(ui.status,200);assert.match(ui.body.toString(),/ISOLATED TEST INTERFACE/);assert.match(ui.headers['Content-Security-Policy'],/form-action 'self'/);assert.equal(ui.headers['Referrer-Policy'],'same-origin');
+ assert.equal((await request('/shared-account-ui-test.js')).status,200);assert.equal((await request('/account-test?x=1')).status,405);assert.equal((await request('/account-test','POST')).status,405);
+ assert.throws(()=>createSharedAccountTestHandler({origin:'https://test.example',loginHandler,derivHandler,localProviderOrigin:'https://evil.example'}));
  const result=await request('/linked-deriv/result?status=complete');assert.equal(result.status,200);assert.match(result.body,/Test only/);assert.match(result.headers['Content-Security-Policy'],/default-src 'none'/);
  for(const url of ['/linked-deriv/result','/linked-deriv/result?status=complete&status=failed','/linked-deriv/result?status=complete&token=secret','//evil.test/path'])assert.notEqual((await request(url)).status,200);
  assert.equal((await request('/linked-deriv/result?status=complete','POST')).status,400);

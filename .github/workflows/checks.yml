@@ -36,6 +36,7 @@ jobs:
       - run: node --check server/shared-oidc-login.cjs
       - run: node --check server/shared-device-login-routes.cjs
       - run: node --check server/shared-login-test.js
+      - run: node --check server/shared-account-ui-test.js
       - run: node --check server/shared-login-test-handler.cjs
       - run: node --check server/shared-account-test-handler.cjs
       - run: node --check server/shared-account-test-runtime.cjs

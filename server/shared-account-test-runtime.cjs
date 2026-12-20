@@ -45,6 +45,6 @@ function createSharedAccountTestRuntime({origin,providerOrigin,config,db,transac
  const dummy={getSession:()=>null,withAccessToken:async()=>false,logout:()=>false};
  const links=createPersistentDerivLink({manager:dummy,store,fetchImpl:accountFetch});
  const derivHandler=createSharedDerivOAuthRoutes({origin,oauth,attempts:linkAttempts,sessions,links,unlinker});
- return createSharedAccountTestHandler({origin,loginHandler,derivHandler});
+ return createSharedAccountTestHandler({origin,loginHandler,derivHandler,localProviderOrigin:providerOrigin});
 }
 module.exports={createSharedAccountTestRuntime};

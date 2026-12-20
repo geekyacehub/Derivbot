@@ -27,3 +27,7 @@ References: https://developers.google.com/identity/openid-connect/openid-connect
 ## Expiry behavior under test
 
 The unmounted shared-link prototype requests renewed Deriv authorization when access has expired, including if it expires while an account lookup is completing. This is covered with a synthetic provider and simulated time; no real Google or Deriv account has been tested. Local-clock checks do not establish trusted time, eliminate every response race, or prove production security.
+
+## Simulated connection screen
+
+The unmounted test runtime serves `/account-test`, a clearly labeled simulated-only page for checking, connecting and disconnecting a synthetic shared Deriv link. Browser tests exercise independent device contexts, mock provider navigation, sign-out, unlink and unavailability. It is not part of the static site or a production login and must not be used with real credentials. Live provider compatibility, production frontend integration, session races, infrastructure and independent security review are still required.
