@@ -2,7 +2,7 @@
 
 ## Current status
 
-Google was selected as the DerivBot identity provider. The code in `server/google-login.cjs` is an **unmounted test prototype**. A Google Web application client has been created in the DerivBot Test project; its redirect URI has not been configured yet. A separate Deriv OAuth app has not yet been registered. No public backend, Render database, managed encryption key, live Deriv connection or hosted bot has been created or validated. Do not enter actual credentials into a preview or deploy the prototype for real accounts. The existing static site and its manual account trading are unchanged.
+Google was selected as the DerivBot identity provider. The code in `server/google-login.cjs` is an **unmounted test prototype**. A Google Web application client has been created in the DerivBot Test project; its redirect URI has not been configured yet. The user’s Deriv developer dashboard shows an existing OAuth app with the Trade scope. Its full redirect URL and suitability for the new backend are not yet verified; do not record its credentials here. No public backend, Render database, managed encryption key, live Deriv connection or hosted bot has been created or validated. Do not enter actual credentials into a preview or deploy the prototype for real accounts. The existing static site and its manual account trading are unchanged.
 
 ## Google Cloud preparation
 
@@ -18,7 +18,7 @@ The current prototype requests `openid email` because Google's OIDC documentatio
 
 - Finish same-origin HTTPS backend, shared transaction/session persistence, device and credential revocation, access controls, rate limiting and callback log redaction.
 - Configure a durable database and independently managed encryption keys; review backups, rotation and recovery. Render resources may incur charges and have not been created here.
-- Integrate a reviewed UI without breaking existing manual account trading, configure the existing Google client, and register a separate Deriv OAuth app with their exact callbacks once the backend address is finalized; verify the Deriv app type and required scopes privately.
+- Integrate a reviewed UI without breaking existing manual account trading, configure the existing Google client and evaluate the existing Deriv OAuth app for their exact callbacks once the backend address is finalized; verify the Deriv app settings privately before reuse.
 - Obtain an independent security review and test with a mocked provider, then a controlled read-only Demo connection. Real-account trading must not be enabled solely because these tests pass.
 - Deriv OAuth access expires and Deriv documents no refresh tokens; the user must reauthorize after expiry or revocation. A running bot cannot be assumed uninterrupted.
 
