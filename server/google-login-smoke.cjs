@@ -17,7 +17,7 @@ const HEADERS={
  'X-Content-Type-Options':'nosniff',
  'X-Frame-Options':'DENY'
 };
-const HOME='<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Google sign-in test</title></head><body><main><h1>Google sign-in test</h1><p>Temporary test only. This page does not connect a Deriv account or place trades.</p><form method="get" action="/login/start"><button type="submit">Continue with Google</button></form></main></body></html>';
+const HOME='<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Google sign-in test</title></head><body><main><h1>Google sign-in test</h1><p>Temporary test only. This page does not connect a Deriv account or place trades.</p><p><a href="/login/start">Continue with Google</a></p></main></body></html>';
 const COMPLETE='<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Sign-in test complete</title></head><body><main><h1>Google sign-in succeeded</h1><p>This smoke test did not save your email or connect a Deriv account.</p><form method="post" action="/login/logout"><button type="submit">Clear test session</button></form><p><a href="/">Return</a></p></main></body></html>';
 const FAILED='<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Sign-in test failed</title></head><body><main><h1>Google sign-in did not complete</h1><p>No account information was saved. Return to the test page and try again.</p><p><a href="/">Return</a></p></main></body></html>';
 function createSmokeSessions({now=Date.now}={}){

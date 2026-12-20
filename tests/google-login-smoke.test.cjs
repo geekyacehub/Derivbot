@@ -26,7 +26,7 @@ for(const bad of [undefined,{...env,ENABLE_GOOGLE_LOGIN_SMOKE:'0'},{...env,SHARE
   });req.on('error',reject);req.end();
  });
  try{
-  const home=await request('/');assert.equal(home.status,200);const homeText=await home.text();assert.match(homeText,/Temporary test only/);assert.match(homeText,/form method="get" action="\/login\/start"/);assert.match(home.headers.get('content-security-policy'),/form-action 'self'/);assert.equal(home.headers.get('cache-control'),'no-store');
+  const home=await request('/');assert.equal(home.status,200);const homeText=await home.text();assert.match(homeText,/Temporary test only/);assert.match(homeText,/<a href="\/login\/start">Continue with Google<\/a>/);assert.match(home.headers.get('content-security-policy'),/form-action 'self'/);assert.equal(home.headers.get('cache-control'),'no-store');
   const health=await request('/health');assert.equal(health.status,200);assert.equal(await health.text(),'ok');
   const wrongHost=await request('/',{headers:{host:'evil.example'}});assert.equal(wrongHost.status,403);
   const wrongOrigin=await request('/login/start',{method:'POST',headers:{origin:'https://evil.example'}});assert.equal(wrongOrigin.status,403);assert.equal(begins,0);
