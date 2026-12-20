@@ -170,6 +170,8 @@ test('isolated browser sign-in and per-device logout across shared instances',as
   await expect(phone.page.getByRole('link',{name:'Approve simulated Deriv link'})).toBeVisible();
   await phone.page.getByRole('link',{name:'Approve simulated Deriv link'}).click();
   await expect(phone.page).toHaveURL(/\/linked-deriv\/result\?status=complete$/);
+  await phone.page.goto(origin+'/account-test');
+  await expect(phone.page.locator('#connection-status')).toHaveText('Simulated Deriv connected.');
   expect((await accounts(pc)).status).toBe(200);expect((await accounts(phone)).status).toBe(200);
   await phone.page.goto(origin+'/');
   // Real browser form submissions from an unrelated site must be rejected.
