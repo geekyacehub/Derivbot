@@ -8,6 +8,7 @@ This is an **unapproved design proposal only**. It does not add an API listener,
 
 - `render.yaml` defines `derivbot-pro-x` as `env: static`, publishes `dist/`, and rewrites every path (`/*`) to `/index.html`. It contains no route to a Node backend. If an OAuth callback reached that service as-is, the static rewrite would serve the app shell; it would not execute `/login/callback`.
 - `DEPLOY.md` identifies the current app as the static Render service on `main`. Do not change that service or its production domain as part of this design exercise.
+- `DEPLOY.md` mentions Cloudflare only conditionally for DNS verification (“If using Cloudflare”). This is not evidence that Cloudflare fronts the app hostname or is the user-reported edge; no provider-specific edge configuration is checked into this repository.
 - `derivbot-staging-check` is the separate isolated smoke service. Its registered callback `https://derivbot-staging-check.onrender.com/login/callback` belongs only to that smoke flow; it is not the main app's callback or backend.
 - The test router and API factory are not deployable ingress or a production runtime. The shared-account pool is scoped to `dbx_shared`; it must not be reused for the isolated Google identity schema.
 
