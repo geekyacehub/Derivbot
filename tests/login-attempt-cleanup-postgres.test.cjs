@@ -19,6 +19,16 @@ const {createLoginAttemptCleanup}=require('../server/login-attempt-cleanup.cjs')
   const tx=createOidcTransactionStore({db:pool,key:crypto.randomBytes(32),keyId:'test'});
   const stale=await tx.begin({state:random(),nonce:random(),verifier:random()});
   await pool.query('INSERT INTO deriv_link_attempt(handle_digest,session_digest,user_id) VALUES ($1,$2,$3)',[hash(stale),hash(device.token),user]);
+  // A lost browser cookie prevents callback processing, but does not itself
+  // cancel a database row. Expiry must prevent a later claim or issuance.
+  const abandoned=await tx.begin({state:random(),nonce:random(),verifier:random()});
+  const inFlight=await tx.begin({state:random(),nonce:random(),verifier:random()});
+  assert.ok(await tx.claim(inFlight));
+  await pool.query("UPDATE app_login_attempt SET created_at=clock_timestamp()-interval '10 minutes',expires_at=clock_timestamp()-interval '1 minute' WHERE handle_digest=ANY($1::bytea[])",[[hash(abandoned),hash(inFlight)]]);
+  assert.equal(await tx.claim(abandoned),null);
+  assert.equal(await attempts.finishAndIssue(inFlight,user),null);
+  assert.equal(await cleanup.prune(10),0); // grace period, not immediate cleanup
+  assert.equal((await sessions.lookup(device.token)).user_id,user);
   const recent=await attempts.begin(),active=await attempts.begin(),locked=await attempts.begin();
   await pool.query("UPDATE app_login_attempt SET created_at=clock_timestamp()-interval '3 days',expires_at=clock_timestamp()-interval '2 days' WHERE handle_digest=ANY($1::bytea[])",[[hash(stale),hash(active),hash(locked)]]);
   await pool.query("UPDATE app_login_attempt SET issued_session_digest=$2,status='finished' WHERE handle_digest=$1",[hash(active),hash(device.token)]);

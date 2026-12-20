@@ -4,11 +4,21 @@ const assert=require('node:assert/strict');
 const {createSharedDeviceLoginRoutes}=require('../server/shared-device-login-routes.cjs');
 (async()=>{
  const origin='https://app.example',handle='a'.repeat(43);let target='https://accounts.google.com/o/oauth2/v2/auth?state=mock',cancelled=[];
- const login={begin:async()=>({handle,authorizationUrl:target}),complete:async()=>({ok:false}),cancelForLogout:async h=>{cancelled.push(h);return true;}};
+ let completions=0;
+ const login={begin:async()=>({handle,authorizationUrl:target}),complete:async()=>{completions++;return {ok:false};},cancelForLogout:async h=>{cancelled.push(h);return true;}};
  const sessions={lookup:async()=>null,revoke:async()=>false};
  async function call(handler){const res={writeHead(status,headers){this.status=status;this.headers=headers;},end(body){this.body=body;}};const req={url:'/login/start',method:'POST',headers:{host:'app.example',origin}};assert.equal(await handler(req,res),true);return res;}
  const routes=createSharedDeviceLoginRoutes({origin,login,sessions});
  const valid=await call(routes);assert.equal(valid.status,303);assert.equal(valid.headers.Location,target);assert.match(valid.headers['Set-Cookie'],/Secure; HttpOnly; SameSite=Lax/);
+ // Missing or ambiguous pending cookies must never invoke the provider or
+ // replace an existing session. The server cannot identify the abandoned row.
+ for(const cookie of [undefined,`__Host-dbx_login=${handle}; __Host-dbx_login=${handle}`]){
+  const res={writeHead(status,headers){this.status=status;this.headers=headers;},end(){}};
+  await routes({url:'/login/callback?code=synthetic&state=synthetic',method:'GET',headers:{host:'app.example',cookie}},res);
+  assert.equal(res.status,303);assert.equal(res.headers.Location,'/login/result?status=failed');
+  assert.equal(completions,0);assert.equal(cancelled.length,0);
+  assert.equal(res.headers['Set-Cookie'].length,1);assert.match(res.headers['Set-Cookie'][0],/^__Host-dbx_login=;/);
+ }
  for(const bad of [
   'https://evil.example/o/oauth2/v2/auth',
   'https://accounts.google.com.evil.example/o/oauth2/v2/auth',

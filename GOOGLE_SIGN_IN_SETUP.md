@@ -67,3 +67,7 @@ The isolated browser integration test also checks that a second simulated Google
 ## Google redirect boundary
 
 The unmounted shared-login routes now accept authorization redirects only to the expected Google endpoint, with a separate exact loopback-only override for simulated browser tests. Mock tests reject lookalike hosts, alternate paths, credentials in URLs and unexpected ports. The Google provider metadata, real redirect compatibility, deployed routing, other login races and the overall security posture still require live-provider testing and independent review; this change alone does not make the service production-ready.
+
+## Interrupted test sign-in
+
+In the unmounted prototype, a callback with a missing or ambiguous pending cookie fails without completing login or replacing an existing session. The abandoned attempt cannot be identified from that callback; database expiry prevents a later claim or session issuance, and the isolated cleanup prototype can remove old attempts after its grace period. Cleanup is not scheduled or deployed. These checks do not resolve lost-cookie races, already-issued sessions, ambiguous commits, clock failures or recovery after database restoration.
