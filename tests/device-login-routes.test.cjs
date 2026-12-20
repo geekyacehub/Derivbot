@@ -13,6 +13,7 @@ function cookie(value){return value.split(';')[0];}
  const handler=createDeviceLoginRoutes({origin,login,sessions:store});
  async function call(path,method='GET',extra={}){const res=response(),req={url:path,method,headers:{host:'app.example',...extra}};assert.equal(await handler(req,res),true);return res;}
  assert.equal((await call('/login/start','POST',{origin:'https://evil.example'})).status,403);
+ assert.equal((await call('/login/start','GET',{origin,'sec-fetch-site':'none'})).status,403);
  assert.equal((await call('/login/start','POST',{origin,'content-length':'3'})).status,403);
  assert.equal((await call('/login/start','POST',{origin,host:'evil.example'})).status,403);
  const start=await call('/login/start','POST',{origin});assert.equal(start.status,303);assert.match(start.headers['Set-Cookie'],/Secure; HttpOnly; SameSite=Lax/);

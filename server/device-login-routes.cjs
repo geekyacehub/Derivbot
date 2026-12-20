@@ -23,9 +23,9 @@ function createDeviceLoginRoutes({origin,login,sessions,allowGetLoginStart=false
   if(req.headers.host!==base.host||body){send(res,403,{error:'Request rejected.'});return true;}
   const post=()=>req.method==='POST'&&!url.search&&req.headers.origin===origin&&(!req.headers['sec-fetch-site']||req.headers['sec-fetch-site']==='same-origin');
   // The test-only smoke page may initiate OAuth with a top-level GET. OIDC
-  // state is still bound to its host-only pending cookie; reject cross-site
-  // fetch-metadata and query-string variants. Keep this opt-in for smoke only.
-  const getLoginStart=()=>allowGetLoginStart&&req.method==='GET'&&!url.search&&!body&&(!req.headers.origin||req.headers.origin===origin)&&(!req.headers['sec-fetch-site']||['same-origin','none'].includes(req.headers['sec-fetch-site']));
+  // state is still bound to its host-only pending cookie; keep this opt-in for
+  // smoke only and reject query/body variants. Host validation happens above.
+  const getLoginStart=()=>allowGetLoginStart&&req.method==='GET'&&!url.search&&!body;
   const pending=()=>parseCookie(req.headers.cookie,PENDING),session=()=>parseCookie(req.headers.cookie,SESSION);
   try{
    if(url.pathname==='/login/start'){
