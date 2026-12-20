@@ -14,14 +14,14 @@ test('isolated browser sign-in and per-device logout across shared instances',as
  test.skip(!process.env.ORDER_LEDGER_TEST_DATABASE_URL,'Dedicated PostgreSQL test database required');
  test.setTimeout(60000);
  const connectionString=process.env.ORDER_LEDGER_TEST_DATABASE_URL,admin=new Pool({connectionString,max:1});
- const schema='browser_login_'+crypto.randomBytes(8).toString('hex'),tmp=fs.mkdtempSync(path.join(os.tmpdir(),'dbx-browser-test-'));let pool,server,providerServer,mockBroker,pc,phone,other;
+ const schema='browser_login_'+crypto.randomBytes(8).toString('hex'),tmp=fs.mkdtempSync(path.join(os.tmpdir(),'dbx-browser-test-'));let pool,server,providerServer,mockBroker,pc,phone,other,accountHandlers=[];
  try{
   await admin.query(`CREATE SCHEMA ${schema}`);
   pool=new Pool({connectionString,max:8,options:`-c search_path=${schema}`});
   for(const name of ['user-identity.sql','device-session.sql','login-attempt.sql','oidc-transaction.sql','deriv-link-attempt.sql','deriv-authorization.sql'])await pool.query(fs.readFileSync('server/sql/'+name,'utf8'));
   const keyPath=path.join(tmp,'key.pem'),certPath=path.join(tmp,'cert.pem');
   execFileSync('openssl',['req','-x509','-newkey','rsa:2048','-nodes','-keyout',keyPath,'-out',certPath,'-days','1','-subj','/CN=localhost'],{stdio:'ignore'});
-  let accountHandlers=[],index=0,derivIndex=0,nonce='',subject='simulated-user',origin,terminalRouter;const requestChecks=[],callbackChecks=[],derivCallbacks=[],derivInstances=[];
+  let index=0,derivIndex=0,nonce='',subject='simulated-user',origin,terminalRouter;const requestChecks=[],callbackChecks=[],derivCallbacks=[],derivInstances=[];
   const terminalHtml=fs.readFileSync('index.html','utf8').replace('id="sharedAccountPanel" data-enabled="false" hidden','id="sharedAccountPanel" data-enabled="true" hidden');
   const terminalAssets={index:Buffer.from(terminalHtml),script:fs.readFileSync('app.js'),style:fs.readFileSync('style.css')};
   const tls={key:fs.readFileSync(keyPath),cert:fs.readFileSync(certPath)};
