@@ -520,8 +520,11 @@
       </div>
       <div class="grid-2">
         <div class="card">
-          <div class="card-head"><h4>Connect account</h4><span class="badge">Official Deriv API</span></div>
-          <p class="muted small">For automatic reconnect, enable the option below before connecting.</p>
+          <div class="card-head"><h4>Sign in or connect with Deriv</h4><span class="badge">Official Deriv API</span></div>
+          <p class="muted small">On a new phone? Sign in with Deriv to connect this device—no token copy and paste.</p>
+          <a class="btn btn-red btn-lg btn-block" id="oauthLink" href="https://app.deriv.com/oauth2/authorize?app_id=1089">Sign in with Deriv</a>
+          <p class="muted small">After approval, Deriv returns to this app and this browser connects. This does not sync bot settings or resume a bot from another device. Start any bot on this device explicitly.</p>
+          <p class="muted small">Or connect with a Deriv API token. For automatic reconnect, enable the option below before connecting.</p>
           <label class="lbl" for="appIdInput">Deriv App ID</label>
           <input class="input full mono" id="appIdInput" value="1089" maxlength="64" pattern="[A-Za-z0-9][A-Za-z0-9_-]*" autocomplete="off">
           <p class="muted small">Enter your App ID, not a token or client secret. IDs containing letters use the REST connection only; the login link uses the legacy flow.</p>

@@ -1,0 +1,18 @@
+'use strict';
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const html=fs.readFileSync('index.html','utf8');
+const app=fs.readFileSync('app.js','utf8');
+const connectStart=html.indexOf('<section class="view" id="view-connect">');
+const connectEnd=html.indexOf('</section>',connectStart);
+assert.notEqual(connectStart,-1,'Connect view must exist');
+assert.notEqual(connectEnd,-1,'Connect view must close');
+const connectView=html.slice(connectStart,connectEnd);
+assert.match(connectView,/<a class="btn btn-red btn-lg btn-block" id="oauthLink" href="https:\/\/app\.deriv\.com\/oauth2\/authorize\?app_id=1089">Sign in with Deriv<\/a>/);
+assert.match(connectView,/On a new phone\? Sign in with Deriv to connect this device/);
+assert.match(connectView,/does not sync bot settings or resume a bot from another device/);
+assert.match(app,/if\(\$\('oauthLink'\)\) \$\('oauthLink'\)\.href=oauthURL;/,'the visible button must use the app-generated Deriv OAuth redirect');
+assert.match(app,/function derivOAuthURL\(appId,redirect\)/);
+assert.match(app,/const params=new URLSearchParams\(location\.search\), oauthToken=params\.get\('token1'\)/,'the Deriv OAuth return must be consumed by the app callback handler');
+assert.match(app,/if\(S\.token\)\{\s*logConn\('Restoring saved connection; waiting for Deriv authorization\.'\);\s*connectDeriv\(\);/,'a successful return must connect this browser to Deriv');
+console.log('Visible phone-friendly Deriv login link and return handling checks passed');
