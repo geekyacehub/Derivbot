@@ -703,12 +703,13 @@ function setConnecting(value){
   const button=$('connectBtn');
   if(button){ button.disabled=value; button.textContent=value?'Connecting…':'Connect & authorize'; }
 }
-async function fetchDerivWithTimeout(url,options){
-  if(typeof AbortController==='undefined') return fetch(url,options);
+async function fetchDerivWithTimeout(url,options={}){
+  const requestOptions={cache:'no-store',redirect:'error',...options,referrerPolicy:'no-referrer'};
+  if(typeof AbortController==='undefined') return fetch(url,requestOptions);
   const controller=new AbortController(); _restAbort=controller;
   let timedOut=false;
   const timeout=setTimeout(()=>{timedOut=true; controller.abort();},12000);
-  try{ return await fetch(url,{...options,signal:controller.signal}); }
+  try{ return await fetch(url,{...requestOptions,signal:controller.signal}); }
   catch(e){ if(timedOut){const err=new Error('request timed out');err.name='TimeoutError';throw err;} throw e; }
   finally{clearTimeout(timeout); if(_restAbort===controller) _restAbort=null;}
 }
@@ -1283,6 +1284,14 @@ function renderBalanceLabel(){
   if($('autoAccountMode')) $('autoAccountMode').textContent=S.connected?(S.isDemo?'DEMO ACCOUNT':verifiedRealConnection?.ws===S.ws?'REAL ACCOUNT':'ACCOUNT UNVERIFIED'):'DISCONNECTED';
   $('connBalance').textContent = REAL_DATA_ONLY && !S.connected?'Account balance unavailable':`${S.currency||'Currency unavailable'} ${Number.isFinite(S.balance)?fmtAccountAmount(S.balance):'—'} · ${S.connected ? (S.isDemo?'Demo':'Real') : 'Simulated'} account${S.connected ? (Number.isFinite(S.balance) && balanceIsRecent()?' · recently received':' · stale or unavailable') : ''}`;
 }
+function topConnectAction(){
+  if(S.connected) return showView('connect');
+  const configured=$('appIdInput')?.value.trim()||S.appId||'1089';
+  const appId=validDerivAppId(configured)?configured:'1089';
+  const target=derivOAuthURL(appId,location.origin+location.pathname);
+  if(target) location.assign(target);
+  else showView('connect');
+}
 function updateConnUI(){
   $('connDot').className='dot'+(S.connected?' live':'');
   $('connLabel').textContent = S.connected ? `Connected · ${S.accountName}` : (REAL_DATA_ONLY?'Disconnected':'Demo Mode');
@@ -1290,7 +1299,7 @@ function updateConnUI(){
   renderBalanceLabel();
   if($('sideLoginBtn')) $('sideLoginBtn').style.display = S.connected ? 'none' : 'block';
   $('connSub').textContent = S.connected ? 'Trading through your Deriv account via official API.' : 'Connect a Deriv account to receive market data and trade.';
-  $('topConnectBtn').textContent = S.connected ? '✓ Connected' : 'Connect Deriv';
+  $('topConnectBtn').textContent = S.connected ? '✓ Connected' : 'Sign in with Deriv';
   $('tradeModeBadge').textContent = S.connected ? (S.isDemo?'DEMO ACCOUNT':'REAL ACCOUNT') : (REAL_DATA_ONLY?'DISCONNECTED':'DEMO / MOCK');
   if($('buyBtn')) $('buyBtn').textContent=S.connected?'REQUEST DERIV QUOTE':(REAL_DATA_ONLY?'CONNECT TO REQUEST QUOTE':'BUY SIMULATED CONTRACT');
   if($('proposalBox') && $('contractType') && $('stake') && $('duration') && $('barrier')) updateProposal();
@@ -4640,23 +4649,15 @@ function onTick(sym){
 }
 
 /* ================= INIT ================= */
-// Tokens are kept in memory, not localStorage. Old token-bearing URLs are stripped
-// immediately on initialization; an OAuth callback may still reach server/proxy logs.
+// The head bootstrap strips callback credentials before any external asset loads.
+// The initial document request itself can still be visible to hosting/proxy logs.
 function prepareCredentialSession(){
   try{ localStorage.removeItem('dbx_token'); localStorage.removeItem('dbx_followers'); }catch(e){}
-  try{
-    const params=new URLSearchParams(location.search), oauthToken=params.get('token1'), hadSync=params.has('sync');
-    const sensitive=[];
-    for(const key of params.keys()) if(/^(token\d+|acct\d+|cur\d+|sync|access_token)$/i.test(key)) sensitive.push(key);
-    sensitive.forEach(key=>params.delete(key));
-    const unsafeHash=/(?:access_token|token\d+)\s*=/i.test(location.hash||'');
-    if(sensitive.length || unsafeHash){
-      const remaining=params.toString();
-      history.replaceState({},'',location.pathname+(remaining?'?'+remaining:'')+(unsafeHash?'':location.hash||''));
-    }
-    if(oauthToken) S.token=oauthToken;
-    if(hadSync) toast('Old sync links can expose credentials. Revoke any token shared this way.');
-  }catch(e){ toast('Could not process the login redirect; check your URL for exposed credentials.'); }
+  const callback=typeof window==='object'?window.__derivOAuthReturn:null;
+  if(typeof window==='object') try{delete window.__derivOAuthReturn;}catch(e){}
+  if(callback?.failed){ toast('Could not safely clear the Deriv login return from the address bar. Do not copy or share this URL; reload before trying again.'); return; }
+  if(typeof callback?.token==='string' && callback.token) S.token=callback.token;
+  if(callback?.hadSync) toast('Old sync links can expose credentials. Revoke any token shared this way.');
 }
 function init(){
   prepareCredentialSession();
@@ -4670,8 +4671,6 @@ function init(){
   const oauthURL=derivOAuthURL(validDerivAppId(S.appId)?S.appId:'1089',location.origin+location.pathname);
   if($('oauthLink')) $('oauthLink').href=oauthURL;
   if($('gateOAuthBtn')) $('gateOAuthBtn').href=oauthURL;
-  if($('sideLoginBtn')) $('sideLoginBtn').href=oauthURL;
-  if($('topConnectBtn')) $('topConnectBtn').href=oauthURL;
   // selects
   const opts=SYMBOLS.map(s=>`<option value="${s.sym}">${s.name} (${s.sym})</option>`).join('');
   $('symbolSelect').innerHTML=opts; $('symbolSelect').value=S.selected;
