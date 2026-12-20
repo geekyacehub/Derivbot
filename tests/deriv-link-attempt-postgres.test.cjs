@@ -27,12 +27,14 @@ const {createPersistentDerivLink}=require('../server/persistent-deriv-link.cjs')
   const state=random(),verifier=random(),version=crypto.randomUUID(),data={session:pc.token,userId:user,expectedVersion:version,state,verifier};
   const handle=await a.begin(data);
   assert.equal(await b.claim(handle,phone.token),null);assert.equal(await b.claim(handle,stranger.token),null);
+  const digest=crypto.createHash('sha256').update(handle,'ascii').digest();
+  const raw=await pool.query('SELECT b.session_digest,t.ciphertext FROM deriv_link_attempt b JOIN app_oidc_transaction t USING(handle_digest) WHERE b.handle_digest=$1',[digest]);
+  assert.equal(raw.rows[0].session_digest.includes(Buffer.from(pc.token)),false);
+  assert.equal(raw.rows[0].ciphertext.includes(Buffer.from(verifier)),false);
   const results=await Promise.all([a.claim(handle,pc.token),b.claim(handle,pc.token)]);
   assert.equal(results.filter(Boolean).length,1);assert.deepEqual(results.find(Boolean),{userId:user,expectedVersion:version,state,verifier});
   assert.equal(await a.claim(handle,pc.token),null);
-  const raw=await pool.query('SELECT b.session_digest,t.ciphertext FROM deriv_link_attempt b JOIN app_oidc_transaction t USING(handle_digest) WHERE b.handle_digest=$1',[crypto.createHash('sha256').update(handle,'ascii').digest()]);
-  assert.equal(raw.rows[0].session_digest.includes(Buffer.from(pc.token)),false);
-  assert.equal(raw.rows[0].ciphertext.includes(Buffer.from(verifier)),false);
+  assert.equal((await pool.query('SELECT 1 FROM app_oidc_transaction WHERE handle_digest=$1',[digest])).rowCount,0);
   await assert.rejects(()=>a.begin({...data,userId:other}));
   const revoked=await a.begin({...data,expectedVersion:null});await sessions.revoke(pc.token);assert.equal(await b.claim(revoked,pc.token),null);
   const cancelled=await a.begin({...data,session:phone.token});assert.equal(await attempts.cancel(cancelled),true);assert.equal(await b.claim(cancelled,phone.token),null);
