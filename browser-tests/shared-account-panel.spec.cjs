@@ -2,34 +2,43 @@
 // Main terminal UI with in-browser synthetic responses only. No Google, Deriv,
 // credentials, network broker, shared DB, real trading or production backend.
 const {test,expect}=require('@playwright/test');
-const fs=require('node:fs');
-const origin='https://terminal.example.test';
-test('main terminal shared-account panel navigates mock sign-in and link without activating trading',async({page})=>{
+const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),https=require('node:https');
+const {execFileSync}=require('node:child_process');
+test('main terminal shared-account panel navigates mock sign-in and link without activating trading',async({browser})=>{
  const source=fs.readFileSync('index.html','utf8');
  // TEST ONLY. Production must independently design and verify referrer policy,
  // same-origin ingress and callback routing before this panel can be enabled.
  const html=source.replace('id="sharedAccountPanel" data-enabled="false" hidden','id="sharedAccountPanel" data-enabled="true" hidden').replace('<meta name="referrer" content="no-referrer">','<meta name="referrer" content="same-origin">');
  expect(html).not.toBe(source);
  let authenticated=false,linked=false;const posts=[];
- await page.route('**/*',async route=>{
-  const req=route.request(),url=new URL(req.url());
-  if(url.origin!==origin)return route.abort();
-  const common={'cache-control':'no-store','referrer-policy':'same-origin'};
-  const respond=(body,type='application/json',status=200,extra={})=>route.fulfill({status,headers:{...common,'content-type':type,...extra},body:typeof body==='string'?body:JSON.stringify(body)});
-  if(req.method()==='GET'&&url.pathname==='/terminal-test')return respond(html,'text/html');
-  if(req.method()==='GET'&&['/app.js','/style.css'].includes(url.pathname))return respond(fs.readFileSync('.'+url.pathname,'utf8'),url.pathname.endsWith('.js')?'application/javascript':'text/css');
-  if(req.method()==='GET'&&['/login/result','/linked-deriv/result'].includes(url.pathname))return respond('<!doctype html><title>Mock result</title><a href="/terminal-test">Return to terminal</a>','text/html');
-  if(req.method()==='GET'&&url.pathname==='/login/session')return respond({authenticated});
-  if(req.method()==='GET'&&url.pathname==='/linked-deriv/accounts')return !authenticated?respond({error:'Sign in required.'},'application/json',401):linked?respond({accounts:[{accountId:'VRTC-MOCK',mode:'demo',currency:'USD'}]}):respond({error:'Deriv authorization required.'},'application/json',401);
-  if(req.method()==='POST'){
-   posts.push({path:url.pathname,origin:req.headers().origin,body:req.postData()});
-   if(url.pathname==='/login/start'){authenticated=true;return respond('','text/plain',303,{location:'/login/result?status=complete'});}
-   if(url.pathname==='/linked-deriv/start'&&authenticated){linked=true;return respond('','text/plain',303,{location:'/linked-deriv/result?status=complete'});}
-   if(url.pathname==='/linked-deriv/unlink'&&authenticated){linked=false;return respond({linked:false});}
-   if(url.pathname==='/login/logout'){authenticated=false;return respond({authenticated:false});}
+ const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'shared-panel-'));
+ execFileSync('openssl',['req','-x509','-newkey','rsa:2048','-nodes','-keyout',path.join(tmp,'key.pem'),'-out',path.join(tmp,'cert.pem'),'-days','1','-subj','/CN=localhost'],{stdio:'ignore'});
+ const server=https.createServer({key:fs.readFileSync(path.join(tmp,'key.pem')),cert:fs.readFileSync(path.join(tmp,'cert.pem'))},(req,res)=>{
+  const url=new URL(req.url,'https://127.0.0.1');
+  const respond=(body,type='application/json',status=200,extra={})=>{res.writeHead(status,{'cache-control':'no-store','referrer-policy':'same-origin','content-type':type,...extra});res.end(typeof body==='string'?body:JSON.stringify(body));};
+  if(req.method==='GET'&&url.pathname==='/terminal-test')return respond(html,'text/html');
+  if(req.method==='GET'&&['/app.js','/style.css'].includes(url.pathname))return respond(fs.readFileSync('.'+url.pathname,'utf8'),url.pathname.endsWith('.js')?'application/javascript':'text/css');
+  if(req.method==='GET'&&['/login/result','/linked-deriv/result'].includes(url.pathname))return respond('<!doctype html><title>Mock result</title><a href="/terminal-test">Return to terminal</a>','text/html');
+  if(req.method==='GET'&&url.pathname==='/login/session')return respond({authenticated});
+  if(req.method==='GET'&&url.pathname==='/linked-deriv/accounts')return !authenticated?respond({error:'Sign in required.'},'application/json',401):linked?respond({accounts:[{accountId:'VRTC-MOCK',mode:'demo',currency:'USD'}]}):respond({error:'Deriv authorization required.'},'application/json',401);
+  if(req.method==='POST'){
+   let body='';req.on('data',chunk=>{body+=chunk;});req.on('end',()=>{
+    posts.push({path:url.pathname,origin:req.headers.origin,body});
+    if(url.pathname==='/login/start'){authenticated=true;return respond('','text/plain',303,{location:'/login/result?status=complete'});}
+    if(url.pathname==='/linked-deriv/start'&&authenticated){linked=true;return respond('','text/plain',303,{location:'/linked-deriv/result?status=complete'});}
+    if(url.pathname==='/linked-deriv/unlink'&&authenticated){linked=false;return respond({linked:false});}
+    if(url.pathname==='/login/logout'){authenticated=false;return respond({authenticated:false});}
+    return respond('Not found','text/plain',404);
+   });return;
   }
   return respond('Not found','text/plain',404);
  });
+ await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve);});
+ const origin=`https://127.0.0.1:${server.address().port}`;
+ const context=await browser.newContext({ignoreHTTPSErrors:true});
+ await context.route('**/*',route=>new URL(route.request().url()).origin===origin?route.continue():route.abort());
+ const page=await context.newPage();
+ try{
  async function openPanel(){
   await page.goto(origin+'/terminal-test');
   await page.locator('[data-view="connect"]').click();
@@ -50,4 +59,5 @@ test('main terminal shared-account panel navigates mock sign-in and link without
  await page.locator('#sharedSignout').click();await expect(page.locator('#sharedAccountStatus')).toHaveText('Sign in with Google on this device.');
  expect(posts.map(p=>p.path)).toEqual(['/login/start','/linked-deriv/start','/linked-deriv/unlink','/login/logout']);
  for(const post of posts){expect(post.origin).toBe(origin);expect(post.body||'').toBe('');}
+ }finally{await context.close();await new Promise(resolve=>server.close(resolve));fs.rmSync(tmp,{recursive:true,force:true});}
 });
