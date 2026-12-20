@@ -31,3 +31,7 @@ The unmounted shared-link prototype requests renewed Deriv authorization when ac
 ## Simulated connection screen
 
 The unmounted test runtime serves `/account-test`, a clearly labeled simulated-only page for checking, connecting and disconnecting a synthetic shared Deriv link. Browser tests exercise independent device contexts, mock provider navigation, sign-out, unlink and unavailability. It is not part of the static site or a production login and must not be used with real credentials. Live provider compatibility, production frontend integration, session races, infrastructure and independent security review are still required.
+
+## Shared read-only connection experiment
+
+`server/shared-readonly-bootstrap.cjs` is an unmounted experiment for using the stored synthetic Deriv authorization to check a selected account and obtain a one-use connection URL for trusted server-only code. It checks the initiating device and stored link before and after mocked requests, and provides an explicit check/close handle. Mock tests cover account mismatch, revocation, relinking and cleanup. The handle has **no automatic monitoring**; the caller would need to implement and test that. A check is not transactional, cannot recall an already-sent request, and the injected callback is trusted. This is not a WebSocket proxy, production service, trade path or live integration; do not use real credentials. Broker compatibility, lifecycle enforcement, secure ingress, frontend integration, operations and independent review remain necessary.
