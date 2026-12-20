@@ -18,6 +18,7 @@ jobs:
       - run: node --check server/login-attempt-cleanup.cjs
       - run: node --check server/worker-control.cjs
       - run: node --check server/worker-risk-review.cjs
+      - run: node --check server/worker-unified-review.cjs
       - run: node --check server/worker-review-journal.cjs
       - run: node --check server/fenced-order-ledger.cjs
       - run: node --check server/oidc-login.cjs
