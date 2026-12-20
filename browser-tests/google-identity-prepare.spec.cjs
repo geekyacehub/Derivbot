@@ -44,7 +44,7 @@ test('identity sign-in uses a same-origin confirmation page before its protected
   await expect(page.locator('#googleIdentityStatus')).toContainText('No Google identity is signed in');
   expect(starts).toHaveLength(1);
   expect(starts[0].method).toBe('POST');expect(starts[0].origin).toBe(origin);expect(starts[0].site).toBe('same-origin');
-  expect(starts[0].referer).toBe(origin+'/login/prepare');expect(starts[0].transfer).toBeNull();
+  const prepareReferer=new URL(starts[0].referer);expect(prepareReferer.origin).toBe(origin);expect(prepareReferer.pathname).toBe('/login/prepare');expect(prepareReferer.search).toBe('');expect(starts[0].transfer).toBeNull();
   expect(starts[0].length===null||starts[0].length==='0').toBe(true);
   await expect(page.locator('#sharedAccountPanel')).toBeHidden();
  }finally{
