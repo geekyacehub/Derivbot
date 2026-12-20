@@ -43,7 +43,7 @@ Browser --> one HTTPS edge |
 
 The edge owns the one approved public app origin. The browser sees that same host for both the app and identity endpoints; the Node service does not appear in browser URLs. The gateway forwards only the documented routes, does not follow or rewrite provider redirects, and must preserve the public `Host`, `Origin`, cookies, and `Set-Cookie` behavior expected by the API. Configure the backend so it cannot be reached around the gateway; the candidate's `Host`/`Origin` checks are not a substitute for network or edge-to-origin access control. Do not trust arbitrary `X-Forwarded-*` headers.
 
-Path matching must happen **before** any SPA fallback. Only the listed method/path pairs are routed; unknown `/login/*` paths return a fixed 404/405, never `/index.html`. The callback query is passed unchanged to the OIDC handler but omitted from access logs, traces, analytics and error records. Do not log request headers, cookie values, authorization codes, state, provider tokens, secrets, or transaction keys. Apply rate/connection limits at the trusted edge and at the backend; do not derive a client IP from untrusted forwarding headers.
+Path matching must happen **before** any SPA fallback. Match only the canonical literal pathnames and listed method/path pairs; unknown `/login/*` paths return a fixed 404/405, never `/index.html`. Reject ambiguous aliases—such as case variants, percent-encoded route characters or separators, and dot-segment forms—that could normalize to a `/login/*` route at any layer. They must reach neither the API nor the static fallback. Keep query parsing separate from path matching. The callback query is passed unchanged to the OIDC handler but omitted from access logs, traces, analytics and error records. Do not log request headers, cookie values, authorization codes, state, provider tokens, secrets, or transaction keys. Apply rate/connection limits at the trusted edge and at the backend; do not derive a client IP from untrusted forwarding headers.
 
 For app assets, preserve the static build's content-hashed query strings (for example, `?v=...`) while keeping those values out of security-sensitive route matching. For identity routes, reject unexpected methods and query parameters except the provider callback query and the fixed allowlisted `status` on the result route. Keep the browser's API URLs relative; no CORS exception or direct backend hostname is needed.
 
@@ -64,7 +64,7 @@ Do not score a capability as supported from the provider name or a marketing pag
 | Capability to verify | Read-only evidence and pass condition |
 | --- | --- |
 | Product and ownership | Identify the edge product/tier, its operator, who controls the app hostname and TLS, and who can approve or roll back a route. No credential or secret is needed for this first identification. |
-| Route order and exact matching | Provider documentation plus sanitized current rule/config view show explicit method-and-path rules are evaluated before the static `/* -> /index.html` fallback. Only the listed `/login/*` pairs reach the API; unknown login paths fail closed. |
+| Route order and exact matching | Provider documentation plus sanitized current rule/config view show explicit method-and-path rules are evaluated before the static `/* -> /index.html` fallback. Only canonical listed `/login/*` pairs reach the API; unknown paths and encoded/case/dot-segment aliases fail closed before either origin. |
 | Two-origin model and bypass prevention | Confirm the edge can use the unchanged static asset origin and a separate isolated Node origin on the same public host, and that direct public access to the API origin can be blocked or otherwise restricted to the reviewed edge. |
 | Request and response fidelity | Confirm the edge preserves public `Host` and browser `Origin`, forwards cookies and multiple `Set-Cookie` headers, passes the callback query unchanged to the OIDC handler, preserves methods/statuses/allowlisted headers, and does not follow or rewrite the provider redirect. |
 | TLS and proxy trust | Confirm public TLS termination, origin TLS/SNI and certificate validation where applicable, and a defined trusted-proxy chain. The API must not trust arbitrary `X-Forwarded-*` values. |
@@ -74,7 +74,7 @@ Do not score a capability as supported from the provider name or a marketing pag
 
 For a first pass, the edge provider/product name is sufficient; no credentials, tokens, secret-bearing exports, or live callback are required. Any later configuration review should be read-only and sanitized. If the provider cannot establish a capability or the applicable logs cannot be inspected, leave it **unknown** and stop before any provider callback or hosting change.
 
-`tests/google-identity-edge-routing.test.cjs` is a repository-local mock of this route contract: it checks static/API dispatch, preserved public Host/Origin and cookies, callback-query forwarding, and a path-only in-memory log. It uses loopback HTTP and synthetic responses, not TLS, a real edge, Google, or platform log sinks. It is not evidence that real callback queries are redacted.
+`tests/google-identity-edge-routing.test.cjs` is a repository-local mock of this route contract: it checks static/API dispatch, exact method/path matching, fail-closed behavior for encoded/case/dot-segment aliases, preserved public Host/Origin and cookies, callback-query forwarding, and a path-only in-memory log. It uses loopback HTTP and synthetic responses, not TLS, a real edge, Google, or platform log sinks. It is not evidence that real callback queries are redacted.
 
 No non-production hostname, DNS record, proxy, Render service, database, callback registration, or secret is created by this plan.
 
@@ -92,7 +92,7 @@ A new, separately approved Node web service could serve the static assets and id
 ## Acceptance checks before any controlled main-app-candidate test
 
 1. Confirm the app origin and each listed path reach the intended service over HTTPS; verify the candidate backend is not publicly reachable through an alternate host.
-2. Confirm unknown `/login/*` paths do not fall through to `/index.html`, and the existing static service remains unchanged.
+2. Confirm unknown `/login/*` paths and ambiguous encoded/case/dot-segment aliases fail closed without reaching `/index.html` or either origin, and the existing static service remains unchanged.
 3. In a non-live environment, verify origin rejection, pending/session cookie flags, state/nonce/PKCE failure cases, logout isolation, and browser navigation through the same-origin confirmation page.
 4. Send a fake callback-query sentinel through the intended ingress and prove it is absent from every access-log, trace, and error sink; document retention and access controls. No real Google callback before this passes.
 5. Validate database separation, exact runtime grants, TLS hostname verification, key delivery/rotation, cleanup and restore behavior, rate limits, health/readiness, safe error reporting, rollback, and independent security/operations review.

@@ -20,13 +20,29 @@ const loginPaths=new Set(['/login','/login/prepare','/login/start','/login/callb
 function listen(server){return new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve);});}
 function close(server){return new Promise(resolve=>{if(!server?.listening)return resolve();server.close(()=>resolve());});}
 function json(res,status,value,headers={}){res.writeHead(status,{'Cache-Control':'no-store','Content-Type':'application/json; charset=utf-8',...headers});res.end(JSON.stringify(value));}
+function isAmbiguousLoginAlias(rawPath){
+ const canonicalLoginPath=rawPath==='/login'||rawPath.startsWith('/login/');
+ if(canonicalLoginPath&&!/%[0-9a-f]{2}/i.test(rawPath))return false;
+ let candidate=rawPath;
+ for(let depth=0;depth<8;depth++){
+  if(/^\/login(?:\/|$)/i.test(candidate))return true;
+  let decoded;
+  try{decoded=decodeURIComponent(candidate);}catch{return false;}
+  if(decoded===candidate)return false;
+  candidate=decoded;
+ }
+ return /^\/login(?:\/|$)/i.test(candidate);
+}
 function createMockFrontDoor({staticPort,identityPort,logs}){
  return http.createServer((req,res)=>{
   let url;
   try{url=new URL(req.url,origin);}catch{res.writeHead(400);res.end();return;}
+  const rawPath=req.url.split('?')[0];
   const pathname=url.pathname;
   res.once('finish',()=>logs.push({method:req.method,path:pathname,status:res.statusCode}));
-  if(req.headers.host!==host||url.origin!==origin||req.url.split('?')[0]!==pathname){res.writeHead(421);res.end();return;}
+  if(req.headers.host!==host||url.origin!==origin){res.writeHead(421);res.end();return;}
+  if(isAmbiguousLoginAlias(rawPath)){res.writeHead(404,{'Cache-Control':'no-store'});res.end('Not found.');return;}
+  if(rawPath!==pathname){res.writeHead(421);res.end();return;}
   let port=staticPort;
   if(pathname==='/login'||pathname.startsWith('/login/')){
    if(!loginPaths.has(pathname)){res.writeHead(404,{'Cache-Control':'no-store'});res.end('Not found.');return;}
@@ -110,6 +126,17 @@ function request(port,path,method='GET',headers={}){
   const unknown=await request(port,'/login/not-configured');assert.equal(unknown.status,404);
   const wrongMethod=await request(port,'/login/start');assert.equal(wrongMethod.status,405);
   assert.equal(apiHits.length+staticHits.length,unknownBefore,'unknown or wrong-method login paths must not fall through to either origin');
+  const ambiguousBefore=apiHits.length+staticHits.length;
+  for(const alias of [
+   `/login%2Fcallback?code=${sentinel}`,
+   `/LOGIN/callback?code=${sentinel}`,
+   `/%6cogin/callback?code=${sentinel}`,
+   `/%256cogin/callback?code=${sentinel}`,
+   `/login/%2e%2e/app.js?code=${sentinel}`
+  ]){
+   const rejected=await request(port,alias);assert.equal(rejected.status,404,`ambiguous login alias must fail closed: ${alias}`);
+  }
+  assert.equal(apiHits.length+staticHits.length,ambiguousBefore,'encoded, case-folded, multiply-encoded or normalized login aliases must not reach either origin');
   const badHost=await request(port,'/login/session','GET',{host:'untrusted.invalid'});assert.equal(badHost.status,421);
   const badOrigin=await request(port,'/login/start','POST',{origin:'https://attacker.invalid','sec-fetch-site':'cross-site','content-length':'0'});assert.equal(badOrigin.status,403);
   assert.equal(apiHits.at(-1).origin,'https://attacker.invalid','gateway must preserve Origin for backend rejection');
@@ -118,7 +145,7 @@ function request(port,path,method='GET',headers={}){
   assert.equal(logged.includes(sentinel),false,'gateway access log must omit callback query');
   assert.equal(logged.includes(pendingValue),false,'gateway access log must omit cookie values');
   assert.equal(logged.includes(sessionValue),false,'gateway access log must omit session tokens');
-  console.log('Synthetic path-routing contract passed: static/API dispatch, public Host/Origin and cookie forwarding, callback query pass-through with path-only logs; no real edge/provider used');
+  console.log('Synthetic path-routing contract passed: static/API dispatch, exact method/path matching with ambiguous-alias rejection, public Host/Origin and cookie forwarding, callback query pass-through with path-only logs; no real edge/provider used');
  }finally{
   await close(gateway);await close(identityServer);await close(staticServer);
  }
