@@ -14,7 +14,7 @@ CREATE TABLE deriv_order_intent (
   duration integer NOT NULL CHECK (duration BETWEEN 1 AND 1000),
   barrier smallint CHECK (barrier BETWEEN 0 AND 9),
   requested_amount numeric NOT NULL CHECK (requested_amount > 0 AND requested_amount <= 1000000),
-  proposal_id text COLLATE "C" NOT NULL CHECK (proposal_id ~ '^[!-~]{1,256}$'),
+  proposal_id text COLLATE "C" NOT NULL CHECK (length(proposal_id) BETWEEN 1 AND 256 AND proposal_id ~ '^[!-~]+$'),
   ask_price numeric NOT NULL CHECK (ask_price > 0 AND ask_price <= requested_amount),
   quote_expires_ms bigint NOT NULL CHECK (quote_expires_ms > 0),
   contract_id text COLLATE "C" CHECK (contract_id ~ '^[1-9][0-9]{0,19}$'),

@@ -391,6 +391,8 @@ body{background:var(--bg);font-family:Inter,system-ui,sans-serif;color:var(--txt
   #view-digits .digit-barrier-wrap:focus-visible,#view-digits .matrix-wrap:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
   #view-digits .digit-barrier-action{min-height:44px}
   #view-digits .digit-scroll-hint{display:block;margin:8px 0 5px}
+  #view-digits>.grid-3,#view-digits>.grid-2{grid-template-columns:minmax(0,1fr)}
+  #view-digits>.grid-3>.card,#view-digits>.grid-2>.card{min-width:0}
 }
 
 /* Observed Frequencies remains touch-friendly with a locally scrollable table. */
@@ -418,6 +420,8 @@ body{background:var(--bg);font-family:Inter,system-ui,sans-serif;color:var(--txt
   #view-digit-workspace .workspace-window-controls{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;width:100%}
   #view-digit-workspace .workspace-window-controls label{width:100%;min-width:0;min-height:44px;justify-content:space-between;gap:10px}
   #view-digit-workspace .workspace-window-controls select{width:65%;max-width:200px;min-width:0;min-height:44px}
+  #view-digit-workspace>.workspace-panels{grid-template-columns:minmax(0,1fr)}
+  #view-digit-workspace>.workspace-panels>.card{min-width:0}
   #view-digit-workspace .btn-row button{min-height:44px}
   #view-digit-workspace .workspace-mesh,#view-digit-workspace #digitSplitTable{max-width:100%;overscroll-behavior-x:contain;-webkit-overflow-scrolling:touch}
   #view-digit-workspace .workspace-mesh table,#view-digit-workspace #digitSplitTable table{min-width:520px}
@@ -515,7 +519,7 @@ body{background:var(--bg);font-family:Inter,system-ui,sans-serif;color:var(--txt
   #view-risk .lbl{line-height:1.4}
   #view-risk .input.full{display:block;width:100%;max-width:100%;min-width:0;min-height:44px}
   #view-risk button.btn{min-height:44px}
-  #view-risk .btn-block{min-height:48px}
+  #view-risk button.btn-block{min-height:48px}
   #view-risk .big-stat{flex-wrap:wrap;gap:4px 10px;align-items:flex-start;min-width:0}
   #view-risk .big-stat span,#view-risk .big-stat b{flex:1 1 100%;min-width:0;overflow-wrap:anywhere;text-align:left}
   #view-risk #riskStatus,#view-risk #riskStats{min-width:0;overflow-wrap:anywhere}

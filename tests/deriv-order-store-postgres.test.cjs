@@ -20,6 +20,9 @@ function intent(overrides={}){
   await pool.query(fs.readFileSync('server/sql/deriv-order-intent.sql','utf8'));
   const firstStore=createDerivOrderStore({db:pool}),secondStore=createDerivOrderStore({db:pool});
 
+  const maximumProposal=await firstStore.prepare(intent({accountId:'CR_MAX_PROPOSAL',proposalId:'x'.repeat(256)}));
+  assert.equal(maximumProposal.ok,true,'the printable 256-character proposal ID limit is accepted by PostgreSQL');
+
   // Concurrent independent clients still get one durable active-order slot.
   const concurrentA=intent({accountId:'CR_RACE_A'}),concurrentB=intent({accountId:'CR_RACE_A'});
   const race=await Promise.all([firstStore.prepare(concurrentA),secondStore.prepare(concurrentB)]);
