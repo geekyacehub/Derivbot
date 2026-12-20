@@ -29,6 +29,7 @@ test('phone viewport shows a same-tab Deriv sign-in that returns to this app',as
   await context.route('**/*',route=>new URL(route.request().url()).origin===origin?route.continue():route.abort());
   const page=await context.newPage();
   await page.goto(origin+'/');
+  await page.locator('.hamburger').click();
   await page.locator('#mainNav').getByRole('button',{name:'Connect Deriv'}).click();
   const signIn=page.getByRole('link',{name:'Sign in with Deriv'});
   await expect(signIn).toBeVisible();
