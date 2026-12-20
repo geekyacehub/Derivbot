@@ -4762,8 +4762,8 @@ function initSharedAccountPanel(){
   const signin=get('sharedSignin'),link=get('sharedLink'),unlink=get('sharedUnlink'),signout=get('sharedSignout'),refresh=get('sharedRefresh');
   const signinForm=get('sharedSigninForm'),linkForm=get('sharedLinkForm');
   const streamAccount=get('sharedStreamAccount'),streamOpen=get('sharedStreamOpen'),streamClose=get('sharedStreamClose'),streamStatus=get('sharedStreamStatus');
-  const historyLoad=get('sharedHistoryLoad'),historyNewer=get('sharedHistoryNewer'),historyOlder=get('sharedHistoryOlder'),historyExport=get('sharedHistoryExport'),historyStatus=get('sharedHistoryStatus'),historyList=get('sharedHistoryList');
-  if([status,message,list,signin,link,unlink,signout,refresh,signinForm,linkForm,streamAccount,streamOpen,streamClose,streamStatus,historyLoad,historyNewer,historyOlder,historyExport,historyStatus,historyList].some(x=>!x)) return;
+  const historyFrom=get('sharedHistoryFrom'),historyTo=get('sharedHistoryTo'),historyLoad=get('sharedHistoryLoad'),historyNewer=get('sharedHistoryNewer'),historyOlder=get('sharedHistoryOlder'),historyExport=get('sharedHistoryExport'),historyStatus=get('sharedHistoryStatus'),historyList=get('sharedHistoryList');
+  if([status,message,list,signin,link,unlink,signout,refresh,signinForm,linkForm,streamAccount,streamOpen,streamClose,streamStatus,historyFrom,historyTo,historyLoad,historyNewer,historyOlder,historyExport,historyStatus,historyList].some(x=>!x)) return;
   let state='unknown',busy=false,accounts=[],socket=null,streamReady=false,streamStaleTimer=null,historyTimeout=null,activeStreamAccount=null,historyPending=null,historyPage=null,historySequence=1;
   function controls(){
     signin.disabled=busy||state!=='signed-out';
@@ -4775,6 +4775,8 @@ function initSharedAccountPanel(){
     streamAccount.disabled=busy||state!=='linked'||!!socket||!accounts.length;
     streamOpen.disabled=busy||state!=='linked'||!!socket||!selected;
     streamClose.disabled=!socket;
+    historyFrom.disabled=busy||state!=='linked'||!!historyPending;
+    historyTo.disabled=busy||state!=='linked'||!!historyPending;
     historyLoad.disabled=busy||state!=='linked'||!socket||!streamReady||!!historyPending;
     historyNewer.disabled=busy||!socket||!streamReady||!!historyPending||!historyPage||historyPage.offset<=0;
     historyOlder.disabled=busy||!socket||!streamReady||!!historyPending||!historyPage||historyPage.transactions.length<100||historyPage.offset>=1000000;
@@ -4804,17 +4806,39 @@ function initSharedAccountPanel(){
       if(socket===ws&&streamReady){streamStaleTimer=null;closeStream('No fresh R_75 tick for 10 seconds. The last price is stale; no orders were sent.');}
     },10000);
   }
-  function requestSharedHistory(offset=0,dateTo=Math.floor(Date.now()/1000)){
-    if(!socket||socket.readyState!==1||!streamReady||!activeStreamAccount||historyPending||!Number.isSafeInteger(offset)||offset<0||offset>1000000||offset%100!==0||!Number.isSafeInteger(dateTo)||dateTo<1||dateTo>9999999999)return;
+  function historyDateUtc(value,endOfDay=false){
+    if(value==='')return null;
+    if(typeof value!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(value))return NaN;
+    const milliseconds=Date.parse(`${value}T00:00:00.000Z`);
+    if(!Number.isSafeInteger(milliseconds)||new Date(milliseconds).toISOString().slice(0,10)!==value)return NaN;
+    const seconds=Math.floor(milliseconds/1000)+(endOfDay?86399:0);
+    return Number.isSafeInteger(seconds)&&seconds>=1&&seconds<=9999999999?seconds:NaN;
+  }
+  function selectedHistoryRange(){
+    const now=Math.floor(Date.now()/1000),today=new Date(now*1000).toISOString().slice(0,10),fromValue=historyFrom.value,toValue=historyTo.value;
+    if(toValue&&(!/^\d{4}-\d{2}-\d{2}$/.test(toValue)||toValue>today))return {error:'Choose a valid end date on or before today (UTC).'};
+    const dateFrom=historyDateUtc(fromValue),dateTo=toValue?(toValue===today?now:historyDateUtc(toValue,true)):now;
+    if(Number.isNaN(dateFrom)||Number.isNaN(dateTo))return {error:'Choose valid UTC calendar dates.'};
+    if(dateFrom!==null&&dateFrom>dateTo)return {error:'Start date must be on or before the end date (UTC).'};
+    return {dateFrom,dateTo};
+  }
+  function requestSharedHistory(offset=0,dateTo=Math.floor(Date.now()/1000),dateFrom=null){
+    if(!socket||socket.readyState!==1||!streamReady||!activeStreamAccount||historyPending||!Number.isSafeInteger(offset)||offset<0||offset>1000000||offset%100!==0||!Number.isSafeInteger(dateTo)||dateTo<1||dateTo>9999999999||(dateFrom!==null&&(!Number.isSafeInteger(dateFrom)||dateFrom<1||dateFrom>dateTo)))return;
     const req=++historySequence;
-    historyPending={req,offset,dateTo,accountId:activeStreamAccount.accountId,mode:activeStreamAccount.mode,currency:activeStreamAccount.currency,ws:socket};
+    historyPending={req,offset,dateTo,dateFrom,accountId:activeStreamAccount.accountId,mode:activeStreamAccount.mode,currency:activeStreamAccount.currency,ws:socket};
     historyPage=null;historyList.replaceChildren();historyStatus.textContent=`Loading ${activeStreamAccount.mode==='demo'?'Demo':'Real'} account buy/sell statement page…`;controls();
-    try{socket.send(JSON.stringify({statement:1,limit:100,offset,date_to:dateTo,req_id:req}));}
+    const request={statement:1,limit:100,offset,date_to:dateTo,req_id:req};if(dateFrom!==null)request.date_from=dateFrom;
+    try{socket.send(JSON.stringify(request));}
     catch{clearSharedHistory('Deriv history request could not be sent. No history page was loaded.');controls();return;}
     const pending=historyPending;
     historyTimeout=setTimeout(()=>{
       if(historyPending===pending){historyTimeout=null;historyPending=null;closeStream('Deriv history request timed out; read-only connection closed. No orders were sent.');historyStatus.textContent='History request timed out. Reopen the read-only connection before retrying; no complete-history claim is made.';}
     },12000);
+  }
+  function loadSharedHistory(){
+    const range=selectedHistoryRange();
+    if(range.error){historyPage=null;historyList.replaceChildren();historyStatus.textContent=range.error;controls();return;}
+    requestSharedHistory(0,range.dateTo,range.dateFrom);
   }
   function handleSharedHistoryMessage(data,ws){
     const pending=historyPending;
@@ -4829,14 +4853,15 @@ function initSharedAccountPanel(){
     const selected=activeStreamAccount;
     if(!selected||selected.accountId!==pending.accountId||selected.mode!==pending.mode||selected.currency!==pending.currency){closeStream('Shared account selection changed; history was cleared.');return true;}
     const trades=rows.filter(row=>['buy','sell'].includes(row.action.toLowerCase()));
-    historyPage={offset:pending.offset,dateTo:pending.dateTo,transactions:rows};
+    historyPage={offset:pending.offset,dateFrom:pending.dateFrom,dateTo:pending.dateTo,transactions:rows};
     for(const row of trades){
       const time=row.time===null?'time unavailable':new Date(row.time*1000).toLocaleString();
       const amount=row.amount===null?'amount unavailable':`${selected.currency} ${String(row.amount)}`;
       const item=document.createElement('li');item.textContent=`${time} · ${row.action.toLowerCase()} · ${amount}${row.contractId?' · contract '+row.contractId:''}${row.transactionId?' · transaction '+row.transactionId:''}`;historyList.appendChild(item);
     }
-    const mode=selected.mode==='demo'?'Demo':'Real',received=new Date().toLocaleTimeString();
-    historyStatus.textContent=`${mode} · Deriv statement page starting at transaction ${pending.offset+1}, ${rows.length} record(s) received ${received} local time · ${trades.length} buy/sell transaction(s). The page may be incomplete; broker data does not identify manual versus automated trades.`;
+    const mode=selected.mode==='demo'?'Demo':'Real',received=new Date().toLocaleTimeString(),dateLabel=seconds=>new Date(seconds*1000).toISOString().slice(0,10);
+    const rangeLabel=`${pending.dateFrom===null?'start date not set':dateLabel(pending.dateFrom)} to ${dateLabel(pending.dateTo)} UTC`;
+    historyStatus.textContent=`${mode} · Deriv statement (${rangeLabel}) page starting at transaction ${pending.offset+1}, ${rows.length} record(s) received ${received} local time · ${trades.length} buy/sell transaction(s). The page may be incomplete; broker data does not identify manual versus automated trades.`;
     if(!trades.length)historyStatus.textContent+=` No buy/sell transactions on this page; this does not prove there was no activity.`;
     controls();return true;
   }
@@ -4852,8 +4877,8 @@ function initSharedAccountPanel(){
     let href='';
     try{
       const blob=new Blob(['\uFEFF'+csv],{type:'text/csv;charset=utf-8'});href=URL.createObjectURL(blob);
-      const anchor=document.createElement('a'),date=new Date(page.dateTo*1000).toISOString().slice(0,10);
-      anchor.href=href;anchor.download=`deriv-${selected.mode}-statement-page-${page.offset+1}-${date}.csv`;anchor.rel='noopener';document.body.appendChild(anchor);anchor.click();anchor.remove();
+      const anchor=document.createElement('a'),dateFrom=page.dateFrom===null?'open':new Date(page.dateFrom*1000).toISOString().slice(0,10),dateTo=new Date(page.dateTo*1000).toISOString().slice(0,10);
+      anchor.href=href;anchor.download=`deriv-${selected.mode}-statement-${dateFrom}-to-${dateTo}-page-${page.offset+1}.csv`;anchor.rel='noopener';document.body.appendChild(anchor);anchor.click();anchor.remove();
       setTimeout(()=>{try{URL.revokeObjectURL(href);}catch{}},0);
       const base=historyStatus.textContent.replace(/\s*CSV exported locally; this download contains only the loaded page\.$/,'');
       historyStatus.textContent=`${base} CSV exported locally; this download contains only the loaded page.`;
@@ -4940,9 +4965,11 @@ function initSharedAccountPanel(){
   streamAccount.addEventListener('change',controls);
   streamOpen.addEventListener('click',openStream);
   streamClose.addEventListener('click',()=>closeStream('Read-only stream closed. No orders were sent.'));
-  historyLoad.addEventListener('click',()=>requestSharedHistory());
-  historyOlder.addEventListener('click',()=>{if(historyPage&&historyPage.transactions.length===100&&historyPage.offset<1000000)requestSharedHistory(historyPage.offset+100,historyPage.dateTo);});
-  historyNewer.addEventListener('click',()=>{if(historyPage&&historyPage.offset>=100)requestSharedHistory(historyPage.offset-100,historyPage.dateTo);});
+  const historyRangeChanged=()=>{if(historyPending)return;clearSharedHistory('Date range changed. Load a new Deriv statement page.');controls();};
+  historyFrom.addEventListener('change',historyRangeChanged);historyTo.addEventListener('change',historyRangeChanged);
+  historyLoad.addEventListener('click',loadSharedHistory);
+  historyOlder.addEventListener('click',()=>{if(historyPage&&historyPage.transactions.length===100&&historyPage.offset<1000000)requestSharedHistory(historyPage.offset+100,historyPage.dateTo,historyPage.dateFrom);});
+  historyNewer.addEventListener('click',()=>{if(historyPage&&historyPage.offset>=100)requestSharedHistory(historyPage.offset-100,historyPage.dateTo,historyPage.dateFrom);});
   historyExport.addEventListener('click',exportSharedHistoryPage);
   signout.addEventListener('click',()=>{if(!busy&&['linked','reauthorize'].includes(state)){closeStream('Signed out; read-only stream closed.');mutate('/login/logout',x=>x?.authenticated===false,'Signed out on this device.','Sign-out could not be confirmed; the session may remain active.');}});
   unlink.addEventListener('click',()=>{if(!busy&&['linked','reauthorize'].includes(state)&&window.confirm('Disconnect shared Deriv authorization for all devices? This does not disconnect the current terminal.')){closeStream('Deriv authorization changed; read-only stream closed.');mutate('/linked-deriv/unlink',x=>x?.linked===false,'Shared Deriv disconnected.','Disconnect could not be confirmed; authorization may remain active.');}});

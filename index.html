@@ -485,6 +485,11 @@
           <button id="sharedStreamClose" class="btn btn-outline btn-sm" type="button" disabled>Close read-only stream</button>
         </div>
         <p id="sharedStreamStatus" class="muted small" role="status">Read-only market stream is closed.</p>
+        <div class="grid-2">
+          <div><label class="lbl" for="sharedHistoryFrom">Start date (UTC, optional)</label><input id="sharedHistoryFrom" class="input full" type="date" disabled></div>
+          <div><label class="lbl" for="sharedHistoryTo">End date (UTC, optional)</label><input id="sharedHistoryTo" class="input full" type="date" disabled></div>
+        </div>
+        <p class="muted small">Dates use UTC. Leaving the start blank omits the lower date bound; leaving the end blank uses the current time. Results may still be incomplete.</p>
         <div class="btn-row">
           <button id="sharedHistoryLoad" class="btn btn-outline btn-sm" type="button" disabled>Load recent shared trade history</button>
           <button id="sharedHistoryNewer" class="btn btn-outline btn-sm" type="button" disabled>Newer</button>

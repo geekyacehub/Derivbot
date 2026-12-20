@@ -20,11 +20,11 @@ function harness(){
 (async()=>{
  {
   const h=harness();h.browser.message({ticks:'R_75',subscribe:1,req_id:1});h.browser.message({buy:'quote',price:1,req_id:2});
-  h.browser.message({statement:1,limit:100,offset:0,date_to:1700000000,req_id:3});
+  h.browser.message({statement:1,limit:100,offset:0,date_from:1699920000,date_to:1700000000,req_id:3});
   h.upstream.message({tick:{symbol:'R_75',quote:1,epoch:1700000000,pip_size:2,private:'must not pass'},req_id:1});
   h.upstream.message({req_id:3,statement:{transactions:[{action_type:'buy',amount:-1,contract_id:101,transaction_id:201,transaction_time:1700000000,private_note:'not forwarded'}],private:'not forwarded'}});await flush();
   h.browser.message({statement:1,limit:100,offset:100,date_to:1700000000,req_id:4});h.upstream.message({req_id:4,error:{message:'private',code:'X'}});await flush();
-  assert.deepEqual(h.upstream.sent,[{ticks:'R_75',subscribe:1,req_id:1},{statement:1,limit:100,offset:0,date_to:1700000000,req_id:3},{statement:1,limit:100,offset:100,date_to:1700000000,req_id:4}]);
+  assert.deepEqual(h.upstream.sent,[{ticks:'R_75',subscribe:1,req_id:1},{statement:1,limit:100,offset:0,date_from:1699920000,date_to:1700000000,req_id:3},{statement:1,limit:100,offset:100,date_to:1700000000,req_id:4}]);
   assert.deepEqual(h.browser.sent,[{error:{code:'RequestRejected'},req_id:2},{req_id:1,tick:{symbol:'R_75',quote:1,epoch:1700000000,pip_size:2}},{req_id:3,statement:{transactions:[{action:'buy',amount:-1,time:1700000000,contractId:'101',transactionId:'201'}]}},{req_id:4,error:{code:'BrokerError'}}]);
   h.bridge.close();assert.equal(h.browser.terminated,1);assert.equal(h.upstream.terminated,1);assert.equal(h.closed,1);assert.equal(h.cleared,true);
  }
@@ -33,7 +33,7 @@ function harness(){
   assert.equal(h.upstream.sent.length,1);assert.equal(h.browser.sent[0].error.code,'RequestRejected');
   h.upstream.message({req_id:1,tick:{symbol:'R_75',quote:5}});await flush();assert.equal(h.browser.sent.at(-1).tick.quote,5);h.bridge.close();
  }
- for(const message of [{buy:'id',price:1},{sell:1,price:1},{authorize:'secret'},{balance:1,req_id:4},{statement:1,limit:10,offset:0,date_to:1700000000,req_id:5},{statement:1,limit:100,offset:50,date_to:1700000000,req_id:8},{statement:1,limit:100,offset:0,date_to:1700000000},{proposal:1,amount:1,basis:'stake',contract_type:'CALL',currency:'USD',duration:1,duration_unit:'t',underlying_symbol:'R_75',req_id:6},{active_symbols:'brief',req_id:7},{ping:1,buy:1}]){
+ for(const message of [{buy:'id',price:1},{sell:1,price:1},{authorize:'secret'},{balance:1,req_id:4},{statement:1,limit:10,offset:0,date_to:1700000000,req_id:5},{statement:1,limit:100,offset:50,date_to:1700000000,req_id:8},{statement:1,limit:100,offset:0,date_to:1700000000},{statement:1,limit:100,offset:0,date_from:1700000001,date_to:1700000000,req_id:9},{proposal:1,amount:1,basis:'stake',contract_type:'CALL',currency:'USD',duration:1,duration_unit:'t',underlying_symbol:'R_75',req_id:6},{active_symbols:'brief',req_id:7},{ping:1,buy:1}]){
   const h=harness();h.browser.message(message);await flush();assert.equal(h.upstream.sent.length,0);assert.equal(h.browser.sent[0].error.code,'RequestRejected');h.bridge.close();
  }
  {
