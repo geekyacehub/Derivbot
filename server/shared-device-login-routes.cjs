@@ -8,9 +8,17 @@ const PENDING='__Host-dbx_login',SESSION='__Host-dbx_session';
 const FLAGS='Path=/; Secure; HttpOnly; SameSite=Lax';
 const cookie=(name,value,maxAge)=>`${name}=${value}; ${FLAGS}; Max-Age=${maxAge}`;
 const clear=name=>cookie(name,'',0);
-function createSharedDeviceLoginRoutes({origin,login,sessions}={}){
+function createSharedDeviceLoginRoutes({origin,login,sessions,localTestProviderOrigin}={}){
  let base;try{base=new URL(origin);}catch{throw Error('Invalid origin');}
  if(base.protocol!=='https:'||base.origin!==origin||base.username||base.password||!login||['begin','complete','cancelForLogout'].some(k=>typeof login[k]!=='function')||!sessions||['lookup','revoke'].some(k=>typeof sessions[k]!=='function'))throw Error('Invalid login routes');
+ // Production-shaped composition is Google-only. The sole override is for an
+ // isolated loopback test provider; never configure it on a public service.
+ let authorizationOrigin='https://accounts.google.com',authorizationPath='/o/oauth2/v2/auth';
+ if(localTestProviderOrigin!==undefined){
+  let test;try{test=new URL(localTestProviderOrigin);}catch{throw Error('Invalid test provider');}
+  if(test.protocol!=='https:'||test.hostname!=='127.0.0.2'||test.origin!==localTestProviderOrigin||test.username||test.password)throw Error('Invalid test provider');
+  authorizationOrigin=test.origin;authorizationPath='/mock-provider';
+ }
  const headers={'Cache-Control':'no-store','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'none'; frame-ancestors 'none'"};
  function send(res,status,body,cookies=[]){res.writeHead(status,{...headers,'Content-Type':'application/json; charset=utf-8',...(cookies.length?{'Set-Cookie':cookies}:{})});res.end(JSON.stringify(body));}
  function redirect(res,ok,cookies){res.writeHead(303,{...headers,Location:ok?'/login/result?status=complete':'/login/result?status=failed','Set-Cookie':cookies});res.end();}
@@ -28,7 +36,7 @@ function createSharedDeviceLoginRoutes({origin,login,sessions}={}){
     const old=pending();if(old)await login.cancelForLogout(old);
     const started=await login.begin();let target;
     try{target=new URL(started.authorizationUrl);}catch{await login.cancelForLogout(started.handle);throw Error('Invalid provider response');}
-    if(target.protocol!=='https:'||target.username||target.password||typeof started.handle!=='string'||!/^[A-Za-z0-9_-]{43}$/.test(started.handle)){await login.cancelForLogout(started.handle);throw Error('Invalid provider response');}
+    if(target.origin!==authorizationOrigin||target.pathname!==authorizationPath||target.username||target.password||target.hash||typeof started.handle!=='string'||!/^[A-Za-z0-9_-]{43}$/.test(started.handle)){await login.cancelForLogout(started.handle);throw Error('Invalid provider response');}
     res.writeHead(303,{...headers,Location:target.href,'Set-Cookie':cookie(PENDING,started.handle,300)});res.end();return true;
    }
    if(url.pathname==='/login/session'){

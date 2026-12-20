@@ -63,3 +63,7 @@ The isolated shared-account test runtime can optionally receive a loopback mock 
 ## Simulated account isolation and reconnect
 
 The isolated browser integration test also checks that a second simulated Google identity cannot view the first user’s synthetic Deriv accounts. It forces a synthetic authorization to expire, reconnects through the simulated Deriv consent on the phone, and checks the resulting synthetic link from both devices. This does not use Google, Deriv, real credentials or the deployed placeholder, and does not prove security or production-provider compatibility. Real Deriv authorization can expire and may require a fresh consent; no refresh-token behavior is assumed.
+
+## Google redirect boundary
+
+The unmounted shared-login routes now accept authorization redirects only to the expected Google endpoint, with a separate exact loopback-only override for simulated browser tests. Mock tests reject lookalike hosts, alternate paths, credentials in URLs and unexpected ports. The Google provider metadata, real redirect compatibility, deployed routing, other login races and the overall security posture still require live-provider testing and independent review; this change alone does not make the service production-ready.
