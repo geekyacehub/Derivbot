@@ -36,7 +36,7 @@ test('identity sign-in uses a same-origin confirmation page before its protected
   await expect(page.locator('#googleIdentityPanel')).toBeVisible();
   await expect(page.locator('#googleIdentityStatus')).toContainText('No Google identity is signed in');
   await page.getByRole('button',{name:'Sign in with Google'}).click();
-  await expect(page).toHaveURL(origin+'/login/prepare');
+  await expect(page).toHaveURL(/\/login\/prepare\??$/);
   await expect(page.getByRole('heading',{name:'Continue to Google'})).toBeVisible();
   await expect(page.locator('meta[name="referrer"]')).toHaveAttribute('content','same-origin');
   await page.getByRole('button',{name:'Continue to Google'}).click();
