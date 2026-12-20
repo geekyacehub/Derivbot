@@ -32,10 +32,17 @@ function createOidcTransactionStore({db,key,keyId,now=Date.now}={}){
  async function claim(handle){
   if(!isValue(handle))return null;
   const digest=hash(handle);
-  const result=await db.query(`UPDATE app_login_attempt a SET status='claimed'
+  // Claim the attempt and delete its encrypted one-use secrets in the same
+  // statement. A failed decryption, lost response or crash cannot replay the
+  // transaction. The attempt itself remains for cancellation/session lifecycle.
+  const result=await db.query(`WITH claimed AS (
+   UPDATE app_login_attempt a SET status='claimed'
    FROM app_oidc_transaction t WHERE a.handle_digest=$1 AND t.handle_digest=a.handle_digest
    AND a.status='pending' AND a.expires_at>clock_timestamp()
    AND t.expires_ms>floor(extract(epoch FROM clock_timestamp())*1000)::bigint
+   RETURNING a.handle_digest
+  ) DELETE FROM app_oidc_transaction t USING claimed c
+   WHERE t.handle_digest=c.handle_digest
    RETURNING t.key_id,t.expires_ms,t.nonce,t.ciphertext,t.auth_tag`,[digest]);
   if(result.rows.length!==1)return null;
   const row=result.rows[0],expiresMs=Number(row.expires_ms),t=now();

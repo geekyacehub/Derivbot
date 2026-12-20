@@ -1,5 +1,6 @@
--- Isolated tests only. Apply after login-attempt.sql. Encrypted OIDC transaction
--- secrets remain until explicit cleanup; never use with real credentials.
+-- Isolated tests only. Apply after login-attempt.sql. Claimed encrypted OIDC
+-- transactions are deleted on claim; abandoned ones still require cleanup.
+-- Never use with real credentials.
 CREATE TABLE app_oidc_transaction (
   handle_digest bytea PRIMARY KEY REFERENCES app_login_attempt(handle_digest) ON DELETE CASCADE,
   key_id text NOT NULL,
