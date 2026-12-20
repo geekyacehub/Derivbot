@@ -4744,13 +4744,15 @@ function loginWithToken(){
 }
 document.addEventListener('DOMContentLoaded',()=>{
   init();
-  initGoogleIdentityPanel();
   initSharedAccountPanel();
   if(readLocalValue('dbx_entered')==='1' || S.token){
     if($('loginGate')) $('loginGate').style.display='none';
   }
   if(S.token){ logConn('Restoring saved connection; waiting for Deriv authorization.'); connectDeriv(); }
 });
+// Keep identity initialization independent of the legacy trading-app startup.
+// A trading UI initialization failure must not suppress this separate feature.
+document.addEventListener('DOMContentLoaded',initGoogleIdentityPanel);
 
 // Optional Google identity UI for an isolated same-origin backend candidate.
 // The static app keeps this panel disabled. This session never connects Deriv,

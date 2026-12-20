@@ -64,7 +64,7 @@ const {createGoogleIdentityTestHandler,loadMainAppAssets}=require('../server/goo
    assert.doesNotMatch(cookies.join(' '),/synthetic-google-access-token|client-secret|do-not-store/);
    return cookie(cookies[1]);
   }
-  const home=await call(routerA,'/');assert.equal(home.status,200);assert.match(home.body,/id="googleIdentityPanel" data-enabled="true" hidden/);assert.match(home.body,/Google sign-in identifies you to DerivBot on this device/);assert.match(home.body,/action="\/login\/prepare"/);assert.match(home.body,/id="sharedAccountPanel" data-enabled="false" hidden/);
+  const home=await call(routerA,'/');assert.equal(home.status,200);assert.match(home.body.toString(),/id="googleIdentityPanel" data-enabled="true" hidden/);assert.match(home.body.toString(),/Google sign-in identifies you to DerivBot on this device/);assert.match(home.body.toString(),/action="\/login\/prepare"/);assert.match(home.body.toString(),/id="sharedAccountPanel" data-enabled="false" hidden/);
   const prepare=await call(routerA,'/login/prepare');assert.equal(prepare.status,200);assert.equal(prepare.headers['Referrer-Policy'],'same-origin');assert.match(prepare.headers['Content-Security-Policy'],/form-action 'self' https:\/\/accounts\.google\.com/);assert.match(prepare.body,/action="\/login\/start"/);
   assert.deepEqual(JSON.parse((await call(routerA,'/login/session')).body),{authenticated:false});
   const identityCountBefore=(await pool.query('SELECT count(*)::int AS n FROM app_identity')).rows[0].n;
