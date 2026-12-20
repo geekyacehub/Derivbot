@@ -1,0 +1,29 @@
+'use strict';
+// Synthetic pool/provider only. No database, real credentials or network.
+const assert=require('node:assert/strict'),fs=require('node:fs'),{EventEmitter}=require('node:events');
+const {openSharedAccountDatabase}=require('../server/shared-account-database.cjs');
+const {createManagedSharedAccount}=require('../server/shared-account-managed.cjs');
+const env={SHARED_ORIGIN:'https://app.example',SHARED_DATABASE_URL:'postgresql://fake:synthetic-password@db.example/dbx',SHARED_GOOGLE_CLIENT_ID:'123-test.apps.googleusercontent.com',SHARED_GOOGLE_CLIENT_SECRET:'synthetic-secret',SHARED_DERIV_CLIENT_ID:'fake',SHARED_TRANSACTION_KEY:Buffer.alloc(32,1).toString('base64url'),SHARED_TRANSACTION_KEY_ID:'tx',SHARED_AUTHORIZATION_KEY:Buffer.alloc(32,2).toString('base64url'),SHARED_AUTHORIZATION_KEY_ID:'auth'};
+class FakePool extends EventEmitter{
+ static latest;static ssl=true;static fail=false;
+ constructor(config){super();this.config=config;this.ended=0;FakePool.latest=this;}
+ async query(sql){assert.match(sql,/pg_stat_ssl/);if(FakePool.fail)throw Error('synthetic-password');return {rows:[{ssl:FakePool.ssl}]};}
+ async connect(){throw Error('No database transaction expected');}
+ async end(){this.ended++;}
+}
+(async()=>{
+ let db=await openSharedAccountDatabase({env,PoolClass:FakePool});
+ assert.equal(FakePool.latest.config.ssl.rejectUnauthorized,true);assert.equal(FakePool.latest.config.connectionString,env.SHARED_DATABASE_URL);assert.equal(FakePool.latest.config.max,8);assert.equal(db.healthy(),true);
+ const first=FakePool.latest;await Promise.all([db.close(),db.close()]);assert.equal(first.ended,1);assert.equal(db.healthy(),false);
+ FakePool.ssl=false;await assert.rejects(()=>openSharedAccountDatabase({env,PoolClass:FakePool}),e=>e.message==='Shared account database unavailable');assert.equal(FakePool.latest.ended,1);FakePool.ssl=true;
+ FakePool.fail=true;await assert.rejects(()=>openSharedAccountDatabase({env,PoolClass:FakePool}),e=>e.message==='Shared account database unavailable');assert.equal(FakePool.latest.ended,1);FakePool.fail=false;
+ const previous=FakePool.latest;await assert.rejects(()=>openSharedAccountDatabase({env:{...env,SHARED_DATABASE_URL:env.SHARED_DATABASE_URL+'?sslmode=disable'},PoolClass:FakePool}),/Shared account database unavailable/);assert.equal(FakePool.latest,previous);
+ db=await openSharedAccountDatabase({env,PoolClass:FakePool});const idle=FakePool.latest;idle.emit('error',Error('synthetic-password'));assert.equal(db.healthy(),false);await db.close();assert.equal(idle.ended,1);
+ const issuer='https://accounts.google.com';
+ const googleFetch=async()=>new Response(JSON.stringify({issuer,authorization_endpoint:issuer+'/o/oauth2/v2/auth',token_endpoint:'https://oauth2.googleapis.com/token',jwks_uri:'https://www.googleapis.com/oauth2/v3/certs',response_types_supported:['code'],code_challenge_methods_supported:['S256'],id_token_signing_alg_values_supported:['RS256']}),{status:200,headers:{'content-type':'application/json'}});
+ const assets={index:fs.readFileSync('index.html'),script:fs.readFileSync('app.js'),style:fs.readFileSync('style.css')};
+ const service=await createManagedSharedAccount({env,assets,PoolClass:FakePool,googleFetch});const active=FakePool.latest;
+ assert.equal(service.server.listening,false);assert.equal(service.healthy(),true);await Promise.all([service.close(),service.close()]);assert.equal(active.ended,1);
+ await assert.rejects(()=>createManagedSharedAccount({env,assets,PoolClass:FakePool,googleFetch:async()=>{throw Error('synthetic-secret');}}),e=>e.message==='Shared account service unavailable');assert.equal(FakePool.latest.ended,1);
+ console.log('Shared account database TLS and managed lifecycle checks passed with a synthetic pool');
+})().catch(e=>{console.error(e);process.exitCode=1});
