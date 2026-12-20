@@ -2,6 +2,8 @@
 
 ## Current status
 
+The latest branch-only GitHub Actions run at `a242bd7` passed the test, browser-preview and PostgreSQL jobs ([run 50642586875](https://github.com/geekyacehub/Derivbot/actions/runs/50642586875)). These are mocked/isolated checks, not validation of a live provider, host, or production sign-in. See the [pre-deployment review and readiness gates](GOOGLE_SIGN_IN_REVIEW.md).
+
 Google is the selected DerivBot identity provider. The Google Web application client in the DerivBot Test project is External/Testing with one test user; the Branding page has the DerivBot name, existing homepage and authorized base domain, and Data Access contains `openid` and `userinfo.email`. The authorized callback currently includes `https://derivbot-staging-check.onrender.com/login/callback`. A controlled Google sign-in completed successfully on the separate Render Node staging service `derivbot-staging-check`; its temporary session was cleared. The staging service uses `npm ci --omit=dev` and `node server/google-login-smoke-entry.cjs`, with Auto-Deploy off. The actual credential values are not recorded here. This verifies only the isolated Google smoke flow: it does not make the main static site a Google-login app. The static site `derivbot-pro-x` remains unchanged. No deployed persistent identity/shared-account backend, Render database, managed encryption key, live Deriv connection or hosted bot has been created or validated. Candidate identity-only code is now in the branch but has no listener, database provisioning, key custody or production review. Do not use the smoke service or candidate code for production accounts or real trading.
 
 ## Google-only smoke test (verified on staging, not production)
