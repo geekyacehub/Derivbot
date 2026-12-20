@@ -129,7 +129,7 @@ const {createSharedAccountServer}=require('../server/shared-account-server.cjs')
   // market-data socket. No real credentials, broker connection or orders.
   const apiKey=crypto.randomBytes(32),apiTokenKey=crypto.randomBytes(32),apiBrokerMessages=[];
   apiBroker=new WebSocketServer({port:0,host:'127.0.0.1'});await once(apiBroker,'listening');
-  apiBroker.on('connection',ws=>ws.on('message',raw=>{const message=JSON.parse(raw);apiBrokerMessages.push(message);if(message.ticks)ws.send(JSON.stringify({req_id:message.req_id,tick:{symbol:message.ticks,quote:100.01,pip_size:2}}));}));
+  apiBroker.on('connection',ws=>ws.on('message',raw=>{const message=JSON.parse(raw);apiBrokerMessages.push(message);if(message.ticks)ws.send(JSON.stringify({req_id:message.req_id,tick:{symbol:message.ticks,quote:100.01,pip_size:2}}));if(message.statement)ws.send(JSON.stringify({req_id:message.req_id,statement:{transactions:[{action_type:'buy',amount:-1,contract_id:42,transaction_id:84,transaction_time:1700000000,private_note:'not forwarded'}],private:'not forwarded'}}));}));
   const readOnlyTestStream={mode:'loopback-mock',connectUpstream:url=>{assert.equal(url,'wss://api.derivws.com/trading/v1/options/ws/demo?otp=mock-otp');return new WebSocket(`ws://127.0.0.1:${apiBroker.address().port}`);}};
   const config={origin,db:pool,googleClientId:clientId,googleClientSecret:'mock-secret',derivClientId:'fake-client',transactionKey:apiKey,transactionKeyId:'api-test',authorizationKey:apiTokenKey,authorizationKeyId:'api-auth',googleFetch:fetchImpl,
    brokerFetch:async()=>json({access_token:'fake-api-broker-secret',token_type:'Bearer',expires_in:60}),
@@ -162,8 +162,10 @@ const {createSharedAccountServer}=require('../server/shared-account-server.cjs')
    assert.doesNotMatch(readyRaw.toString(),/fake-api-broker-secret|mock-secret|mock-otp|token/i);
    const tickEvent=once(streamClient,'message');streamClient.send(JSON.stringify({ticks:'R_75',subscribe:1,req_id:1}));
    const [tickRaw]=await tickEvent;assert.equal(JSON.parse(tickRaw.toString()).tick.quote,100.01);
-   const rejectedEvent=once(streamClient,'message');streamClient.send(JSON.stringify({buy:'quote',price:1,req_id:2}));
-   const [rejectedRaw]=await rejectedEvent;assert.equal(JSON.parse(rejectedRaw.toString()).error.code,'RequestRejected');assert.deepEqual(apiBrokerMessages,[{ticks:'R_75',subscribe:1,req_id:1}]);
+   const historyEvent=once(streamClient,'message');streamClient.send(JSON.stringify({statement:1,limit:100,offset:0,date_to:1700000000,req_id:2}));
+   const [historyRaw]=await historyEvent,history=JSON.parse(historyRaw.toString());assert.deepEqual(history,{req_id:2,statement:{transactions:[{action:'buy',amount:-1,time:1700000000,contractId:'42',transactionId:'84'}]}});assert.doesNotMatch(historyRaw.toString(),/private|token|secret/i);
+   const rejectedEvent=once(streamClient,'message');streamClient.send(JSON.stringify({buy:'quote',price:1,req_id:3}));
+   const [rejectedRaw]=await rejectedEvent;assert.equal(JSON.parse(rejectedRaw.toString()).error.code,'RequestRejected');assert.deepEqual(apiBrokerMessages,[{ticks:'R_75',subscribe:1,req_id:1},{statement:1,limit:100,offset:0,date_to:1700000000,req_id:2}]);
   }finally{
    if(streamClient.readyState!==WebSocket.CLOSED)streamClient.terminate();
    await apiStreamServer.shutdownUpgrades();await new Promise(resolve=>apiStreamServer.close(resolve));apiStreamServer=null;

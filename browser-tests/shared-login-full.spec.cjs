@@ -28,7 +28,7 @@ test('isolated browser sign-in and per-device logout across shared instances',as
   const brokerMessages=[];
   mockBroker=new WebSocketServer({port:0,host:'127.0.0.1'});
   await new Promise((resolve,reject)=>{mockBroker.once('listening',resolve);mockBroker.once('error',reject);});
-  mockBroker.on('connection',socket=>socket.on('message',raw=>{const msg=JSON.parse(raw);brokerMessages.push(msg);if(msg.ticks)socket.send(JSON.stringify({req_id:msg.req_id,tick:{symbol:msg.ticks,quote:100.01,pip_size:2}}));}));
+  mockBroker.on('connection',socket=>socket.on('message',raw=>{const msg=JSON.parse(raw);brokerMessages.push(msg);if(msg.ticks)socket.send(JSON.stringify({req_id:msg.req_id,tick:{symbol:msg.ticks,quote:100.01,pip_size:2}}));if(msg.statement)socket.send(JSON.stringify({req_id:msg.req_id,statement:{transactions:[{action_type:'buy',amount:-1.25,contract_id:123,transaction_id:201,transaction_time:1700000000},{action_type:'sell',amount:2,contract_id:123,transaction_id:202,transaction_time:1700000001},{action_type:'deposit',amount:50,transaction_id:203,transaction_time:1700000002}]}}));}));
   // A different loopback IP is a different browser site, not merely a port.
   providerServer=https.createServer(tls,(req,res)=>{
    const url=new URL(req.url,'https://127.0.0.2');
@@ -151,16 +151,25 @@ test('isolated browser sign-in and per-device logout across shared instances',as
   await expect(pc.page.locator('#sharedAccountList')).toContainText('Demo · DEMO-MOCK · balance USD 100');
   await expect(pc.page.locator('#sharedAccountStatus')).toContainText('trading terminal is not connected');
   await expect(pc.page.locator('#connLabel')).toHaveText('Disconnected');
-  const sharedFrames=[];phone.page.on('websocket',ws=>{ws.on('framesent',e=>sharedFrames.push(String(e.payload)));ws.on('framereceived',e=>sharedFrames.push(String(e.payload)));});
+  const sharedFramesSent=[],sharedFramesReceived=[];phone.page.on('websocket',ws=>{ws.on('framesent',e=>sharedFramesSent.push(String(e.payload)));ws.on('framereceived',e=>sharedFramesReceived.push(String(e.payload)));});
   await phone.page.goto(origin+'/terminal-test#shared-account');
   await expect(phone.page.locator('#sharedAccountList')).toContainText('Demo · DEMO-MOCK · balance USD 100');
   await phone.page.locator('#sharedStreamOpen').click();
   await expect(phone.page.locator('#sharedStreamStatus')).toContainText('Read-only market price · R_75 · 100.01');
   await expect(phone.page.locator('#connLabel')).toHaveText('Disconnected');
-  expect(brokerMessages).toEqual([{ticks:'R_75',subscribe:1,req_id:1}]);
-  expect(sharedFrames.join(' ')).not.toMatch(/fake-broker-secret|fake-otp|buy|sell/);
+  await phone.page.locator('#sharedHistoryLoad').click();
+  await expect(phone.page.locator('#sharedHistoryList')).toContainText('buy · USD -1.25 · contract 123 · transaction 201');
+  await expect(phone.page.locator('#sharedHistoryList')).toContainText('sell · USD 2 · contract 123 · transaction 202');
+  await expect(phone.page.locator('#sharedHistoryList')).not.toContainText('deposit');
+  await expect(phone.page.locator('#sharedHistoryStatus')).toContainText('broker data does not identify manual versus automated');
+  await expect(phone.page.locator('#connLabel')).toHaveText('Disconnected');
+  expect(brokerMessages).toHaveLength(2);expect(brokerMessages[0]).toEqual({ticks:'R_75',subscribe:1,req_id:1});
+  expect(brokerMessages[1]).toMatchObject({statement:1,limit:100,offset:0,req_id:2});expect(brokerMessages[1].date_to).toEqual(expect.any(Number));
+  expect(sharedFramesSent.join(' ')).toMatch(/statement/);expect(sharedFramesSent.join(' ')).not.toMatch(/buy|sell|proposal/);
+  expect(sharedFramesReceived.join(' ')).not.toMatch(/fake-broker-secret|fake-otp/);
   await phone.page.locator('#sharedStreamClose').click();
   await expect(phone.page.locator('#sharedStreamStatus')).toContainText('Read-only stream closed. No orders were sent.');
+  await expect(phone.page.locator('#sharedHistoryList')).toBeEmpty();
   brokerMessages.length=0;
   await pc.page.goto(origin+'/account-test');
   await expect(pc.page.locator('#connection-status')).toHaveText('Simulated Deriv connected.');
