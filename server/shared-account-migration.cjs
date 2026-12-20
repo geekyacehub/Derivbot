@@ -39,4 +39,4 @@ async function applyCandidateSharedAccountMigration({db}={}){
  }finally{if(client)try{client.release();}catch{}}
 
 }
-module.exports={applyCandidateSharedAccountMigration};
+module.exports={applyCandidateSharedAccountMigration,candidateVersion:version,candidateChecksum:checksum};
