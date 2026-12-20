@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="same-origin">
+  <title>Shared account test only</title>
+  <link rel="stylesheet" href="/shared-login-test.css">
+  <script src="/shared-account-ui-test.js" defer></script>
+</head>
+<body>
+  <main>
+    <p class="eyebrow">ISOLATED TEST INTERFACE</p>
+    <h1>Shared account test</h1>
+    <p>Simulated providers and accounts only. This is not the live app, does not connect to Deriv and cannot trade. Do not enter real credentials.</p>
+    <section aria-labelledby="link-heading">
+      <h2 id="link-heading">Simulated Deriv connection</h2>
+      <p id="connection-status" role="status" aria-live="polite">Checking test connection…</p>
+      <ul id="account-list" aria-label="Simulated accounts"></ul>
+      <form id="link-form" action="/linked-deriv/start" method="post">
+        <button id="link" type="submit" disabled>Connect simulated Deriv</button>
+      </form>
+      <button id="unlink" type="button" disabled>Disconnect simulated Deriv</button>
+      <button id="refresh-link" type="button">Check connection again</button>
+      <p id="link-action-status" role="status" aria-live="polite"></p>
+      <p>Disconnecting removes the shared test connection for every test device. It does not sign out the devices.</p>
+    </section>
+    <section aria-labelledby="market-heading">
+      <h2 id="market-heading">Simulated market connection</h2>
+      <label for="mock-account">Choose a test account</label>
+      <select id="mock-account" disabled><option value="">Select a test account</option></select>
+      <button id="open-stream" type="button" disabled>Open simulated read-only connection</button>
+      <button id="close-stream" type="button" disabled>Close simulated connection</button>
+      <p id="stream-status" role="status" aria-live="polite">No simulated connection open.</p>
+      <p>This test uses a fabricated market price and cannot buy or sell.</p>
+    </section>
+    <a href="/">Return to simulated device sign-in</a>
+  </main>
+</body>
+</html>

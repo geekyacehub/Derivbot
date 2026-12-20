@@ -1133,8 +1133,69 @@ function loadedStatementComparison(cache,records,trackingDamaged=false,minPages=
   const snapshot={accountId:cache.accountId,currency:cache.currency,transactions};
   return {pages,results:compareStatementPage(snapshot,records)};
 }
+// Only use a loaded statement bound to the currently verified account.
+function currentTradeStatementPage(){
+  const page=S.accountStatement;
+  if(!S.accountId || !S.currency || !autoHistoryAccountValid(S.accountId,S.currency) || S.statementStatus!=='loaded' || !page || page.accountId!==S.accountId || page.currency!==S.currency || !Array.isArray(page.transactions)) return null;
+  return page;
+}
+function exportTradeStatementPage(){
+  const page=currentTradeStatementPage();
+  if(!page) return toast('Connect the same verified account and load a statement page first.');
+  const transactions=page.transactions.filter(t=>t && ['buy','sell'].includes(String(t.action).toLowerCase()));
+  if(!transactions.length) return toast('No buy or sell transactions on this page.');
+  const rows=[['Account mode','Transaction time UTC','Action','Currency','Amount','Contract ID','Transaction ID','Coverage'],...transactions.map(t=>[
+    S.isDemo?'Demo':'Real',t.time===null?'':new Date(t.time*1000).toISOString(),t.action,S.currency,t.amount===null?'':t.amount,t.contractId||'',t.transactionId||'','One loaded statement page; not complete history'
+  ])];
+  let url;
+  try{
+    const csv=rows.map(r=>r.map(csvCell).join(',')).join('\r\n');
+    const a=document.createElement('a');url=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));
+    a.href=url;a.download='derivbot-deriv-transactions-page.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+    toast('Exported this statement page. Check Deriv for complete history.');
+  }catch(e){if(url) URL.revokeObjectURL(url);toast('Could not export this page.');}
+}
+// Read-only, account-scoped browser records plus unmatched broker transactions.
+// Absence of a local match does not imply a manual trade or an app trade.
+function renderTradeHistory(){
+  const status=$('tradeHistoryStatus'), manual=$('tradeHistoryManual'), automated=$('tradeHistoryAuto'), unknown=$('tradeHistoryUnknown'), broker=$('tradeHistoryBroker'), allBroker=$('tradeHistoryAllBroker'), pageStatus=$('tradeHistoryPageStatus');
+  if(!status || !manual || !automated || !unknown || !broker || !allBroker || !pageStatus) return;
+  manual.textContent=automated.textContent=unknown.textContent=broker.textContent=allBroker.textContent=pageStatus.textContent='';
+  if(!S.accountId || !S.currency || !autoHistoryAccountValid(S.accountId,S.currency)){
+    status.textContent='Connect a verified Demo or Real account to see its history.'; return;
+  }
+  const trackingOk=Array.isArray(S.accountContracts) && !S.uncertainOrder?.trackingDamaged;
+  const records=trackingOk?S.accountContracts.filter(c=>c && c.accountId===S.accountId):[];
+  const valid=c=>safeContractId(c.id) && c.currency===S.currency && typeof c.symbol==='string' && c.symbol.length>0 && typeof c.type==='string' && c.type.length>0 && Number.isFinite(c.stake) && c.stake>0 && Number.isFinite(c.createdAt) && c.createdAt>=0 && c.createdAt<=8640000000000000 && (c.status==='OPEN'||c.status==='SETTLED');
+  const counts=new Map();
+  for(const c of records) if(safeContractId(c.id)){const id=String(Number(c.id));counts.set(id,(counts.get(id)||0)+1);}
+  const matched=new Set(records.filter(c=>valid(c) && counts.get(String(Number(c.id)))===1).map(c=>String(Number(c.id))));
+  const groups={manual:[],auto:[],unknown:[]};let skipped=0;
+  for(const c of records){
+    if(!valid(c)){skipped++;continue;}
+    const unique=counts.get(String(Number(c.id)))===1;
+    const category=unique && c.botSessionId===null?'manual':unique && typeof c.botSessionId==='string' && c.botSessionId.length>0?'auto':'unknown';
+    const pnl=c.status==='SETTLED' && Number.isFinite(c.profit)?` · reported P/L ${S.currency} ${fmtAccountAmount(c.profit)}`:'';
+    groups[category].push({time:c.createdAt,text:`${new Date(c.createdAt).toLocaleString()} · ${c.type.slice(0,60)} ${c.symbol.slice(0,60)} · ID ${String(Number(c.id))} · stake ${S.currency} ${fmtAccountAmount(c.stake)} · ${c.status}${pnl}`});
+  }
+  const show=items=>items.length?items.sort((a,b)=>b.time-a.time).map(x=>x.text).join('\n'):'No records in this category on this device.';
+  manual.textContent=show(groups.manual);automated.textContent=show(groups.auto);unknown.textContent=show(groups.unknown);
+  const snapshot=currentTradeStatementPage();
+  if(snapshot){
+    const transactions=snapshot.transactions.filter(t=>t && ['buy','sell'].includes(String(t.action).toLowerCase()));
+    const describe=t=>`${t.time===null?'Time unavailable':new Date(t.time*1000).toLocaleString()} · ${t.action} · ${t.amount===null?'amount unavailable':S.currency+' '+fmtAccountAmount(t.amount)}${t.contractId?' · contract '+t.contractId:''}${t.transactionId?' · transaction '+t.transactionId:''}`;
+    const unmatched=transactions.filter(t=>!t.contractId || !matched.has(t.contractId));
+    pageStatus.textContent=`${S.isDemo?'DEMO':'REAL'} · Page offset ${snapshot.offset} · ${transactions.length} buy/sell transaction(s). This page may be incomplete.`;
+    allBroker.textContent=transactions.length?transactions.map(describe).join('\n'):'No buy/sell transactions on this loaded page.';
+    broker.textContent=unmatched.length?unmatched.map(describe).join('\n'):'No unmatched buy/sell transactions on this loaded page.';
+  }else {
+    pageStatus.textContent=S.statementStatus==='loading'?'Loading Deriv transactions…':'Load a Deriv transaction page.';
+    broker.textContent=allBroker.textContent=S.statementStatus==='loading'?'Loading Deriv transactions…':'Load a Deriv transaction page to see activity.';
+  }
+  status.textContent=`${S.isDemo?'DEMO':'REAL'} account · ${S.currency} · ${records.length} local record(s) on this device.${trackingOk?'':' Local tracking is unavailable or damaged.'}${skipped?' '+skipped+' invalid or different-currency record(s) omitted.':''}${S.uncertainOrder && !S.uncertainOrder.trackingDamaged?' An order may be uncertain; check Deriv.':''} Local history can be incomplete; check Deriv for the authoritative account history.`;
+}
 function renderStatement(){
-  renderLocalAutoHistory();
+  renderLocalAutoHistory(); renderTradeHistory();
   const target=$('accountStatement'); if(!target) return;
   const snapshot=S.accountStatement;
   if(S.statementStatus==='loading'){target.textContent='Loading recent transactions…'; return;}
@@ -1166,6 +1227,16 @@ function renderStatement(){
     row.textContent=`${when} · ${t.action} · ${amount}${t.contractId?' · contract '+t.contractId:''}${local?' · locally tracked '+local.status:''}`;
     target.appendChild(row);
   }
+}
+// User-selected cutoff is a UTC calendar date, not browser-local midnight.
+function loadTradeHistoryDate(){
+  const value=$('tradeHistoryDate')?.value;
+  if(typeof value!=='string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return toast('Choose a valid UTC date.');
+  const parsed=new Date(value+'T00:00:00.000Z'),ms=parsed.getTime();
+  if(!Number.isFinite(ms) || parsed.toISOString().slice(0,10)!==value) return toast('Choose a valid UTC date.');
+  const dateTo=ms/1000+86399;
+  if(!Number.isSafeInteger(dateTo) || dateTo<0 || dateTo>9999999999) return toast('Date is outside the supported range.');
+  fetchStatement(0,dateTo,false);
 }
 function fetchStatement(offset=0, dateTo=Math.floor(Date.now()/1000), append=false){
   const ws=S.ws;
@@ -2031,7 +2102,7 @@ function saveAccountData(key,value){
   catch(e){ return false; }
 }
 function renderAccountTracking(){
-  renderAutoSessionContracts(); renderLocalAutoHistory();
+  renderAutoSessionContracts(); renderLocalAutoHistory(); renderTradeHistory();
   renderPortfolioComparison();
   const status=$('accountOrderStatus');
   if(status){
@@ -4673,8 +4744,246 @@ function loginWithToken(){
 }
 document.addEventListener('DOMContentLoaded',()=>{
   init();
+  initSharedAccountPanel();
   if(readLocalValue('dbx_entered')==='1' || S.token){
     if($('loginGate')) $('loginGate').style.display='none';
   }
   if(S.token){ logConn('Restoring saved connection; waiting for Deriv authorization.'); connectDeriv(); }
 });
+
+// Test-only shared account UI. The panel stays disabled in the static site.
+// Its separate market-data socket is read-only and never touches S.ws, S.token,
+// S.connected, order handlers, the bot, or the current account selection.
+function initSharedAccountPanel(){
+  const panel=document.getElementById('sharedAccountPanel');
+  if(!panel || panel.dataset?.enabled!=='true') return;
+  const get=id=>document.getElementById(id);
+  const status=get('sharedAccountStatus'),message=get('sharedAccountMessage'),list=get('sharedAccountList');
+  const signin=get('sharedSignin'),link=get('sharedLink'),unlink=get('sharedUnlink'),signout=get('sharedSignout'),refresh=get('sharedRefresh');
+  const signinForm=get('sharedSigninForm'),linkForm=get('sharedLinkForm');
+  const streamAccount=get('sharedStreamAccount'),streamOpen=get('sharedStreamOpen'),streamClose=get('sharedStreamClose'),streamStatus=get('sharedStreamStatus');
+  const historyFrom=get('sharedHistoryFrom'),historyTo=get('sharedHistoryTo'),historyLoad=get('sharedHistoryLoad'),historyNewer=get('sharedHistoryNewer'),historyOlder=get('sharedHistoryOlder'),historyExport=get('sharedHistoryExport'),historyStatus=get('sharedHistoryStatus'),historyList=get('sharedHistoryList');
+  if([status,message,list,signin,link,unlink,signout,refresh,signinForm,linkForm,streamAccount,streamOpen,streamClose,streamStatus,historyFrom,historyTo,historyLoad,historyNewer,historyOlder,historyExport,historyStatus,historyList].some(x=>!x)) return;
+  let state='unknown',busy=false,accounts=[],socket=null,streamReady=false,streamStaleTimer=null,historyTimeout=null,activeStreamAccount=null,historyPending=null,historyPage=null,historySequence=1;
+  function controls(){
+    signin.disabled=busy||state!=='signed-out';
+    link.disabled=busy||state!=='reauthorize';
+    unlink.disabled=busy||!['reauthorize','linked'].includes(state);
+    signout.disabled=busy||!['reauthorize','linked'].includes(state);
+    refresh.disabled=busy;
+    const selected=streamAccount.value!==''&&Number.isSafeInteger(Number(streamAccount.value))&&!!accounts[Number(streamAccount.value)];
+    streamAccount.disabled=busy||state!=='linked'||!!socket||!accounts.length;
+    streamOpen.disabled=busy||state!=='linked'||!!socket||!selected;
+    streamClose.disabled=!socket;
+    historyFrom.disabled=busy||state!=='linked'||!!historyPending;
+    historyTo.disabled=busy||state!=='linked'||!!historyPending;
+    historyLoad.disabled=busy||state!=='linked'||!socket||!streamReady||!!historyPending;
+    historyNewer.disabled=busy||!socket||!streamReady||!!historyPending||!historyPage||historyPage.offset<=0;
+    historyOlder.disabled=busy||!socket||!streamReady||!!historyPending||!historyPage||historyPage.transactions.length<100||historyPage.offset>=1000000;
+    historyExport.disabled=busy||state!=='linked'||!!historyPending||!historyPage;
+  }
+  function clearAccounts(){
+    accounts=[];streamAccount.replaceChildren();
+    const option=document.createElement('option');option.value='';option.textContent='No shared account available';streamAccount.appendChild(option);
+  }
+  function clearStreamStaleTimer(){
+    if(streamStaleTimer!==null){clearTimeout(streamStaleTimer);streamStaleTimer=null;}
+  }
+  function clearSharedHistory(note='No statement page loaded. Open the read-only connection to request one.'){
+    if(historyTimeout!==null){clearTimeout(historyTimeout);historyTimeout=null;}
+    historyPending=null;historyPage=null;historyList.replaceChildren();historyStatus.textContent=note;
+  }
+  function closeStream(note='Read-only market stream is closed.',preserveHistory=false){
+    clearStreamStaleTimer();
+    const active=socket;socket=null;streamReady=false;activeStreamAccount=null;
+    if(preserveHistory){
+      if(historyTimeout!==null){clearTimeout(historyTimeout);historyTimeout=null;}
+      const wasPending=!!historyPending;historyPending=null;
+      historyStatus.textContent=historyPage?'Read-only connection closed. The loaded statement page remains available locally in this tab; CSV export is available.':wasPending?'Connection closed before the statement response arrived. Reconnect to retry.':'No statement page loaded. Reopen the read-only connection to request one.';
+    }else clearSharedHistory(active?'Read-only connection closed; history cleared. Reopen it to request a statement page.':'No statement page loaded. Open the read-only connection to request one.');
+    if(active)try{active.close(1000,'User closed stream');}catch{}
+    streamStatus.textContent=note;controls();
+  }
+  function armStreamStaleTimer(ws){
+    clearStreamStaleTimer();
+    streamStaleTimer=setTimeout(()=>{
+      if(socket===ws&&streamReady){streamStaleTimer=null;closeStream('No fresh R_75 tick for 10 seconds. The last price is stale; no orders were sent.',true);}
+    },10000);
+  }
+  function historyDateUtc(value,endOfDay=false){
+    if(value==='')return null;
+    if(typeof value!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(value))return NaN;
+    const milliseconds=Date.parse(`${value}T00:00:00.000Z`);
+    if(!Number.isSafeInteger(milliseconds)||new Date(milliseconds).toISOString().slice(0,10)!==value)return NaN;
+    const seconds=Math.floor(milliseconds/1000)+(endOfDay?86399:0);
+    return Number.isSafeInteger(seconds)&&seconds>=1&&seconds<=9999999999?seconds:NaN;
+  }
+  function selectedHistoryRange(){
+    const now=Math.floor(Date.now()/1000),today=new Date(now*1000).toISOString().slice(0,10),fromValue=historyFrom.value,toValue=historyTo.value;
+    if(toValue&&(!/^\d{4}-\d{2}-\d{2}$/.test(toValue)||toValue>today))return {error:'Choose a valid end date on or before today (UTC).'};
+    const dateFrom=historyDateUtc(fromValue),dateTo=toValue?(toValue===today?now:historyDateUtc(toValue,true)):now;
+    if(Number.isNaN(dateFrom)||Number.isNaN(dateTo))return {error:'Choose valid UTC calendar dates.'};
+    if(dateFrom!==null&&dateFrom>dateTo)return {error:'Start date must be on or before the end date (UTC).'};
+    return {dateFrom,dateTo};
+  }
+  function requestSharedHistory(offset=0,dateTo=Math.floor(Date.now()/1000),dateFrom=null){
+    if(!socket||socket.readyState!==1||!streamReady||!activeStreamAccount||historyPending||!Number.isSafeInteger(offset)||offset<0||offset>1000000||offset%100!==0||!Number.isSafeInteger(dateTo)||dateTo<1||dateTo>9999999999||(dateFrom!==null&&(!Number.isSafeInteger(dateFrom)||dateFrom<1||dateFrom>dateTo)))return;
+    const req=++historySequence;
+    historyPending={req,offset,dateTo,dateFrom,accountId:activeStreamAccount.accountId,mode:activeStreamAccount.mode,currency:activeStreamAccount.currency,ws:socket};
+    historyPage=null;historyList.replaceChildren();historyStatus.textContent=`Loading ${activeStreamAccount.mode==='demo'?'Demo':'Real'} account statement page…`;controls();
+    const request={statement:1,limit:100,offset,date_to:dateTo,req_id:req};if(dateFrom!==null)request.date_from=dateFrom;
+    try{socket.send(JSON.stringify(request));}
+    catch{clearSharedHistory('Deriv history request could not be sent. No history page was loaded.');controls();return;}
+    const pending=historyPending;
+    historyTimeout=setTimeout(()=>{
+      if(historyPending===pending){historyTimeout=null;historyPending=null;closeStream('Deriv history request timed out; read-only connection closed. No orders were sent.');historyStatus.textContent='History request timed out. Reopen the read-only connection before retrying; no complete-history claim is made.';}
+    },12000);
+  }
+  function loadSharedHistory(){
+    const range=selectedHistoryRange();
+    if(range.error){historyPage=null;historyList.replaceChildren();historyStatus.textContent=range.error;controls();return;}
+    requestSharedHistory(0,range.dateTo,range.dateFrom);
+  }
+  function handleSharedHistoryMessage(data,ws){
+    const pending=historyPending;
+    if(!pending||pending.ws!==ws||socket!==ws||data?.req_id!==pending.req)return false;
+    if(historyTimeout!==null){clearTimeout(historyTimeout);historyTimeout=null;}
+    historyPending=null;
+    if(data.error){historyPage=null;historyList.replaceChildren();historyStatus.textContent='Deriv did not return this history page. No transaction was classified as manual or automated.';controls();return true;}
+    const rows=data.statement?.transactions;
+    if(!data.statement||!Array.isArray(rows)||rows.length>100||rows.some(row=>!row||typeof row!=='object'||Array.isArray(row)||typeof row.action!=='string'||row.action.length>40||!(row.amount===null||typeof row.amount==='number'&&Number.isFinite(row.amount))||!(row.time===null||Number.isSafeInteger(row.time)&&row.time>=0&&row.time<=9999999999)||!(row.contractId===''||typeof row.contractId==='string'&&/^\d{1,16}$/.test(row.contractId))||!(row.transactionId===''||typeof row.transactionId==='string'&&/^\d{1,16}$/.test(row.transactionId)))){
+      closeStream('Invalid Deriv history response; no order was sent.');historyStatus.textContent='History response was invalid. No transaction was classified.';return true;
+    }
+    const selected=activeStreamAccount;
+    if(!selected||selected.accountId!==pending.accountId||selected.mode!==pending.mode||selected.currency!==pending.currency){closeStream('Shared account selection changed; history was cleared.');return true;}
+    const trades=rows.filter(row=>['buy','sell'].includes(row.action.toLowerCase()));
+    historyPage={offset:pending.offset,dateFrom:pending.dateFrom,dateTo:pending.dateTo,accountId:pending.accountId,mode:pending.mode,currency:pending.currency,transactions:rows};
+    for(const row of rows){
+      const time=row.time===null?'time unavailable':new Date(row.time*1000).toLocaleString();
+      const amount=row.amount===null?'amount unavailable':`${selected.currency} ${String(row.amount)}`;
+      const item=document.createElement('li');item.textContent=`${time} · ${row.action.toLowerCase()} · ${amount}${row.contractId?' · contract '+row.contractId:''}${row.transactionId?' · transaction '+row.transactionId:''}`;historyList.appendChild(item);
+    }
+    const mode=selected.mode==='demo'?'Demo':'Real',received=new Date().toLocaleTimeString(),dateLabel=seconds=>new Date(seconds*1000).toISOString().slice(0,10);
+    const rangeLabel=`${pending.dateFrom===null?'start date not set':dateLabel(pending.dateFrom)} to ${dateLabel(pending.dateTo)} UTC`;
+    historyStatus.textContent=`${mode} · Deriv statement (${rangeLabel}) page starting at transaction ${pending.offset+1}, ${rows.length} record(s) received ${received} local time · ${trades.length} buy/sell transaction(s). The page may be incomplete; broker data does not identify manual versus automated trades.`;
+    if(!trades.length)historyStatus.textContent+=` No buy/sell transactions on this page; this does not prove there was no activity.`;
+    controls();return true;
+  }
+  function exportSharedHistoryPage(){
+    const page=historyPage;
+    if(historyExport.disabled||!page||!Array.isArray(page.transactions))return;
+    const selected={mode:page.mode,accountId:page.accountId,currency:page.currency};
+    const csvCell=value=>`"${String(value??'').replace(/"/g,'""')}"`;
+    const header=['account_mode','account_id','currency','transaction_time_utc','action','amount','contract_id','transaction_id'];
+    const rows=page.transactions.map(row=>[
+      selected.mode,selected.accountId,selected.currency,row.time===null?'':new Date(row.time*1000).toISOString(),row.action.toLowerCase(),row.amount===null?'':String(row.amount),row.contractId,row.transactionId
+    ]);
+    const csv=[header,...rows].map(row=>row.map(csvCell).join(',')).join('\r\n')+'\r\n';
+    let href='';
+    try{
+      const blob=new Blob(['\uFEFF'+csv],{type:'text/csv;charset=utf-8'});href=URL.createObjectURL(blob);
+      const anchor=document.createElement('a'),dateFrom=page.dateFrom===null?'open':new Date(page.dateFrom*1000).toISOString().slice(0,10),dateTo=new Date(page.dateTo*1000).toISOString().slice(0,10);
+      anchor.href=href;anchor.download=`deriv-${selected.mode}-statement-${dateFrom}-to-${dateTo}-page-${page.offset+1}.csv`;anchor.rel='noopener';document.body.appendChild(anchor);anchor.click();anchor.remove();
+      setTimeout(()=>{try{URL.revokeObjectURL(href);}catch{}},0);
+      const base=historyStatus.textContent.replace(/\s*CSV exported locally; this download contains only the loaded page\.$/,'');
+      historyStatus.textContent=`${base} CSV exported locally; this download contains only the loaded page.`;
+    }catch{
+      if(href)try{URL.revokeObjectURL(href);}catch{}
+      historyStatus.textContent='CSV export unavailable. The loaded page remains in this view; no data was sent to the server.';
+    }
+  }
+  // Send at most the origin on these fixed same-origin requests. This preserves
+  // Origin validation without exposing a legacy callback URL in the referrer.
+  const request=(url,method='GET')=>fetch(url,{method,credentials:'same-origin',cache:'no-store',redirect:'error',referrerPolicy:'origin',headers:{Accept:'application/json'}});
+  async function check(){
+    if(busy)return;
+    closeStream('Checking shared account; read-only stream closed.');
+    busy=true;state='unknown';clearAccounts();controls();list.replaceChildren();status.textContent='Checking shared account…';
+    try{
+      const response=await request('/login/session');if(!response.ok)throw Error('Unavailable');
+      const session=await response.json();if(typeof session?.authenticated!=='boolean')throw Error('Invalid session');
+      if(!session.authenticated){state='signed-out';status.textContent='Sign in with Google on this device.';return;}
+      const accountsResponse=await request('/linked-deriv/accounts');
+      if(accountsResponse.status===401){
+        const result=await accountsResponse.json();
+        if(result?.error==='Sign in required.'){state='signed-out';status.textContent='Sign in with Google on this device.';return;}
+        if(result?.error==='Deriv authorization required.'){state='reauthorize';status.textContent='Deriv authorization is needed or has expired.';return;}
+        throw Error('Unknown authorization status');
+      }
+      if(!accountsResponse.ok)throw Error('Unavailable');
+      const result=await accountsResponse.json();
+      if(!Array.isArray(result?.accounts)||result.accounts.length>100||result.accounts.some(a=>!a||typeof a.accountId!=='string'||!/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(a.accountId)||!['demo','real'].includes(a.mode)||typeof a.currency!=='string'||!/^[A-Z0-9]{2,12}$/.test(a.currency)||typeof a.balance!=='number'||!Number.isFinite(a.balance)))throw Error('Invalid accounts');
+      accounts=result.accounts.map(a=>({accountId:a.accountId,mode:a.mode,currency:a.currency,balance:a.balance}));
+      for(const [index,account] of accounts.entries()){
+        const identity=`${account.mode==='demo'?'Demo':'Real'} · ${account.accountId}`;
+        const item=document.createElement('li');item.textContent=`${identity} · balance ${account.currency} ${String(account.balance)}`;list.appendChild(item);
+        const option=document.createElement('option');option.value=String(index);option.textContent=`${identity} · ${account.currency}`;streamAccount.appendChild(option);
+      }
+      if(accounts.length)streamAccount.value='0';
+      state='linked';status.textContent=result.accounts.length?`Deriv account snapshot received ${new Date().toLocaleTimeString()} local time. Balances are read-only; the trading terminal is not connected through shared sign-in.`:'Shared Deriv authorization found; no active accounts returned.';
+    }catch{state='unknown';clearAccounts();list.replaceChildren();status.textContent='Shared account status unavailable. Do not assume it is disconnected.';}
+    finally{busy=false;controls();}
+  }
+  signinForm.addEventListener('submit',event=>{if(busy||state!=='signed-out'){event.preventDefault();return;}busy=true;controls();message.textContent='Opening Google sign-in…';});
+  linkForm.addEventListener('submit',event=>{if(busy||state!=='reauthorize'){event.preventDefault();return;}busy=true;controls();message.textContent='Opening Deriv authorization…';});
+  async function mutate(path,expected,success,failure){
+    busy=true;controls();message.textContent='Please wait…';
+    try{const response=await request(path,'POST');if(!response.ok||!(await expected(await response.json())))throw Error('Unconfirmed');message.textContent=success;}
+    catch{message.textContent=failure;}
+    busy=false;await check();
+  }
+  function openStream(){
+    if(streamOpen.disabled||socket)return;
+    const account=accounts[Number(streamAccount.value)];if(!account)return;
+    if(typeof WebSocket!=='function'){streamStatus.textContent='Read-only stream unavailable; no order was sent.';return;}
+    const target=new URL('/shared/stream',window.location.href);target.protocol=target.protocol==='https:'?'wss:':'ws:';
+    let ws;try{ws=new WebSocket(target.href);}catch{streamStatus.textContent='Read-only stream unavailable; no order was sent.';return;}
+    socket=ws;streamReady=false;controls();streamStatus.textContent='Opening read-only market stream…';
+    ws.addEventListener('open',()=>{
+      if(socket!==ws)return;
+      try{ws.send(JSON.stringify({accountId:account.accountId,mode:account.mode}));}
+      catch{closeStream('Read-only stream unavailable; no order was sent.');}
+    });
+    ws.addEventListener('message',event=>{
+      if(socket!==ws||typeof event.data!=='string'||event.data.length>262144){if(socket===ws)closeStream('Invalid stream response; no order was sent.');return;}
+      let data;try{data=JSON.parse(event.data);}catch{closeStream('Invalid stream response; no order was sent.');return;}
+      if(!streamReady){
+        if(data?.type!=='ready'||data.account?.accountId!==account.accountId||data.account?.mode!==account.mode||data.account?.currency!==account.currency||typeof data.account?.balance!=='number'||!Number.isFinite(data.account.balance)){closeStream('Read-only stream account mismatch; no order was sent.');return;}
+        activeStreamAccount=account;streamReady=true;armStreamStaleTimer(ws);streamStatus.textContent='Read-only stream connected; requesting an R_75 market price. No orders are sent.';historyStatus.textContent='Read-only connection ready. Load a Deriv statement page; it cannot identify manual versus automated trades.';controls();
+        try{ws.send(JSON.stringify({ticks:'R_75',subscribe:1,req_id:1}));}catch{closeStream('Read-only stream unavailable; no order was sent.');}
+        return;
+      }
+      if(handleSharedHistoryMessage(data,ws))return;
+      if(data?.req_id===1&&data.tick?.symbol==='R_75'&&typeof data.tick.quote==='number'&&Number.isFinite(data.tick.quote)){
+        armStreamStaleTimer(ws);
+        streamStatus.textContent=`Read-only market price · R_75 · ${String(data.tick.quote)} · received ${new Date().toLocaleTimeString()} local time. No orders sent.`;
+      }else if(data?.error?.code==='RequestRejected')streamStatus.textContent='Read-only request rejected; no order was sent.';
+      else if(data?.error)closeStream('Market stream returned an error. No orders were sent.');
+    });
+    ws.addEventListener('error',()=>{if(socket===ws)streamStatus.textContent='Read-only stream unavailable; no order was sent.';});
+    ws.addEventListener('close',()=>{
+      if(socket!==ws)return;
+      const wasReady=streamReady;clearStreamStaleTimer();socket=null;streamReady=false;activeStreamAccount=null;clearSharedHistory('Read-only connection closed. Open it again to request a statement page.');
+      streamStatus.textContent=wasReady?'Read-only stream closed. No orders were sent.':'Read-only stream unavailable; no order was sent.';controls();
+    });
+  }
+  streamAccount.addEventListener('change',()=>{if(historyPage||historyPending)clearSharedHistory('Account selection changed. Load a new statement page for the selected account.');controls();});
+  streamOpen.addEventListener('click',openStream);
+  streamClose.addEventListener('click',()=>closeStream('Read-only stream closed. No orders were sent.',true));
+  const historyRangeChanged=()=>{if(historyPending)return;clearSharedHistory('Date range changed. Load a new Deriv statement page.');controls();};
+  historyFrom.addEventListener('change',historyRangeChanged);historyTo.addEventListener('change',historyRangeChanged);
+  historyLoad.addEventListener('click',loadSharedHistory);
+  historyOlder.addEventListener('click',()=>{if(historyPage&&historyPage.transactions.length===100&&historyPage.offset<1000000)requestSharedHistory(historyPage.offset+100,historyPage.dateTo,historyPage.dateFrom);});
+  historyNewer.addEventListener('click',()=>{if(historyPage&&historyPage.offset>=100)requestSharedHistory(historyPage.offset-100,historyPage.dateTo,historyPage.dateFrom);});
+  historyExport.addEventListener('click',exportSharedHistoryPage);
+  signout.addEventListener('click',()=>{if(!busy&&['linked','reauthorize'].includes(state)){closeStream('Signed out; read-only stream closed.');mutate('/login/logout',x=>x?.authenticated===false,'Signed out on this device.','Sign-out could not be confirmed; the session may remain active.');}});
+  unlink.addEventListener('click',()=>{if(!busy&&['linked','reauthorize'].includes(state)&&window.confirm('Disconnect shared Deriv authorization for all devices? This does not disconnect the current terminal.')){closeStream('Deriv authorization changed; read-only stream closed.');mutate('/linked-deriv/unlink',x=>x?.linked===false,'Shared Deriv disconnected.','Disconnect could not be confirmed; authorization may remain active.');}});
+  refresh.addEventListener('click',()=>{message.textContent='';check();});
+  window.addEventListener?.('pagehide',()=>closeStream('Page closed; read-only stream closed.'));
+  panel.hidden=false;controls();check();
+  // Result pages use a fixed, token-free fragment; never consume arbitrary URLs.
+  if(window.location?.hash==='#shared-account'){
+    showView('connect');
+    try{window.history.replaceState(null,'',window.location.pathname+window.location.search);}catch(e){}
+  }
+}

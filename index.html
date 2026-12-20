@@ -214,6 +214,16 @@
         <div>
           <div class="card"><div class="card-head"><h4>Open contracts</h4><span class="muted" id="openCount"></span><button class="btn btn-outline btn-sm" onclick="fetchPortfolio()">Refresh</button></div><p class="muted small">Deriv snapshot; refresh to update. It does not resolve uncertain orders.</p><div id="openContracts"></div><div class="portfolio-compare"><b>Snapshot vs local tracking</b><p class="muted small">ID comparison only. A snapshot can be incomplete or out of date; it cannot confirm settlement or clear an uncertain purchase.</p><div id="portfolioComparison" class="muted small" role="status">Refresh open positions to compare.</div></div></div>
           <div class="card" style="margin-top:16px"><div class="card-head"><h4>Portfolio</h4><button class="btn btn-outline btn-sm" onclick="refreshAccountBalance()">Refresh balance</button></div><div id="portfolioBox"></div></div>
+          <div class="card" style="margin-top:16px" id="tradeHistoryPanel"><div class="card-head"><h4>Trade history</h4><button class="btn btn-outline btn-sm" type="button" onclick="fetchStatement()">Load Deriv transactions</button><button class="btn btn-outline btn-sm" type="button" onclick="pageStatement(-1)">Newer</button><button class="btn btn-outline btn-sm" type="button" onclick="pageStatement(1)">Older</button></div>
+            <p class="muted small">Demo and Real are shown separately: connect the account you want to review. Manual and automated trades below use records saved in this browser (up to 200 settled plus open contracts); older records may be missing or unavailable on another device. Deriv transactions without a reliable local match are listed separately and may include trades made elsewhere. Check Deriv for complete history.</p>
+            <div class="btn-row"><label class="lbl" for="tradeHistoryDate">Show transactions through date (UTC)</label><input class="input" id="tradeHistoryDate" type="date"><button class="btn btn-outline btn-sm" type="button" onclick="loadTradeHistoryDate()">Go to date</button></div><p class="muted small">Loads the first page through the end of the selected UTC date, subject to Deriv's available history. Use Older and Newer to navigate that snapshot.</p>
+            <p id="tradeHistoryStatus" class="muted small" role="status">Connect an account to see its history.</p>
+            <details open><summary>Manual trades · local records</summary><div id="tradeHistoryManual" class="log-box workspace-pair-results"></div></details>
+            <details open><summary>Automated trades · local records</summary><div id="tradeHistoryAuto" class="log-box workspace-pair-results"></div></details>
+            <details><summary>Unclassified local records</summary><div id="tradeHistoryUnknown" class="log-box workspace-pair-results"></div></details>
+            <details open><summary>Deriv trade transactions · loaded page</summary><p class="muted small">Buy and sell are separate transactions, not paired trade results. This page can include trades made outside this app. Use Older and Newer to browse available pages. Pages can shift and may not represent complete history.</p><p id="tradeHistoryPageStatus" class="muted small" role="status">No page loaded.</p><div id="tradeHistoryAllBroker" class="log-box workspace-pair-results"></div><button class="btn btn-outline btn-sm" type="button" onclick="exportTradeStatementPage()">Download this page CSV</button></details>
+            <details><summary>Unmatched Deriv trade transactions · loaded page</summary><p class="muted small">A missing local match does not identify where a trade was made.</p><div id="tradeHistoryBroker" class="log-box workspace-pair-results"></div></details>
+          </div>
           <div class="card" style="margin-top:16px"><div class="card-head"><h4>Recent account transactions</h4><button class="btn btn-outline btn-sm" onclick="fetchStatement()">Load recent</button><button class="btn btn-outline btn-sm" onclick="pageStatement(-1)">Newer</button><button class="btn btn-outline btn-sm" onclick="pageStatement(1)">Older</button></div><p class="muted small">Read-only comparison with local records. Load adjacent pages to compare pairs across up to five pages held in this tab. Pages may shift; verify in Deriv. No records or warnings are changed.</p><div id="accountStatement">No statement loaded.</div></div>
           <div class="card" style="margin-top:16px"><div class="card-head"><h4>Account contract tracking</h4></div><p class="muted small">Tracking may be incomplete. Verify in Deriv.</p><p id="accountOrderStatus" role="status"></p><p id="orderCoordination" class="muted small"></p><p id="recoveryStatus" class="muted small" role="status">Not checked.</p><button class="btn btn-outline btn-sm" onclick="refreshTrackedContracts()">Check tracked contracts</button><button id="ackOrderBtn" class="btn btn-outline btn-sm" style="display:none" onclick="acknowledgeUncertainOrder()">I checked Deriv — clear warning</button><div id="accountContracts"></div></div>
         </div>
@@ -462,6 +472,41 @@
 
     <!-- ============ CONNECT ============ -->
     <section class="view" id="view-connect">
+      <div class="card" id="sharedAccountPanel" data-enabled="false" hidden>
+        <div class="card-head"><h4>Shared account</h4><span class="badge">Test only</span></div>
+        <p class="muted small">Google sign-in identifies your DerivBot account. Deriv requires separate authorization. The optional socket below is read-only market data and never sends orders; it does not connect the trading terminal.</p>
+        <p id="sharedAccountStatus" class="muted small" role="status">Shared sign-in unavailable.</p>
+        <p id="sharedAccountMessage" class="muted small" role="status"></p>
+        <ul id="sharedAccountList"></ul>
+        <label class="lbl" for="sharedStreamAccount">Account for read-only market stream</label>
+        <select class="input full" id="sharedStreamAccount" disabled><option value="">No shared account available</option></select>
+        <div class="btn-row">
+          <button id="sharedStreamOpen" class="btn btn-outline btn-sm" type="button" disabled>Open read-only stream</button>
+          <button id="sharedStreamClose" class="btn btn-outline btn-sm" type="button" disabled>Close read-only stream</button>
+        </div>
+        <p id="sharedStreamStatus" class="muted small" role="status">Read-only market stream is closed.</p>
+        <div class="grid-2">
+          <div><label class="lbl" for="sharedHistoryFrom">Start date (UTC, optional)</label><input id="sharedHistoryFrom" class="input full" type="date" disabled></div>
+          <div><label class="lbl" for="sharedHistoryTo">End date (UTC, optional)</label><input id="sharedHistoryTo" class="input full" type="date" disabled></div>
+        </div>
+        <p class="muted small">Dates use UTC. Leaving the start blank omits the lower date bound; leaving the end blank uses the current time. Results may still be incomplete.</p>
+        <div class="btn-row">
+          <button id="sharedHistoryLoad" class="btn btn-outline btn-sm" type="button" disabled>Load recent account statement</button>
+          <button id="sharedHistoryNewer" class="btn btn-outline btn-sm" type="button" disabled>Newer</button>
+          <button id="sharedHistoryOlder" class="btn btn-outline btn-sm" type="button" disabled>Older</button>
+          <button id="sharedHistoryExport" class="btn btn-outline btn-sm" type="button" disabled>Export this page CSV</button>
+        </div>
+        <p id="sharedHistoryStatus" class="muted small" role="status">Open the read-only connection before requesting history.</p>
+        <ol id="sharedHistoryList" class="log-box workspace-pair-results"></ol>
+        <p class="muted small">Read-only Deriv account statement page for the selected Demo or Real account. Pages may be incomplete; CSV export includes only the currently loaded page. Statement action names are shown as returned; they do not reliably identify manual versus automated trades, and this panel does not classify them. Local terminal history remains separate.</p>
+        <div class="btn-row">
+          <form id="sharedSigninForm" method="get" action="/shared/prepare/google"><button id="sharedSignin" class="btn btn-outline btn-sm" type="submit" disabled>Sign in with Google</button></form>
+          <form id="sharedLinkForm" method="get" action="/shared/prepare/deriv"><button id="sharedLink" class="btn btn-outline btn-sm" type="submit" disabled>Authorize Deriv</button></form>
+          <button id="sharedUnlink" class="btn btn-outline btn-sm" type="button" disabled>Disconnect shared Deriv</button>
+          <button id="sharedSignout" class="btn btn-outline btn-sm" type="button" disabled>Sign out this device</button>
+          <button id="sharedRefresh" class="btn btn-outline btn-sm" type="button" disabled>Refresh</button>
+        </div>
+      </div>
       <div class="grid-2">
         <div class="card">
           <div class="card-head"><h4>Connect account</h4><span class="badge">Official Deriv API</span></div>

@@ -7,6 +7,8 @@
     "node": ">=22"
   },
   "dependencies": {
+    "openid-client": "6.9.1",
+    "pg": "8.16.3",
     "ws": "8.23.2"
   },
   "devDependencies": {

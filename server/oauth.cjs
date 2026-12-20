@@ -104,4 +104,4 @@ function createOAuthManager({ clientId, origin, fetchImpl = globalThis.fetch, no
   function logout(session) { return typeof session === 'string' && sessions.delete(session); }
   return { begin, complete, cancel, getSession, withAccessToken, logout, redirectUri };
 }
-module.exports = { createOAuthManager };
+module.exports = { createOAuthManager, readTokenJson };

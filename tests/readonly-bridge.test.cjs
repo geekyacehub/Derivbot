@@ -16,7 +16,7 @@ function harness(){
 }
 {
  const h=harness();
- const requests=[{active_symbols:'brief',req_id:1},{ticks:'R_75',subscribe:1,req_id:2},{balance:1,subscribe:1,req_id:3},{balance:1,req_id:4},{portfolio:1,req_id:5},{statement:1,limit:100,offset:0,date_to:1700000000,req_id:6},{proposal:1,amount:1,basis:'stake',contract_type:'DIGITOVER',currency:'USD',duration:1,duration_unit:'t',underlying_symbol:'R_75',barrier:'5',req_id:7},{proposal_open_contract:1,contract_id:42,subscribe:1},{forget:'subscription-1',req_id:8},{ping:1}];
+ const requests=[{active_symbols:'brief',req_id:1},{ticks:'R_75',subscribe:1,req_id:2},{balance:1,subscribe:1,req_id:3},{balance:1,req_id:4},{portfolio:1,req_id:5},{statement:1,limit:100,offset:0,date_from:1699920000,date_to:1700006399,req_id:6},{proposal:1,amount:1,basis:'stake',contract_type:'DIGITOVER',currency:'USD',duration:1,duration_unit:'t',underlying_symbol:'R_75',barrier:'5',req_id:7},{proposal_open_contract:1,contract_id:42,subscribe:1},{forget:'subscription-1',req_id:8},{ping:1}];
  requests.forEach(x=>h.browser.message(x));assert.deepEqual(h.upstream.sent,requests);
  h.upstream.message({req_id:2,tick:{symbol:'R_75',quote:123.45,pip_size:2}});assert.equal(h.browser.sent[0].tick.quote,123.45);
  h.upstream.message({req_id:7,error:{code:'PRIVATE',message:'sensitive description',extra:'private'}});assert.deepEqual(h.browser.sent[1],{req_id:7,error:{code:'BrokerError'}});
@@ -24,7 +24,7 @@ function harness(){
 }
 for(const bad of [
  {buy:'quote-id',price:1,req_id:1},{sell:1,price:1},{authorize:'secret'},{ping:1,buy:1},{ping:1,extra:'secret'},
- {ticks:'R_75&x',subscribe:1,req_id:2},{ticks:'R_75',subscribe:0},{balance:1,subscribe:true},{statement:1,limit:10000,offset:0,date_to:1},
+ {ticks:'R_75&x',subscribe:1,req_id:2},{ticks:'R_75',subscribe:0},{balance:1,subscribe:true},{statement:1,limit:10000,offset:0,date_to:1},{statement:1,limit:100,offset:0,date_from:2,date_to:1,req_id:3},{statement:1,limit:100,offset:0,date_from:0,date_to:1,req_id:4},{statement:1,limit:100,offset:0,date_to:1,date_from:1,extra:'not-allowed'},
  {proposal:1,amount:1,basis:'stake',contract_type:'CALL',currency:'USD',duration:1,duration_unit:'t',underlying_symbol:'R_75',barrier:'5'},
  {proposal:1,amount:1,basis:'stake',contract_type:'DIGITDIFF',currency:'USD',duration:1,duration_unit:'t',underlying_symbol:'R_75',barrier:'15'},
  {proposal_open_contract:1,contract_id:9007199254740992},{forget:'abc\nheader'}, {ping:1,req_id:-1},['ping']

@@ -23,7 +23,7 @@ function validRequest(message){
   const cmd=present[0], spec={
     active_symbols:['active_symbols','req_id'], ticks:['ticks','subscribe','req_id'],
     balance:['balance','subscribe','req_id'], portfolio:['portfolio','req_id'],
-    statement:['statement','limit','offset','date_to','req_id'],
+    statement:['statement','limit','offset','date_from','date_to','req_id'],
     proposal:['proposal','amount','basis','contract_type','currency','duration','duration_unit','underlying_symbol','barrier','req_id'],
     proposal_open_contract:['proposal_open_contract','contract_id','subscribe','req_id'],
     forget:['forget','req_id'], ping:['ping','req_id']
@@ -33,7 +33,7 @@ function validRequest(message){
   if(cmd==='ticks')return typeof message.ticks==='string' && SYMBOL.test(message.ticks) && message.subscribe===1;
   if(cmd==='balance')return message.balance===1 && (message.subscribe===undefined || message.subscribe===1);
   if(cmd==='portfolio')return message.portfolio===1;
-  if(cmd==='statement')return message.statement===1 && INT(message.limit,1,100) && INT(message.offset,0,1000000) && INT(message.date_to,1,Number.MAX_SAFE_INTEGER);
+  if(cmd==='statement')return message.statement===1 && INT(message.limit,1,100) && INT(message.offset,0,1000000) && INT(message.date_to,1,Number.MAX_SAFE_INTEGER) && (message.date_from===undefined || INT(message.date_from,1,Number.MAX_SAFE_INTEGER) && message.date_from<=message.date_to);
   if(cmd==='proposal'){
     const requiresBarrier=BARRIER_TYPES.has(message.contract_type);
     return message.proposal===1 && typeof message.amount==='number' && Number.isFinite(message.amount) && message.amount>0 && message.amount<=1e9 && message.basis==='stake' && TYPES.has(message.contract_type) && typeof message.currency==='string' && CURRENCY.test(message.currency) && INT(message.duration,1,1000) && message.duration_unit==='t' && typeof message.underlying_symbol==='string' && SYMBOL.test(message.underlying_symbol) && (requiresBarrier?typeof message.barrier==='string' && /^[0-9]$/.test(message.barrier):message.barrier===undefined);
@@ -86,4 +86,4 @@ function createReadOnlyBridge({browser,upstream,session,manager,now=Date.now,int
   if(timer && typeof timer.unref==='function')timer.unref();
   return {close};
 }
-module.exports={createReadOnlyBridge};
+module.exports={createReadOnlyBridge,validRequest,sensitive};
