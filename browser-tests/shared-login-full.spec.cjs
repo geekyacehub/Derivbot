@@ -151,6 +151,17 @@ test('isolated browser sign-in and per-device logout across shared instances',as
   await expect(pc.page.locator('#sharedAccountList')).toContainText('Demo · DEMO-MOCK · USD');
   await expect(pc.page.locator('#sharedAccountStatus')).toContainText('trading terminal is not connected');
   await expect(pc.page.locator('#connLabel')).toHaveText('Disconnected');
+  const sharedFrames=[];phone.page.on('websocket',ws=>{ws.on('framesent',e=>sharedFrames.push(String(e.payload)));ws.on('framereceived',e=>sharedFrames.push(String(e.payload)));});
+  await phone.page.goto(origin+'/terminal-test#shared-account');
+  await expect(phone.page.locator('#sharedAccountList')).toContainText('Demo · DEMO-MOCK · USD');
+  await phone.page.locator('#sharedStreamOpen').click();
+  await expect(phone.page.locator('#sharedStreamStatus')).toContainText('Read-only market price · R_75 · USD 100.01');
+  await expect(phone.page.locator('#connLabel')).toHaveText('Disconnected');
+  expect(brokerMessages).toEqual([{ticks:'R_75',subscribe:1,req_id:1}]);
+  expect(sharedFrames.join(' ')).not.toMatch(/fake-broker-secret|fake-otp|buy|sell/);
+  await phone.page.locator('#sharedStreamClose').click();
+  await expect(phone.page.locator('#sharedStreamStatus')).toContainText('Read-only stream closed. No orders were sent.');
+  brokerMessages.length=0;
   await pc.page.goto(origin+'/account-test');
   await expect(pc.page.locator('#connection-status')).toHaveText('Simulated Deriv connected.');
   await expect(pc.page.locator('#account-list')).toContainText('DEMO-MOCK');
@@ -221,7 +232,9 @@ test('isolated browser sign-in and per-device logout across shared instances',as
   await expect(phone.page.locator('#link-action-status')).toHaveText('Simulated disconnect confirmed.');
   expect((await accounts(phone)).status).toBe(401);
  }finally{
-  if(pc)await pc.context.close();if(phone)await phone.context.close();if(other)await other.context.close();if(server)await new Promise(resolve=>server.close(resolve));if(providerServer)await new Promise(resolve=>providerServer.close(resolve));if(mockBroker)await new Promise(resolve=>mockBroker.close(resolve));
+  if(pc)await pc.context.close();if(phone)await phone.context.close();if(other)await other.context.close();
+  for(const handler of accountHandlers)if(typeof handler.closeUpgrade==='function')try{await handler.closeUpgrade();}catch{}
+  if(server)await new Promise(resolve=>server.close(resolve));if(providerServer)await new Promise(resolve=>providerServer.close(resolve));if(mockBroker)await new Promise(resolve=>mockBroker.close(resolve));
   if(pool)await pool.end();try{await admin.query(`DROP SCHEMA IF EXISTS ${schema} CASCADE`);}finally{await admin.end();fs.rmSync(tmp,{recursive:true,force:true});}
  }
 });

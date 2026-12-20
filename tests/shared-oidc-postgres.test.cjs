@@ -5,9 +5,11 @@ const crypto=require('node:crypto');
 const fs=require('node:fs');
 const os=require('node:os');
 const path=require('node:path');
-const https=require('node:https');
+const https=require('node:https'),http=require('node:http');
 const {execFileSync}=require('node:child_process');
 const {Pool}=require('pg');
+const WebSocket=require('ws'),{WebSocketServer}=WebSocket;
+const once=(emitter,event)=>new Promise((resolve,reject)=>{const timer=setTimeout(()=>reject(Error('Timed out waiting for '+event)),5000);emitter.once(event,(...args)=>{clearTimeout(timer);resolve(args);});});
 const {createSharedGoogleLogin}=require('../server/google-login.cjs');
 const {createSharedDeviceLoginRoutes}=require('../server/shared-device-login-routes.cjs');
 const {createSharedLoginTestHandler}=require('../server/shared-login-test-handler.cjs');
@@ -23,7 +25,7 @@ const {createSharedAccountServer}=require('../server/shared-account-server.cjs')
 (async()=>{
  if(!process.env.ORDER_LEDGER_TEST_DATABASE_URL){console.log('PostgreSQL shared OIDC test skipped: no dedicated test DB configured');return;}
  const connectionString=process.env.ORDER_LEDGER_TEST_DATABASE_URL,admin=new Pool({connectionString,max:1});
- const schema='shared_oidc_test_'+crypto.randomBytes(8).toString('hex');let pool;
+ const schema='shared_oidc_test_'+crypto.randomBytes(8).toString('hex');let pool,apiBroker,apiStreamServer;
  try{
   await admin.query(`CREATE SCHEMA ${schema}`);
   pool=new Pool({connectionString,max:8,options:`-c search_path=${schema}`});
@@ -123,13 +125,17 @@ const {createSharedAccountServer}=require('../server/shared-account-server.cjs')
   assert.equal((await call(routeA,'/login/logout','POST',{origin,cookie:late.pending})).status,200);unblockLookup();
   assert.equal((await lateCallback).headers.Location,'/login/result?status=failed');
   assert.equal(JSON.parse((await call(routeB,'/login/session','GET',{cookie:phoneCookie})).body).authenticated,true);
-  // Assemble the non-listening API using simulated Google and broker services.
-  // Start on one instance and finish on the other; no real credentials/trades.
-  const apiKey=crypto.randomBytes(32),apiTokenKey=crypto.randomBytes(32);
+  // Assemble the API using simulated Google/Deriv services and a loopback mock
+  // market-data socket. No real credentials, broker connection or orders.
+  const apiKey=crypto.randomBytes(32),apiTokenKey=crypto.randomBytes(32),apiBrokerMessages=[];
+  apiBroker=new WebSocketServer({port:0,host:'127.0.0.1'});await once(apiBroker,'listening');
+  apiBroker.on('connection',ws=>ws.on('message',raw=>{const message=JSON.parse(raw);apiBrokerMessages.push(message);if(message.ticks)ws.send(JSON.stringify({req_id:message.req_id,tick:{symbol:message.ticks,quote:100.01,pip_size:2}}));}));
+  const readOnlyTestStream={mode:'loopback-mock',connectUpstream:url=>{assert.equal(url,'wss://api.derivws.com/trading/v1/options/ws/demo?otp=mock-otp');return new WebSocket(`ws://127.0.0.1:${apiBroker.address().port}`);}};
   const config={origin,db:pool,googleClientId:clientId,googleClientSecret:'mock-secret',derivClientId:'fake-client',transactionKey:apiKey,transactionKeyId:'api-test',authorizationKey:apiTokenKey,authorizationKeyId:'api-auth',googleFetch:fetchImpl,
    brokerFetch:async()=>json({access_token:'fake-api-broker-secret',token_type:'Bearer',expires_in:60}),
-   accountFetch:async()=>json({data:[{account_id:'DEMO-API',account_type:'demo',currency:'USD',balance:100,status:'active'}]})};
-  const apiA=await createSharedAccountApi(config),apiB=await createSharedAccountApi(config);
+   accountFetch:async url=>String(url).endsWith('/otp')?json({data:{url:'wss://api.derivws.com/trading/v1/options/ws/demo?otp=mock-otp'}}):json({data:[{account_id:'DEMO-API',account_type:'demo',currency:'USD',balance:100,status:'active'}]}),
+   readOnlyTestStream};
+  const apiA=await createSharedAccountApi(config),apiB=await createSharedAccountApi({...config,readOnlyTestStream:undefined});
   async function apiCall(api,url,method='GET',headers={}){
    const res={writeHead(status,headers){this.status=status;this.headers=headers;},end(body){this.body=body;}};
    await api({url,method,headers:{host:'preview.example',...headers}},res);return res;
@@ -147,6 +153,21 @@ const {createSharedAccountServer}=require('../server/shared-account-server.cjs')
   const apiLinked=await apiCall(apiB,apiDerivCallback,'GET',{cookie:apiSession+'; '+apiDerivPending});assert.equal(apiLinked.headers.Location,'/linked-deriv/result?status=complete');
   const apiAccounts=await apiCall(apiB,'/linked-deriv/accounts','GET',{cookie:apiSession});assert.equal(apiAccounts.status,200);
   assert.match(apiAccounts.body,/DEMO-API/);assert.doesNotMatch(apiAccounts.body,/fake-api-broker-secret|mock-secret/);
+  apiStreamServer=createSharedAccountServer({origin,handler:apiA,upgrade:apiA.acceptUpgrade,upgradeClose:apiA.closeUpgrade});
+  await new Promise((resolve,reject)=>{apiStreamServer.once('error',reject);apiStreamServer.listen(0,'127.0.0.1',resolve);});
+  const streamClient=new WebSocket(`ws://127.0.0.1:${apiStreamServer.address().port}/shared/stream`,{headers:{Host:'preview.example',Origin:origin,Cookie:apiSession}});
+  try{
+   await once(streamClient,'open');const readyEvent=once(streamClient,'message');streamClient.send(JSON.stringify({accountId:'DEMO-API',mode:'demo'}));
+   const [readyRaw]=await readyEvent,ready=JSON.parse(readyRaw.toString());assert.deepEqual(ready,{type:'ready',account:{accountId:'DEMO-API',mode:'demo',currency:'USD',balance:100}});
+   assert.doesNotMatch(readyRaw.toString(),/fake-api-broker-secret|mock-secret|mock-otp|token/i);
+   const tickEvent=once(streamClient,'message');streamClient.send(JSON.stringify({ticks:'R_75',subscribe:1,req_id:1}));
+   const [tickRaw]=await tickEvent;assert.equal(JSON.parse(tickRaw.toString()).tick.quote,100.01);
+   const rejectedEvent=once(streamClient,'message');streamClient.send(JSON.stringify({buy:'quote',price:1,req_id:2}));
+   const [rejectedRaw]=await rejectedEvent;assert.equal(JSON.parse(rejectedRaw.toString()).error.code,'RequestRejected');assert.deepEqual(apiBrokerMessages,[{ticks:'R_75',subscribe:1,req_id:1}]);
+  }finally{
+   if(streamClient.readyState!==WebSocket.CLOSED)streamClient.terminate();
+   await apiStreamServer.shutdownUpgrades();await new Promise(resolve=>apiStreamServer.close(resolve));apiStreamServer=null;
+  }
   assert.equal((await apiCall(apiA,'/linked-deriv/unlink','POST',{origin,cookie:apiSession})).status,200);
   assert.equal((await apiCall(apiB,'/login/logout','POST',{origin,cookie:apiSession})).status,200);
   assert.equal((await apiCall(apiA,'/linked-deriv/accounts','GET',{cookie:apiSession})).status,401);
@@ -201,5 +222,9 @@ const {createSharedAccountServer}=require('../server/shared-account-server.cjs')
    assert.equal(JSON.parse((await apiRequest('/login/session','GET',{cookie:networkSession})).body).authenticated,false);
   }finally{if(apiServer)await new Promise(resolve=>apiServer.close(resolve));if(server)await new Promise(resolve=>server.close(resolve));fs.rmSync(tmp,{recursive:true,force:true});}
   console.log('Simulated cross-instance OIDC login and cancellation checks passed');
- }finally{if(pool)await pool.end();try{await admin.query(`DROP SCHEMA IF EXISTS ${schema} CASCADE`);}finally{await admin.end();}}
+ }finally{
+  if(apiStreamServer){try{await apiStreamServer.shutdownUpgrades();}catch{}if(apiStreamServer.listening)await new Promise(resolve=>apiStreamServer.close(()=>resolve()));}
+  if(apiBroker){for(const client of apiBroker.clients)client.terminate();await new Promise(resolve=>apiBroker.close(()=>resolve()));}
+  if(pool)await pool.end();try{await admin.query(`DROP SCHEMA IF EXISTS ${schema} CASCADE`);}finally{await admin.end();}
+ }
 })().catch(e=>{console.error(e);process.exitCode=1});

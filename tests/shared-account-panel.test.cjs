@@ -4,15 +4,23 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('nod
 const html=fs.readFileSync('index.html','utf8'),source=fs.readFileSync('app.js','utf8');
 assert.match(html,/id="sharedAccountPanel" data-enabled="false" hidden/);
 const fragment=source.slice(source.indexOf('function initSharedAccountPanel()'));
-function makeElement(){return {dataset:{},hidden:true,disabled:true,textContent:'',children:[],events:{},addEventListener(name,fn){this.events[name]=fn;},replaceChildren(){this.children=[];},appendChild(item){this.children.push(item);}};}
+function makeElement(){return {dataset:{},hidden:true,disabled:true,textContent:'',value:'',children:[],events:{},addEventListener(name,fn){this.events[name]=fn;},replaceChildren(){this.children=[];},appendChild(item){this.children.push(item);}};}
 async function run(enabled,replies){
- const ids=['sharedAccountPanel','sharedAccountStatus','sharedAccountMessage','sharedAccountList','sharedSignin','sharedLink','sharedUnlink','sharedSignout','sharedRefresh','sharedSigninForm','sharedLinkForm'];
+ const ids=['sharedAccountPanel','sharedAccountStatus','sharedAccountMessage','sharedAccountList','sharedSignin','sharedLink','sharedUnlink','sharedSignout','sharedRefresh','sharedSigninForm','sharedLinkForm','sharedStreamAccount','sharedStreamOpen','sharedStreamClose','sharedStreamStatus'];
  const nodes=Object.fromEntries(ids.map(id=>[id,makeElement()]));nodes.sharedAccountPanel.dataset.enabled=String(enabled);
- const calls=[],document={getElementById:id=>nodes[id]||null,createElement:()=>makeElement(),addEventListener(){}};
- const ctx=vm.createContext({document,window:{confirm:()=>true},fetch:async(url,options)=>{calls.push([url,options]);const r=replies.shift();if(!r)throw Error('unexpected request');if(r.reject)throw Error('offline');return {ok:r.status>=200&&r.status<300,status:r.status,json:async()=>r.body};}});
+ const calls=[],sockets=[],document={getElementById:id=>nodes[id]||null,createElement:()=>makeElement(),addEventListener(){}};
+ class MockWebSocket{
+  constructor(url){this.url=url;this.sent=[];this.events={};this.readyState=1;sockets.push(this);}
+  addEventListener(name,fn){(this.events[name]||(this.events[name]=[])).push(fn);}
+  emit(name,event={}){for(const fn of this.events[name]||[])fn(event);}
+  send(value){this.sent.push(value);}
+  close(code,reason){this.closeCode=code;this.closeReason=reason;this.readyState=3;this.emit('close');}
+ }
+ const window={confirm:()=>true,location:{href:'https://app.example/connect',hash:''},history:{replaceState(){}},addEventListener(){}};
+ const ctx=vm.createContext({document,window,WebSocket:MockWebSocket,URL,fetch:async(url,options)=>{calls.push([url,options]);const r=replies.shift();if(!r)throw Error('unexpected request');if(r.reject)throw Error('offline');return {ok:r.status>=200&&r.status<300,status:r.status,json:async()=>r.body};}});
  vm.runInContext(fragment,ctx);ctx.initSharedAccountPanel();
  const settle=async()=>{for(let i=0;i<12;i++)await new Promise(resolve=>setImmediate(resolve));};
- await settle();return {nodes,calls,settle};
+ await settle();return {nodes,calls,sockets,settle};
 }
 (async()=>{
  let x=await run(false,[]);assert.equal(x.calls.length,0);assert.equal(x.nodes.sharedAccountPanel.hidden,true);
@@ -21,6 +29,14 @@ async function run(enabled,replies){
  x=await run(true,[{status:200,body:{authenticated:true}},{status:401,body:{error:'Deriv authorization required.'}}]);assert.equal(x.nodes.sharedLink.disabled,false);assert.equal(x.nodes.sharedSignout.disabled,false);
  x=await run(true,[{status:200,body:{authenticated:true}},{status:200,body:{accounts:[{accountId:'VRTC123',mode:'demo',currency:'USD'},{accountId:'CR123',mode:'real',currency:'USD'}]}}]);
  assert.equal(x.nodes.sharedAccountList.children.length,2);assert.match(x.nodes.sharedAccountList.children[0].textContent,/Demo/);assert.match(x.nodes.sharedAccountList.children[1].textContent,/Real/);assert.match(x.nodes.sharedAccountStatus.textContent,/not connected/);
+ assert.equal(x.nodes.sharedStreamAccount.children.length,3);assert.equal(x.nodes.sharedStreamAccount.value,'0');assert.equal(x.nodes.sharedStreamOpen.disabled,false);
+ x.nodes.sharedStreamOpen.events.click();assert.equal(x.sockets.length,1);assert.equal(x.sockets[0].url,'wss://app.example/shared/stream');
+ x.sockets[0].emit('open');assert.deepEqual(JSON.parse(x.sockets[0].sent[0]),{accountId:'VRTC123',mode:'demo'});
+ x.sockets[0].emit('message',{data:JSON.stringify({type:'ready',account:{accountId:'VRTC123',mode:'demo'}})});
+ assert.deepEqual(JSON.parse(x.sockets[0].sent[1]),{ticks:'R_75',subscribe:1,req_id:1});
+ x.sockets[0].emit('message',{data:JSON.stringify({req_id:1,tick:{symbol:'R_75',quote:100.01}})});assert.match(x.nodes.sharedStreamStatus.textContent,/Read-only market price.*R_75.*USD 100.01.*no orders sent/);
+ assert.doesNotMatch(x.sockets[0].sent.join(' '),/buy|sell|proposal/);
+ x.nodes.sharedStreamClose.events.click();assert.equal(x.sockets[0].readyState,3);assert.match(x.nodes.sharedStreamStatus.textContent,/closed.*No orders were sent/);assert.equal(x.nodes.sharedStreamOpen.disabled,false);
  x=await run(true,[{status:200,body:{authenticated:true}},{status:200,body:{accounts:[{accountId:'<script>',mode:'demo',currency:'USD'}]}}]);assert.match(x.nodes.sharedAccountStatus.textContent,/unavailable/);assert.equal(x.nodes.sharedAccountList.children.length,0);assert.equal(x.nodes.sharedUnlink.disabled,true);
  x=await run(true,[{reject:true}]);assert.match(x.nodes.sharedAccountStatus.textContent,/unavailable/);assert.equal(x.nodes.sharedSignin.disabled,true);assert.equal(x.nodes.sharedRefresh.disabled,false);
  x=await run(true,[{status:200,body:{authenticated:true}},{status:401,body:{error:'Deriv authorization required.'}},{status:200,body:{authenticated:false}},{status:200,body:{authenticated:false}}]);

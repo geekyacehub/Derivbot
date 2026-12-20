@@ -37,3 +37,11 @@ The owner also wants Demo/Real history separated, including manual and automated
 - `.github/workflows/checks.yml`: Node, disposable PostgreSQL and Chromium checks. Run `for f in tests/*.test.cjs; do node "$f"; done` and `bash scripts/build-site.sh`; DB-dependent tests skip unless their dedicated test database is configured. CI run `50566821505` passed at `2928994`, including PostgreSQL and browser checks. These are mock/integration checks, not a security review or live-provider verification.
 
 No passwords, OAuth secrets, API tokens, session cookies or authorization codes belong in this handoff, chat, repository or logs.
+
+## Read-only shared market-stream experiment (2026-11-26)
+
+The static app still has `sharedAccountPanel` disabled. Its hidden test UI now has a Demo/Real account selector and a separate read-only tick-stream control, with status text stating that no orders are sent. The stream never assigns the existing terminal's `S.ws`, `S.token`, or `S.connected`, and it requests only `R_75` ticks. It does not start the bot, share local trading state, or make orders.
+
+The opt-in `readOnlyTestStream` composition on `createSharedAccountApi` requires an explicit `mode: 'loopback-mock'` connector. The normal candidate entry point does not pass one; the service therefore denies WebSocket upgrades by default. The Playwright and PostgreSQL test paths use synthetic OAuth/accounts and a loopback mock broker. They test token/OTP secrecy, session/link checks, read-only request filtering, stream teardown, and that a `buy` message is rejected before it reaches the mock broker. This is not an operational Deriv stream and must not be enabled with real credentials. The existing bridge's checks cannot recall already-forwarded data/requests or fence broker activity; it is not suitable as a trade proxy.
+
+Verification for this update: local shared-account panel/API/server/read-only bridge and upgrade tests passed; the new full API-to-loopback-WebSocket test runs in the dedicated PostgreSQL CI job; the main-app browser flow runs in the Chromium + PostgreSQL CI job. Passing those synthetic tests does not establish production deployment, real provider behavior, or security. No services, callbacks, secrets, migrations or live site were changed.

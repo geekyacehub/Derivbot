@@ -474,10 +474,17 @@
     <section class="view" id="view-connect">
       <div class="card" id="sharedAccountPanel" data-enabled="false" hidden>
         <div class="card-head"><h4>Shared account</h4><span class="badge">Test only</span></div>
-        <p class="muted small">Google sign-in identifies your DerivBot account. Deriv requires separate authorization. This panel does not connect the trading terminal.</p>
+        <p class="muted small">Google sign-in identifies your DerivBot account. Deriv requires separate authorization. The optional socket below is read-only market data and never sends orders; it does not connect the trading terminal.</p>
         <p id="sharedAccountStatus" class="muted small" role="status">Shared sign-in unavailable.</p>
         <p id="sharedAccountMessage" class="muted small" role="status"></p>
         <ul id="sharedAccountList"></ul>
+        <label class="lbl" for="sharedStreamAccount">Account for read-only market stream</label>
+        <select class="input full" id="sharedStreamAccount" disabled><option value="">No shared account available</option></select>
+        <div class="btn-row">
+          <button id="sharedStreamOpen" class="btn btn-outline btn-sm" type="button" disabled>Open read-only stream</button>
+          <button id="sharedStreamClose" class="btn btn-outline btn-sm" type="button" disabled>Close read-only stream</button>
+        </div>
+        <p id="sharedStreamStatus" class="muted small" role="status">Read-only market stream is closed.</p>
         <div class="btn-row">
           <form id="sharedSigninForm" method="get" action="/shared/prepare/google"><button id="sharedSignin" class="btn btn-outline btn-sm" type="submit" disabled>Sign in with Google</button></form>
           <form id="sharedLinkForm" method="get" action="/shared/prepare/deriv"><button id="sharedLink" class="btn btn-outline btn-sm" type="submit" disabled>Authorize Deriv</button></form>

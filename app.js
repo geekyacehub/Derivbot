@@ -4751,10 +4751,9 @@ document.addEventListener('DOMContentLoaded',()=>{
   if(S.token){ logConn('Restoring saved connection; waiting for Deriv authorization.'); connectDeriv(); }
 });
 
-// Shared-account UI integration is disabled in the static site. Enabling it
-// requires a reviewed same-origin backend, compatible referrer/Origin handling,
-// safe callback routing and end-to-end provider tests. This is account linking
-// only: it intentionally never assigns S.ws, S.token or S.connected.
+// Test-only shared account UI. The panel stays disabled in the static site.
+// Its separate market-data socket is read-only and never touches S.ws, S.token,
+// S.connected, order handlers, the bot, or the current account selection.
 function initSharedAccountPanel(){
   const panel=document.getElementById('sharedAccountPanel');
   if(!panel || panel.dataset?.enabled!=='true') return;
@@ -4762,21 +4761,36 @@ function initSharedAccountPanel(){
   const status=get('sharedAccountStatus'),message=get('sharedAccountMessage'),list=get('sharedAccountList');
   const signin=get('sharedSignin'),link=get('sharedLink'),unlink=get('sharedUnlink'),signout=get('sharedSignout'),refresh=get('sharedRefresh');
   const signinForm=get('sharedSigninForm'),linkForm=get('sharedLinkForm');
-  if([status,message,list,signin,link,unlink,signout,refresh,signinForm,linkForm].some(x=>!x)) return;
-  let state='unknown',busy=false;
-  const controls=()=>{
+  const streamAccount=get('sharedStreamAccount'),streamOpen=get('sharedStreamOpen'),streamClose=get('sharedStreamClose'),streamStatus=get('sharedStreamStatus');
+  if([status,message,list,signin,link,unlink,signout,refresh,signinForm,linkForm,streamAccount,streamOpen,streamClose,streamStatus].some(x=>!x)) return;
+  let state='unknown',busy=false,accounts=[],socket=null,streamReady=false;
+  function controls(){
     signin.disabled=busy||state!=='signed-out';
     link.disabled=busy||state!=='reauthorize';
     unlink.disabled=busy||!['reauthorize','linked'].includes(state);
     signout.disabled=busy||!['reauthorize','linked'].includes(state);
     refresh.disabled=busy;
-  };
+    const selected=streamAccount.value!==''&&Number.isSafeInteger(Number(streamAccount.value))&&!!accounts[Number(streamAccount.value)];
+    streamAccount.disabled=busy||state!=='linked'||!!socket||!accounts.length;
+    streamOpen.disabled=busy||state!=='linked'||!!socket||!selected;
+    streamClose.disabled=!socket;
+  }
+  function clearAccounts(){
+    accounts=[];streamAccount.replaceChildren();
+    const option=document.createElement('option');option.value='';option.textContent='No shared account available';streamAccount.appendChild(option);
+  }
+  function closeStream(note='Read-only market stream is closed.'){
+    const active=socket;socket=null;streamReady=false;
+    if(active)try{active.close(1000,'User closed stream');}catch{}
+    streamStatus.textContent=note;controls();
+  }
   // Send at most the origin on these fixed same-origin requests. This preserves
   // Origin validation without exposing a legacy callback URL in the referrer.
   const request=(url,method='GET')=>fetch(url,{method,credentials:'same-origin',cache:'no-store',redirect:'error',referrerPolicy:'origin',headers:{Accept:'application/json'}});
   async function check(){
     if(busy)return;
-    busy=true;state='unknown';controls();list.replaceChildren();status.textContent='Checking shared account…';
+    closeStream('Checking shared account; read-only stream closed.');
+    busy=true;state='unknown';clearAccounts();controls();list.replaceChildren();status.textContent='Checking shared account…';
     try{
       const response=await request('/login/session');if(!response.ok)throw Error('Unavailable');
       const session=await response.json();if(typeof session?.authenticated!=='boolean')throw Error('Invalid session');
@@ -4791,9 +4805,15 @@ function initSharedAccountPanel(){
       if(!accountsResponse.ok)throw Error('Unavailable');
       const result=await accountsResponse.json();
       if(!Array.isArray(result?.accounts)||result.accounts.length>100||result.accounts.some(a=>!a||typeof a.accountId!=='string'||!/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(a.accountId)||!['demo','real'].includes(a.mode)||typeof a.currency!=='string'||!/^[A-Z0-9]{2,12}$/.test(a.currency)))throw Error('Invalid accounts');
-      for(const account of result.accounts){const item=document.createElement('li');item.textContent=`${account.mode==='demo'?'Demo':'Real'} · ${account.accountId} · ${account.currency}`;list.appendChild(item);}
+      accounts=result.accounts.map(a=>({accountId:a.accountId,mode:a.mode,currency:a.currency}));
+      for(const [index,account] of accounts.entries()){
+        const label=`${account.mode==='demo'?'Demo':'Real'} · ${account.accountId} · ${account.currency}`;
+        const item=document.createElement('li');item.textContent=label;list.appendChild(item);
+        const option=document.createElement('option');option.value=String(index);option.textContent=label;streamAccount.appendChild(option);
+      }
+      if(accounts.length)streamAccount.value='0';
       state='linked';status.textContent=result.accounts.length?'Shared Deriv authorization found. The trading terminal is not connected through it.':'Shared Deriv authorization found; no accounts returned.';
-    }catch{state='unknown';list.replaceChildren();status.textContent='Shared account status unavailable. Do not assume it is disconnected.';}
+    }catch{state='unknown';clearAccounts();list.replaceChildren();status.textContent='Shared account status unavailable. Do not assume it is disconnected.';}
     finally{busy=false;controls();}
   }
   signinForm.addEventListener('submit',event=>{if(busy||state!=='signed-out'){event.preventDefault();return;}busy=true;controls();message.textContent='Opening Google sign-in…';});
@@ -4804,9 +4824,45 @@ function initSharedAccountPanel(){
     catch{message.textContent=failure;}
     busy=false;await check();
   }
-  signout.addEventListener('click',()=>{if(!busy&&['linked','reauthorize'].includes(state))mutate('/login/logout',x=>x?.authenticated===false,'Signed out on this device.','Sign-out could not be confirmed; the session may remain active.');});
-  unlink.addEventListener('click',()=>{if(!busy&&['linked','reauthorize'].includes(state)&&window.confirm('Disconnect shared Deriv authorization for all devices? This does not disconnect the current terminal.'))mutate('/linked-deriv/unlink',x=>x?.linked===false,'Shared Deriv disconnected.','Disconnect could not be confirmed; authorization may remain active.');});
+  function openStream(){
+    if(streamOpen.disabled||socket)return;
+    const account=accounts[Number(streamAccount.value)];if(!account)return;
+    if(typeof WebSocket!=='function'){streamStatus.textContent='Read-only stream unavailable; no order was sent.';return;}
+    const target=new URL('/shared/stream',window.location.href);target.protocol=target.protocol==='https:'?'wss:':'ws:';
+    let ws;try{ws=new WebSocket(target.href);}catch{streamStatus.textContent='Read-only stream unavailable; no order was sent.';return;}
+    socket=ws;streamReady=false;controls();streamStatus.textContent='Opening read-only market stream…';
+    ws.addEventListener('open',()=>{
+      if(socket!==ws)return;
+      try{ws.send(JSON.stringify({accountId:account.accountId,mode:account.mode}));}
+      catch{closeStream('Read-only stream unavailable; no order was sent.');}
+    });
+    ws.addEventListener('message',event=>{
+      if(socket!==ws||typeof event.data!=='string'||event.data.length>262144){if(socket===ws)closeStream('Invalid stream response; no order was sent.');return;}
+      let data;try{data=JSON.parse(event.data);}catch{closeStream('Invalid stream response; no order was sent.');return;}
+      if(!streamReady){
+        if(data?.type!=='ready'||data.account?.accountId!==account.accountId||data.account?.mode!==account.mode){closeStream('Read-only stream account mismatch; no order was sent.');return;}
+        streamReady=true;streamStatus.textContent='Read-only stream connected; requesting a market price. No orders are sent.';
+        try{ws.send(JSON.stringify({ticks:'R_75',subscribe:1,req_id:1}));}catch{closeStream('Read-only stream unavailable; no order was sent.');}
+        return;
+      }
+      if(data?.req_id===1&&data.tick?.symbol==='R_75'&&typeof data.tick.quote==='number'&&Number.isFinite(data.tick.quote)){
+        streamStatus.textContent=`Read-only market price · R_75 · ${account.currency} ${String(data.tick.quote)} · no orders sent.`;
+      }else if(data?.error?.code==='RequestRejected')streamStatus.textContent='Read-only request rejected; no order was sent.';
+    });
+    ws.addEventListener('error',()=>{if(socket===ws)streamStatus.textContent='Read-only stream unavailable; no order was sent.';});
+    ws.addEventListener('close',()=>{
+      if(socket!==ws)return;
+      const wasReady=streamReady;socket=null;streamReady=false;
+      streamStatus.textContent=wasReady?'Read-only stream closed. No orders were sent.':'Read-only stream unavailable; no order was sent.';controls();
+    });
+  }
+  streamAccount.addEventListener('change',controls);
+  streamOpen.addEventListener('click',openStream);
+  streamClose.addEventListener('click',()=>closeStream('Read-only stream closed. No orders were sent.'));
+  signout.addEventListener('click',()=>{if(!busy&&['linked','reauthorize'].includes(state)){closeStream('Signed out; read-only stream closed.');mutate('/login/logout',x=>x?.authenticated===false,'Signed out on this device.','Sign-out could not be confirmed; the session may remain active.');}});
+  unlink.addEventListener('click',()=>{if(!busy&&['linked','reauthorize'].includes(state)&&window.confirm('Disconnect shared Deriv authorization for all devices? This does not disconnect the current terminal.')){closeStream('Deriv authorization changed; read-only stream closed.');mutate('/linked-deriv/unlink',x=>x?.linked===false,'Shared Deriv disconnected.','Disconnect could not be confirmed; authorization may remain active.');}});
   refresh.addEventListener('click',()=>{message.textContent='';check();});
+  window.addEventListener?.('pagehide',()=>closeStream('Page closed; read-only stream closed.'));
   panel.hidden=false;controls();check();
   // Result pages use a fixed, token-free fragment; never consume arbitrary URLs.
   if(window.location?.hash==='#shared-account'){

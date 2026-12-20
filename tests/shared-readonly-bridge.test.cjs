@@ -25,7 +25,7 @@ function harness(){
   assert.deepEqual(h.browser.sent,[{error:{code:'RequestRejected'},req_id:2},{tick:{quote:1},req_id:1},{req_id:3,error:{code:'BrokerError'}}]);
   h.bridge.close();assert.equal(h.browser.terminated,1);assert.equal(h.upstream.terminated,1);assert.equal(h.closed,1);assert.equal(h.cleared,true);
  }
- for(const message of [{buy:'id',price:1},{sell:1,price:1},{authorize:'secret'},{ping:1,buy:1}]){
+ for(const message of [{buy:'id',price:1},{sell:1,price:1},{authorize:'secret'},{balance:1,req_id:4},{statement:1,limit:10,offset:0,date_to:1700000000,req_id:5},{proposal:1,amount:1,basis:'stake',contract_type:'CALL',currency:'USD',duration:1,duration_unit:'t',underlying_symbol:'R_75',req_id:6},{active_symbols:'brief',req_id:7},{ping:1,buy:1}]){
   const h=harness();h.browser.message(message);await flush();assert.equal(h.upstream.sent.length,0);assert.equal(h.browser.sent[0].error.code,'RequestRejected');h.bridge.close();
  }
  {
@@ -33,7 +33,7 @@ function harness(){
  }
  {
   const h=harness();let release,started;const reached=new Promise(r=>{started=r;});
-  h.check(()=>{started();return new Promise(r=>{release=r;});});h.browser.message({ping:1});await reached;release(false);await flush();
+  h.check(()=>{started();return new Promise(r=>{release=r;});});h.browser.message({ticks:'R_75',subscribe:1,req_id:1});await reached;release(false);await flush();
   assert.equal(h.upstream.sent.length,0);assert.equal(h.browser.terminated,1);assert.equal(h.closed,1);
  }
  {
@@ -43,11 +43,11 @@ function harness(){
   const h=harness();h.deny();h.tick();await flush();assert.equal(h.browser.terminated,1);
  }
  {
-  const h=harness();h.check(()=>new Promise(()=>{}));h.browser.message({ping:1});await new Promise(r=>setTimeout(r,50));
+  const h=harness();h.check(()=>new Promise(()=>{}));h.browser.message({ticks:'R_75',subscribe:1,req_id:1});await new Promise(r=>setTimeout(r,50));
   assert.equal(h.browser.terminated,1);assert.equal(h.upstream.sent.length,0);
  }
  {
-  const h=harness();h.check(()=>new Promise(()=>{}));for(let i=0;i<33;i++)h.browser.message({ping:1});
+  const h=harness();h.check(()=>new Promise(()=>{}));for(let i=0;i<33;i++)h.browser.message({ticks:'R_75',subscribe:1,req_id:1});
   assert.equal(h.browser.terminated,1);assert.equal(h.upstream.sent.length,0);
  }
  {
@@ -57,14 +57,14 @@ function harness(){
   const h=harness();h.upstream.message('x'.repeat(270000));assert.equal(h.browser.terminated,1);
  }
  {
-  const h=harness();h.upstream.bufferedAmount=1048577;h.browser.message({ping:1});assert.equal(h.browser.terminated,1);
+  const h=harness();h.upstream.bufferedAmount=1048577;h.browser.message({ticks:'R_75',subscribe:1,req_id:1});assert.equal(h.browser.terminated,1);
  }
  {
-  const h=harness();for(let batch=0;batch<4;batch++){for(let i=0;i<30;i++)h.browser.message({ping:1});await flush();}
-  assert.equal(h.upstream.sent.length,120);h.browser.message({ping:1});assert.equal(h.browser.terminated,1);
+  const h=harness();for(let batch=0;batch<4;batch++){for(let i=0;i<30;i++)h.browser.message({ticks:'R_75',subscribe:1,req_id:1});await flush();}
+  assert.equal(h.upstream.sent.length,120);h.browser.message({ticks:'R_75',subscribe:1,req_id:1});assert.equal(h.browser.terminated,1);
  }
  {
-  const h=harness();h.advance(-1);h.browser.message({ping:1});assert.equal(h.browser.terminated,1);
+  const h=harness();h.advance(-1);h.browser.message({ticks:'R_75',subscribe:1,req_id:1});assert.equal(h.browser.terminated,1);
  }
  {
   // Compose both isolated experiments with mock PC/phone sessions and a mock
@@ -81,8 +81,8 @@ function harness(){
    const bridge=createSharedReadOnlyBridge({browser,upstream,lease,interval:fn=>{tick=fn;return 1;},clear:()=>{},checkTimeoutMs:100});
    bridges.push({browser,upstream,bridge,tick:()=>tick()});
   }
-  for(const b of bridges)b.browser.message({ping:1});await flush();
-  for(const b of bridges)assert.deepEqual(b.upstream.sent,[{ping:1}]);
+  for(const b of bridges)b.browser.message({ticks:'R_75',subscribe:1,req_id:1});await flush();
+  for(const b of bridges)assert.deepEqual(b.upstream.sent,[{ticks:'R_75',subscribe:1,req_id:1}]);
   state='unlinked';for(const b of bridges)b.tick();await flush();
   for(const b of bridges){assert.equal(b.browser.terminated,1);assert.equal(b.upstream.terminated,1);}
   assert.equal(cleanup,2);

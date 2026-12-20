@@ -7,8 +7,8 @@ const {createSharedReadOnlyUpgrade}=require('../server/shared-readonly-upgrade.c
 const once=(emitter,event)=>new Promise((resolve,reject)=>{const t=setTimeout(()=>reject(Error('Timed out: '+event)),5000);emitter.once(event,(...args)=>{clearTimeout(t);resolve(args);});});
 (async()=>{
  const origin='https://example.test',user=crypto.randomUUID(),version=crypto.randomUUID(),pc=crypto.randomBytes(32).toString('base64url'),phone=crypto.randomBytes(32).toString('base64url');
- const devices=new Map([[pc,user],[phone,user]]);let state='active',otp=0,connected=0,holdOtp=false,releaseOtp,signalOtp;const messages=[];
- const sessions={lookup:async s=>devices.has(s)?{user_id:devices.get(s)}:null};
+ const devices=new Map([[pc,user],[phone,user]]);let state='active',otp=0,connected=0,holdOtp=false,releaseOtp,signalOtp,holdLookup=false,releaseLookup,signalLookup;const messages=[];
+ const sessions={lookup:async s=>{if(holdLookup){signalLookup();await new Promise(resolve=>{releaseLookup=resolve;});}return devices.has(s)?{user_id:devices.get(s)}:null;}};
  const store={status:async()=>({state,version}),withToken:async(_user,cb)=>{if(state!=='active')return {ok:false,error:'reauthorize'};await cb('fake-secret',{version,expiresMs:Date.now()+60000});return {ok:true};}};
  const json=data=>new Response(JSON.stringify(data));
  const fetchImpl=async(url,opts)=>{
@@ -48,8 +48,14 @@ const once=(emitter,event)=>new Promise((resolve,reject)=>{const t=setTimeout(()
   const reject=once(phoneSocket,'message');phoneSocket.send(JSON.stringify({buy:'quote',price:1,req_id:2}));const [rejectRaw]=await reject;assert.equal(JSON.parse(rejectRaw.toString()).error.code,'RequestRejected');assert.equal(messages.some(m=>m.buy),false);
   const phoneClosed=once(phoneSocket,'close');devices.delete(phone);await phoneClosed;assert.equal(pcSocket.readyState,WebSocket.OPEN);
   const pcClosed=once(pcSocket,'close');state='unlinked';await pcClosed;assert.equal(messages.some(m=>m.buy),false);
+  state='active';devices.set(phone,user);const shutdownSocket=await connect(phone),shutdownClosed=once(shutdownSocket,'close');
+  holdLookup=true;const lookupStarted=new Promise(resolve=>{signalLookup=resolve;});
+  const pendingLookup=new WebSocket(address+'/shared/stream',options(phone));clients.push(pendingLookup);const lookupError=once(pendingLookup,'error');await lookupStarted;
+  const shutdown=upgrade.close();releaseLookup();await Promise.all([shutdown,lookupError,shutdownClosed]);
+  assert.equal(shutdownSocket.readyState,WebSocket.CLOSED);
+  await rejected('/shared/stream',phone);assert.equal(messages.some(m=>m.buy),false);
  }finally{
-  clients.forEach(c=>{if(c.readyState!==WebSocket.CLOSED)c.terminate();});
+  await upgrade.close();clients.forEach(c=>{if(c.readyState!==WebSocket.CLOSED)c.terminate();});
   await new Promise(resolve=>server.close(resolve));await new Promise(resolve=>upstreamServer.close(resolve));
  }
  console.log('Mock shared read-only WebSocket boundary checks passed');

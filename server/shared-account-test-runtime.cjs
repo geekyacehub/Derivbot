@@ -53,7 +53,8 @@ function createSharedAccountTestRuntime({origin,providerOrigin,config,db,transac
  if(connectUpstream!==undefined){
   if(typeof connectUpstream!=='function')throw Error('Invalid simulated connector');
   const bootstrap=createSharedReadOnlyBootstrap({sessions,store,fetchImpl:accountFetch});
-  handler.acceptUpgrade=createSharedReadOnlyUpgrade({origin,sessions,bootstrap,connectUpstream}).accept;
+  const upgrade=createSharedReadOnlyUpgrade({origin,sessions,bootstrap,connectUpstream});
+  handler.acceptUpgrade=upgrade.accept;handler.closeUpgrade=upgrade.close;
  }
  return handler;
 }

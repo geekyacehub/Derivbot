@@ -13,8 +13,11 @@ async function createManagedSharedAccount({env,assets,PoolClass,googleFetch,brok
   let closing;
   const close=()=>{
    if(!closing)closing=(async()=>{
-    try{if(server.listening)await new Promise(resolve=>server.close(()=>resolve()));}
-    finally{await database.close();}
+    try{await server.shutdownUpgrades();}
+    finally{
+     try{if(server.listening)await new Promise((resolve,reject)=>server.close(error=>error?reject(error):resolve()));}
+     finally{await database.close();}
+    }
    })();
    return closing;
   };

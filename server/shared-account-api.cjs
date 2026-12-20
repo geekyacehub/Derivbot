@@ -16,9 +16,12 @@ const {createAtomicDerivUnlink}=require('./atomic-deriv-unlink.cjs');
 const {createSharedDerivOAuth}=require('./shared-deriv-oauth.cjs');
 const {createSharedDerivOAuthRoutes}=require('./shared-deriv-oauth-routes.cjs');
 const {createPersistentDerivLink}=require('./persistent-deriv-link.cjs');
-async function createSharedAccountApi({origin,db,googleClientId,googleClientSecret,derivClientId,transactionKey,transactionKeyId,authorizationKey,authorizationKeyId,googleFetch,brokerFetch=globalThis.fetch,accountFetch=globalThis.fetch}={}){
+const {createSharedReadOnlyBootstrap}=require('./shared-readonly-bootstrap.cjs');
+const {createSharedReadOnlyUpgrade}=require('./shared-readonly-upgrade.cjs');
+async function createSharedAccountApi({origin,db,googleClientId,googleClientSecret,derivClientId,transactionKey,transactionKeyId,authorizationKey,authorizationKeyId,googleFetch,brokerFetch=globalThis.fetch,accountFetch=globalThis.fetch,readOnlyTestStream}={}){
  let base;try{base=new URL(origin);}catch{throw Error('Invalid shared account API configuration');}
  if(base.protocol!=='https:'||base.origin!==origin||base.username||base.password||typeof db?.query!=='function'||typeof db?.connect!=='function'||!Buffer.isBuffer(transactionKey)||transactionKey.length!==32||!Buffer.isBuffer(authorizationKey)||authorizationKey.length!==32||crypto.timingSafeEqual(transactionKey,authorizationKey)||typeof brokerFetch!=='function'||typeof accountFetch!=='function')throw Error('Invalid shared account API configuration');
+ if(readOnlyTestStream!==undefined&&(!readOnlyTestStream||readOnlyTestStream.mode!=='loopback-mock'||typeof readOnlyTestStream.connectUpstream!=='function'||Object.keys(readOnlyTestStream).sort().join(',')!=='connectUpstream,mode'))throw Error('Invalid shared account API configuration');
  const sessions=createDeviceSessions(db),attempts=createLoginAttempts(db);
  const transactions=createOidcTransactionStore({db,key:transactionKey,keyId:transactionKeyId});
  const store=createDerivAuthorizationStore({db,key:authorizationKey,keyId:authorizationKeyId});
@@ -33,7 +36,7 @@ async function createSharedAccountApi({origin,db,googleClientId,googleClientSecr
  const google=await createSharedGoogleLogin({origin,clientId:googleClientId,clientSecret:googleClientSecret,db,transactions,attempts,fetchImpl:googleFetch});
  const loginRoutes=createSharedDeviceLoginRoutes({origin,login:google,sessions});
  const headers={'Cache-Control':'no-store','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'none'; frame-ancestors 'none'"};
- return async function handle(req,res){
+ const handle=async function handle(req,res){
   if(!res||typeof res.writeHead!=='function'||typeof res.end!=='function')throw Error('Invalid response');
   if(!req||!req.headers||req.headers.host!==base.host||typeof req.url!=='string'||req.url.length>8192||!req.url.startsWith('/')||req.url.startsWith('//')){res.writeHead(403,headers);res.end();return;}
   let url;try{url=new URL(req.url,origin);}catch{res.writeHead(400,headers);res.end();return;}
@@ -44,5 +47,13 @@ async function createSharedAccountApi({origin,db,googleClientId,googleClientSecr
    res.writeHead(404,{...headers,'Content-Type':'application/json; charset=utf-8'});res.end('{"error":"Not found."}');
   }catch{if(!res.headersSent)res.writeHead(503,headers);res.end();}
  };
+ if(readOnlyTestStream){
+  // Explicit injection point for synthetic loopback integration tests only.
+  // Production and candidate startup do not construct or mount this stream.
+  const bootstrap=createSharedReadOnlyBootstrap({sessions,store,fetchImpl:accountFetch});
+  const stream=createSharedReadOnlyUpgrade({origin,sessions,bootstrap,connectUpstream:readOnlyTestStream.connectUpstream});
+  Object.defineProperties(handle,{acceptUpgrade:{value:stream.accept},closeUpgrade:{value:stream.close}});
+ }
+ return handle;
 }
 module.exports={createSharedAccountApi};
