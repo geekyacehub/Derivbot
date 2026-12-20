@@ -43,6 +43,7 @@ jobs:
       - run: node --check server/shared-account-api.cjs
       - run: node --check server/shared-account-server.cjs
       - run: node --check server/same-origin-test-router.cjs
+      - run: node --check server/staging-placeholder.cjs
       - run: node --check server/shared-readonly-bootstrap.cjs
       - run: node --check server/shared-readonly-bridge.cjs
       - run: node --check server/shared-readonly-upgrade.cjs
