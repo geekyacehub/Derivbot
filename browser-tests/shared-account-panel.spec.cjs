@@ -22,7 +22,7 @@ test('main terminal shared-account panel navigates mock sign-in and link without
   if(req.method==='GET'&&['/app.js','/style.css'].includes(url.pathname))return respond(fs.readFileSync('.'+url.pathname,'utf8'),url.pathname.endsWith('.js')?'application/javascript':'text/css');
   if(req.method==='GET'&&['/login/result','/linked-deriv/result'].includes(url.pathname))return respond('<!doctype html><title>Mock result</title><a href="/terminal-test#shared-account">Return to terminal</a>','text/html');
   if(req.method==='GET'&&url.pathname==='/login/session')return respond({authenticated});
-  if(req.method==='GET'&&url.pathname==='/linked-deriv/accounts')return !authenticated?respond({error:'Sign in required.'},'application/json',401):linked?respond({accounts:[{accountId:'VRTC-MOCK',mode:'demo',currency:'USD'}]}):respond({error:'Deriv authorization required.'},'application/json',401);
+  if(req.method==='GET'&&url.pathname==='/linked-deriv/accounts')return !authenticated?respond({error:'Sign in required.'},'application/json',401):linked?respond({accounts:[{accountId:'VRTC-MOCK',mode:'demo',currency:'USD',balance:100}]}):respond({error:'Deriv authorization required.'},'application/json',401);
   if(req.method==='POST'){
    let body='';req.on('data',chunk=>{body+=chunk;});req.on('end',()=>{
     posts.push({path:url.pathname,origin:req.headers.origin,referer:req.headers.referer,body});
@@ -54,7 +54,7 @@ test('main terminal shared-account panel navigates mock sign-in and link without
  await expect(page.locator('#sharedAccountStatus')).toHaveText('Deriv authorization is needed or has expired.');
  await page.locator('#sharedLink').click();await page.getByRole('button',{name:'Continue to Deriv'}).click();await expect(page).toHaveURL(/\/linked-deriv\/result\?status=complete$/);
  await page.getByRole('link',{name:'Return to terminal'}).click();await expect(page.locator('#sharedAccountPanel')).toBeVisible();await expect(page).toHaveURL(/\/terminal-test$/);
- await expect(page.locator('#sharedAccountList')).toContainText('Demo · VRTC-MOCK · USD');
+ await expect(page.locator('#sharedAccountList')).toContainText('Demo · VRTC-MOCK · balance USD 100');
  await expect(page.locator('#sharedAccountStatus')).toContainText('trading terminal is not connected');
  await expect(page.locator('#connLabel')).toHaveText('Disconnected');
  page.once('dialog',dialog=>dialog.accept());await page.locator('#sharedUnlink').click();

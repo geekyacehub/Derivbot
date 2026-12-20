@@ -148,12 +148,12 @@ test('isolated browser sign-in and per-device logout across shared instances',as
   expect(new Set(linkInstances.map(x=>x.instance)).size).toBe(2);
   expect(derivCallbacks).toEqual([{site:'cross-site',hasPending:true}]);
   await pc.page.goto(origin+'/terminal-test#shared-account');
-  await expect(pc.page.locator('#sharedAccountList')).toContainText('Demo · DEMO-MOCK · USD');
+  await expect(pc.page.locator('#sharedAccountList')).toContainText('Demo · DEMO-MOCK · balance USD 100');
   await expect(pc.page.locator('#sharedAccountStatus')).toContainText('trading terminal is not connected');
   await expect(pc.page.locator('#connLabel')).toHaveText('Disconnected');
   const sharedFrames=[];phone.page.on('websocket',ws=>{ws.on('framesent',e=>sharedFrames.push(String(e.payload)));ws.on('framereceived',e=>sharedFrames.push(String(e.payload)));});
   await phone.page.goto(origin+'/terminal-test#shared-account');
-  await expect(phone.page.locator('#sharedAccountList')).toContainText('Demo · DEMO-MOCK · USD');
+  await expect(phone.page.locator('#sharedAccountList')).toContainText('Demo · DEMO-MOCK · balance USD 100');
   await phone.page.locator('#sharedStreamOpen').click();
   await expect(phone.page.locator('#sharedStreamStatus')).toContainText('Read-only market price · R_75 · 100.01');
   await expect(phone.page.locator('#connLabel')).toHaveText('Disconnected');

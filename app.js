@@ -4814,15 +4814,15 @@ function initSharedAccountPanel(){
       }
       if(!accountsResponse.ok)throw Error('Unavailable');
       const result=await accountsResponse.json();
-      if(!Array.isArray(result?.accounts)||result.accounts.length>100||result.accounts.some(a=>!a||typeof a.accountId!=='string'||!/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(a.accountId)||!['demo','real'].includes(a.mode)||typeof a.currency!=='string'||!/^[A-Z0-9]{2,12}$/.test(a.currency)))throw Error('Invalid accounts');
-      accounts=result.accounts.map(a=>({accountId:a.accountId,mode:a.mode,currency:a.currency}));
+      if(!Array.isArray(result?.accounts)||result.accounts.length>100||result.accounts.some(a=>!a||typeof a.accountId!=='string'||!/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(a.accountId)||!['demo','real'].includes(a.mode)||typeof a.currency!=='string'||!/^[A-Z0-9]{2,12}$/.test(a.currency)||typeof a.balance!=='number'||!Number.isFinite(a.balance)))throw Error('Invalid accounts');
+      accounts=result.accounts.map(a=>({accountId:a.accountId,mode:a.mode,currency:a.currency,balance:a.balance}));
       for(const [index,account] of accounts.entries()){
-        const label=`${account.mode==='demo'?'Demo':'Real'} · ${account.accountId} · ${account.currency}`;
-        const item=document.createElement('li');item.textContent=label;list.appendChild(item);
-        const option=document.createElement('option');option.value=String(index);option.textContent=label;streamAccount.appendChild(option);
+        const identity=`${account.mode==='demo'?'Demo':'Real'} · ${account.accountId}`;
+        const item=document.createElement('li');item.textContent=`${identity} · balance ${account.currency} ${String(account.balance)}`;list.appendChild(item);
+        const option=document.createElement('option');option.value=String(index);option.textContent=`${identity} · ${account.currency}`;streamAccount.appendChild(option);
       }
       if(accounts.length)streamAccount.value='0';
-      state='linked';status.textContent=result.accounts.length?'Shared Deriv authorization found. The trading terminal is not connected through it.':'Shared Deriv authorization found; no accounts returned.';
+      state='linked';status.textContent=result.accounts.length?`Deriv account snapshot received ${new Date().toLocaleTimeString()} local time. Balances are read-only; the trading terminal is not connected through shared sign-in.`:'Shared Deriv authorization found; no active accounts returned.';
     }catch{state='unknown';clearAccounts();list.replaceChildren();status.textContent='Shared account status unavailable. Do not assume it is disconnected.';}
     finally{busy=false;controls();}
   }
