@@ -479,8 +479,8 @@
         <p id="sharedAccountMessage" class="muted small" role="status"></p>
         <ul id="sharedAccountList"></ul>
         <div class="btn-row">
-          <form id="sharedSigninForm" method="post" action="/login/start"><button id="sharedSignin" class="btn btn-outline btn-sm" type="submit" disabled>Sign in with Google</button></form>
-          <form id="sharedLinkForm" method="post" action="/linked-deriv/start"><button id="sharedLink" class="btn btn-outline btn-sm" type="submit" disabled>Authorize Deriv</button></form>
+          <form id="sharedSigninForm" method="get" action="/shared/prepare/google"><button id="sharedSignin" class="btn btn-outline btn-sm" type="submit" disabled>Sign in with Google</button></form>
+          <form id="sharedLinkForm" method="get" action="/shared/prepare/deriv"><button id="sharedLink" class="btn btn-outline btn-sm" type="submit" disabled>Authorize Deriv</button></form>
           <button id="sharedUnlink" class="btn btn-outline btn-sm" type="button" disabled>Disconnect shared Deriv</button>
           <button id="sharedSignout" class="btn btn-outline btn-sm" type="button" disabled>Sign out this device</button>
           <button id="sharedRefresh" class="btn btn-outline btn-sm" type="button" disabled>Refresh</button>

@@ -24,6 +24,18 @@ function createSameOriginTestRouter({origin,assets,api}={}){
   if(url.origin!==origin||rawPath!==url.pathname){error(res,404);return;}
   try{
    if(API_PATHS.has(rawPath)){await api(req,res);return;}
+   // Separate, credential-free confirmation pages keep the main app's
+   // no-referrer policy intact while giving same-origin POSTs a valid Origin.
+   // The fixed destinations cannot be supplied or changed by the requester.
+   if(rawPath==='/shared/prepare/google'||rawPath==='/shared/prepare/deriv'){
+    if(req.method!=='GET'||url.search){error(res,400);return;}
+    const google=rawPath==='/shared/prepare/google';
+    const action=google?'/login/start':'/linked-deriv/start';
+    const provider=google?'https://accounts.google.com':'https://auth.deriv.com';
+    const label=google?'Continue to Google':'Continue to Deriv';
+    res.writeHead(200,{...headers,'Referrer-Policy':'same-origin','Cache-Control':'no-store','Content-Type':'text/html; charset=utf-8','Content-Security-Policy':`default-src 'none'; form-action 'self' ${provider}; frame-ancestors 'none'; base-uri 'none'`});
+    res.end(`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Test authorization</title><h1>Test only</h1><p>This page contains no account credentials.</p><form method="post" action="${action}"><button type="submit">${label}</button></form><a href="/#shared-account">Cancel</a></html>`);return;
+   }
    if(RESULTS.has(rawPath)){
     const values=url.searchParams.getAll('status');
     if(req.method!=='GET'||values.length!==1||!['complete','failed'].includes(values[0])||[...url.searchParams.keys()].some(k=>k!=='status')){error(res,400);return;}

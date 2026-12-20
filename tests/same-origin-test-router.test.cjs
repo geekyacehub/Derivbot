@@ -27,6 +27,11 @@ const {createSharedAccountServer}=require('../server/shared-account-server.cjs')
   assert.equal((await request('/','POST')).status,405);
   for(const path of ['/login/start','/login/callback?code=mock&state=mock','/login/session','/login/logout','/linked-deriv/start','/linked-deriv/accounts','/linked-deriv/unlink','/auth/callback?code=mock&state=mock'])assert.equal((await request(path)).status,204);
   assert.equal(calls.length,8);
+  for(const [path,action,provider] of [['/shared/prepare/google','/login/start','https://accounts.google.com'],['/shared/prepare/deriv','/linked-deriv/start','https://auth.deriv.com']]){
+   const result=await request(path);assert.equal(result.status,200);assert.equal(result.headers['referrer-policy'],'same-origin');assert.equal(result.headers['cache-control'],'no-store');assert.ok(result.headers['content-security-policy'].includes(provider));assert.ok(result.body.includes(`method="post" action="${action}"`));assert.doesNotMatch(result.body,/<script|token=|code=/);
+   assert.equal((await request(path+'?redirect=https://evil.example')).status,400);
+   assert.equal((await request(path,'POST')).status,400);
+  }
   for(const path of ['/login/result?status=complete','/linked-deriv/result?status=failed']){
    const result=await request(path);assert.equal(result.status,200);assert.match(result.body,/Test only/);assert.match(result.body,/href="\/#shared-account"/);assert.doesNotMatch(result.body,/code=|state=|token=/);assert.equal(result.headers['cache-control'],'no-store');assert.equal(result.headers['referrer-policy'],'no-referrer');assert.match(result.headers['content-security-policy'],/default-src 'none'/);
   }

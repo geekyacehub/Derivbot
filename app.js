@@ -4771,7 +4771,9 @@ function initSharedAccountPanel(){
     signout.disabled=busy||!['reauthorize','linked'].includes(state);
     refresh.disabled=busy;
   };
-  const request=(url,method='GET')=>fetch(url,{method,credentials:'same-origin',cache:'no-store',redirect:'error',headers:{Accept:'application/json'}});
+  // Send at most the origin on these fixed same-origin requests. This preserves
+  // Origin validation without exposing a legacy callback URL in the referrer.
+  const request=(url,method='GET')=>fetch(url,{method,credentials:'same-origin',cache:'no-store',redirect:'error',referrerPolicy:'origin',headers:{Accept:'application/json'}});
   async function check(){
     if(busy)return;
     busy=true;state='unknown';controls();list.replaceChildren();status.textContent='Checking shared account…';
