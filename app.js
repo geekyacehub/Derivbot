@@ -4762,8 +4762,8 @@ function initSharedAccountPanel(){
   const signin=get('sharedSignin'),link=get('sharedLink'),unlink=get('sharedUnlink'),signout=get('sharedSignout'),refresh=get('sharedRefresh');
   const signinForm=get('sharedSigninForm'),linkForm=get('sharedLinkForm');
   const streamAccount=get('sharedStreamAccount'),streamOpen=get('sharedStreamOpen'),streamClose=get('sharedStreamClose'),streamStatus=get('sharedStreamStatus');
-  const historyLoad=get('sharedHistoryLoad'),historyNewer=get('sharedHistoryNewer'),historyOlder=get('sharedHistoryOlder'),historyStatus=get('sharedHistoryStatus'),historyList=get('sharedHistoryList');
-  if([status,message,list,signin,link,unlink,signout,refresh,signinForm,linkForm,streamAccount,streamOpen,streamClose,streamStatus,historyLoad,historyNewer,historyOlder,historyStatus,historyList].some(x=>!x)) return;
+  const historyLoad=get('sharedHistoryLoad'),historyNewer=get('sharedHistoryNewer'),historyOlder=get('sharedHistoryOlder'),historyExport=get('sharedHistoryExport'),historyStatus=get('sharedHistoryStatus'),historyList=get('sharedHistoryList');
+  if([status,message,list,signin,link,unlink,signout,refresh,signinForm,linkForm,streamAccount,streamOpen,streamClose,streamStatus,historyLoad,historyNewer,historyOlder,historyExport,historyStatus,historyList].some(x=>!x)) return;
   let state='unknown',busy=false,accounts=[],socket=null,streamReady=false,streamStaleTimer=null,historyTimeout=null,activeStreamAccount=null,historyPending=null,historyPage=null,historySequence=1;
   function controls(){
     signin.disabled=busy||state!=='signed-out';
@@ -4778,6 +4778,7 @@ function initSharedAccountPanel(){
     historyLoad.disabled=busy||state!=='linked'||!socket||!streamReady||!!historyPending;
     historyNewer.disabled=busy||!socket||!streamReady||!!historyPending||!historyPage||historyPage.offset<=0;
     historyOlder.disabled=busy||!socket||!streamReady||!!historyPending||!historyPage||historyPage.transactions.length<100||historyPage.offset>=1000000;
+    historyExport.disabled=busy||!socket||!streamReady||!!historyPending||!historyPage;
   }
   function clearAccounts(){
     accounts=[];streamAccount.replaceChildren();
@@ -4838,6 +4839,28 @@ function initSharedAccountPanel(){
     historyStatus.textContent=`${mode} · Deriv statement page starting at transaction ${pending.offset+1}, ${rows.length} record(s) received ${received} local time · ${trades.length} buy/sell transaction(s). The page may be incomplete; broker data does not identify manual versus automated trades.`;
     if(!trades.length)historyStatus.textContent+=` No buy/sell transactions on this page; this does not prove there was no activity.`;
     controls();return true;
+  }
+  function exportSharedHistoryPage(){
+    const selected=activeStreamAccount,page=historyPage;
+    if(historyExport.disabled||!selected||!page||!Array.isArray(page.transactions))return;
+    const csvCell=value=>`"${String(value??'').replace(/"/g,'""')}"`;
+    const header=['account_mode','account_id','currency','transaction_time_utc','action','amount','contract_id','transaction_id'];
+    const rows=page.transactions.filter(row=>['buy','sell'].includes(row.action.toLowerCase())).map(row=>[
+      selected.mode,selected.accountId,selected.currency,row.time===null?'':new Date(row.time*1000).toISOString(),row.action.toLowerCase(),row.amount===null?'':String(row.amount),row.contractId,row.transactionId
+    ]);
+    const csv=[header,...rows].map(row=>row.map(csvCell).join(',')).join('\r\n')+'\r\n';
+    let href='';
+    try{
+      const blob=new Blob(['\uFEFF'+csv],{type:'text/csv;charset=utf-8'});href=URL.createObjectURL(blob);
+      const anchor=document.createElement('a'),date=new Date(page.dateTo*1000).toISOString().slice(0,10);
+      anchor.href=href;anchor.download=`deriv-${selected.mode}-statement-page-${page.offset+1}-${date}.csv`;anchor.rel='noopener';document.body.appendChild(anchor);anchor.click();anchor.remove();
+      setTimeout(()=>{try{URL.revokeObjectURL(href);}catch{}},0);
+      const base=historyStatus.textContent.replace(/\s*CSV exported locally; this download contains only the loaded page\.$/,'');
+      historyStatus.textContent=`${base} CSV exported locally; this download contains only the loaded page.`;
+    }catch{
+      if(href)try{URL.revokeObjectURL(href);}catch{}
+      historyStatus.textContent='CSV export unavailable. The loaded page remains in this view; no data was sent to the server.';
+    }
   }
   // Send at most the origin on these fixed same-origin requests. This preserves
   // Origin validation without exposing a legacy callback URL in the referrer.
@@ -4920,6 +4943,7 @@ function initSharedAccountPanel(){
   historyLoad.addEventListener('click',()=>requestSharedHistory());
   historyOlder.addEventListener('click',()=>{if(historyPage&&historyPage.transactions.length===100&&historyPage.offset<1000000)requestSharedHistory(historyPage.offset+100,historyPage.dateTo);});
   historyNewer.addEventListener('click',()=>{if(historyPage&&historyPage.offset>=100)requestSharedHistory(historyPage.offset-100,historyPage.dateTo);});
+  historyExport.addEventListener('click',exportSharedHistoryPage);
   signout.addEventListener('click',()=>{if(!busy&&['linked','reauthorize'].includes(state)){closeStream('Signed out; read-only stream closed.');mutate('/login/logout',x=>x?.authenticated===false,'Signed out on this device.','Sign-out could not be confirmed; the session may remain active.');}});
   unlink.addEventListener('click',()=>{if(!busy&&['linked','reauthorize'].includes(state)&&window.confirm('Disconnect shared Deriv authorization for all devices? This does not disconnect the current terminal.')){closeStream('Deriv authorization changed; read-only stream closed.');mutate('/linked-deriv/unlink',x=>x?.linked===false,'Shared Deriv disconnected.','Disconnect could not be confirmed; authorization may remain active.');}});
   refresh.addEventListener('click',()=>{message.textContent='';check();});

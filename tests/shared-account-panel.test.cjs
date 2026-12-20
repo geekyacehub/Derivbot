@@ -4,11 +4,12 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('nod
 const html=fs.readFileSync('index.html','utf8'),source=fs.readFileSync('app.js','utf8');
 assert.match(html,/id="sharedAccountPanel" data-enabled="false" hidden/);
 const fragment=source.slice(source.indexOf('function initSharedAccountPanel()'));
-function makeElement(){return {dataset:{},hidden:true,disabled:true,textContent:'',value:'',children:[],events:{},addEventListener(name,fn){this.events[name]=fn;},replaceChildren(){this.children=[];},appendChild(item){this.children.push(item);}};}
+function makeElement(){return {dataset:{},hidden:true,disabled:true,textContent:'',value:'',href:'',download:'',children:[],events:{},addEventListener(name,fn){this.events[name]=fn;},replaceChildren(){this.children=[];},appendChild(item){this.children.push(item);},click(){this.clicked=true;},remove(){this.removed=true;}};}
 async function run(enabled,replies){
- const ids=['sharedAccountPanel','sharedAccountStatus','sharedAccountMessage','sharedAccountList','sharedSignin','sharedLink','sharedUnlink','sharedSignout','sharedRefresh','sharedSigninForm','sharedLinkForm','sharedStreamAccount','sharedStreamOpen','sharedStreamClose','sharedStreamStatus','sharedHistoryLoad','sharedHistoryNewer','sharedHistoryOlder','sharedHistoryStatus','sharedHistoryList'];
+ const ids=['sharedAccountPanel','sharedAccountStatus','sharedAccountMessage','sharedAccountList','sharedSignin','sharedLink','sharedUnlink','sharedSignout','sharedRefresh','sharedSigninForm','sharedLinkForm','sharedStreamAccount','sharedStreamOpen','sharedStreamClose','sharedStreamStatus','sharedHistoryLoad','sharedHistoryNewer','sharedHistoryOlder','sharedHistoryExport','sharedHistoryStatus','sharedHistoryList'];
  const nodes=Object.fromEntries(ids.map(id=>[id,makeElement()]));nodes.sharedAccountPanel.dataset.enabled=String(enabled);
- const calls=[],sockets=[],timers=new Map();let timerId=0;const document={getElementById:id=>nodes[id]||null,createElement:()=>makeElement(),addEventListener(){}};
+ const calls=[],sockets=[],timers=new Map(),downloads=[],blobs=[],revoked=[];let timerId=0;const document={body:{appendChild:item=>downloads.push(item)},getElementById:id=>nodes[id]||null,createElement:()=>makeElement(),addEventListener(){}};
+ class TestURL extends URL{static createObjectURL(blob){const href=`blob:test-${blobs.length+1}`;blobs.push({href,blob});return href;}static revokeObjectURL(href){revoked.push(href);}}
  class MockWebSocket{
   constructor(url){this.url=url;this.sent=[];this.events={};this.readyState=1;sockets.push(this);}
   addEventListener(name,fn){(this.events[name]||(this.events[name]=[])).push(fn);}
@@ -17,10 +18,10 @@ async function run(enabled,replies){
   close(code,reason){this.closeCode=code;this.closeReason=reason;this.readyState=3;this.emit('close');}
  }
  const window={confirm:()=>true,location:{href:'https://app.example/connect',hash:''},history:{replaceState(){}},addEventListener(){}};
- const ctx=vm.createContext({document,window,WebSocket:MockWebSocket,URL,Date,clearTimeout:id=>timers.delete(id),setTimeout:(fn,ms)=>{const id=++timerId;timers.set(id,{fn:()=>{timers.delete(id);fn();},ms});return id;},fetch:async(url,options)=>{calls.push([url,options]);const r=replies.shift();if(!r)throw Error('unexpected request');if(r.reject)throw Error('offline');return {ok:r.status>=200&&r.status<300,status:r.status,json:async()=>r.body};}});
+ const ctx=vm.createContext({document,window,WebSocket:MockWebSocket,URL:TestURL,Blob,Date,clearTimeout:id=>timers.delete(id),setTimeout:(fn,ms)=>{const id=++timerId;timers.set(id,{fn:()=>{timers.delete(id);fn();},ms});return id;},fetch:async(url,options)=>{calls.push([url,options]);const r=replies.shift();if(!r)throw Error('unexpected request');if(r.reject)throw Error('offline');return {ok:r.status>=200&&r.status<300,status:r.status,json:async()=>r.body};}});
  vm.runInContext(fragment,ctx);ctx.initSharedAccountPanel();
  const settle=async()=>{for(let i=0;i<12;i++)await new Promise(resolve=>setImmediate(resolve));};
- await settle();return {nodes,calls,sockets,timers,settle};
+ await settle();return {nodes,calls,sockets,timers,downloads,blobs,revoked,settle};
 }
 (async()=>{
  let x=await run(false,[]);assert.equal(x.calls.length,0);assert.equal(x.nodes.sharedAccountPanel.hidden,true);
@@ -38,7 +39,10 @@ async function run(enabled,replies){
  assert.doesNotMatch(x.nodes.sharedStreamStatus.textContent,/USD/);assert.equal([...x.timers.values()].at(-1).ms,10000);assert.equal(x.nodes.sharedHistoryLoad.disabled,false);
  x.nodes.sharedHistoryLoad.events.click();const initial=JSON.parse(x.sockets[0].sent[2]);assert.deepEqual(Object.fromEntries(Object.entries(initial).filter(([k])=>['statement','limit','offset','req_id'].includes(k))),{statement:1,limit:100,offset:0,req_id:2});assert.equal('buy' in initial,false);
  const pageRows=Array.from({length:98},(_,i)=>({action:'deposit',amount:50,time:1700000000,contractId:'',transactionId:String(300+i)}));pageRows.push({action:'buy',amount:-1.5,time:1700000000,contractId:'123',transactionId:'201'},{action:'sell',amount:2,time:1700000001,contractId:'123',transactionId:'202'});
- x.sockets[0].emit('message',{data:JSON.stringify({req_id:2,statement:{transactions:pageRows}})});assert.equal(x.nodes.sharedHistoryList.children.length,2);assert.match(x.nodes.sharedHistoryList.children[0].textContent,/buy · USD -1\.5 · contract 123 · transaction 201/);assert.match(x.nodes.sharedHistoryStatus.textContent,/Demo · Deriv statement page starting at transaction 1, 100 record\(s\) .*manual versus automated/);assert.equal(x.nodes.sharedHistoryOlder.disabled,false);
+ x.sockets[0].emit('message',{data:JSON.stringify({req_id:2,statement:{transactions:pageRows}})});assert.equal(x.nodes.sharedHistoryList.children.length,2);assert.match(x.nodes.sharedHistoryList.children[0].textContent,/buy · USD -1\.5 · contract 123 · transaction 201/);assert.match(x.nodes.sharedHistoryStatus.textContent,/Demo · Deriv statement page starting at transaction 1, 100 record\(s\) .*manual versus automated/);assert.equal(x.nodes.sharedHistoryOlder.disabled,false);assert.equal(x.nodes.sharedHistoryExport.disabled,false);
+ x.nodes.sharedHistoryExport.events.click();assert.equal(x.downloads.length,1);assert.equal(x.downloads[0].href,'blob:test-1');assert.match(x.downloads[0].download,/^deriv-demo-statement-page-1-\d{4}-\d{2}-\d{2}\.csv$/);assert.equal(x.downloads[0].clicked,true);assert.equal(x.downloads[0].removed,true);
+ const bytes=new Uint8Array(await x.blobs[0].blob.arrayBuffer());assert.deepEqual([...bytes.slice(0,3)],[239,187,191]);const csv=await x.blobs[0].blob.text();assert.match(csv,/"demo","VRTC123","USD","2023-11-14T22:13:20\.000Z","buy","-1\.5","123","201"/);assert.match(csv,/"demo","VRTC123","USD","2023-11-14T22:13:21\.000Z","sell","2","123","202"/);assert.doesNotMatch(csv,/deposit/);assert.match(x.nodes.sharedHistoryStatus.textContent,/CSV exported locally; this download contains only the loaded page/);
+ const releaseUrl=[...x.timers.values()].find(timer=>timer.ms===0);assert.ok(releaseUrl);releaseUrl.fn();assert.deepEqual(x.revoked,['blob:test-1']);
  x.nodes.sharedHistoryOlder.events.click();const older=JSON.parse(x.sockets[0].sent[3]);assert.equal(older.statement,1);assert.equal(older.offset,100);assert.equal(older.date_to,initial.date_to);assert.equal(older.req_id,3);
  x.sockets[0].emit('message',{data:JSON.stringify({req_id:3,statement:{transactions:[{action:'sell',amount:3,time:1700000002,contractId:'456',transactionId:'203'}]}})});assert.equal(x.nodes.sharedHistoryList.children.length,1);assert.match(x.nodes.sharedHistoryList.children[0].textContent,/sell · USD 3/);assert.equal(x.nodes.sharedHistoryNewer.disabled,false);assert.equal(x.nodes.sharedHistoryOlder.disabled,true);
  x.nodes.sharedHistoryNewer.events.click();const newer=JSON.parse(x.sockets[0].sent[4]);assert.equal(newer.offset,0);assert.equal(newer.date_to,initial.date_to);x.sockets[0].emit('message',{data:JSON.stringify({req_id:4,statement:{transactions:[]}})});
