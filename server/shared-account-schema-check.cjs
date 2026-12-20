@@ -4,6 +4,7 @@
 // changes after the check, verify database restores, or replace independent review.
 // Never treat a matching manifest as proof that the database is production-safe.
 const {candidateVersion,candidateChecksum}=require('./shared-account-migration.cjs');
+const {checkCandidateRuntimePrivileges}=require('./shared-account-privileges.cjs');
 const tables=['app_identity','app_device_session','app_login_attempt','app_oidc_transaction','deriv_link_attempt','deriv_authorization','dbx_schema_manifest'];
 async function checkCandidateSharedAccountSchema(db,{requireRuntimeRole=false}={}){
  try{
@@ -26,6 +27,7 @@ async function checkCandidateSharedAccountSchema(db,{requireRuntimeRole=false}={
     FROM pg_catalog.pg_roles r CROSS JOIN pg_catalog.pg_namespace n
     WHERE r.rolname=current_user AND n.nspname='dbx_shared'`);
    if(role.rows.length!==1||role.rows[0].rolname!=='dbx_shared_runtime'||role.rows[0].safe!==true)throw Error('Invalid runtime role');
+   await checkCandidateRuntimePrivileges(db);
   }
   return true;
  }catch{throw Error('Shared account schema unavailable');}

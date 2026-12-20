@@ -4,6 +4,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),{EventEmitter}=
 const {openSharedAccountDatabase}=require('../server/shared-account-database.cjs');
 const {createManagedSharedAccount}=require('../server/shared-account-managed.cjs');
 const {candidateVersion,candidateChecksum}=require('../server/shared-account-migration.cjs');
+const {privilegeRows}=require('./shared-privilege-fixture.cjs');
 const env={SHARED_ORIGIN:'https://app.example',SHARED_DATABASE_URL:'postgresql://fake:synthetic-password@db.example/dbx',SHARED_GOOGLE_CLIENT_ID:'123-test.apps.googleusercontent.com',SHARED_GOOGLE_CLIENT_SECRET:'synthetic-secret',SHARED_DERIV_CLIENT_ID:'fake',SHARED_TRANSACTION_KEY:Buffer.alloc(32,1).toString('base64url'),SHARED_TRANSACTION_KEY_ID:'tx',SHARED_AUTHORIZATION_KEY:Buffer.alloc(32,2).toString('base64url'),SHARED_AUTHORIZATION_KEY_ID:'auth'};
 class FakePool extends EventEmitter{
  static latest;static ssl=true;static fail=false;static schema=true;static role=true;
@@ -12,6 +13,7 @@ class FakePool extends EventEmitter{
   if(FakePool.fail)throw Error('synthetic-password');
   if(sql.includes('pg_stat_ssl'))return {rows:[{ssl:FakePool.ssl}]};
   if(sql.includes('FROM pg_catalog.pg_roles r'))return {rows:[{rolname:'dbx_shared_runtime',safe:FakePool.role}]};
+  const privileges=privilegeRows(sql);if(privileges)return privileges;
   if(sql.includes('pg_catalog.pg_class'))return {rows:FakePool.schema?args[0].map(relname=>({relname,relkind:'r'})):[]};
   if(sql.includes('dbx_schema_manifest'))return {rows:[{version:candidateVersion,checksum:candidateChecksum}]};
   throw Error('Unexpected query');

@@ -53,6 +53,16 @@ const {createAtomicDerivUnlink}=require('../server/atomic-deriv-unlink.cjs');
   runtime=new Pool({connectionString:process.env.ORDER_LEDGER_TEST_DATABASE_URL,max:2,options:'-c role=dbx_shared_runtime -c search_path=pg_catalog,dbx_shared,pg_temp'});
   assert.equal((await runtime.query('SELECT current_user AS name')).rows[0].name,'dbx_shared_runtime');
   assert.equal(await checkCandidateSharedAccountSchema(runtime,{requireRuntimeRole:true}),true);
+  await pool.query('GRANT DELETE ON dbx_shared.deriv_authorization TO dbx_shared_runtime');
+  await assert.rejects(()=>checkCandidateSharedAccountSchema(runtime,{requireRuntimeRole:true}),/Shared account schema unavailable/);
+  await pool.query('REVOKE DELETE ON dbx_shared.deriv_authorization FROM dbx_shared_runtime');
+  await pool.query('GRANT UPDATE(subject) ON dbx_shared.app_identity TO dbx_shared_runtime');
+  await assert.rejects(()=>checkCandidateSharedAccountSchema(runtime,{requireRuntimeRole:true}),/Shared account schema unavailable/);
+  await pool.query('REVOKE UPDATE(subject) ON dbx_shared.app_identity FROM dbx_shared_runtime');
+  await pool.query('GRANT USAGE ON SCHEMA dbx_shared TO PUBLIC');
+  await assert.rejects(()=>checkCandidateSharedAccountSchema(runtime,{requireRuntimeRole:true}),/Shared account schema unavailable/);
+  await pool.query('REVOKE USAGE ON SCHEMA dbx_shared FROM PUBLIC');
+  assert.equal(await checkCandidateSharedAccountSchema(runtime,{requireRuntimeRole:true}),true);
   // Actual account stores use unqualified table names. Verify they resolve to
   // the dedicated schema under the restricted role, using only synthetic data.
   const mapper=createUserIdentityMapper({db:runtime,allowedIssuers:['https://example.test']});
