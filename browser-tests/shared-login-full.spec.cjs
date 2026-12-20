@@ -13,14 +13,14 @@ test('isolated browser sign-in and per-device logout across shared instances',as
  test.skip(!process.env.ORDER_LEDGER_TEST_DATABASE_URL,'Dedicated PostgreSQL test database required');
  test.setTimeout(60000);
  const connectionString=process.env.ORDER_LEDGER_TEST_DATABASE_URL,admin=new Pool({connectionString,max:1});
- const schema='browser_login_'+crypto.randomBytes(8).toString('hex'),tmp=fs.mkdtempSync(path.join(os.tmpdir(),'dbx-browser-test-'));let pool,server,providerServer,mockBroker,pc,phone;
+ const schema='browser_login_'+crypto.randomBytes(8).toString('hex'),tmp=fs.mkdtempSync(path.join(os.tmpdir(),'dbx-browser-test-'));let pool,server,providerServer,mockBroker,pc,phone,other;
  try{
   await admin.query(`CREATE SCHEMA ${schema}`);
   pool=new Pool({connectionString,max:8,options:`-c search_path=${schema}`});
   for(const name of ['user-identity.sql','device-session.sql','login-attempt.sql','oidc-transaction.sql','deriv-link-attempt.sql','deriv-authorization.sql'])await pool.query(fs.readFileSync('server/sql/'+name,'utf8'));
   const keyPath=path.join(tmp,'key.pem'),certPath=path.join(tmp,'cert.pem');
   execFileSync('openssl',['req','-x509','-newkey','rsa:2048','-nodes','-keyout',keyPath,'-out',certPath,'-days','1','-subj','/CN=localhost'],{stdio:'ignore'});
-  let accountHandlers=[],index=0,derivIndex=0,nonce='',origin;const requestChecks=[],callbackChecks=[],derivCallbacks=[],derivInstances=[];
+  let accountHandlers=[],index=0,derivIndex=0,nonce='',subject='simulated-user',origin;const requestChecks=[],callbackChecks=[],derivCallbacks=[],derivInstances=[];
   const tls={key:fs.readFileSync(keyPath),cert:fs.readFileSync(certPath)};
   const brokerMessages=[];
   mockBroker=new WebSocketServer({port:0,host:'127.0.0.1'});
@@ -75,7 +75,7 @@ test('isolated browser sign-in and per-device logout across shared instances',as
    if(String(url)===metadata.jwks_uri)return json({keys:[jwk]});
    expect(String(url)).toBe(metadata.token_endpoint);expect(new URLSearchParams(options.body).get('code_verifier')).toBeTruthy();
    const now=Math.floor(Date.now()/1000),enc=x=>Buffer.from(JSON.stringify(x)).toString('base64url');
-   const h=enc({alg:'RS256',kid:'mock'}),p=enc({iss:issuer,sub:'simulated-user',aud:clientId,iat:now,exp:now+300,nonce});
+   const h=enc({alg:'RS256',kid:'mock'}),p=enc({iss:issuer,sub:subject,aud:clientId,iat:now,exp:now+300,nonce});
    const sig=crypto.sign('RSA-SHA256',Buffer.from(h+'.'+p),pair.privateKey).toString('base64url');
    return json({access_token:'fake-access',token_type:'Bearer',id_token:h+'.'+p+'.'+sig});
   };
@@ -149,6 +149,29 @@ test('isolated browser sign-in and per-device logout across shared instances',as
   const pcAccounts=await accounts(pc),phoneAccounts=await accounts(phone);
   expect(pcAccounts.status).toBe(200);expect(phoneAccounts).toEqual(pcAccounts);
   expect(phoneAccounts.body).toContain('DEMO-MOCK');expect(phoneAccounts.body).not.toContain('fake-broker-secret');
+  // A different simulated Google identity must not inherit this connection.
+  subject='unrelated-simulated-user';other=await device();await signIn(other);
+  expect((await pool.query('SELECT count(*)::int AS n FROM app_identity')).rows[0].n).toBe(2);
+  const otherAccounts=await accounts(other);expect(otherAccounts.status).toBe(401);expect(otherAccounts.body).not.toContain('DEMO-MOCK');
+  await other.page.goto(origin+'/account-test');
+  await expect(other.page.locator('#connection-status')).toHaveText('Simulated Deriv connection needed or expired.');
+  await expect(other.page.locator('#account-list li')).toHaveCount(0);
+  await other.page.goto(origin+'/');await other.page.getByRole('button',{name:'Sign out this device'}).click();
+  await expect(other.page.locator('#session-status')).toHaveText('No test session is active on this device.');
+  await other.context.close();other=null;subject='simulated-user';
+
+  // Simulate expiry without waiting or exposing a token, then reconnect using
+  // the provider flow on the phone. The same link becomes visible on the PC.
+  await pool.query('UPDATE deriv_authorization SET expires_ms=$1 WHERE state=$2',[Date.now()-1,'active']);
+  expect((await accounts(pc)).status).toBe(401);expect((await accounts(phone)).status).toBe(401);
+  await phone.page.goto(origin+'/account-test');
+  await expect(phone.page.locator('#connection-status')).toHaveText('Simulated Deriv connection needed or expired.');
+  await phone.page.getByRole('button',{name:'Connect simulated Deriv',exact:true}).click();
+  await expect(phone.page.getByRole('link',{name:'Approve simulated Deriv link'})).toBeVisible();
+  await phone.page.getByRole('link',{name:'Approve simulated Deriv link'}).click();
+  await expect(phone.page).toHaveURL(/\/linked-deriv\/result\?status=complete$/);
+  expect((await accounts(pc)).status).toBe(200);expect((await accounts(phone)).status).toBe(200);
+  await phone.page.goto(origin+'/');
   // Real browser form submissions from an unrelated site must be rejected.
   // Use another tab in the signed-in context and verify the session survives.
   const attacker=await pc.context.newPage();
@@ -175,7 +198,7 @@ test('isolated browser sign-in and per-device logout across shared instances',as
   await expect(phone.page.locator('#link-action-status')).toHaveText('Simulated disconnect confirmed.');
   expect((await accounts(phone)).status).toBe(401);
  }finally{
-  if(pc)await pc.context.close();if(phone)await phone.context.close();if(server)await new Promise(resolve=>server.close(resolve));if(providerServer)await new Promise(resolve=>providerServer.close(resolve));if(mockBroker)await new Promise(resolve=>mockBroker.close(resolve));
+  if(pc)await pc.context.close();if(phone)await phone.context.close();if(other)await other.context.close();if(server)await new Promise(resolve=>server.close(resolve));if(providerServer)await new Promise(resolve=>providerServer.close(resolve));if(mockBroker)await new Promise(resolve=>mockBroker.close(resolve));
   if(pool)await pool.end();try{await admin.query(`DROP SCHEMA IF EXISTS ${schema} CASCADE`);}finally{await admin.end();fs.rmSync(tmp,{recursive:true,force:true});}
  }
 });

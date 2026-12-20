@@ -59,3 +59,7 @@ The isolated shared-account test runtime can optionally receive a loopback mock 
 ## Isolated account database initialization experiment
 
 `server/test-account-schema.cjs` initializes only a pre-created, strictly named disposable test schema with the six existing shared-account SQL scripts, in one transaction and under a per-schema database lock. It refuses an occupied schema and checks script checksums on repeat calls. Tests use synthetic data and cover repeated/concurrent initialization, rollback and manifest mismatch. A matching manifest does not prove that database objects, roles, encryption, backups, restore behavior or operational security are correct. This module has no CLI or deployment wiring and is **not a production migration**. No database has been created in Render and no real credentials should be stored with it. Production database migrations and independent review remain required.
+
+## Simulated account isolation and reconnect
+
+The isolated browser integration test also checks that a second simulated Google identity cannot view the first user’s synthetic Deriv accounts. It forces a synthetic authorization to expire, reconnects through the simulated Deriv consent on the phone, and checks the resulting synthetic link from both devices. This does not use Google, Deriv, real credentials or the deployed placeholder, and does not prove security or production-provider compatibility. Real Deriv authorization can expire and may require a fresh consent; no refresh-token behavior is assumed.
