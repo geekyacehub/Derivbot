@@ -8,7 +8,7 @@ function makeElement(){return {dataset:{},hidden:true,disabled:true,textContent:
 async function run(enabled,replies){
  const ids=['sharedAccountPanel','sharedAccountStatus','sharedAccountMessage','sharedAccountList','sharedSignin','sharedLink','sharedUnlink','sharedSignout','sharedRefresh','sharedSigninForm','sharedLinkForm','sharedStreamAccount','sharedStreamOpen','sharedStreamClose','sharedStreamStatus'];
  const nodes=Object.fromEntries(ids.map(id=>[id,makeElement()]));nodes.sharedAccountPanel.dataset.enabled=String(enabled);
- const calls=[],sockets=[],document={getElementById:id=>nodes[id]||null,createElement:()=>makeElement(),addEventListener(){}};
+ const calls=[],sockets=[],timers=new Map();let timerId=0;const document={getElementById:id=>nodes[id]||null,createElement:()=>makeElement(),addEventListener(){}};
  class MockWebSocket{
   constructor(url){this.url=url;this.sent=[];this.events={};this.readyState=1;sockets.push(this);}
   addEventListener(name,fn){(this.events[name]||(this.events[name]=[])).push(fn);}
@@ -17,10 +17,10 @@ async function run(enabled,replies){
   close(code,reason){this.closeCode=code;this.closeReason=reason;this.readyState=3;this.emit('close');}
  }
  const window={confirm:()=>true,location:{href:'https://app.example/connect',hash:''},history:{replaceState(){}},addEventListener(){}};
- const ctx=vm.createContext({document,window,WebSocket:MockWebSocket,URL,fetch:async(url,options)=>{calls.push([url,options]);const r=replies.shift();if(!r)throw Error('unexpected request');if(r.reject)throw Error('offline');return {ok:r.status>=200&&r.status<300,status:r.status,json:async()=>r.body};}});
+ const ctx=vm.createContext({document,window,WebSocket:MockWebSocket,URL,Date,clearTimeout:id=>timers.delete(id),setTimeout:(fn,ms)=>{const id=++timerId;timers.set(id,{fn:()=>{timers.delete(id);fn();},ms});return id;},fetch:async(url,options)=>{calls.push([url,options]);const r=replies.shift();if(!r)throw Error('unexpected request');if(r.reject)throw Error('offline');return {ok:r.status>=200&&r.status<300,status:r.status,json:async()=>r.body};}});
  vm.runInContext(fragment,ctx);ctx.initSharedAccountPanel();
  const settle=async()=>{for(let i=0;i<12;i++)await new Promise(resolve=>setImmediate(resolve));};
- await settle();return {nodes,calls,sockets,settle};
+ await settle();return {nodes,calls,sockets,timers,settle};
 }
 (async()=>{
  let x=await run(false,[]);assert.equal(x.calls.length,0);assert.equal(x.nodes.sharedAccountPanel.hidden,true);
@@ -34,9 +34,12 @@ async function run(enabled,replies){
  x.sockets[0].emit('open');assert.deepEqual(JSON.parse(x.sockets[0].sent[0]),{accountId:'VRTC123',mode:'demo'});
  x.sockets[0].emit('message',{data:JSON.stringify({type:'ready',account:{accountId:'VRTC123',mode:'demo'}})});
  assert.deepEqual(JSON.parse(x.sockets[0].sent[1]),{ticks:'R_75',subscribe:1,req_id:1});
- x.sockets[0].emit('message',{data:JSON.stringify({req_id:1,tick:{symbol:'R_75',quote:100.01}})});assert.match(x.nodes.sharedStreamStatus.textContent,/Read-only market price.*R_75.*USD 100.01.*no orders sent/);
+ x.sockets[0].emit('message',{data:JSON.stringify({req_id:1,tick:{symbol:'R_75',quote:100.01}})});assert.match(x.nodes.sharedStreamStatus.textContent,/Read-only market price.*R_75.*100\.01.*received .* local time.*No orders sent/);
+ assert.doesNotMatch(x.nodes.sharedStreamStatus.textContent,/USD/);assert.equal([...x.timers.values()].at(-1).ms,10000);
  assert.doesNotMatch(x.sockets[0].sent.join(' '),/buy|sell|proposal/);
- x.nodes.sharedStreamClose.events.click();assert.equal(x.sockets[0].readyState,3);assert.match(x.nodes.sharedStreamStatus.textContent,/closed.*No orders were sent/);assert.equal(x.nodes.sharedStreamOpen.disabled,false);
+ x.nodes.sharedStreamClose.events.click();assert.equal(x.sockets[0].readyState,3);assert.match(x.nodes.sharedStreamStatus.textContent,/closed.*No orders were sent/);assert.equal(x.nodes.sharedStreamOpen.disabled,false);assert.equal(x.timers.size,0);
+ x=await run(true,[{status:200,body:{authenticated:true}},{status:200,body:{accounts:[{accountId:'VRTC123',mode:'demo',currency:'USD'}]}}]);x.nodes.sharedStreamOpen.events.click();x.sockets[0].emit('open');x.sockets[0].emit('message',{data:JSON.stringify({type:'ready',account:{accountId:'VRTC123',mode:'demo'}})});
+ const stale=[...x.timers.values()].find(timer=>timer.ms===10000);assert.ok(stale);stale.fn();assert.equal(x.sockets[0].readyState,3);assert.match(x.nodes.sharedStreamStatus.textContent,/No fresh R_75 tick.*stale.*no orders were sent/);assert.equal(x.timers.size,0);
  x=await run(true,[{status:200,body:{authenticated:true}},{status:200,body:{accounts:[{accountId:'<script>',mode:'demo',currency:'USD'}]}}]);assert.match(x.nodes.sharedAccountStatus.textContent,/unavailable/);assert.equal(x.nodes.sharedAccountList.children.length,0);assert.equal(x.nodes.sharedUnlink.disabled,true);
  x=await run(true,[{reject:true}]);assert.match(x.nodes.sharedAccountStatus.textContent,/unavailable/);assert.equal(x.nodes.sharedSignin.disabled,true);assert.equal(x.nodes.sharedRefresh.disabled,false);
  x=await run(true,[{status:200,body:{authenticated:true}},{status:401,body:{error:'Deriv authorization required.'}},{status:200,body:{authenticated:false}},{status:200,body:{authenticated:false}}]);

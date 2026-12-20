@@ -155,7 +155,7 @@ test('isolated browser sign-in and per-device logout across shared instances',as
   await phone.page.goto(origin+'/terminal-test#shared-account');
   await expect(phone.page.locator('#sharedAccountList')).toContainText('Demo · DEMO-MOCK · USD');
   await phone.page.locator('#sharedStreamOpen').click();
-  await expect(phone.page.locator('#sharedStreamStatus')).toContainText('Read-only market price · R_75 · USD 100.01');
+  await expect(phone.page.locator('#sharedStreamStatus')).toContainText('Read-only market price · R_75 · 100.01');
   await expect(phone.page.locator('#connLabel')).toHaveText('Disconnected');
   expect(brokerMessages).toEqual([{ticks:'R_75',subscribe:1,req_id:1}]);
   expect(sharedFrames.join(' ')).not.toMatch(/fake-broker-secret|fake-otp|buy|sell/);

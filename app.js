@@ -4763,7 +4763,7 @@ function initSharedAccountPanel(){
   const signinForm=get('sharedSigninForm'),linkForm=get('sharedLinkForm');
   const streamAccount=get('sharedStreamAccount'),streamOpen=get('sharedStreamOpen'),streamClose=get('sharedStreamClose'),streamStatus=get('sharedStreamStatus');
   if([status,message,list,signin,link,unlink,signout,refresh,signinForm,linkForm,streamAccount,streamOpen,streamClose,streamStatus].some(x=>!x)) return;
-  let state='unknown',busy=false,accounts=[],socket=null,streamReady=false;
+  let state='unknown',busy=false,accounts=[],socket=null,streamReady=false,streamStaleTimer=null;
   function controls(){
     signin.disabled=busy||state!=='signed-out';
     link.disabled=busy||state!=='reauthorize';
@@ -4779,10 +4779,20 @@ function initSharedAccountPanel(){
     accounts=[];streamAccount.replaceChildren();
     const option=document.createElement('option');option.value='';option.textContent='No shared account available';streamAccount.appendChild(option);
   }
+  function clearStreamStaleTimer(){
+    if(streamStaleTimer!==null){clearTimeout(streamStaleTimer);streamStaleTimer=null;}
+  }
   function closeStream(note='Read-only market stream is closed.'){
+    clearStreamStaleTimer();
     const active=socket;socket=null;streamReady=false;
     if(active)try{active.close(1000,'User closed stream');}catch{}
     streamStatus.textContent=note;controls();
+  }
+  function armStreamStaleTimer(ws){
+    clearStreamStaleTimer();
+    streamStaleTimer=setTimeout(()=>{
+      if(socket===ws&&streamReady){streamStaleTimer=null;closeStream('No fresh R_75 tick for 10 seconds. The last price is stale; no orders were sent.');}
+    },10000);
   }
   // Send at most the origin on these fixed same-origin requests. This preserves
   // Origin validation without exposing a legacy callback URL in the referrer.
@@ -4841,18 +4851,20 @@ function initSharedAccountPanel(){
       let data;try{data=JSON.parse(event.data);}catch{closeStream('Invalid stream response; no order was sent.');return;}
       if(!streamReady){
         if(data?.type!=='ready'||data.account?.accountId!==account.accountId||data.account?.mode!==account.mode){closeStream('Read-only stream account mismatch; no order was sent.');return;}
-        streamReady=true;streamStatus.textContent='Read-only stream connected; requesting a market price. No orders are sent.';
+        streamReady=true;armStreamStaleTimer(ws);streamStatus.textContent='Read-only stream connected; requesting an R_75 market price. No orders are sent.';
         try{ws.send(JSON.stringify({ticks:'R_75',subscribe:1,req_id:1}));}catch{closeStream('Read-only stream unavailable; no order was sent.');}
         return;
       }
       if(data?.req_id===1&&data.tick?.symbol==='R_75'&&typeof data.tick.quote==='number'&&Number.isFinite(data.tick.quote)){
-        streamStatus.textContent=`Read-only market price · R_75 · ${account.currency} ${String(data.tick.quote)} · no orders sent.`;
+        armStreamStaleTimer(ws);
+        streamStatus.textContent=`Read-only market price · R_75 · ${String(data.tick.quote)} · received ${new Date().toLocaleTimeString()} local time. No orders sent.`;
       }else if(data?.error?.code==='RequestRejected')streamStatus.textContent='Read-only request rejected; no order was sent.';
+      else if(data?.error)closeStream('Market stream returned an error. No orders were sent.');
     });
     ws.addEventListener('error',()=>{if(socket===ws)streamStatus.textContent='Read-only stream unavailable; no order was sent.';});
     ws.addEventListener('close',()=>{
       if(socket!==ws)return;
-      const wasReady=streamReady;socket=null;streamReady=false;
+      const wasReady=streamReady;clearStreamStaleTimer();socket=null;streamReady=false;
       streamStatus.textContent=wasReady?'Read-only stream closed. No orders were sent.':'Read-only stream unavailable; no order was sent.';controls();
     });
   }
