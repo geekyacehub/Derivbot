@@ -32,7 +32,7 @@ test('identity sign-in uses a same-origin confirmation page before its protected
   context=await browser.newContext({ignoreHTTPSErrors:true});
   await context.route('**/*',route=>new URL(route.request().url()).origin===origin?route.continue():route.abort());
   const page=await context.newPage();await page.goto(origin+'/');
-  await page.getByRole('button',{name:/Connect Deriv/}).click();
+  await page.locator('#mainNav').getByRole('button',{name:'Connect Deriv'}).click();
   await expect(page.locator('#googleIdentityPanel')).toBeVisible();
   await expect(page.locator('#googleIdentityStatus')).toContainText('No Google identity is signed in');
   await page.getByRole('button',{name:'Sign in with Google'}).click();
