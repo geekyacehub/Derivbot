@@ -10,6 +10,7 @@ const {createSharedAccountServer}=require('../server/shared-account-server.cjs')
  const api=async(req,res)=>{calls.push({url:req.url,method:req.method});res.writeHead(204,{'Cache-Control':'no-store'});res.end();};
  assert.throws(()=>createSameOriginTestRouter({origin:'http://app.example',assets,api}));
  assert.throws(()=>createSameOriginTestRouter({origin,assets:{...assets,script:Buffer.alloc(0)},api}));
+ for(const bad of ['http://127.0.0.2:1234','https://127.0.0.1:1234','https://evil.example','https://127.0.0.2:1234/path'])assert.throws(()=>createSameOriginTestRouter({origin,assets,api,localTestProviderOrigin:bad}),/Invalid test provider/);
  const router=createSameOriginTestRouter({origin,assets,api}),server=createSharedAccountServer({origin,handler:router});
  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
  function request(path,method='GET',headers={}){return new Promise((resolve,reject)=>{

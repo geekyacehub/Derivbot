@@ -9,6 +9,7 @@ const {Pool}=require('pg');
 const WebSocket=require('ws');
 const {WebSocketServer}=WebSocket;
 const {createSharedAccountTestRuntime}=require('../server/shared-account-test-runtime.cjs');
+const {createSameOriginTestRouter}=require('../server/same-origin-test-router.cjs');
 test('isolated browser sign-in and per-device logout across shared instances',async({browser})=>{
  test.skip(!process.env.ORDER_LEDGER_TEST_DATABASE_URL,'Dedicated PostgreSQL test database required');
  test.setTimeout(60000);
@@ -20,7 +21,9 @@ test('isolated browser sign-in and per-device logout across shared instances',as
   for(const name of ['user-identity.sql','device-session.sql','login-attempt.sql','oidc-transaction.sql','deriv-link-attempt.sql','deriv-authorization.sql'])await pool.query(fs.readFileSync('server/sql/'+name,'utf8'));
   const keyPath=path.join(tmp,'key.pem'),certPath=path.join(tmp,'cert.pem');
   execFileSync('openssl',['req','-x509','-newkey','rsa:2048','-nodes','-keyout',keyPath,'-out',certPath,'-days','1','-subj','/CN=localhost'],{stdio:'ignore'});
-  let accountHandlers=[],index=0,derivIndex=0,nonce='',subject='simulated-user',origin;const requestChecks=[],callbackChecks=[],derivCallbacks=[],derivInstances=[];
+  let accountHandlers=[],index=0,derivIndex=0,nonce='',subject='simulated-user',origin,terminalRouter;const requestChecks=[],callbackChecks=[],derivCallbacks=[],derivInstances=[];
+  const terminalHtml=fs.readFileSync('index.html','utf8').replace('id="sharedAccountPanel" data-enabled="false" hidden','id="sharedAccountPanel" data-enabled="true" hidden');
+  const terminalAssets={index:Buffer.from(terminalHtml),script:fs.readFileSync('app.js'),style:fs.readFileSync('style.css')};
   const tls={key:fs.readFileSync(keyPath),cert:fs.readFileSync(certPath)};
   const brokerMessages=[];
   mockBroker=new WebSocketServer({port:0,host:'127.0.0.1'});
@@ -48,6 +51,11 @@ test('isolated browser sign-in and per-device logout across shared instances',as
   await new Promise((resolve,reject)=>{providerServer.once('error',reject);providerServer.listen(0,'127.0.0.2',resolve);});
   const providerOrigin=`https://127.0.0.2:${providerServer.address().port}`;
   server=https.createServer(tls,(req,res)=>{
+   if(req.method==='GET'&&['/terminal-test','/app.js','/style.css'].includes(req.url)){
+    const asset=req.url==='/terminal-test'?terminalAssets.index:req.url==='/app.js'?terminalAssets.script:terminalAssets.style;
+    res.writeHead(200,{'Cache-Control':'no-store','Referrer-Policy':'no-referrer','Content-Type':req.url==='/terminal-test'?'text/html; charset=utf-8':req.url==='/app.js'?'text/javascript; charset=utf-8':'text/css; charset=utf-8'});return res.end(asset);
+   }
+   if(req.url.startsWith('/shared/prepare/'))return terminalRouter(req,res);
    if((req.url.startsWith('/linked-deriv/')&&!req.url.startsWith('/linked-deriv/result'))||req.url.startsWith('/auth/callback?')){
     if(req.url.startsWith('/auth/callback?'))derivCallbacks.push({site:req.headers['sec-fetch-site'],hasPending:/(?:^|;\s*)__Host-dbx_deriv=/.test(req.headers.cookie||'')});
     // Redirect only the synthetic test navigation to the loopback provider;
@@ -94,6 +102,7 @@ test('isolated browser sign-in and per-device logout across shared instances',as
    return json({data:[{account_id:'DEMO-MOCK',account_type:'demo',currency:'USD',balance:100,status:'active'}]});
   };
   const connectUpstream=url=>{expect(url).toBe('wss://api.derivws.com/trading/v1/options/ws/demo?otp=fake-otp');return new WebSocket(`ws://127.0.0.1:${mockBroker.address().port}`);};
+  terminalRouter=createSameOriginTestRouter({origin,assets:terminalAssets,api:async()=>{throw Error('Unexpected route');},localTestProviderOrigin:providerOrigin});
   for(let i=0;i<2;i++){
    const config=await oidc.discovery(new URL(issuer),clientId,'fake-secret',undefined,{[oidc.customFetch]:mockFetch});
    accountHandlers.push(createSharedAccountTestRuntime({origin,providerOrigin,config,db:pool,transactionKey:sharedKey,authorizationKey:authKey,derivClientId:'fake-client',brokerFetch,accountFetch,connectUpstream}));
@@ -114,15 +123,23 @@ test('isolated browser sign-in and per-device logout across shared instances',as
    await device.page.getByRole('link',{name:'Approve simulated sign-in'}).click();
    await expect(device.page.locator('#session-status')).toHaveText('A test session is active on this device.');
   }
-  pc=await device();await signIn(pc);phone=await device();await signIn(phone);
+  // Exercise the real terminal panel against the shared backend, with only the
+  // provider and broker simulated. No actual account or order is involved.
+  pc=await device();await pc.page.goto(origin+'/terminal-test#shared-account');
+  await expect(pc.page.locator('#sharedAccountStatus')).toHaveText('Sign in with Google on this device.');
+  await pc.page.locator('#sharedSignin').click();await pc.page.getByRole('button',{name:'Continue to Google'}).click();
+  await expect(pc.page.getByRole('link',{name:'Approve simulated sign-in'})).toBeVisible();
+  await pc.page.getByRole('link',{name:'Approve simulated sign-in'}).click();
+  await expect(pc.page.locator('#session-status')).toHaveText('A test session is active on this device.');
+  phone=await device();await signIn(phone);
   expect(callbackChecks).toEqual([{site:'cross-site',hasPending:true},{site:'cross-site',hasPending:true}]);
   expect((await pool.query('SELECT count(*)::int AS n FROM app_identity')).rows[0].n).toBe(1);
   expect((await pool.query('SELECT count(*)::int AS n FROM app_device_session')).rows[0].n).toBe(2);
   // Link through a real browser navigation to a different local site, then
   // fetch the same synthetic account from both independent device contexts.
-  await pc.page.goto(origin+'/account-test');
-  await expect(pc.page.locator('#connection-status')).toHaveText('Simulated Deriv connection needed or expired.');
-  await pc.page.getByRole('button',{name:'Connect simulated Deriv',exact:true}).click();
+  await pc.page.goto(origin+'/terminal-test#shared-account');
+  await expect(pc.page.locator('#sharedAccountStatus')).toHaveText('Deriv authorization is needed or has expired.');
+  await pc.page.locator('#sharedLink').click();await pc.page.getByRole('button',{name:'Continue to Deriv'}).click();
   await expect(pc.page.getByRole('link',{name:'Approve simulated Deriv link'})).toBeVisible();
   await pc.page.getByRole('link',{name:'Approve simulated Deriv link'}).click();
   await expect(pc.page).toHaveURL(/\/linked-deriv\/result\?status=complete$/);
@@ -130,6 +147,10 @@ test('isolated browser sign-in and per-device logout across shared instances',as
   expect(linkInstances.map(x=>x.path)).toEqual(['/linked-deriv/start','/auth/callback']);
   expect(new Set(linkInstances.map(x=>x.instance)).size).toBe(2);
   expect(derivCallbacks).toEqual([{site:'cross-site',hasPending:true}]);
+  await pc.page.goto(origin+'/terminal-test#shared-account');
+  await expect(pc.page.locator('#sharedAccountList')).toContainText('Demo · DEMO-MOCK · USD');
+  await expect(pc.page.locator('#sharedAccountStatus')).toContainText('trading terminal is not connected');
+  await expect(pc.page.locator('#connLabel')).toHaveText('Disconnected');
   await pc.page.goto(origin+'/account-test');
   await expect(pc.page.locator('#connection-status')).toHaveText('Simulated Deriv connected.');
   await expect(pc.page.locator('#account-list')).toContainText('DEMO-MOCK');

@@ -5,9 +5,15 @@
 // It is not mounted on the live site and must not be used with real accounts.
 const API_PATHS=new Set(['/login/start','/login/callback','/login/session','/login/logout','/linked-deriv/start','/linked-deriv/accounts','/linked-deriv/unlink','/auth/callback']);
 const RESULTS=new Set(['/login/result','/linked-deriv/result']);
-function createSameOriginTestRouter({origin,assets,api}={}){
+function createSameOriginTestRouter({origin,assets,api,localTestProviderOrigin}={}){
  let base;try{base=new URL(origin);}catch{throw Error('Invalid test router');}
  if(base.protocol!=='https:'||base.origin!==origin||base.username||base.password||typeof api!=='function'||!assets||['index','script','style'].some(key=>!Buffer.isBuffer(assets[key])||assets[key].length===0||assets[key].length>12*1024*1024))throw Error('Invalid test router');
+ let localProvider='';
+ if(localTestProviderOrigin!==undefined){
+  let u;try{u=new URL(localTestProviderOrigin);}catch{throw Error('Invalid test provider');}
+  if(u.protocol!=='https:'||u.hostname!=='127.0.0.2'||u.origin!==localTestProviderOrigin||u.username||u.password)throw Error('Invalid test provider');
+  localProvider=' '+u.origin;
+ }
  const files=new Map([
   ['/',{body:Buffer.from(assets.index),type:'text/html; charset=utf-8'}],
   ['/index.html',{body:Buffer.from(assets.index),type:'text/html; charset=utf-8'}],
@@ -33,7 +39,7 @@ function createSameOriginTestRouter({origin,assets,api}={}){
     const action=google?'/login/start':'/linked-deriv/start';
     const provider=google?'https://accounts.google.com':'https://auth.deriv.com';
     const label=google?'Continue to Google':'Continue to Deriv';
-    res.writeHead(200,{...headers,'Referrer-Policy':'same-origin','Cache-Control':'no-store','Content-Type':'text/html; charset=utf-8','Content-Security-Policy':`default-src 'none'; form-action 'self' ${provider}; frame-ancestors 'none'; base-uri 'none'`});
+    res.writeHead(200,{...headers,'Referrer-Policy':'same-origin','Cache-Control':'no-store','Content-Type':'text/html; charset=utf-8','Content-Security-Policy':`default-src 'none'; form-action 'self' ${provider}${localProvider}; frame-ancestors 'none'; base-uri 'none'`});
     res.end(`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Test authorization</title><h1>Test only</h1><p>This page contains no account credentials.</p><form method="post" action="${action}"><button type="submit">${label}</button></form><a href="/#shared-account">Cancel</a></html>`);return;
    }
    if(RESULTS.has(rawPath)){
