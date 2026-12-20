@@ -57,6 +57,8 @@ The identity API factory currently handles only its four JSON/OIDC routes. A fut
 4. **Prove log hygiene.** Send a unique fake query sentinel through the mocked callback route and inspect edge, platform, application, trace, and error sinks. Check retention/access policies. Do not use a real callback, authorization code, secret, or user identity.
 5. **Write down cost, owner, and rollback.** A front door could require DNS or TLS ownership and a future public-domain cutover. Record the responsible operator, recurring cost, incident access, old-origin behavior, and exact rollback path before asking for any change approval.
 
+`tests/google-identity-edge-routing.test.cjs` is a repository-local mock of this route contract: it checks static/API dispatch, preserved public Host/Origin and cookies, callback-query forwarding, and a path-only in-memory log. It uses loopback HTTP and synthetic responses, not TLS, a real edge, Google, or platform log sinks. It is not evidence that real callback queries are redacted.
+
 No non-production hostname, DNS record, proxy, Render service, database, callback registration, or secret is created by this plan.
 
 ## Alternative if a path-routing front door is not available
