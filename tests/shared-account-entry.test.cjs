@@ -11,6 +11,7 @@ class FakePool extends EventEmitter{
  static instance;
  constructor(){super();this.ended=0;FakePool.instance=this;}
  async query(sql,args){
+  if(sql==='SELECT 1 AS ready')return {rows:[{ready:1}]};
   if(sql.includes('pg_stat_ssl'))return {rows:[{ssl:true}]};
   if(sql.includes('FROM pg_catalog.pg_roles r'))return {rows:[{rolname:'dbx_shared_runtime',safe:true}]};
   const privileges=privilegeRows(sql);if(privileges)return privileges;
