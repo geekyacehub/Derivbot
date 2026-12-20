@@ -66,9 +66,11 @@ const S = {
   alerts:[], tickCount:0, startTime:Date.now(), equity:[10000],
   lastProposal:null, manualOrder:null, orderSeq:10000, accountId:'', balanceReceivedAt:null, balanceRevision:0, balanceRequest:null, balanceStream:null, balanceSeen:new Set(), balanceStatus:'not requested', balanceDiagnostic:'',
   monitor:{running:false,sessionId:0,pending:null,observation:null,records:[],lastTick:-1,status:'Not monitoring.'},
-  uncertainOrder:savedAccountState.order, accountContracts:savedAccountState.contracts, portfolioRequest:null, accountPortfolio:null, portfolioStatus:'not requested', portfolioDiagnostic:'', statementRequest:null, accountStatement:null, statementPages:null, statementStatus:'not requested', statementDiagnostic:'', recoveryRequests:{}, recoverySeen:new Set(), recoveryStatus:'Not checked.', copyResults:{},
+  uncertainOrder:savedAccountState.order, accountContracts:savedAccountState.contracts, portfolioRequest:null, accountPortfolio:null, portfolioStatus:'not requested', portfolioDiagnostic:'', statementRequest:null, statementTimeout:null, accountStatement:null, statementPages:null, tradeHistoryScan:null, statementStatus:'not requested', statementDiagnostic:'', recoveryRequests:{}, recoverySeen:new Set(), recoveryStatus:'Not checked.', copyResults:{},
 };
 const $ = id => document.getElementById(id);
+const DERIV_STATEMENT_LIMIT=100, DERIV_STATEMENT_MAX_OFFSET=1_000_000;
+const TRADE_HISTORY_BATCH_PAGES=100, TRADE_HISTORY_MAX_PAGES=1000, TRADE_HISTORY_PAGE_DELAY_MS=250, TRADE_HISTORY_DISPLAY_PAGE_SIZE=100;
 const fmt = (n,d=2)=> Number(n||0).toLocaleString('en-US',{minimumFractionDigits:d,maximumFractionDigits:d});
 const fmtPrice = (n,pip=2)=> Number(n||0).toLocaleString('en-US',{minimumFractionDigits:pip,maximumFractionDigits:pip});
 // Do not round account quotes or balances to cents; preserve the parsed number.
@@ -703,12 +705,13 @@ function setConnecting(value){
   const button=$('connectBtn');
   if(button){ button.disabled=value; button.textContent=value?'Connecting…':'Connect & authorize'; }
 }
-async function fetchDerivWithTimeout(url,options){
-  if(typeof AbortController==='undefined') return fetch(url,options);
+async function fetchDerivWithTimeout(url,options={}){
+  const requestOptions={cache:'no-store',redirect:'error',...options,referrerPolicy:'no-referrer'};
+  if(typeof AbortController==='undefined') return fetch(url,requestOptions);
   const controller=new AbortController(); _restAbort=controller;
   let timedOut=false;
   const timeout=setTimeout(()=>{timedOut=true; controller.abort();},12000);
-  try{ return await fetch(url,{...options,signal:controller.signal}); }
+  try{ return await fetch(url,{...requestOptions,signal:controller.signal}); }
   catch(e){ if(timedOut){const err=new Error('request timed out');err.name='TimeoutError';throw err;} throw e; }
   finally{clearTimeout(timeout); if(_restAbort===controller) _restAbort=null;}
 }
@@ -980,7 +983,7 @@ function handleBalanceMessage(d,ws){
   return true;
 }
 // Snapshot is read-only and is never used to clear uncertain orders or infer settlement.
-function invalidatePortfolio(){ cancelReadOnlyQuoteComparison('Account tracking changed; comparison stopped. No purchase sent.'); if($('autoCompareRows')) $('autoCompareRows').textContent=''; if($('autoCompareStatus')) $('autoCompareStatus').textContent='Account changed or disconnected. Compare again for current quotes.'; clearRejectedDemoQuote(); clearContractAvailability('Account tracking changed. Run a new check.'); S.portfolioRequest=null; S.accountPortfolio=null; S.portfolioStatus='not requested'; S.portfolioDiagnostic=''; S.statementRequest=null; S.accountStatement=null; S.statementPages=null; S.statementStatus='not requested'; S.statementDiagnostic=''; if($('openContracts')) renderOpenContracts(); renderStatement(); }
+function invalidatePortfolio(){ cancelReadOnlyQuoteComparison('Account tracking changed; comparison stopped. No purchase sent.'); if($('autoCompareRows')) $('autoCompareRows').textContent=''; if($('autoCompareStatus')) $('autoCompareStatus').textContent='Account changed or disconnected. Compare again for current quotes.'; clearRejectedDemoQuote(); clearContractAvailability('Account tracking changed. Run a new check.'); S.portfolioRequest=null; S.accountPortfolio=null; S.portfolioStatus='not requested'; S.portfolioDiagnostic=''; if(S.statementTimeout!==null){clearTimeout(S.statementTimeout);S.statementTimeout=null;} if(S.tradeHistoryScan?.timer!==null && S.tradeHistoryScan?.timer!==undefined) clearTimeout(S.tradeHistoryScan.timer); S.tradeHistoryScan=null; S.statementRequest=null; S.accountStatement=null; S.statementPages=null; S.statementStatus='not requested'; S.statementDiagnostic=''; if($('openContracts')) renderOpenContracts(); renderStatement(); }
 // Never display arbitrary broker error text or credentials in snapshot diagnostics.
 function safeBrokerErrorCode(error){
   // Explicit public error codes only; broker messages, arguments, and unknown
@@ -1155,15 +1158,47 @@ function exportTradeStatementPage(){
     toast('Exported this statement page. Check Deriv for complete history.');
   }catch(e){if(url) URL.revokeObjectURL(url);toast('Could not export this page.');}
 }
+function activeTradeHistoryScan(){
+  const scan=S.tradeHistoryScan;
+  if(!scan || scan.accountId!==S.accountId || scan.currency!==S.currency || scan.ws!==S.ws || !autoHistoryAccountValid(S.accountId,S.currency) || !Array.isArray(scan.transactions)) return null;
+  return scan;
+}
+function tradeHistoryScanStatusText(scan){
+  if(!scan) return 'Load all available Deriv history for this verified account. This uses read-only statement requests; no trade is sent.';
+  const counts=`${scan.scannedRows.toLocaleString()} statement record(s) scanned across ${scan.pages.toLocaleString()} page(s); ${scan.transactions.length.toLocaleString()} buy/sell transaction(s).`;
+  const through=new Date(scan.dateTo*1000).toISOString().slice(0,10);
+  if(scan.status==='loading') return `Loading ${scan.mode.toUpperCase()} history through ${through} UTC. ${counts} You can stop the scan at any time.`;
+  if(scan.status==='complete') return `Reached the end of the statement pages Deriv returned through ${through} UTC. ${counts} ${scan.message?scan.message+' ':''}Broker retention and lifetime completeness are not independently verified; results stay in this tab until it is closed or reloaded.`;
+  if(scan.status==='paused') return `Paused after ${TRADE_HISTORY_BATCH_PAGES} pages in this batch. ${counts} More history may be available; continue to load older pages.`;
+  if(scan.status==='stopped') return `Stopped by you. ${counts} ${scan.canResume?'Continue to resume from the next page.':'The scan cannot continue past the local safety limit.'}`;
+  if(scan.status==='partial') return `Partial history. ${counts} ${scan.message||'The scan ended before reaching the available end of the statement.'}${scan.canResume?' Continue to resume from the next page.':''}`;
+  return `History scan status unavailable. ${counts}`;
+}
 // Read-only, account-scoped browser records plus unmatched broker transactions.
 // Absence of a local match does not imply a manual trade or an app trade.
 function renderTradeHistory(){
-  const status=$('tradeHistoryStatus'), manual=$('tradeHistoryManual'), automated=$('tradeHistoryAuto'), unknown=$('tradeHistoryUnknown'), broker=$('tradeHistoryBroker'), allBroker=$('tradeHistoryAllBroker'), pageStatus=$('tradeHistoryPageStatus');
+  const status=$('tradeHistoryStatus'), manual=$('tradeHistoryManual'), automated=$('tradeHistoryAuto'), unknown=$('tradeHistoryUnknown'), broker=$('tradeHistoryBroker'), allBroker=$('tradeHistoryAllBroker'), pageStatus=$('tradeHistoryPageStatus'), scanStatus=$('tradeHistoryScanStatus');
   if(!status || !manual || !automated || !unknown || !broker || !allBroker || !pageStatus) return;
   manual.textContent=automated.textContent=unknown.textContent=broker.textContent=allBroker.textContent=pageStatus.textContent='';
-  if(!S.accountId || !S.currency || !autoHistoryAccountValid(S.accountId,S.currency)){
-    status.textContent='Connect a verified Demo or Real account to see its history.'; return;
-  }
+  const accountAvailable=!!S.accountId && !!S.currency && autoHistoryAccountValid(S.accountId,S.currency);
+  const scan=activeTradeHistoryScan(), scanLoading=scan?.status==='loading';
+  const loadAll=$('tradeHistoryLoadAll'), stopAll=$('tradeHistoryStopAll'), exportAll=$('tradeHistoryExportAll');
+  const resultControls=$('tradeHistoryResultsControls'), resultNewer=$('tradeHistoryResultsNewer'), resultOlder=$('tradeHistoryResultsOlder');
+  if(scanStatus) scanStatus.textContent=tradeHistoryScanStatusText(scan);
+  if(loadAll){loadAll.disabled=!accountAvailable||scanLoading||!!S.statementRequest;loadAll.textContent=scanLoading?'Loading history…':scan?.canResume?'Continue older history':scan?.status==='complete'?'Reload all available history':scan?.status==='partial'?'Restart history scan':'Load all available history';}
+  if(stopAll){stopAll.hidden=!scanLoading;stopAll.disabled=!scanLoading;}
+  if(exportAll) exportAll.disabled=!accountAvailable||!scan?.transactions.length;
+  if(resultControls) resultControls.hidden=!scan;
+  const maximumDisplayOffset=scan?Math.max(0,Math.ceil(scan.transactions.length/TRADE_HISTORY_DISPLAY_PAGE_SIZE-1)*TRADE_HISTORY_DISPLAY_PAGE_SIZE):0;
+  const displayedOffset=scan?Math.min(scan.viewOffset||0,maximumDisplayOffset):0;
+  if(resultNewer) resultNewer.disabled=!scan||displayedOffset===0;
+  if(resultOlder) resultOlder.disabled=!scan||displayedOffset+TRADE_HISTORY_DISPLAY_PAGE_SIZE>=scan.transactions.length;
+  const loadPage=$('tradeHistoryLoadPage'), newerPage=$('tradeHistoryNewerPage'), olderPage=$('tradeHistoryOlderPage');
+  if(loadPage) loadPage.disabled=!accountAvailable||scanLoading||!!S.statementRequest;
+  const snapshot=currentTradeStatementPage();
+  if(newerPage) newerPage.disabled=!snapshot||scanLoading||!!S.statementRequest||snapshot.offset<=0;
+  if(olderPage) olderPage.disabled=!snapshot||scanLoading||!!S.statementRequest||snapshot.transactions.length<DERIV_STATEMENT_LIMIT||snapshot.offset>=DERIV_STATEMENT_MAX_OFFSET;
+  if(!accountAvailable){status.textContent='Connect a verified Demo or Real account to see its history.';return;}
   const trackingOk=Array.isArray(S.accountContracts) && !S.uncertainOrder?.trackingDamaged;
   const records=trackingOk?S.accountContracts.filter(c=>c && c.accountId===S.accountId):[];
   const valid=c=>safeContractId(c.id) && c.currency===S.currency && typeof c.symbol==='string' && c.symbol.length>0 && typeof c.type==='string' && c.type.length>0 && Number.isFinite(c.stake) && c.stake>0 && Number.isFinite(c.createdAt) && c.createdAt>=0 && c.createdAt<=8640000000000000 && (c.status==='OPEN'||c.status==='SETTLED');
@@ -1180,17 +1215,22 @@ function renderTradeHistory(){
   }
   const show=items=>items.length?items.sort((a,b)=>b.time-a.time).map(x=>x.text).join('\n'):'No records in this category on this device.';
   manual.textContent=show(groups.manual);automated.textContent=show(groups.auto);unknown.textContent=show(groups.unknown);
-  const snapshot=currentTradeStatementPage();
-  if(snapshot){
-    const transactions=snapshot.transactions.filter(t=>t && ['buy','sell'].includes(String(t.action).toLowerCase()));
-    const describe=t=>`${t.time===null?'Time unavailable':new Date(t.time*1000).toLocaleString()} · ${t.action} · ${t.amount===null?'amount unavailable':S.currency+' '+fmtAccountAmount(t.amount)}${t.contractId?' · contract '+t.contractId:''}${t.transactionId?' · transaction '+t.transactionId:''}`;
-    const unmatched=transactions.filter(t=>!t.contractId || !matched.has(t.contractId));
-    pageStatus.textContent=`${S.isDemo?'DEMO':'REAL'} · Page offset ${snapshot.offset} · ${transactions.length} buy/sell transaction(s). This page may be incomplete.`;
-    allBroker.textContent=transactions.length?transactions.map(describe).join('\n'):'No buy/sell transactions on this loaded page.';
+  const describe=t=>`${t.time===null?'Time unavailable':new Date(t.time*1000).toLocaleString()} · ${String(t.action).toLowerCase()} · ${t.amount===null?'amount unavailable':S.currency+' '+fmtAccountAmount(t.amount)}${t.contractId?' · contract '+t.contractId:''}${t.transactionId?' · transaction '+t.transactionId:''}`;
+  const sourceRows=scan?scan.transactions:snapshot?snapshot.transactions.filter(t=>t && ['buy','sell'].includes(String(t.action).toLowerCase())):[];
+  const offset=scan?displayedOffset:0, visible=scan?sourceRows.slice(offset,offset+TRADE_HISTORY_DISPLAY_PAGE_SIZE):sourceRows;
+  const unmatched=visible.filter(t=>!t.contractId || !matched.has(t.contractId));
+  if(scan){
+    const end=offset+visible.length;
+    pageStatus.textContent=sourceRows.length?`All-history scan · showing buy/sell transactions ${offset+1}–${end} of ${sourceRows.length.toLocaleString()} loaded.`:`All-history scan · no buy/sell transactions in ${scan.scannedRows.toLocaleString()} statement record(s) scanned.`;
+    allBroker.textContent=visible.length?visible.map(describe).join('\n'):'No buy/sell transactions in the scanned statement pages.';
+    broker.textContent=unmatched.length?unmatched.map(describe).join('\n'):'No unmatched buy/sell transactions on this displayed history page.';
+  }else if(snapshot){
+    pageStatus.textContent=`${S.isDemo?'DEMO':'REAL'} · Page offset ${snapshot.offset} · ${sourceRows.length} buy/sell transaction(s). This page may be incomplete.`;
+    allBroker.textContent=sourceRows.length?sourceRows.map(describe).join('\n'):'No buy/sell transactions on this loaded page.';
     broker.textContent=unmatched.length?unmatched.map(describe).join('\n'):'No unmatched buy/sell transactions on this loaded page.';
   }else {
-    pageStatus.textContent=S.statementStatus==='loading'?'Loading Deriv transactions…':'Load a Deriv transaction page.';
-    broker.textContent=allBroker.textContent=S.statementStatus==='loading'?'Loading Deriv transactions…':'Load a Deriv transaction page to see activity.';
+    pageStatus.textContent=S.statementStatus==='loading'?'Loading Deriv transactions…':S.statementStatus==='unavailable'?'Statement unavailable. Check Deriv and try again.':'Load a Deriv transaction page.';
+    broker.textContent=allBroker.textContent=S.statementStatus==='loading'?'Loading Deriv transactions…':S.statementStatus==='unavailable'?'Statement unavailable. Check Deriv and try again.':'Load a Deriv transaction page to see activity.';
   }
   status.textContent=`${S.isDemo?'DEMO':'REAL'} account · ${S.currency} · ${records.length} local record(s) on this device.${trackingOk?'':' Local tracking is unavailable or damaged.'}${skipped?' '+skipped+' invalid or different-currency record(s) omitted.':''}${S.uncertainOrder && !S.uncertainOrder.trackingDamaged?' An order may be uncertain; check Deriv.':''} Local history can be incomplete; check Deriv for the authoritative account history.`;
 }
@@ -1228,60 +1268,199 @@ function renderStatement(){
     target.appendChild(row);
   }
 }
-// User-selected cutoff is a UTC calendar date, not browser-local midnight.
-function loadTradeHistoryDate(){
-  const value=$('tradeHistoryDate')?.value;
-  if(typeof value!=='string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return toast('Choose a valid UTC date.');
-  const parsed=new Date(value+'T00:00:00.000Z'),ms=parsed.getTime();
-  if(!Number.isFinite(ms) || parsed.toISOString().slice(0,10)!==value) return toast('Choose a valid UTC date.');
-  const dateTo=ms/1000+86399;
-  if(!Number.isSafeInteger(dateTo) || dateTo<0 || dateTo>9999999999) return toast('Date is outside the supported range.');
-  fetchStatement(0,dateTo,false);
+// User-selected cutoffs are UTC calendar dates, not browser-local midnight.
+function tradeHistoryCutoff(value,allowBlank=false){
+  const now=Math.floor(Date.now()/1000);
+  if(!Number.isSafeInteger(now)||now<1||now>9999999999) return {error:'Current UTC time is unavailable.'};
+  if(value===''&&allowBlank) return {dateTo:now};
+  if(typeof value!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(value)) return {error:'Choose a valid UTC date.'};
+  const milliseconds=Date.parse(`${value}T00:00:00.000Z`);
+  if(!Number.isSafeInteger(milliseconds)||new Date(milliseconds).toISOString().slice(0,10)!==value) return {error:'Choose a valid UTC date.'};
+  const today=new Date(now*1000).toISOString().slice(0,10);
+  if(value>today) return {error:'Choose a date on or before today (UTC).'};
+  const dateTo=value===today?now:Math.floor(milliseconds/1000)+86399;
+  if(!Number.isSafeInteger(dateTo)||dateTo<1||dateTo>now) return {error:'Date is outside the supported range.'};
+  return {dateTo};
 }
-function fetchStatement(offset=0, dateTo=Math.floor(Date.now()/1000), append=false){
-  const ws=S.ws;
-  if(!Number.isSafeInteger(offset) || offset<0 || offset>1000000 || !Number.isSafeInteger(dateTo) || dateTo<0 || dateTo>9999999999) return toast('Invalid statement page.');
-  if(!S.connected || !S.accountId || !ws || ws.readyState!==1) return toast('Connect to Deriv before requesting account history.');
-  if(S.statementRequest) return toast('Statement request already in progress.');
+function loadTradeHistoryDate(){
+  const result=tradeHistoryCutoff($('tradeHistoryDate')?.value,false);
+  if(result.error) return toast(result.error);
+  fetchStatement(0,result.dateTo,false);
+}
+function finishTradeHistoryScan(scan,status,message='',canResume=false){
+  if(!scan||S.tradeHistoryScan!==scan) return false;
+  if(scan.timer!==null){clearTimeout(scan.timer);scan.timer=null;}
+  scan.status=status;scan.message=message;scan.canResume=!!canResume;scan.finishedAt=Date.now();
+  renderTradeHistory();return true;
+}
+function scheduleTradeHistoryNextPage(scan){
+  if(!scan||S.tradeHistoryScan!==scan||scan.status!=='loading') return;
+  scan.timer=setTimeout(()=>{
+    scan.timer=null;
+    if(S.tradeHistoryScan!==scan||scan.status!=='loading') return;
+    if(S.ws!==scan.ws||!S.connected||S.accountId!==scan.accountId||S.currency!==scan.currency||!autoHistoryAccountValid(scan.accountId,scan.currency)){
+      finishTradeHistoryScan(scan,'partial','The account connection changed; the scan was stopped.',false);return;
+    }
+    const started=fetchStatement(scan.nextOffset,scan.dateTo,true,scan.id);
+    if(!started&&scan.status==='loading') finishTradeHistoryScan(scan,'partial','The next statement page could not be requested.',true);
+  },TRADE_HISTORY_PAGE_DELAY_MS);
+}
+function loadAllDerivTradeHistory(){
+  if(!S.connected||!S.accountId||!S.currency||!autoHistoryAccountValid(S.accountId,S.currency)) return toast('Connect the verified Demo or Real account whose history you want to load.');
+  if(S.statementRequest) return toast('Wait for the current statement request to finish.');
+  const cutoff=tradeHistoryCutoff($('tradeHistoryDate')?.value||'',true);
+  if(cutoff.error) return toast(cutoff.error);
+  const previous=S.tradeHistoryScan;
+  const sameScan=previous&&previous.accountId===S.accountId&&previous.currency===S.currency&&previous.mode===(S.isDemo?'demo':'real')&&previous.ws===S.ws&&previous.dateTo===cutoff.dateTo;
+  let scan;
+  if(sameScan&&previous.canResume&&previous.pages<TRADE_HISTORY_MAX_PAGES&&previous.nextOffset<=DERIV_STATEMENT_MAX_OFFSET){
+    scan=previous;scan.status='loading';scan.message='';scan.canResume=false;scan.batchPages=0;
+  }else{
+    if(previous?.timer!==null&&previous?.timer!==undefined) clearTimeout(previous.timer);
+    scan={id:++S.orderSeq,accountId:S.accountId,currency:S.currency,mode:S.isDemo?'demo':'real',ws:S.ws,dateTo:cutoff.dateTo,nextOffset:0,pages:0,batchPages:0,scannedRows:0,transactions:[],seenTransactionIds:new Set(),duplicateIds:0,missingTransactionIds:0,viewOffset:0,status:'loading',canResume:false,message:'',timer:null,finishedAt:null};
+    S.tradeHistoryScan=scan;
+  }
+  renderTradeHistory();
+  const started=fetchStatement(scan.nextOffset,scan.dateTo,scan.nextOffset>0,scan.id);
+  if(!started&&scan.status==='loading') finishTradeHistoryScan(scan,'partial','The first statement page could not be requested.',true);
+}
+function stopAllDerivTradeHistory(){
+  const scan=activeTradeHistoryScan();
+  if(!scan||scan.status!=='loading') return;
+  if(scan.timer!==null){clearTimeout(scan.timer);scan.timer=null;}
+  if(S.statementRequest?.scanId===scan.id){
+    if(S.statementTimeout!==null){clearTimeout(S.statementTimeout);S.statementTimeout=null;}
+    S.statementRequest=null;S.statementStatus=S.accountStatement?'loaded':'not requested';S.statementDiagnostic='';
+  }
+  finishTradeHistoryScan(scan,'stopped','Stopped by you; no further pages will be requested.',scan.pages<TRADE_HISTORY_MAX_PAGES&&scan.nextOffset<=DERIV_STATEMENT_MAX_OFFSET);
+  renderStatement();
+}
+function moveTradeHistoryResults(direction){
+  const scan=activeTradeHistoryScan();
+  if(!scan||![-1,1].includes(direction)) return;
+  const max=Math.max(0,Math.ceil(scan.transactions.length/TRADE_HISTORY_DISPLAY_PAGE_SIZE-1)*TRADE_HISTORY_DISPLAY_PAGE_SIZE);
+  scan.viewOffset=Math.max(0,Math.min(max,(scan.viewOffset||0)+direction*TRADE_HISTORY_DISPLAY_PAGE_SIZE));
+  renderTradeHistory();
+}
+function exportAllDerivTradeHistory(){
+  const scan=activeTradeHistoryScan();
+  if(!scan||!scan.transactions.length) return toast('Load at least one Deriv buy/sell transaction first.');
+  const coverage=`${scan.status==='complete'?'Reached the end of the statement pages Deriv returned; lifetime completeness is not independently verified':`Partial scan (${scan.scannedRows} statement records checked; verify older pages in Deriv)`}${scan.missingTransactionIds?`; ${scan.missingTransactionIds} buy/sell transaction(s) lacked IDs`:''}`;
+  const rows=[['Account mode','Transaction time UTC','Action','Currency','Amount','Contract ID','Transaction ID','Coverage'],...scan.transactions.map(t=>[
+    scan.mode==='demo'?'Demo':'Real',t.time===null?'':new Date(t.time*1000).toISOString(),String(t.action).toLowerCase(),scan.currency,t.amount===null?'':t.amount,t.contractId||'',t.transactionId||'',coverage
+  ])];
+  let url;
+  try{
+    const csv=rows.map(r=>r.map(csvCell).join(',')).join('\r\n');
+    const a=document.createElement('a');url=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));
+    a.href=url;a.download='derivbot-deriv-trade-history.csv';a.rel='noopener';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+    toast('Exported loaded Deriv buy/sell history. Check the CSV coverage column and verify in Deriv.');
+  }catch(e){if(url) URL.revokeObjectURL(url);toast('Could not export loaded trade history.');}
+}
+function fetchStatement(offset=0,dateTo=Math.floor(Date.now()/1000),append=false,scanId=null){
+  const ws=S.ws,scan=scanId===null?null:S.tradeHistoryScan;
+  const refuse=message=>{if(scan&&scan.id===scanId&&scan.status==='loading') finishTradeHistoryScan(scan,'partial',message,true);else toast(message);return false;};
+  if(!Number.isSafeInteger(offset)||offset<0||offset>DERIV_STATEMENT_MAX_OFFSET||!Number.isSafeInteger(dateTo)||dateTo<1||dateTo>9999999999) return refuse('Invalid statement page.');
+  if(!S.connected||!S.accountId||!ws||ws.readyState!==1) return refuse('Connect to Deriv before requesting account history.');
+  if(scanId!==null&&(!scan||scan.id!==scanId||scan.status!=='loading'||scan.ws!==ws||scan.accountId!==S.accountId||scan.currency!==S.currency||scan.dateTo!==dateTo)) return false;
+  if(S.tradeHistoryScan?.status==='loading'&&scanId!==S.tradeHistoryScan.id) return refuse('Stop the all-history scan before loading a single statement page.');
+  if(S.statementRequest) return refuse('Statement request already in progress.');
   if(append){
-    const current=S.accountStatement, cache=S.statementPages;
-    if(!current || !cache || current.accountId!==S.accountId || current.currency!==S.currency || current.dateTo!==dateTo || cache.accountId!==S.accountId || cache.currency!==S.currency || cache.dateTo!==dateTo || Math.abs(offset-current.offset)!==100) return toast('Load an adjacent statement page from the current snapshot.');
+    const current=S.accountStatement,cache=S.statementPages;
+    const cacheMatches=!!current&&!!cache&&current.accountId===S.accountId&&current.currency===S.currency&&current.dateTo===dateTo&&cache.accountId===S.accountId&&cache.currency===S.currency&&cache.dateTo===dateTo;
+    const adjacent=cacheMatches&&Math.abs(offset-current.offset)===DERIV_STATEMENT_LIMIT;
+    if(scanId===null&&!adjacent) return refuse('Load an adjacent statement page from the current snapshot.');
+    if(scanId!==null&&(!cacheMatches||!adjacent)) S.statementPages={accountId:S.accountId,currency:S.currency,dateTo,pages:{}};
   }else S.statementPages={accountId:S.accountId,currency:S.currency,dateTo,pages:{}};
-  const req=++S.orderSeq, accountId=S.accountId;
-  S.statementRequest={req,accountId,currency:S.currency,ws,offset,dateTo}; S.accountStatement=null; S.statementStatus='loading'; S.statementDiagnostic=''; renderStatement();
-  try{ ws.send(JSON.stringify({statement:1,limit:100,offset,date_to:dateTo,req_id:req})); }
-  catch(e){S.statementRequest=null; S.statementStatus='unavailable'; S.statementDiagnostic=`Request ${req}: could not send.`; renderStatement(); return toast('Could not request account statement.');}
-  setTimeout(()=>{if(S.statementRequest && S.statementRequest.req===req && S.statementRequest.ws===ws){S.statementRequest=null; S.statementStatus='unavailable'; S.statementDiagnostic=`Request ${req}: timed out.`; renderStatement(); logConn('Statement request timed out; check Deriv.');}},15000);
+  if(scanId===null) S.tradeHistoryScan=null;
+  const req=++S.orderSeq,accountId=S.accountId;
+  const pending={req,accountId,currency:S.currency,ws,offset,dateTo,scanId};
+  S.statementRequest=pending;S.accountStatement=null;S.statementStatus='loading';S.statementDiagnostic='';renderStatement();
+  try{ws.send(JSON.stringify({statement:1,limit:DERIV_STATEMENT_LIMIT,offset,date_to:dateTo,req_id:req}));}
+  catch(e){
+    S.statementRequest=null;S.statementStatus='unavailable';S.statementDiagnostic=`Request ${req}: could not send.`;
+    if(S.statementTimeout!==null){clearTimeout(S.statementTimeout);S.statementTimeout=null;}
+    if(scan) finishTradeHistoryScan(scan,'partial','A statement page could not be sent.',true);
+    renderStatement();if(!scan) toast('Could not request account statement.');return false;
+  }
+  if(S.statementTimeout!==null) clearTimeout(S.statementTimeout);
+  S.statementTimeout=setTimeout(()=>{
+    if(S.statementRequest===pending){
+      S.statementRequest=null;S.statementTimeout=null;S.statementStatus='unavailable';S.statementDiagnostic=`Request ${req}: timed out.`;
+      if(scan&&S.tradeHistoryScan===scan) finishTradeHistoryScan(scan,'partial','A statement page timed out.',true);
+      renderStatement();logConn('Statement request timed out; check Deriv.');
+    }
+  },15000);
+  return true;
 }
 function pageStatement(direction){
   const snapshot=S.accountStatement;
-  if(!snapshot || snapshot.accountId!==S.accountId || snapshot.currency!==S.currency || ![-1,1].includes(direction)) return;
-  if(direction===1 && snapshot.transactions.length<100) return toast('No further page is indicated.');
-  const offset=snapshot.offset+direction*100;
+  if(S.tradeHistoryScan?.status==='loading') return toast('Stop the all-history scan before changing statement pages.');
+  if(!snapshot||snapshot.accountId!==S.accountId||snapshot.currency!==S.currency||![-1,1].includes(direction)) return;
+  if(direction===1&&snapshot.transactions.length<DERIV_STATEMENT_LIMIT) return toast('No further page is indicated.');
+  const offset=snapshot.offset+direction*DERIV_STATEMENT_LIMIT;
   if(offset<0) return;
   fetchStatement(offset,snapshot.dateTo,true);
 }
 function handleStatementMessage(d,ws){
   const pending=S.statementRequest;
-  if(!pending || pending.ws!==ws || ws!==S.ws || d.req_id!==pending.req || !S.connected || S.accountId!==pending.accountId || S.currency!==pending.currency) return false;
-  if(!d.error && !d.statement) return false;
+  if(!pending||pending.ws!==ws||ws!==S.ws||d.req_id!==pending.req||!S.connected||S.accountId!==pending.accountId||S.currency!==pending.currency) return false;
+  if(!d.error&&!d.statement) return false;
+  const scan=pending.scanId===null?null:S.tradeHistoryScan;
+  if(pending.scanId!==null&&(!scan||scan.id!==pending.scanId||scan.status!=='loading')) return false;
   S.statementRequest=null;
-  const rows=d.statement && d.statement.transactions;
-  if(d.error || !Array.isArray(rows) || rows.length>100 || rows.some(t=>!t || typeof t!=='object' || Array.isArray(t))){S.accountStatement=null; S.statementStatus='unavailable'; S.statementDiagnostic=d.error?snapshotError(d.error,pending.req):`Request ${pending.req}: invalid response.`; renderStatement(); logConn('Could not read account statement; check Deriv.'); return true;}
-  const transactions=rows.map(t=>({action:typeof t.action_type==='string'?t.action_type.slice(0,40):'unknown',amount:typeof t.amount==='number' && Number.isFinite(t.amount)?t.amount:null,time:Number.isSafeInteger(t.transaction_time) && t.transaction_time>=0 && t.transaction_time<=9999999999?t.transaction_time:null,contractId:safeContractId(t.contract_id)?String(Number(t.contract_id)):'',transactionId:safeContractId(t.transaction_id)?String(Number(t.transaction_id)):'',referenceId:safeContractId(t.reference_id)?String(Number(t.reference_id)):'',referenceInvalid:t.reference_id!=null && !safeContractId(t.reference_id)}));
+  if(S.statementTimeout!==null){clearTimeout(S.statementTimeout);S.statementTimeout=null;}
+  const rows=d.statement&&d.statement.transactions;
+  if(d.error||!Array.isArray(rows)||rows.length>DERIV_STATEMENT_LIMIT||rows.some(t=>!t||typeof t!=='object'||Array.isArray(t))){
+    S.accountStatement=null;S.statementStatus='unavailable';S.statementDiagnostic=d.error?snapshotError(d.error,pending.req):`Request ${pending.req}: invalid response.`;
+    if(scan) finishTradeHistoryScan(scan,'partial',d.error?'Deriv did not return a statement page.':'Deriv returned an invalid statement page.',true);
+    renderStatement();logConn('Could not read account statement; check Deriv.');return true;
+  }
+  const transactions=rows.map(t=>({action:typeof t.action_type==='string'?t.action_type.slice(0,40):'unknown',amount:typeof t.amount==='number'&&Number.isFinite(t.amount)?t.amount:null,time:Number.isSafeInteger(t.transaction_time)&&t.transaction_time>=0&&t.transaction_time<=9999999999?t.transaction_time:null,contractId:safeContractId(t.contract_id)?String(Number(t.contract_id)):'',transactionId:safeContractId(t.transaction_id)?String(Number(t.transaction_id)):'',referenceId:safeContractId(t.reference_id)?String(Number(t.reference_id)):'',referenceInvalid:t.reference_id!=null&&!safeContractId(t.reference_id)}));
   S.accountStatement={accountId:pending.accountId,currency:pending.currency,receivedAt:Date.now(),offset:pending.offset,dateTo:pending.dateTo,transactions};
   const cache=S.statementPages;
-  if(cache && cache.accountId===pending.accountId && cache.currency===pending.currency && cache.dateTo===pending.dateTo){
-    if(!Object.hasOwn(cache.pages,pending.offset) && Object.keys(cache.pages).length>=5){
-      const farthest=Object.keys(cache.pages).map(Number).sort((a,b)=>Math.abs(b-pending.offset)-Math.abs(a-pending.offset))[0]; delete cache.pages[farthest];
+  if(cache&&cache.accountId===pending.accountId&&cache.currency===pending.currency&&cache.dateTo===pending.dateTo){
+    if(!Object.hasOwn(cache.pages,pending.offset)&&Object.keys(cache.pages).length>=5){
+      const farthest=Object.keys(cache.pages).map(Number).sort((a,b)=>Math.abs(b-pending.offset)-Math.abs(a-pending.offset))[0];delete cache.pages[farthest];
     }
     cache.pages[pending.offset]=S.accountStatement;
   }
-  S.statementStatus='loaded'; renderStatement(); return true;
+  let duplicateFound=false;
+  if(scan){
+    scan.pages++;scan.batchPages++;scan.scannedRows+=rows.length;scan.nextOffset=pending.offset+DERIV_STATEMENT_LIMIT;
+    for(const transaction of transactions){
+      const id=transaction.transactionId,isTrade=['buy','sell'].includes(String(transaction.action).toLowerCase());
+      if(id){if(scan.seenTransactionIds.has(id)){scan.duplicateIds++;duplicateFound=true;continue;}scan.seenTransactionIds.add(id);}
+      else if(isTrade) scan.missingTransactionIds++;
+      if(isTrade) scan.transactions.push(transaction);
+    }
+    scan.viewOffset=Math.min(scan.viewOffset,Math.max(0,Math.ceil(scan.transactions.length/TRADE_HISTORY_DISPLAY_PAGE_SIZE-1)*TRADE_HISTORY_DISPLAY_PAGE_SIZE));
+  }
+  S.statementStatus='loaded';renderStatement();
+  if(scan){
+    if(duplicateFound){finishTradeHistoryScan(scan,'partial','Duplicate transaction IDs appeared while paging; pages may have shifted, so the scan stopped.',false);}
+    else if(rows.length<DERIV_STATEMENT_LIMIT){
+      const warning=scan.missingTransactionIds?`${scan.missingTransactionIds} buy/sell transaction(s) lacked an ID; confirm them in Deriv.`:'';
+      finishTradeHistoryScan(scan,'complete',warning,false);
+    }else if(scan.pages>=TRADE_HISTORY_MAX_PAGES||pending.offset>=DERIV_STATEMENT_MAX_OFFSET){
+      finishTradeHistoryScan(scan,'partial',`The ${TRADE_HISTORY_MAX_PAGES.toLocaleString()}-page local safety cap was reached; older activity may remain.`,false);
+    }else if(scan.batchPages>=TRADE_HISTORY_BATCH_PAGES){
+      finishTradeHistoryScan(scan,'paused','Batch page limit reached; continue to load the next batch.',true);
+    }else scheduleTradeHistoryNextPage(scan);
+  }
+  return true;
 }
 function renderBalanceLabel(){
   if($('autoAccountMode')) $('autoAccountMode').textContent=S.connected?(S.isDemo?'DEMO ACCOUNT':verifiedRealConnection?.ws===S.ws?'REAL ACCOUNT':'ACCOUNT UNVERIFIED'):'DISCONNECTED';
   $('connBalance').textContent = REAL_DATA_ONLY && !S.connected?'Account balance unavailable':`${S.currency||'Currency unavailable'} ${Number.isFinite(S.balance)?fmtAccountAmount(S.balance):'—'} · ${S.connected ? (S.isDemo?'Demo':'Real') : 'Simulated'} account${S.connected ? (Number.isFinite(S.balance) && balanceIsRecent()?' · recently received':' · stale or unavailable') : ''}`;
+}
+function topConnectAction(){
+  if(S.connected) return showView('connect');
+  const configured=$('appIdInput')?.value.trim()||S.appId||'1089';
+  const appId=validDerivAppId(configured)?configured:'1089';
+  const target=derivOAuthURL(appId,location.origin+location.pathname);
+  if(target) location.assign(target);
+  else showView('connect');
 }
 function updateConnUI(){
   $('connDot').className='dot'+(S.connected?' live':'');
@@ -1290,7 +1469,7 @@ function updateConnUI(){
   renderBalanceLabel();
   if($('sideLoginBtn')) $('sideLoginBtn').style.display = S.connected ? 'none' : 'block';
   $('connSub').textContent = S.connected ? 'Trading through your Deriv account via official API.' : 'Connect a Deriv account to receive market data and trade.';
-  $('topConnectBtn').textContent = S.connected ? '✓ Connected' : 'Connect Deriv';
+  $('topConnectBtn').textContent = S.connected ? '✓ Connected' : 'Sign in with Deriv';
   $('tradeModeBadge').textContent = S.connected ? (S.isDemo?'DEMO ACCOUNT':'REAL ACCOUNT') : (REAL_DATA_ONLY?'DISCONNECTED':'DEMO / MOCK');
   if($('buyBtn')) $('buyBtn').textContent=S.connected?'REQUEST DERIV QUOTE':(REAL_DATA_ONLY?'CONNECT TO REQUEST QUOTE':'BUY SIMULATED CONTRACT');
   if($('proposalBox') && $('contractType') && $('stake') && $('duration') && $('barrier')) updateProposal();
@@ -2794,7 +2973,7 @@ function renderBuilder(){
   $('builderCount').textContent=S.builderBlocks.length+' blocks';
   renderBotWorkspace(); renderBotFlowCheck();
   if($('bwFlow')) $('bwFlow').innerHTML=S.builderBlocks.length?S.builderBlocks.map((k,i)=>`<div class="flow-item"><span>${i+1}. ${htmlEscape(BLOCKS[k].label)}</span><button aria-label="Remove block ${i+1}" onclick="removeBlock(${i})">✕</button></div>`).join(''):'<p class="muted">Add a condition and an action to begin.</p>';
-  $('builderFlow').innerHTML=S.builderBlocks.length? S.builderBlocks.map((k,i)=>`<div class="flow-item"><span>${i+1}. ${htmlEscape(BLOCKS[k].label)}</span><button onclick="removeBlock(${i})">✕</button></div>`).join('') : '<p class="muted">Your flow is empty — click blocks on the left to build a strategy.</p>';
+  $('builderFlow').innerHTML=S.builderBlocks.length? S.builderBlocks.map((k,i)=>`<div class="flow-item"><span>${i+1}. ${htmlEscape(BLOCKS[k].label)}</span><button aria-label="Remove block ${i+1}" onclick="removeBlock(${i})">✕</button></div>`).join('') : '<p class="muted">Your flow is empty — click blocks on the left to build a strategy.</p>';
   const notes=builderFlowDiagnostics(S.builderBlocks);
   if($('builderFlowCheck')) $('builderFlowCheck').textContent=notes.length?notes.join('\n'):'Add blocks to inspect the flow.';
   const name=$('builderName')?.value||'My Bot', blocks=S.builderBlocks;
@@ -3976,7 +4155,7 @@ function runBacktest(){
   const total=result.trades.length, wr=total?result.wins/total*100:0, pnl=result.pnl;
   $('btResults').innerHTML=`<div class="bt-grid"><div><b>${total}</b><span>Trades</span></div><div><b>${wr.toFixed(1)}%</b><span>Win Rate</span></div><div><b style="color:${pnl>=0?'var(--green)':'var(--red)'}">${pnl>=0?'+':''}$${fmt(pnl)}</b><span>Net P/L</span></div><div><b>${result.maxDD.toFixed(1)}%</b><span>Max Drawdown</span></div></div><p class="muted">${STRATEGIES[strategy]||'Unknown strategy'} on ${strategy==='multi_market'?'all simulated markets':sym} · ${ticks.length} ${S.feed==='deriv'?'Deriv live':'simulated'} ticks · strategy-specific tick durations · Auto-Trader confidence, TP/SL, trade limit, ${recovery} recovery, maximum stake % and loss-streak limit. Daily and timer limits are not replayed. Fixed illustrative payouts are not Deriv quotes and ignore barrier-specific pricing. Live history is only collected while connected; results are not evidence of profitability.</p>`;
   const rows=result.trades.slice(0,30).map((t,i)=>`<tr><td>${i+1}</td><td>${t.entryIndex} → ${t.exitIndex}</td><td>${htmlEscape(t.symbol)} · ${htmlEscape(t.type)}${['DIGITOVER','DIGITUNDER','DIGITMATCH','DIGITDIFF'].includes(t.type)?' '+t.barrier:''}</td><td>$${fmt(t.stake)}</td><td>${t.win?'Win':'Loss'}</td><td>${t.profit>=0?'+':''}$${fmt(t.profit)}</td></tr>`).join('');
-  $('btResults').innerHTML+=`<p class="muted small">Replay stopped: ${htmlEscape(result.stopReason)}. Showing ${Math.min(total,30)} of ${total} trades.</p><div class="table-wrap"><table class="table"><tr><th>#</th><th>Tick indices</th><th>Symbol / Contract</th><th>Stake</th><th>Outcome</th><th>P/L</th></tr>${rows||'<tr><td colspan="6">No trades matched the selected settings.</td></tr>'}</table></div>`;
+  $('btResults').innerHTML+=`<p class="muted small">Replay stopped: ${htmlEscape(result.stopReason)}. Showing ${Math.min(total,30)} of ${total} trades.</p><p class="muted small backtest-scroll-hint">Swipe horizontally to review every replay column.</p><div class="table-wrap backtest-results-wrap" role="region" aria-label="Backtest trade results; scroll horizontally to view all columns" tabindex="0"><table class="table"><tr><th>#</th><th>Tick indices</th><th>Symbol / Contract</th><th>Stake</th><th>Outcome</th><th>P/L</th></tr>${rows||'<tr><td colspan="6">No trades matched the selected settings.</td></tr>'}</table></div>`;
   if($('btHoldout') && $('btHoldout').checked){
     const comparison=replayHoldout(options);
     $('btResults').innerHTML+=comparison?`<div class="card"><h4>Chronological split comparison</h4><p>First half (ticks 0–${comparison.split-1}): ${htmlEscape(replaySummary(comparison.first))}</p><p>Second half (ticks ${comparison.split}–${ticks.length-1}): ${htmlEscape(replaySummary(comparison.second))}</p><p class="muted small">Each half starts with a fresh $10,000 balance and needs 100 warm-up ticks; the second half does not use earlier ticks. Same settings, no parameter tuning. Results may be sparse and are not evidence of an edge.</p></div>`:'<p class="muted">Split comparison needs at least 202 ticks (101 per half).</p>';
@@ -4085,14 +4264,14 @@ function clearJournal(){ S.journal=[]; saveJournal(); renderJournal(); }
 /* ================= ACADEMY ================= */
 const COURSES=['What is Deriv?','Basic Financial Market Concepts','Types of Accounts on Deriv','Overview of Deriv Platforms','Understanding Synthetic Indices','Volatility Indices Explained','Boom & Crash Indices','Step Index & Range Break','Jump Indices','Forex, Crypto & Commodities','Binary Options Fundamentals','Digit Trading: Over/Under','Digit Trading: Even/Odd','Digit Trading: Matches/Differs','Rise/Fall & Multipliers','Reading Tick Charts','Candlesticks & Timeframes','Technical Indicators Masterclass','Support, Resistance & Trends','Risk Management Essentials','Money Management & Kelly Criterion','Martingale & Recovery Systems','D\'Alembert & Flat Staking','Building Your First Bot','Bot Builder Deep-Dive','Backtesting Strategies','Copy Trading Setup','Trading Psychology','Demo-to-Live Transition','Advanced: AI & Probability Edges'];
 function renderCourses(){
-  $('courseList').innerHTML=COURSES.map((c,i)=>{ const done=S.courseDone.includes(i); return `<div class="course-item ${i===0?'open':''}"><button class="course-head" onclick="this.parentElement.classList.toggle('open')"><span class="num">CH ${String(i+1).padStart(2,'0')}</span> ${c} <span class="done">${done?'✓ Done':''}</span></button><div class="course-body"><p>Chapter ${i+1}: ${c}. This lesson covers the core concepts, practical examples on live Deriv synthetic indices, and a short quiz at the end. Mark it complete when you finish.</p><button class="btn ${done?'btn-outline':'btn-green'} btn-sm" style="margin-top:10px" onclick="toggleCourse(${i})">${done?'↩ Mark incomplete':'✓ Mark complete'}</button></div></div>`; }).join('');
+  $('courseList').innerHTML=COURSES.map((c,i)=>{ const done=S.courseDone.includes(i); return `<div class="course-item ${i===0?'open':''}"><button class="course-head" onclick="this.parentElement.classList.toggle('open')"><span class="num">CH ${String(i+1).padStart(2,'0')}</span><span class="course-title">${htmlEscape(c)}</span><span class="done">${done?'✓ Done':''}</span></button><div class="course-body"><p>Chapter ${i+1}: ${htmlEscape(c)}. This lesson covers the core concepts, practical examples on live Deriv synthetic indices, and a short quiz at the end. Mark it complete when you finish.</p><button class="btn ${done?'btn-outline':'btn-green'} btn-sm" style="margin-top:10px" onclick="toggleCourse(${i})">${done?'↩ Mark incomplete':'✓ Mark complete'}</button></div></div>`; }).join('');
   const pct=Math.round(S.courseDone.length/COURSES.length*100); $('coursePct').textContent=pct+'%'; $('courseBar').style.width=pct+'%'; $('courseCount').textContent=`${S.courseDone.length} / ${COURSES.length} chapters`;
 }
 function toggleCourse(i){ const idx=S.courseDone.indexOf(i); idx>=0? S.courseDone.splice(idx,1):S.courseDone.push(i); localStorage.setItem('dbx_course',JSON.stringify(S.courseDone)); renderCourses(); }
 
 /* ================= ALERTS ================= */
 function addAlert(msg){ S.alerts.unshift({msg,time:new Date().toLocaleTimeString()}); if(S.alerts.length>30)S.alerts.pop(); $('alertCount').textContent=S.alerts.length; $('alertsList').innerHTML=S.alerts.map(a=>`<div class="alert-item"><b>${htmlEscape(a.time)}</b> — ${htmlEscape(a.msg)}</div>`).join('')||'<p class="muted">No alerts yet.</p>'; }
-function toggleAlerts(){ $('alertsDrawer').classList.toggle('open'); }
+function toggleAlerts(){ const drawer=$('alertsDrawer'); if(!drawer) return; const open=drawer.classList.toggle('open'); $('alertsToggle')?.setAttribute('aria-expanded',String(open)); }
 
 /* ================= DEDICATED WORKSPACES ================= */
 function digitWorkspaceData(sym){
@@ -4467,13 +4646,35 @@ function prepareBotWorkspace(){
 
 /* ================= VIEWS / NAV ================= */
 const VIEW_META={'digit-workspace':['Digit Workspace','Observed digit windows and transitions.'],'bot-workspace':['Bot Workspace','Prepare and review a demo strategy.'],dashboard:['Overview','Your trading workspace'],markets:['Market Monitor','Deriv ticks and tick-grouped charts; not time-based candles.'],digits:['Digit Analysis','Frequency, transitions, streaks, D-Circles & distributions.'],signals:['Observed Frequencies','Past tick frequencies, not future win rates.'],trade:['Manual Trade','Place digit & Rise/Fall contracts on your Deriv account.'],bots:['Bot Library','Experimental strategies using observed data.'],builder:['Bot Builder','Select blocks to prepare a demo strategy.'],autotrader:['Auto-Trader','Experimental automation with session guards and logging.'],copy:['Copy Trading','Not implemented.'],ai:['AI Prediction','In-browser Markov model with calibration log.'],backtest:['Backtester','Replay supported strategies on available tick history.'],risk:['Risk Manager','Browser-local session and stake controls.'],journal:['Trading Journal','Locally stored simulated settlements, exportable as CSV.'],academy:['Academy','Introduction to Deriv — 30 free chapters.'],connect:['Connect Deriv','Official Deriv API — your token, your account.']};
+function setMobileNavigation(open,restoreFocus=false){
+  const sidebar=$('sidebar'),toggle=$('navToggle'),backdrop=$('sidebarBackdrop'),main=document.querySelector?.('.main');
+  if(!sidebar) return false;
+  const wasOpen=sidebar.classList.contains('open');
+  const isOpen=Boolean(open)&&window.innerWidth<=820;
+  sidebar.classList.toggle('open',isOpen);
+  if(main) main.inert=isOpen;
+  if(toggle){toggle.setAttribute('aria-expanded',String(isOpen));toggle.setAttribute('aria-label',isOpen?'Close navigation menu':'Open navigation menu');}
+  if(backdrop) backdrop.hidden=!isOpen;
+  document.body.classList.toggle('mobile-nav-open',isOpen);
+  if(isOpen&&!wasOpen) sidebar.querySelector('#mainNav .nav-item:not([hidden])')?.focus({preventScroll:true});
+  else if(!isOpen&&wasOpen&&restoreFocus) toggle?.focus({preventScroll:true});
+  return isOpen;
+}
+function toggleMobileNavigation(){setMobileNavigation(!$('sidebar')?.classList.contains('open'));}
+$('navToggle')?.addEventListener?.('click',toggleMobileNavigation);
+$('sidebarBackdrop')?.addEventListener?.('click',()=>setMobileNavigation(false,true));
+document.addEventListener?.('keydown',event=>{
+  if(event.key==='Escape'&&$('sidebar')?.classList.contains('open')){event.preventDefault();setMobileNavigation(false,true);}
+});
+window.addEventListener?.('resize',()=>{if(window.innerWidth>820&&$('sidebar')?.classList.contains('open'))setMobileNavigation(false);});
 function showView(v){
   if(REAL_DATA_ONLY && ['backtest','journal','academy','copy'].includes(v)) return toast('This feature is unavailable until it uses verified data.');
+  const navigationWasOpen=$('sidebar')?.classList.contains('open');
   document.querySelectorAll('.view').forEach(el=>el.classList.remove('active'));
   $('view-'+v)?.classList.add('active');
   document.querySelectorAll('.nav-item').forEach(el=>el.classList.toggle('active',el.dataset.view===v));
   $('viewTitle').textContent=VIEW_META[v]?.[0]||v; $('viewSub').textContent=VIEW_META[v]?.[1]||'';
-  document.querySelector('.sidebar').classList.remove('open');
+  setMobileNavigation(false);
   // refresh view
   if(v==='dashboard'){ renderSnapshot(); renderSignals(); renderSession(); }
   if(v==='markets'){ renderWatchlist(); renderMainChart(); renderIndicators(); }
@@ -4491,6 +4692,7 @@ function showView(v){
   if(v==='risk') renderRisk();
   if(v==='academy') renderCourses();
   if(v==='connect') renderTickDiagnostics();
+  if(navigationWasOpen) $('viewTitle')?.focus({preventScroll:true});
   window.scrollTo({top:0,behavior:'smooth'});
 }
 function selectSymbol(sym){
@@ -4640,23 +4842,15 @@ function onTick(sym){
 }
 
 /* ================= INIT ================= */
-// Tokens are kept in memory, not localStorage. Old token-bearing URLs are stripped
-// immediately on initialization; an OAuth callback may still reach server/proxy logs.
+// The head bootstrap strips callback credentials before any external asset loads.
+// The initial document request itself can still be visible to hosting/proxy logs.
 function prepareCredentialSession(){
   try{ localStorage.removeItem('dbx_token'); localStorage.removeItem('dbx_followers'); }catch(e){}
-  try{
-    const params=new URLSearchParams(location.search), oauthToken=params.get('token1'), hadSync=params.has('sync');
-    const sensitive=[];
-    for(const key of params.keys()) if(/^(token\d+|acct\d+|cur\d+|sync|access_token)$/i.test(key)) sensitive.push(key);
-    sensitive.forEach(key=>params.delete(key));
-    const unsafeHash=/(?:access_token|token\d+)\s*=/i.test(location.hash||'');
-    if(sensitive.length || unsafeHash){
-      const remaining=params.toString();
-      history.replaceState({},'',location.pathname+(remaining?'?'+remaining:'')+(unsafeHash?'':location.hash||''));
-    }
-    if(oauthToken) S.token=oauthToken;
-    if(hadSync) toast('Old sync links can expose credentials. Revoke any token shared this way.');
-  }catch(e){ toast('Could not process the login redirect; check your URL for exposed credentials.'); }
+  const callback=typeof window==='object'?window.__derivOAuthReturn:null;
+  if(typeof window==='object') try{delete window.__derivOAuthReturn;}catch(e){}
+  if(callback?.failed){ toast('Could not safely clear the Deriv login return from the address bar. Do not copy or share this URL; reload before trying again.'); return; }
+  if(typeof callback?.token==='string' && callback.token) S.token=callback.token;
+  if(callback?.hadSync) toast('Old sync links can expose credentials. Revoke any token shared this way.');
 }
 function init(){
   prepareCredentialSession();
@@ -4670,8 +4864,6 @@ function init(){
   const oauthURL=derivOAuthURL(validDerivAppId(S.appId)?S.appId:'1089',location.origin+location.pathname);
   if($('oauthLink')) $('oauthLink').href=oauthURL;
   if($('gateOAuthBtn')) $('gateOAuthBtn').href=oauthURL;
-  if($('sideLoginBtn')) $('sideLoginBtn').href=oauthURL;
-  if($('topConnectBtn')) $('topConnectBtn').href=oauthURL;
   // selects
   const opts=SYMBOLS.map(s=>`<option value="${s.sym}">${s.name} (${s.sym})</option>`).join('');
   $('symbolSelect').innerHTML=opts; $('symbolSelect').value=S.selected;
@@ -4750,6 +4942,66 @@ document.addEventListener('DOMContentLoaded',()=>{
   }
   if(S.token){ logConn('Restoring saved connection; waiting for Deriv authorization.'); connectDeriv(); }
 });
+// Keep identity initialization independent of the legacy trading-app startup.
+// A trading UI initialization failure must not suppress this separate feature.
+document.addEventListener('DOMContentLoaded',initGoogleIdentityPanel);
+
+// Optional Google identity UI for an isolated same-origin backend candidate.
+// The static app keeps this panel disabled. This session never connects Deriv,
+// reads or changes browser trading state, stores identity data, or enables orders.
+function initGoogleIdentityPanel(){
+  const panel=document.getElementById('googleIdentityPanel');
+  if(!panel||panel.dataset?.enabled!=='true')return;
+  const get=id=>document.getElementById(id);
+  const status=get('googleIdentityStatus'),message=get('googleIdentityMessage');
+  const signin=get('googleIdentitySignin'),signout=get('googleIdentitySignout'),refresh=get('googleIdentityRefresh'),signinForm=get('googleIdentitySigninForm');
+  if([status,message,signin,signout,refresh,signinForm].some(x=>!x))return;
+  let state='unknown',busy=false;
+  function controls(){
+    signin.disabled=busy||state!=='signed-out';
+    signout.disabled=busy||state!=='signed-in';
+    refresh.disabled=busy;
+  }
+  const request=(url,method='GET')=>fetch(url,{method,credentials:'same-origin',cache:'no-store',redirect:'error',referrerPolicy:'origin',headers:{Accept:'application/json'}});
+  async function check(preserveMessage=false){
+    if(busy)return;
+    busy=true;state='unknown';if(!preserveMessage)message.textContent='';
+    status.textContent='Checking Google sign-in…';controls();
+    try{
+      const response=await request('/login/session');if(!response.ok)throw Error('Unavailable');
+      const result=await response.json();if(typeof result?.authenticated!=='boolean')throw Error('Invalid session');
+      if(result.authenticated){
+        state='signed-in';status.textContent='Google identity signed in on this device. This does not connect Deriv or authorize trading.';
+      }else{
+        state='signed-out';status.textContent='No Google identity is signed in on this device. Deriv login remains separate.';
+      }
+    }catch{
+      state='unknown';status.textContent='Google sign-in status is unavailable. Do not assume this device is signed out.';
+    }finally{busy=false;controls();}
+  }
+  signinForm.addEventListener('submit',event=>{
+    if(busy||state!=='signed-out'){event.preventDefault();return;}
+    busy=true;controls();message.textContent='Opening Google sign-in…';
+  });
+  signout.addEventListener('click',async()=>{
+    if(busy||state!=='signed-in')return;
+    busy=true;controls();message.textContent='Signing out this device…';
+    let confirmed=false;
+    try{
+      const response=await request('/login/logout','POST');if(!response.ok)throw Error('Unavailable');
+      const result=await response.json();if(result?.authenticated!==false)throw Error('Unconfirmed');
+      confirmed=true;
+    }catch{}
+    busy=false;await check(true);
+    message.textContent=confirmed?'Signed out on this device.':'Sign-out could not be confirmed; the session may remain active.';
+  });
+  refresh.addEventListener('click',()=>{if(!busy)void check();});
+  panel.hidden=false;controls();void check();
+  if(window.location?.hash==='#google-identity'){
+    showView('connect');
+    try{window.history.replaceState(null,'',window.location.pathname+window.location.search);}catch(e){}
+  }
+}
 
 // Test-only shared account UI. The panel stays disabled in the static site.
 // Its separate market-data socket is read-only and never touches S.ws, S.token,

@@ -14,6 +14,11 @@ jobs:
       - run: node --check app.js
       - run: node --check server/oauth.cjs
       - run: node --check server/google-login.cjs
+      - run: node --check server/google-identity-api.cjs
+      - run: node --check server/google-identity-test-handler.cjs
+      - run: node --check server/opaque-cookie.cjs
+      - run: node --check server/google-login-smoke.cjs
+      - run: node --check server/google-login-smoke-entry.cjs
       - run: node --check server/login-attempt.cjs
       - run: node --check server/login-attempt-cleanup.cjs
       - run: node --check server/worker-control.cjs
@@ -26,6 +31,7 @@ jobs:
       - run: node --check server/synthetic-tick-gate.cjs
       - run: node --check server/worker-review-journal.cjs
       - run: node --check server/fenced-order-ledger.cjs
+      - run: node --check server/deriv-order-store.cjs
       - run: node --check server/oidc-login.cjs
       - run: node --check server/oidc-transaction-store.cjs
       - run: node --check server/deriv-link-attempt.cjs
@@ -128,11 +134,13 @@ jobs:
             node tests/order-ledger-postgres.test.cjs
             node tests/worker-lease-postgres.test.cjs
             node tests/fenced-order-ledger-postgres.test.cjs
+            node tests/deriv-order-store-postgres.test.cjs
             node tests/worker-control-postgres.test.cjs
             node tests/worker-review-journal-postgres.test.cjs
             node tests/user-identity-postgres.test.cjs
             node tests/device-session-postgres.test.cjs
             node tests/google-device-postgres.test.cjs
+            node tests/google-identity-api-postgres.test.cjs
             node tests/login-attempt-postgres.test.cjs
             node tests/login-attempt-cleanup-postgres.test.cjs
             node tests/oidc-transaction-postgres.test.cjs

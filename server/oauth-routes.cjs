@@ -2,23 +2,12 @@
 
 // Authentication HTTP handler, not a complete application or production server.
 // Mount only on the same HTTPS origin as the site, behind a redacting proxy.
+const {parseOpaqueCookie:parseCookie}=require('./opaque-cookie.cjs');
 const PENDING_COOKIE = '__Host-deriv_oauth';
 const SESSION_COOKIE = '__Host-deriv_session';
 const COOKIE_FLAGS = 'Path=/; Secure; HttpOnly; SameSite=Lax';
 const clearCookie = name => `${name}=; ${COOKIE_FLAGS}; Max-Age=0`;
 const cookie = (name, value, maxAge) => `${name}=${value}; ${COOKIE_FLAGS}; Max-Age=${maxAge}`;
-const OPAQUE = /^[A-Za-z0-9_-]{43}$/;
-
-function parseCookie(header, name) {
-  if (typeof header !== 'string' || header.length > 8192) return null;
-  const found = [];
-  for (const piece of header.split(';')) {
-    const i = piece.indexOf('=');
-    if (i < 0 || piece.slice(0,i).trim() !== name) continue;
-    found.push(piece.slice(i+1).trim());
-  }
-  return found.length === 1 && OPAQUE.test(found[0]) ? found[0] : null;
-}
 
 function createOAuthRoutes({ manager, origin, now = Date.now, resultPath = '/auth/result' }) {
   let base;

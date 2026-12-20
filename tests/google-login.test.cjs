@@ -3,7 +3,7 @@
 // No Google account, client credentials or live network access is used.
 const assert=require('node:assert/strict');
 const crypto=require('node:crypto');
-const {createGoogleLogin,createSharedGoogleLogin}=require('../server/google-login.cjs');
+const {createGoogleLogin,createGoogleLoginSmoke,createSharedGoogleLogin}=require('../server/google-login.cjs');
 const {createDeviceLoginRoutes}=require('../server/device-login-routes.cjs');
 (async()=>{
  const issuer='https://accounts.google.com',origin='https://preview.example',clientId='123-test.apps.googleusercontent.com';
@@ -25,11 +25,16 @@ const {createDeviceLoginRoutes}=require('../server/device-login-routes.cjs');
  };
  const db={query:async(_sql,args)=>{stored.push(args);return {rows:[{user_id:'00000000-0000-4000-8000-000000000001'}]};}};
  for(const bad of ['wrong','x.apps.googleusercontent.com.evil.test','https://x.apps.googleusercontent.com'])await assert.rejects(()=>createGoogleLogin({clientId:bad,clientSecret:'mock-secret',origin,db,fetchImpl}));
+ await assert.rejects(()=>createGoogleLogin({clientId,clientSecret:'mock-secret',origin,fetchImpl}),/Google login initialization failed/);
  await assert.rejects(()=>createGoogleLogin({clientId,clientSecret:'mock-secret',origin:'http://example.test',db,fetchImpl}));assert.equal(requests.length,0);
  const login=await createGoogleLogin({clientId,clientSecret:'mock-secret',origin,db,fetchImpl});
  const first=await login.begin(),auth=new URL(first.authorizationUrl);assert.equal(auth.origin,issuer);assert.equal(auth.searchParams.get('scope'),'openid email');assert.equal(auth.searchParams.get('redirect_uri'),origin+'/login/callback');
  nonce=auth.searchParams.get('nonce');const callback=origin+'/login/callback?code=mock&state='+encodeURIComponent(auth.searchParams.get('state'))+'&iss='+encodeURIComponent(issuer);
  const result=await login.complete({handle:first.handle,callbackUrl:callback});assert.deepEqual(result,{ok:true,userId:'00000000-0000-4000-8000-000000000001'});
+ const storedBeforeSmoke=stored.length,smoke=await createGoogleLoginSmoke({clientId,clientSecret:'mock-secret',origin,fetchImpl}),smokeStart=await smoke.begin(),smokeAuth=new URL(smokeStart.authorizationUrl);
+ assert.equal(smokeAuth.searchParams.get('scope'),'openid email');assert.equal(smokeAuth.searchParams.get('redirect_uri'),origin+'/login/callback');nonce=smokeAuth.searchParams.get('nonce');
+ const smokeResult=await smoke.complete({handle:smokeStart.handle,callbackUrl:origin+'/login/callback?code=mock&state='+encodeURIComponent(smokeAuth.searchParams.get('state'))+'&iss='+encodeURIComponent(issuer)});
+ assert.deepEqual(smokeResult,{ok:true,userId:'google-login-smoke'});assert.equal(stored.length,storedBeforeSmoke);assert.doesNotMatch(JSON.stringify(smokeResult),/email|mock-secret|mock-google-access/);
  assert.deepEqual(stored[0].slice(1),[issuer,'google-subject-123']);assert.doesNotMatch(JSON.stringify(result)+JSON.stringify(stored),/mock-secret|mock-google-access|ignored@example/);
  // Exercise the Google adapter through the actual unmounted device HTTP routes.
  // The session store is simulated; neither real Google nor Deriv is contacted.

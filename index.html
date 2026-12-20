@@ -4,6 +4,36 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="referrer" content="no-referrer">
+<!-- The callback request itself already reached the host. Remove sensitive return parameters before requesting any page assets. -->
+<script id="deriv-oauth-return-bootstrap">
+(()=>{
+  const result={token:'',hadSync:false,failed:false};
+  let safeURL='';
+  try{
+    const params=new URLSearchParams(location.search);
+    const tokenValues=params.getAll('token1');
+    const sensitiveKey=key=>/^(?:token\d*|acct\d*|cur\d*|sync|access_token|refresh_token|id_token|oauth_token|code|state)$/i.test(key);
+    const sensitive=[];
+    for(const key of params.keys()) if(sensitiveKey(key)) sensitive.push(key);
+    result.hadSync=params.has('sync');
+    const hash=location.hash||'';
+    const hashParams=new URLSearchParams(hash.startsWith('#')?hash.slice(1):hash);
+    const unsafeHash=Array.from(hashParams.keys()).some(sensitiveKey);
+    if(sensitive.length||unsafeHash){
+      sensitive.forEach(key=>params.delete(key));
+      const remaining=params.toString();
+      safeURL=location.pathname+(remaining?'?'+remaining:'')+(unsafeHash?'':hash);
+      history.replaceState(null,'',safeURL);
+    }
+    if(tokenValues.length===1) result.token=tokenValues[0];
+  }catch(error){
+    result.failed=true;
+    if(safeURL) try{location.replace(safeURL);}catch{}
+  }
+  try{Object.defineProperty(window,'__derivOAuthReturn',{value:result,configurable:true});}
+  catch(error){try{window.__derivOAuthReturn=result;}catch{}}
+})();
+</script>
 <title>DerivBot Pro X — Deriv Trading Terminal</title>
 <meta name="description" content="DerivBot Pro X — Deriv tick streaming, observed digit analysis, account quotes, automation and local risk controls.">
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0%25' stop-color='%23ff444f'/%3E%3Cstop offset='100%25' stop-color='%23ff7a3d'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='16' fill='url(%23g)'/%3E%3Cpath d='M32 14L50 32L32 50L14 32Z' fill='none' stroke='%23fff' stroke-width='5'/%3E%3Ccircle cx='32' cy='32' r='6' fill='%23fff'/%3E%3C/svg%3E">
@@ -31,7 +61,7 @@
 
 <div class="app-shell">
   <!-- SIDEBAR -->
-  <aside class="sidebar">
+  <aside class="sidebar" id="sidebar" aria-label="Primary navigation">
     <div class="logo">
       <div class="logo-mark">◈</div>
       <div><div class="logo-name">DerivBot <span>Pro X</span></div><div class="logo-sub">TRADING TERMINAL</div></div>
@@ -82,15 +112,16 @@
       <div class="ver">DerivBot Pro X v2.1</div>
     </div>
   </aside>
+  <button class="sidebar-backdrop" id="sidebarBackdrop" type="button" aria-label="Close navigation menu" hidden></button>
 
   <!-- MAIN -->
   <main class="main">
     <div class="alert-banner safety-notice"><span class="notice-icon">!</span><span><b>Trading is experimental.</b> Account integration is experimental. Real-account automation risks real money; local limits are not account-wide.</span></div>
     <header class="topbar">
       <div class="topbar-left">
-        <button class="hamburger" onclick="document.querySelector('.sidebar').classList.toggle('open')">☰</button>
+        <button class="hamburger" id="navToggle" type="button" aria-controls="mainNav" aria-expanded="false" aria-label="Open navigation menu">☰</button>
         <div>
-          <h1 id="viewTitle">Dashboard</h1>
+          <h1 id="viewTitle" tabindex="-1">Dashboard</h1>
           <p id="viewSub">Your trading workspace</p>
         </div>
       </div>
@@ -98,8 +129,8 @@
         <select id="symbolSelect" class="select" onchange="selectSymbol(this.value)"></select>
         <span class="badge" id="feedStatus" aria-live="polite">DATA: DISCONNECTED</span>
         <div class="price-chip" id="priceChip">—</div>
-        <button class="btn btn-ghost" onclick="toggleAlerts()">🔔 <span id="alertCount">0</span></button>
-        <button class="btn btn-red" id="topConnectBtn" onclick="showView('connect')">Connect account</button>
+        <button class="btn btn-ghost" id="alertsToggle" type="button" aria-label="Toggle alerts" aria-controls="alertsDrawer" aria-expanded="false" onclick="toggleAlerts()">🔔 <span id="alertCount">0</span></button>
+        <button class="btn btn-red" id="topConnectBtn" onclick="topConnectAction()">Sign in with Deriv</button>
       </div>
     </header>
 
@@ -129,9 +160,9 @@
     <!-- ============ MARKETS ============ -->
     <section class="view" id="view-markets">
       <div class="toolbar">
-        <input class="input search" placeholder="🔍 Search symbol… e.g. Boom, Volatility, Step" oninput="renderWatchlist(this.value)">
-        <select class="select" id="tfSelect" onchange="changeTF(this.value)"><option value="60">10 ticks / candle</option><option value="300">30 ticks / candle</option><option value="900">60 ticks / candle</option><option value="3600">120 ticks / candle</option><option value="86400">300 ticks / candle</option></select>
-        <select class="select" onchange="changeChartType(this.value)" id="chartTypeSel"><option value="candles">Candlestick</option><option value="line">Line</option><option value="area">Area</option></select>
+        <input class="input search" type="search" aria-label="Search markets by name or symbol" placeholder="🔍 Search symbol… e.g. Boom, Volatility, Step" oninput="renderWatchlist(this.value)">
+        <select class="select" id="tfSelect" aria-label="Tick grouping" onchange="changeTF(this.value)"><option value="60">10 ticks / candle</option><option value="300">30 ticks / candle</option><option value="900">60 ticks / candle</option><option value="3600">120 ticks / candle</option><option value="86400">300 ticks / candle</option></select>
+        <select class="select" onchange="changeChartType(this.value)" id="chartTypeSel" aria-label="Chart type"><option value="candles">Candlestick</option><option value="line">Line</option><option value="area">Area</option></select>
         <button class="btn btn-outline btn-sm" onclick="renderWatchlist()">↻ Refresh</button>
       </div>
       <p class="muted small market-hint">Markets come from the latest Deriv list; missing status does not prove availability, and contract support requires a quote. If your selection becomes unavailable, choose another explicitly. Charts group ticks, not time candles.</p><div class="cards-grid wide" id="watchlistGrid"></div>
@@ -155,17 +186,17 @@
       <div class="alert-banner">◉ <b>Digit Analysis Engine</b> — Last-digit frequencies, transitions, streaks and gaps; requires Deriv precision metadata and does not predict outcomes. Computed from the last <span id="digitSample">0</span> ticks of <b id="digitSymLabel">Volatility 75</b>. <span id="digitFreshness" role="status"></span></div>
       <div class="digit-row" id="lastDigits"></div>
       <div class="grid-3">
-        <div class="card"><div class="card-head"><h4>Digit Frequency (0–9)</h4></div><canvas id="digitFreqChart" height="180"></canvas><div class="digit-legend" id="digitLegend"></div></div>
-        <div class="card"><div class="card-head"><h4>Observed Over / Under frequencies</h4></div><p class="muted small">Select an Over or Under count to preview a one-tick quote. Needs 50 recent ticks; no purchase is sent. Equal is neither. Past observations are not predictions.</p><div id="overUnderTable" class="digit-barrier-wrap"></div></div>
+        <div class="card"><div class="card-head"><h4>Digit Frequency (0–9)</h4></div><canvas id="digitFreqChart" height="180" role="img" aria-label="Observed frequency for each last digit from zero to nine"></canvas><div class="digit-legend" id="digitLegend"></div></div>
+        <div class="card"><div class="card-head"><h4>Observed Over / Under frequencies</h4></div><p class="muted small">Select an Over or Under count to preview a one-tick quote. Needs 50 recent ticks; no purchase is sent. Equal is neither. Past observations are not predictions.</p><p class="muted small digit-scroll-hint">Swipe horizontally to view every barrier column.</p><div id="overUnderTable" class="digit-barrier-wrap" role="region" aria-label="Observed over, equal, and under counts by barrier; scroll horizontally to view all columns" tabindex="0"></div></div>
         <div class="card"><div class="card-head"><h4>Even / Odd · Matches / Differs · Rise / Fall</h4></div><div id="parityPanel"></div></div>
       </div>
       <div class="grid-2">
-        <div class="card"><div class="card-head"><h4>🔀 Transition Matrix — What follows what?</h4><span class="muted">Observed transitions; each row shows its count. — means no transitions; not a forecast</span></div><div id="transitionMatrix" class="matrix-wrap"></div></div>
+        <div class="card"><div class="card-head"><h4>🔀 Transition Matrix — What follows what?</h4><span class="muted">Observed transitions; each row shows its count. — means no transitions; not a forecast</span></div><p class="muted small digit-scroll-hint">Swipe horizontally to inspect all ten next digits.</p><div id="transitionMatrix" class="matrix-wrap" role="region" aria-label="Digit transition matrix; scroll horizontally to view all digits" tabindex="0"></div></div>
         <div class="card"><div class="card-head"><h4>🔥 Hot / Cold · Streaks & Gaps</h4></div><div id="streakPanel"></div>
-          <div class="card-head" style="margin-top:16px"><h4>⭕ D-Circles</h4></div><canvas id="dcircles" height="160"></canvas>
+          <div class="card-head" style="margin-top:16px"><h4>⭕ D-Circles</h4></div><canvas id="dcircles" height="160" role="img" aria-label="Observed digit frequency shown as circle size"></canvas>
         </div>
       </div>
-      <div class="card"><div class="card-head"><h4>📐 Observed Digit Distribution</h4><span class="muted">Past ticks only</span></div><canvas id="distChart" height="160"></canvas></div>
+      <div class="card"><div class="card-head"><h4>📐 Observed Digit Distribution</h4><span class="muted">Past ticks only</span></div><canvas id="distChart" height="160" role="img" aria-label="Observed distribution of last digits from zero to nine"></canvas></div>
     </section>
 
     <!-- ============ SIGNALS ============ -->
@@ -176,7 +207,7 @@
         <span class="muted" id="scanInfo">Scanning live ticks…</span>
       </div>
       <div class="cards-grid" id="signalCards"></div>
-      <div class="card"><div class="card-head"><h4>Scanner — Ranked by observed frequency</h4></div><div class="table-wrap"><table class="table" id="signalTable"></table></div></div>
+      <div class="card"><div class="card-head"><h4>Scanner — Ranked by observed frequency</h4></div><p class="muted small signal-scroll-hint">Swipe horizontally to review all result columns.</p><div class="table-wrap" role="region" aria-label="Observed frequencies table; scroll horizontally to view all columns" tabindex="0"><table class="table" id="signalTable"></table></div></div>
     </section>
 
     <!-- ============ TRADE ============ -->
@@ -209,20 +240,22 @@
           <button class="btn btn-outline btn-sm" onclick="requestManualQuotePreview()">Preview quote without buying</button><p id="manualPreviewStatus" class="muted small" role="status">No read-only quote requested.</p><div id="manualPreviewResult" class="workspace-preflight" hidden></div>
           <details><summary>Recent quote snapshots</summary><p class="muted small">Up to 10 past previews in this tab. Quotes were requested at different times, may already be invalid and cannot be bought. Net at payout is conditional, not profit earned or a forecast.</p><p id="manualQuoteHistoryStatus" class="muted small" role="status">No quote snapshots in this tab.</p><div id="manualQuoteHistoryRows" class="log-box workspace-pair-results"></div><button class="btn btn-ghost btn-sm" onclick="clearManualQuoteHistory()">Clear snapshots</button></details>
           <button class="btn btn-red btn-lg btn-block" id="buyBtn" onclick="buyContract()">CONNECT TO REQUEST QUOTE</button>
-          <p class="muted small">Orders require a Deriv quote and confirmation. If the last balance is over 30 seconds old, the app refreshes it before buying. Quotes may expire; local limits are not account-wide.</p>
+          <p class="muted small">The static app sends proposal and purchase requests directly from this browser to Deriv. A fresh quote and explicit confirmation are required; Real-account trades can lose the full stake. If the last balance is over 30 seconds old, the app refreshes it before buying. Browser-local checks do not cover other devices or total account activity.</p>
         </div>
         <div>
           <div class="card"><div class="card-head"><h4>Open contracts</h4><span class="muted" id="openCount"></span><button class="btn btn-outline btn-sm" onclick="fetchPortfolio()">Refresh</button></div><p class="muted small">Deriv snapshot; refresh to update. It does not resolve uncertain orders.</p><div id="openContracts"></div><div class="portfolio-compare"><b>Snapshot vs local tracking</b><p class="muted small">ID comparison only. A snapshot can be incomplete or out of date; it cannot confirm settlement or clear an uncertain purchase.</p><div id="portfolioComparison" class="muted small" role="status">Refresh open positions to compare.</div></div></div>
           <div class="card" style="margin-top:16px"><div class="card-head"><h4>Portfolio</h4><button class="btn btn-outline btn-sm" onclick="refreshAccountBalance()">Refresh balance</button></div><div id="portfolioBox"></div></div>
-          <div class="card" style="margin-top:16px" id="tradeHistoryPanel"><div class="card-head"><h4>Trade history</h4><button class="btn btn-outline btn-sm" type="button" onclick="fetchStatement()">Load Deriv transactions</button><button class="btn btn-outline btn-sm" type="button" onclick="pageStatement(-1)">Newer</button><button class="btn btn-outline btn-sm" type="button" onclick="pageStatement(1)">Older</button></div>
-            <p class="muted small">Demo and Real are shown separately: connect the account you want to review. Manual and automated trades below use records saved in this browser (up to 200 settled plus open contracts); older records may be missing or unavailable on another device. Deriv transactions without a reliable local match are listed separately and may include trades made elsewhere. Check Deriv for complete history.</p>
-            <div class="btn-row"><label class="lbl" for="tradeHistoryDate">Show transactions through date (UTC)</label><input class="input" id="tradeHistoryDate" type="date"><button class="btn btn-outline btn-sm" type="button" onclick="loadTradeHistoryDate()">Go to date</button></div><p class="muted small">Loads the first page through the end of the selected UTC date, subject to Deriv's available history. Use Older and Newer to navigate that snapshot.</p>
+          <div class="card" style="margin-top:16px" id="tradeHistoryPanel"><div class="card-head"><h4>Trade history</h4><button id="tradeHistoryLoadPage" class="btn btn-outline btn-sm" type="button" onclick="fetchStatement()">Load Deriv transactions</button><button id="tradeHistoryNewerPage" class="btn btn-outline btn-sm" type="button" onclick="pageStatement(-1)">Newer</button><button id="tradeHistoryOlderPage" class="btn btn-outline btn-sm" type="button" onclick="pageStatement(1)">Older</button></div>
+            <p class="muted small">Demo and Real are shown separately: connect the account you want to review. The local manual/automated lists use browser records (up to 200 settled plus open contracts) and can be incomplete. Load all available Deriv pages for account-level buy/sell history, including trades made outside this app. Deriv history is read-only, held in this tab, and can be exported; verify completeness in Deriv.</p>
+            <div class="btn-row"><label class="lbl" for="tradeHistoryDate">Show transactions through date (UTC, optional)</label><input class="input" id="tradeHistoryDate" type="date"><button class="btn btn-outline btn-sm" type="button" onclick="loadTradeHistoryDate()">Go to date</button></div><p class="muted small">The date applies to both a single-page request and the all-history scan. Leave it empty to use the current UTC time. Single-page requests can be browsed with Newer and Older.</p>
+            <div class="btn-row"><button id="tradeHistoryLoadAll" class="btn btn-outline btn-sm" type="button" onclick="loadAllDerivTradeHistory()">Load all available history</button><button id="tradeHistoryStopAll" class="btn btn-outline btn-sm" type="button" onclick="stopAllDerivTradeHistory()" hidden disabled>Stop scan</button><button id="tradeHistoryExportAll" class="btn btn-outline btn-sm" type="button" onclick="exportAllDerivTradeHistory()" disabled>Download loaded history CSV</button></div>
+            <p id="tradeHistoryScanStatus" class="muted small" role="status">Load all available Deriv history. Requests are read-only; results stay in this tab until it is closed or reloaded.</p>
             <p id="tradeHistoryStatus" class="muted small" role="status">Connect an account to see its history.</p>
             <details open><summary>Manual trades · local records</summary><div id="tradeHistoryManual" class="log-box workspace-pair-results"></div></details>
             <details open><summary>Automated trades · local records</summary><div id="tradeHistoryAuto" class="log-box workspace-pair-results"></div></details>
             <details><summary>Unclassified local records</summary><div id="tradeHistoryUnknown" class="log-box workspace-pair-results"></div></details>
-            <details open><summary>Deriv trade transactions · loaded page</summary><p class="muted small">Buy and sell are separate transactions, not paired trade results. This page can include trades made outside this app. Use Older and Newer to browse available pages. Pages can shift and may not represent complete history.</p><p id="tradeHistoryPageStatus" class="muted small" role="status">No page loaded.</p><div id="tradeHistoryAllBroker" class="log-box workspace-pair-results"></div><button class="btn btn-outline btn-sm" type="button" onclick="exportTradeStatementPage()">Download this page CSV</button></details>
-            <details><summary>Unmatched Deriv trade transactions · loaded page</summary><p class="muted small">A missing local match does not identify where a trade was made.</p><div id="tradeHistoryBroker" class="log-box workspace-pair-results"></div></details>
+            <details open><summary>Deriv trade transactions · loaded history</summary><p class="muted small">Buy and sell are separate transactions, not paired trade results. A scan walks statement pages in order (up to 1,000 pages / 100,000 statement records) and stops if pages shift or a safety limit is reached. A complete scan only means Deriv returned no next page for this snapshot; it does not prove lifetime completeness.</p><p id="tradeHistoryPageStatus" class="muted small" role="status">No page loaded.</p><div id="tradeHistoryAllBroker" class="log-box workspace-pair-results"></div><div id="tradeHistoryResultsControls" class="btn-row" hidden><button id="tradeHistoryResultsNewer" class="btn btn-outline btn-sm" type="button" onclick="moveTradeHistoryResults(-1)" disabled>Newer entries</button><button id="tradeHistoryResultsOlder" class="btn btn-outline btn-sm" type="button" onclick="moveTradeHistoryResults(1)" disabled>Older entries</button></div><button class="btn btn-outline btn-sm" type="button" onclick="exportTradeStatementPage()">Download this page CSV</button></details>
+            <details><summary>Unmatched Deriv trade transactions · displayed history</summary><p class="muted small">A missing local match does not identify where a trade was made.</p><div id="tradeHistoryBroker" class="log-box workspace-pair-results"></div></details>
           </div>
           <div class="card" style="margin-top:16px"><div class="card-head"><h4>Recent account transactions</h4><button class="btn btn-outline btn-sm" onclick="fetchStatement()">Load recent</button><button class="btn btn-outline btn-sm" onclick="pageStatement(-1)">Newer</button><button class="btn btn-outline btn-sm" onclick="pageStatement(1)">Older</button></div><p class="muted small">Read-only comparison with local records. Load adjacent pages to compare pairs across up to five pages held in this tab. Pages may shift; verify in Deriv. No records or warnings are changed.</p><div id="accountStatement">No statement loaded.</div></div>
           <div class="card" style="margin-top:16px"><div class="card-head"><h4>Account contract tracking</h4></div><p class="muted small">Tracking may be incomplete. Verify in Deriv.</p><p id="accountOrderStatus" role="status"></p><p id="orderCoordination" class="muted small"></p><p id="recoveryStatus" class="muted small" role="status">Not checked.</p><button class="btn btn-outline btn-sm" onclick="refreshTrackedContracts()">Check tracked contracts</button><button id="ackOrderBtn" class="btn btn-outline btn-sm" style="display:none" onclick="acknowledgeUncertainOrder()">I checked Deriv — clear warning</button><div id="accountContracts"></div></div>
@@ -241,15 +274,15 @@
     <section class="view" id="view-digit-workspace">
       <div class="workspace-intro"><div><div class="overline">LIVE ANALYSIS</div><h2>Digit Workspace</h2><p>Explore the selected market across three observation windows.</p></div><span class="workspace-status" id="dwStatus" role="status">Waiting for Deriv ticks</span></div>
       <p class="muted small">Browser-observed ticks only. Historical frequency and agreement are not forecasts or trade signals. No orders are placed here.</p><div class="btn-row"><button class="btn btn-outline btn-sm" onclick="exportDigitWorkspace()">Export current snapshot CSV</button><span class="muted small">Counts only, not tick history or contract results.</span></div>
-      <div class="card workspace-recorder"><div class="card-head"><div><h4>Tick recorder</h4><span class="muted small">Read-only · current market · up to 1,000 received ticks</span></div></div><p class="muted small">Records accepted ticks only while this tab runs. Stops on feed interruption or precision change. Export before refresh; it is not complete broker history or contract settlement.</p><div class="btn-row"><button class="btn btn-outline btn-sm" onclick="startDigitRecorder()">Start recording</button><button class="btn btn-outline btn-sm" onclick="stopDigitRecorder('Stopped by user.')">Stop</button><button class="btn btn-outline btn-sm" onclick="exportDigitRecorder()">Export ticks CSV</button><button class="btn btn-ghost btn-sm" onclick="clearDigitRecorder()">Clear</button></div><p class="muted small" id="digitRecorderStatus" role="status">Not recording.</p><div class="recording-analysis"><div class="card-head"><h4>Chronological split</h4></div><p id="digitSplitStatus" class="muted small">Stop a recording with at least 40 ticks to compare its two halves.</p><div id="digitSplitTable" class="table-wrap"></div><p class="muted small">Descriptive comparison of recorded digits only. The halves may be dependent and incomplete; this is not a forecast, settlement or profitability test.</p></div></div>
-      <div class="workspace-window-controls" aria-label="Observation windows">
+      <div class="card workspace-recorder"><div class="card-head"><div><h4>Tick recorder</h4><span class="muted small">Read-only · current market · up to 1,000 received ticks</span></div></div><p class="muted small">Records accepted ticks only while this tab runs. Stops on feed interruption or precision change. Export before refresh; it is not complete broker history or contract settlement.</p><div class="btn-row"><button class="btn btn-outline btn-sm" onclick="startDigitRecorder()">Start recording</button><button class="btn btn-outline btn-sm" onclick="stopDigitRecorder('Stopped by user.')">Stop</button><button class="btn btn-outline btn-sm" onclick="exportDigitRecorder()">Export ticks CSV</button><button class="btn btn-ghost btn-sm" onclick="clearDigitRecorder()">Clear</button></div><p class="muted small" id="digitRecorderStatus" role="status">Not recording.</p><div class="recording-analysis"><div class="card-head"><h4>Chronological split</h4></div><p id="digitSplitStatus" class="muted small">Stop a recording with at least 40 ticks to compare its two halves.</p><p class="muted small digit-workspace-scroll-hint">Swipe horizontally to compare every digit column.</p><div id="digitSplitTable" class="table-wrap" role="region" aria-label="Chronological digit recording comparison; scroll horizontally to view all columns" tabindex="0"></div><p class="muted small">Descriptive comparison of recorded digits only. The halves may be dependent and incomplete; this is not a forecast, settlement or profitability test.</p></div></div>
+      <div class="workspace-window-controls" role="group" aria-label="Observation windows">
         <label>Window 1 <select class="select" id="dwSize1" onchange="renderDigitWorkspace()"><option value="25" selected>25 ticks</option><option value="50">50 ticks</option><option value="100">100 ticks</option><option value="250">250 ticks</option><option value="500">500 ticks</option></select></label>
         <label>Window 2 <select class="select" id="dwSize2" onchange="renderDigitWorkspace()"><option value="25">25 ticks</option><option value="50" selected>50 ticks</option><option value="100">100 ticks</option><option value="250">250 ticks</option><option value="500">500 ticks</option></select></label>
         <label>Window 3 <select class="select" id="dwSize3" onchange="renderDigitWorkspace()"><option value="25">25 ticks</option><option value="50">50 ticks</option><option value="100" selected>100 ticks</option><option value="250">250 ticks</option><option value="500">500 ticks</option></select></label>
       </div><div class="workspace-windows" id="dwWindows"></div>
       <div class="grid-2 workspace-panels">
         <div class="card"><div class="card-head"><div><h4>Frequency field</h4><span class="muted small" id="dwFrequencySample">Window 3 observations</span></div></div><div id="dwBubbles" class="workspace-bubbles"></div></div>
-        <div class="card"><div class="card-head"><div><h4>Transition mesh</h4><span class="muted small" id="dwTransitionSample">Window 3 observations · counts</span></div></div><div id="dwMesh" class="workspace-mesh"></div></div>
+        <div class="card"><div class="card-head"><div><h4>Transition mesh</h4><span class="muted small" id="dwTransitionSample">Window 3 observations · counts</span></div></div><p class="muted small digit-workspace-scroll-hint">Swipe horizontally to inspect all ten next-digit columns.</p><div id="dwMesh" class="workspace-mesh" role="region" aria-label="Digit transition mesh; scroll horizontally to view all ten digits" tabindex="0"></div></div>
       </div>
       <div class="card workspace-agreement"><div class="overline">WINDOW AGREEMENT</div><div id="dwAgreement">Waiting for three complete windows.</div><p class="muted small">A tie pauses agreement. Windows overlap; agreement is not independent evidence or a forecast.</p></div>
     </section>
@@ -271,8 +304,8 @@
         <div class="btn-row"><button class="btn btn-outline" onclick="requestPairQuotes()">Request read-only quotes</button></div><p class="muted small" id="pairStatus" role="status">No pair quotes requested.</p><div id="pairResult" class="workspace-pair-results"></div>
       </div>
       <div class="card"><div class="card-head"><div><h4>Visual flow</h4><span class="muted small">Shared with the Bot Builder · choose Custom block flow above</span></div><button class="btn btn-ghost btn-sm" onclick="clearBuilder()">Clear flow</button></div>
-        <div class="block-palette"><button class="block cond" onclick="addBlock('even')">IF even</button><button class="block cond" onclick="addBlock('odd')">IF odd</button><button class="block cond" onclick="addBlock('digit_over')">IF digit &gt; 5</button><button class="block cond" onclick="addBlock('digit_under')">IF digit &lt; 5</button><button class="block cond" onclick="addBlock('streak')">IF same digit ≥ 3 in a row</button><button class="block cond" onclick="addBlock('rsi')">IF simple RSI(14) &lt; 30 / &gt; 70</button><button class="block act" onclick="addBlock('buy_even')">THEN buy even</button><button class="block act" onclick="addBlock('buy_odd')">THEN buy odd</button><button class="block act" onclick="addBlock('buy_over')">THEN buy over 5</button><button class="block act" onclick="addBlock('buy_under')">THEN buy under 5</button><button class="block risk" onclick="addBlock('martingale')">Martingale ×2 on loss</button><button class="block risk" onclick="addBlock('stop')">Stop after 3 losses</button></div>
-        <div id="bwFlow" class="flow"></div><p id="bwFlowCheck" class="workspace-preflight" role="status">Add blocks to inspect the flow.</p><p class="muted small">All conditions must match; choose exactly one buy action. Over/Under uses barrier 5. Custom flows require manual demo start and confirmation; armed auto-start does not support them.</p>
+        <div class="block-palette" role="group" aria-label="Custom flow blocks"><button class="block cond" onclick="addBlock('even')">IF even</button><button class="block cond" onclick="addBlock('odd')">IF odd</button><button class="block cond" onclick="addBlock('digit_over')">IF digit &gt; 5</button><button class="block cond" onclick="addBlock('digit_under')">IF digit &lt; 5</button><button class="block cond" onclick="addBlock('streak')">IF same digit ≥ 3 in a row</button><button class="block cond" onclick="addBlock('rsi')">IF simple RSI(14) &lt; 30 / &gt; 70</button><button class="block act" onclick="addBlock('buy_even')">THEN buy even</button><button class="block act" onclick="addBlock('buy_odd')">THEN buy odd</button><button class="block act" onclick="addBlock('buy_over')">THEN buy over 5</button><button class="block act" onclick="addBlock('buy_under')">THEN buy under 5</button><button class="block risk" onclick="addBlock('martingale')">Martingale ×2 on loss</button><button class="block risk" onclick="addBlock('stop')">Stop after 3 losses</button></div>
+        <div id="bwFlow" class="flow"></div><p id="bwFlowCheck" class="workspace-preflight" role="status">Add blocks to inspect the flow.</p><p class="muted small">All conditions must match; choose exactly one buy action. Over/Under uses barrier 5. Custom flows require a directly confirmed Auto-Trader session; Demo auto-start does not support them.</p>
         <label class="lbl" for="bwObservedSize">Observed digit-condition window</label><select class="select" id="bwObservedSize" onchange="renderBotObservedConditions()"><option value="25">Last 25 ticks</option><option value="50">Last 50 ticks</option><option value="100" selected>Last 100 ticks</option><option value="250">Last 250 ticks</option><option value="500">Last 500 ticks</option></select><p id="bwObservedConditions" class="workspace-preflight">Add a digit condition to compare it with observed ticks.</p><p class="muted small">Browser-observed ticks only; data may be incomplete. This checks digit conditions on the same observed ticks, not later contract outcomes. No quote or order is sent.</p>
         <label class="lbl" for="bwName">Flow name</label><input class="input full" id="bwName" maxlength="80" value="My custom flow"><div class="btn-row"><button class="btn btn-outline btn-sm" onclick="saveWorkspaceBot()">Save flow to Bot Library</button></div><p class="muted small">Saves this flow, selected market and stake in this browser. Saving does not start a bot; limits are configured separately.</p><p class="muted small" id="bwSaveStatus" role="status"></p>
       </div>
@@ -283,7 +316,7 @@
       <div class="grid-2">
         <div class="card">
           <div class="card-head"><h4>🧩 Visual Bot Builder</h4><span class="muted">Click blocks to add them</span></div>
-          <div class="block-palette">
+          <div class="block-palette" role="group" aria-label="Strategy builder blocks">
             <button class="block cond" onclick="addBlock('digit_over')">IF Last Digit &gt; 5</button>
             <button class="block cond" onclick="addBlock('digit_under')">IF Last Digit &lt; 5</button>
             <button class="block cond" onclick="addBlock('even')">IF Digit is Even</button>
@@ -316,6 +349,7 @@
     <section class="view" id="view-autotrader">
       <div class="auto-terminal">
         <div class="auto-terminal-head"><div><span class="scan-eyebrow">AUTOMATION</span><h2>Auto-Trader</h2><p>Live movement &amp; bot controls</p></div><span id="autoAccountMode" class="auto-demo-chip" role="status">DISCONNECTED</span></div>
+        <p class="muted small">Connected Demo and Real sessions send Deriv quote and buy requests directly from this browser. Starting the bot explicitly authorizes automatic buys for that session; Real mode can lose actual funds. Risk checks and same-origin coordination, where available, are browser-local—not server-enforced or account-wide. Verify orders and open contracts in Deriv.</p>
         <div class="auto-selectors">
           <div><label class="lbl" for="autoSymbol">BOT MARKET</label><select class="select full" id="autoSymbol" onchange="autoTraderMarketChanged()"></select></div>
           <div><label class="lbl" for="autoStrategy">STRATEGY</label><select class="select full" id="autoStrategy" onchange="renderAutoVisualScanner()"></select></div>
@@ -403,11 +437,11 @@
       <div class="alert-banner">🧠 <b>AI Prediction Engine</b> — Runs entirely in your browser. A smoothed transition model based on recent ticks. Scores are uncalibrated estimates, not guaranteed probabilities.</div>
       <div class="grid-3">
         <div class="card"><div class="card-head"><h4>Next-Tick Prediction</h4></div><div id="aiPrediction"></div></div>
-        <div class="card"><div class="card-head"><h4>Probability Distribution</h4></div><canvas id="aiDistChart" height="180"></canvas><div class="digit-legend" id="aiDistLegend"></div></div>
+        <div class="card"><div class="card-head"><h4>Probability Distribution</h4></div><canvas id="aiDistChart" height="180" role="img" aria-label="AI model score distribution across digits zero through nine; shown only when a current prediction is available"></canvas><div class="digit-legend" id="aiDistLegend"></div></div>
         <div class="card"><div class="card-head"><h4>Model Features</h4></div><div id="aiFeatures"></div></div>
       </div>
       <div class="card"><div class="card-head"><h4>📊 Model Evaluation</h4></div><div id="aiCalibration" class="bt-grid"></div></div>
-      <div class="card"><div class="card-head"><h4>📓 Next-Tick Prediction Log</h4><div class="btn-row"><button class="btn btn-ghost btn-sm" onclick="aiPredict(true)">Predict Now</button><button class="btn btn-ghost btn-sm" onclick="clearPredictionLog()">Clear Log</button></div></div><div class="table-wrap"><table class="table" id="aiLogTable"></table></div></div>
+      <div class="card"><div class="card-head"><h4>📓 Next-Tick Prediction Log</h4><div class="btn-row"><button class="btn btn-ghost btn-sm" onclick="aiPredict(true)">Predict Now</button><button class="btn btn-ghost btn-sm" onclick="clearPredictionLog()">Clear Log</button></div></div><p class="muted small ai-log-scroll-hint">Swipe horizontally to review every prediction field.</p><div class="table-wrap" role="region" aria-label="Next-tick prediction log; scroll horizontally to view all columns" tabindex="0"><table class="table" id="aiLogTable"></table></div></div>
     </section>
 
     <!-- ============ BACKTEST ============ -->
@@ -415,14 +449,14 @@
       <div class="card">
         <div class="card-head"><h4>◐ Backtester — Experimental local tick replay</h4></div>
         <div class="toolbar">
-          <select class="select" id="btBot"></select>
-          <select class="select" id="btSymbol"></select>
-          <input class="input" type="number" id="btStake" value="1" style="width:100px">
+          <select class="select" id="btBot" aria-label="Backtest strategy"></select>
+          <select class="select" id="btSymbol" aria-label="Backtest market"></select>
+          <input class="input" type="number" id="btStake" value="1" aria-label="Illustrative backtest stake in USD" style="width:100px">
           <button class="btn btn-red" onclick="runBacktest()">▶ Run Replay</button>
           <label class="muted small"><input type="checkbox" id="btHoldout"> Compare chronological halves</label>
         </div>
         <p class="muted small">Uses the available local tick buffer and each strategy’s tick duration, plus the Auto-Trader score, recovery, trade limit and TP/SL, maximum stake percentage and loss streak. Multi-market replay requires aligned simulated data. Daily and timer limits are not replayed. Payouts are illustrative, not Deriv prices.</p><div id="btResults"></div>
-        <canvas id="btChart" height="200"></canvas>
+        <canvas id="btChart" height="200" role="img" aria-label="Equity curve for the local backtest replay, when available"></canvas>
       </div>
     </section>
 
@@ -458,7 +492,7 @@
         <span class="muted" id="journalInfo"></span>
       </div>
       <div class="cards-grid" id="journalStats"></div>
-      <div class="card"><div class="card-head"><h4>▤ Settled Contracts</h4></div><div class="table-wrap"><table class="table" id="journalTable"></table></div></div>
+      <div class="card"><div class="card-head"><h4>▤ Settled Contracts</h4></div><p class="muted small journal-scroll-hint">Swipe horizontally to review every journal column.</p><div class="table-wrap journal-results-wrap" role="region" aria-label="Settled contracts journal; scroll horizontally to view all columns" tabindex="0"><table class="table" id="journalTable"></table></div></div>
     </section>
 
     <!-- ============ ACADEMY ============ -->
@@ -472,6 +506,17 @@
 
     <!-- ============ CONNECT ============ -->
     <section class="view" id="view-connect">
+      <div class="card" id="googleIdentityPanel" data-enabled="false" hidden>
+        <div class="card-head"><h4>DerivBot identity</h4><span class="badge">Google · identity only</span></div>
+        <p class="muted small">Google sign-in identifies you to DerivBot on this device. It does not authorize Deriv, connect a trading account, grant trading permissions, or sync local settings. Deriv authorization remains separate.</p>
+        <p id="googleIdentityStatus" class="muted small" role="status">Google sign-in unavailable.</p>
+        <p id="googleIdentityMessage" class="muted small" role="status"></p>
+        <div class="btn-row">
+          <form id="googleIdentitySigninForm" method="get" action="/login/prepare"><button id="googleIdentitySignin" class="btn btn-outline btn-sm" type="submit" disabled>Sign in with Google</button></form>
+          <button id="googleIdentitySignout" class="btn btn-outline btn-sm" type="button" disabled>Sign out this device</button>
+          <button id="googleIdentityRefresh" class="btn btn-outline btn-sm" type="button" disabled>Refresh</button>
+        </div>
+      </div>
       <div class="card" id="sharedAccountPanel" data-enabled="false" hidden>
         <div class="card-head"><h4>Shared account</h4><span class="badge">Test only</span></div>
         <p class="muted small">Google sign-in identifies your DerivBot account. Deriv requires separate authorization. The optional socket below is read-only market data and never sends orders; it does not connect the trading terminal.</p>
@@ -509,8 +554,11 @@
       </div>
       <div class="grid-2">
         <div class="card">
-          <div class="card-head"><h4>Connect account</h4><span class="badge">Official Deriv API</span></div>
-          <p class="muted small">For automatic reconnect, enable the option below before connecting.</p>
+          <div class="card-head"><h4>Sign in or connect with Deriv</h4><span class="badge">Official Deriv API</span></div>
+          <p class="muted small">On a new phone? Sign in with Deriv to connect this device—no token copy and paste.</p>
+          <a class="btn btn-red btn-lg btn-block" id="oauthLink" href="https://app.deriv.com/oauth2/authorize?app_id=1089">Sign in with Deriv</a>
+          <p class="muted small">After approval, Deriv returns to this app and this browser connects. This does not sync bot settings or resume a bot from another device. Start any bot on this device explicitly.</p>
+          <p class="muted small">Or connect with a Deriv API token. For automatic reconnect, enable the option below before connecting.</p>
           <label class="lbl" for="appIdInput">Deriv App ID</label>
           <input class="input full mono" id="appIdInput" value="1089" maxlength="64" pattern="[A-Za-z0-9][A-Za-z0-9_-]*" autocomplete="off">
           <p class="muted small">Enter your App ID, not a token or client secret. IDs containing letters use the REST connection only; the login link uses the legacy flow.</p>
@@ -568,7 +616,7 @@
   <div class="btn-row"><button class="btn btn-outline" onclick="cancelLiveTradeConfirmation()">Cancel</button><button class="btn btn-red" onclick="approveLiveTradeConfirmation()">Confirm purchase</button></div>
 </dialog>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
-<div class="alerts-drawer" id="alertsDrawer"><div class="card-head"><h4>🔔 Alerts</h4><button class="btn btn-ghost btn-sm" onclick="toggleAlerts()">✕</button></div><div id="alertsList"></div></div>
+<div class="alerts-drawer" id="alertsDrawer" role="region" aria-label="Alerts"><div class="card-head"><h4>🔔 Alerts</h4><button class="btn btn-ghost btn-sm" type="button" aria-label="Close alerts" onclick="toggleAlerts()">✕</button></div><div id="alertsList"></div></div>
 
 <script src="app.js"></script>
 </body>

@@ -27,7 +27,7 @@ class FakePool extends EventEmitter{
  let called=0;const notCalled=async()=>{called++;throw Error('synthetic-secret');};
  await assert.rejects(()=>startCandidateSharedAccount({env:{},assets,port:0,createService:notCalled}),/Shared account startup failed/);
  await assert.rejects(()=>startCandidateSharedAccount({env,assets,port:0,host:'0.0.0.0',createService:notCalled}),/Shared account startup failed/);
- const unsafe={...assets,index:Buffer.from(assets.index.toString().replace('data-enabled="false"','data-enabled="true"'))};
+ const unsafe={...assets,index:Buffer.from(assets.index.toString().replace('id="sharedAccountPanel" data-enabled="false" hidden','id="sharedAccountPanel" data-enabled="true" hidden'))};
  await assert.rejects(()=>startCandidateSharedAccount({env,assets:unsafe,port:0,createService:notCalled}),/Shared account startup failed/);
  await assert.rejects(()=>startCandidateSharedAccount({env:{...env,SHARED_ACCOUNT_PANEL_MODE:'enabled'},assets,port:0,createService:notCalled}),/Shared account startup failed/);assert.equal(called,0);
  await assert.rejects(()=>startCandidateSharedAccount({env,assets,port:0,createService:notCalled}),e=>e.message==='Shared account startup failed');assert.equal(called,1);
