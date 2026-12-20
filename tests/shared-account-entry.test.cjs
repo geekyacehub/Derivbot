@@ -27,10 +27,12 @@ class FakePool extends EventEmitter{
  await assert.rejects(()=>startCandidateSharedAccount({env:{},assets,port:0,createService:notCalled}),/Shared account startup failed/);
  await assert.rejects(()=>startCandidateSharedAccount({env,assets,port:0,host:'0.0.0.0',createService:notCalled}),/Shared account startup failed/);
  const unsafe={...assets,index:Buffer.from(assets.index.toString().replace('data-enabled="false"','data-enabled="true"'))};
- await assert.rejects(()=>startCandidateSharedAccount({env,assets:unsafe,port:0,createService:notCalled}),/Shared account startup failed/);assert.equal(called,0);
+ await assert.rejects(()=>startCandidateSharedAccount({env,assets:unsafe,port:0,createService:notCalled}),/Shared account startup failed/);
+ await assert.rejects(()=>startCandidateSharedAccount({env:{...env,SHARED_ACCOUNT_PANEL_MODE:'enabled'},assets,port:0,createService:notCalled}),/Shared account startup failed/);assert.equal(called,0);
  await assert.rejects(()=>startCandidateSharedAccount({env,assets,port:0,createService:notCalled}),e=>e.message==='Shared account startup failed');assert.equal(called,1);
  const issuer='https://accounts.google.com',googleFetch=async()=>new Response(JSON.stringify({issuer,authorization_endpoint:issuer+'/o/oauth2/v2/auth',token_endpoint:'https://oauth2.googleapis.com/token',jwks_uri:'https://www.googleapis.com/oauth2/v3/certs',response_types_supported:['code'],code_challenge_methods_supported:['S256'],id_token_signing_alg_values_supported:['RS256']}),{status:200,headers:{'content-type':'application/json'}});
- const service=await startCandidateSharedAccount({env,assets,port:0,createService:opts=>createManagedSharedAccount({...opts,PoolClass:FakePool,googleFetch})});
+ const createTestService=opts=>createManagedSharedAccount({...opts,PoolClass:FakePool,googleFetch});
+ let service=await startCandidateSharedAccount({env,assets,port:0,createService:createTestService});
  async function request(path){return new Promise((resolve,reject)=>{const r=http.request({host:'127.0.0.1',port:service.server.address().port,path,headers:{host:'app.example'}},res=>{let body='';res.setEncoding('utf8');res.on('data',v=>body+=v);res.on('end',()=>resolve({status:res.statusCode,body}));});r.on('error',reject);r.end();});}
  try{
   assert.equal((await request('/health')).status,200);assert.match((await request('/')).body,/data-enabled="false" hidden/);
@@ -39,5 +41,11 @@ class FakePool extends EventEmitter{
   assert.equal((await request('/health')).status,503);assert.equal((await request('/login/session')).status,503);
  }finally{await service.close();}
  assert.equal(FakePool.instance.ended,1);assert.equal(service.server.listening,false);
+ service=await startCandidateSharedAccount({env:{...env,SHARED_ACCOUNT_PANEL_MODE:'candidate-test'},assets,port:0,createService:createTestService});
+ try{
+  const html=(await request('/')).body;assert.match(html,/id="sharedAccountPanel" data-enabled="true" hidden/);assert.match(html,/<span class="badge">Test only<\/span>/);
+  assert.match(assets.index.toString(),/id="sharedAccountPanel" data-enabled="false" hidden/);
+ }finally{await service.close();}
+ assert.equal(FakePool.instance.ended,1);
  console.log('Candidate shared service startup and health checks passed on loopback');
 })().catch(e=>{console.error(e);process.exitCode=1});

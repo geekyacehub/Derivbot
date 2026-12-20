@@ -3,7 +3,8 @@
 // credentials or expose publicly until migrations, ingress, logging, abuse
 // protection, key custody, recovery, real-provider tests and independent
 // review are complete. No trading, worker or shared terminal socket exists.
-// The main application's shared-account panel must remain disabled.
+// The main application's shared-account panel is disabled by default. A
+// separate explicit switch is available only for isolated candidate testing.
 const fs=require('node:fs'),path=require('node:path');
 const {createManagedSharedAccount}=require('./shared-account-managed.cjs');
 const marker='id="sharedAccountPanel" data-enabled="false" hidden';
@@ -17,7 +18,12 @@ async function startCandidateSharedAccount({env,assets,port,host='127.0.0.1',cre
   if(env?.ENABLE_SHARED_ACCOUNT_CANDIDATE!=='1'||!Number.isInteger(port)||port<0||port>65535||!['127.0.0.1','0.0.0.0'].includes(host)||(host==='0.0.0.0'&&port===0)||typeof createService!=='function')throw Error('Invalid startup');
   const files=assets||loadAssets();
   if(!Buffer.isBuffer(files.index)||files.index.toString('utf8').split(marker).length!==2||!Buffer.isBuffer(files.script)||!Buffer.isBuffer(files.style))throw Error('Invalid assets');
-  service=await createService({env,assets:files});
+  const panel=env.SHARED_ACCOUNT_PANEL_MODE===undefined?'disabled':env.SHARED_ACCOUNT_PANEL_MODE;
+  if(!['disabled','candidate-test'].includes(panel))throw Error('Invalid panel mode');
+  // Only the per-process served copy changes. The static site and source file
+  // remain disabled. Never enable this candidate with real credentials.
+  const served=panel==='candidate-test'?{...files,index:Buffer.from(files.index.toString('utf8').replace(marker,'id="sharedAccountPanel" data-enabled="true" hidden'))}:files;
+  service=await createService({env,assets:served});
   if(typeof service?.server?.listen!=='function'||typeof service?.close!=='function'||service.server.listening)throw Error('Invalid service');
   await new Promise((resolve,reject)=>{
    const onError=()=>reject(Error('Listen failed'));
