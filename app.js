@@ -4826,7 +4826,7 @@ function initSharedAccountPanel(){
     if(!socket||socket.readyState!==1||!streamReady||!activeStreamAccount||historyPending||!Number.isSafeInteger(offset)||offset<0||offset>1000000||offset%100!==0||!Number.isSafeInteger(dateTo)||dateTo<1||dateTo>9999999999||(dateFrom!==null&&(!Number.isSafeInteger(dateFrom)||dateFrom<1||dateFrom>dateTo)))return;
     const req=++historySequence;
     historyPending={req,offset,dateTo,dateFrom,accountId:activeStreamAccount.accountId,mode:activeStreamAccount.mode,currency:activeStreamAccount.currency,ws:socket};
-    historyPage=null;historyList.replaceChildren();historyStatus.textContent=`Loading ${activeStreamAccount.mode==='demo'?'Demo':'Real'} account buy/sell statement page…`;controls();
+    historyPage=null;historyList.replaceChildren();historyStatus.textContent=`Loading ${activeStreamAccount.mode==='demo'?'Demo':'Real'} account statement page…`;controls();
     const request={statement:1,limit:100,offset,date_to:dateTo,req_id:req};if(dateFrom!==null)request.date_from=dateFrom;
     try{socket.send(JSON.stringify(request));}
     catch{clearSharedHistory('Deriv history request could not be sent. No history page was loaded.');controls();return;}
@@ -4854,7 +4854,7 @@ function initSharedAccountPanel(){
     if(!selected||selected.accountId!==pending.accountId||selected.mode!==pending.mode||selected.currency!==pending.currency){closeStream('Shared account selection changed; history was cleared.');return true;}
     const trades=rows.filter(row=>['buy','sell'].includes(row.action.toLowerCase()));
     historyPage={offset:pending.offset,dateFrom:pending.dateFrom,dateTo:pending.dateTo,transactions:rows};
-    for(const row of trades){
+    for(const row of rows){
       const time=row.time===null?'time unavailable':new Date(row.time*1000).toLocaleString();
       const amount=row.amount===null?'amount unavailable':`${selected.currency} ${String(row.amount)}`;
       const item=document.createElement('li');item.textContent=`${time} · ${row.action.toLowerCase()} · ${amount}${row.contractId?' · contract '+row.contractId:''}${row.transactionId?' · transaction '+row.transactionId:''}`;historyList.appendChild(item);
@@ -4870,7 +4870,7 @@ function initSharedAccountPanel(){
     if(historyExport.disabled||!selected||!page||!Array.isArray(page.transactions))return;
     const csvCell=value=>`"${String(value??'').replace(/"/g,'""')}"`;
     const header=['account_mode','account_id','currency','transaction_time_utc','action','amount','contract_id','transaction_id'];
-    const rows=page.transactions.filter(row=>['buy','sell'].includes(row.action.toLowerCase())).map(row=>[
+    const rows=page.transactions.map(row=>[
       selected.mode,selected.accountId,selected.currency,row.time===null?'':new Date(row.time*1000).toISOString(),row.action.toLowerCase(),row.amount===null?'':String(row.amount),row.contractId,row.transactionId
     ]);
     const csv=[header,...rows].map(row=>row.map(csvCell).join(',')).join('\r\n')+'\r\n';

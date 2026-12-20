@@ -491,14 +491,14 @@
         </div>
         <p class="muted small">Dates use UTC. Leaving the start blank omits the lower date bound; leaving the end blank uses the current time. Results may still be incomplete.</p>
         <div class="btn-row">
-          <button id="sharedHistoryLoad" class="btn btn-outline btn-sm" type="button" disabled>Load recent shared trade history</button>
+          <button id="sharedHistoryLoad" class="btn btn-outline btn-sm" type="button" disabled>Load recent account statement</button>
           <button id="sharedHistoryNewer" class="btn btn-outline btn-sm" type="button" disabled>Newer</button>
           <button id="sharedHistoryOlder" class="btn btn-outline btn-sm" type="button" disabled>Older</button>
           <button id="sharedHistoryExport" class="btn btn-outline btn-sm" type="button" disabled>Export this page CSV</button>
         </div>
         <p id="sharedHistoryStatus" class="muted small" role="status">Open the read-only connection before requesting history.</p>
         <ol id="sharedHistoryList" class="log-box workspace-pair-results"></ol>
-        <p class="muted small">Read-only Deriv buy/sell statement page for the selected Demo or Real account. Pages may be incomplete; CSV export includes only the currently loaded page and buy/sell records. Broker statement records do not reliably identify manual versus automated trades; this panel does not classify them.</p>
+        <p class="muted small">Read-only Deriv account statement page for the selected Demo or Real account. Pages may be incomplete; CSV export includes only the currently loaded page. Statement action names are shown as returned; they do not reliably identify manual versus automated trades, and this panel does not classify them. Local terminal history remains separate.</p>
         <div class="btn-row">
           <form id="sharedSigninForm" method="get" action="/shared/prepare/google"><button id="sharedSignin" class="btn btn-outline btn-sm" type="submit" disabled>Sign in with Google</button></form>
           <form id="sharedLinkForm" method="get" action="/shared/prepare/deriv"><button id="sharedLink" class="btn btn-outline btn-sm" type="submit" disabled>Authorize Deriv</button></form>

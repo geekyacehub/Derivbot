@@ -162,14 +162,15 @@ test('isolated browser sign-in and per-device logout across shared instances',as
   await phone.page.locator('#sharedHistoryLoad').click();
   await expect(phone.page.locator('#sharedHistoryList')).toContainText('buy · USD -1.25 · contract 123 · transaction 201');
   await expect(phone.page.locator('#sharedHistoryList')).toContainText('sell · USD 2 · contract 123 · transaction 202');
-  await expect(phone.page.locator('#sharedHistoryList')).not.toContainText('deposit');
+  await expect(phone.page.locator('#sharedHistoryList')).toContainText('deposit · USD 50 · transaction 203');
   await expect(phone.page.locator('#sharedHistoryStatus')).toContainText('broker data does not identify manual versus automated');
   const [historyDownload]=await Promise.all([phone.page.waitForEvent('download'),phone.page.locator('#sharedHistoryExport').click()]);
   expect(historyDownload.suggestedFilename()).toBe('deriv-demo-statement-2023-11-14-to-2023-11-14-page-1.csv');
   const historyCsv=fs.readFileSync(await historyDownload.path(),'utf8');
   expect(historyCsv).toContain('"demo","DEMO-MOCK","USD","2023-11-14T22:13:20.000Z","buy","-1.25","123","201"');
   expect(historyCsv).toContain('"demo","DEMO-MOCK","USD","2023-11-14T22:13:21.000Z","sell","2","123","202"');
-  expect(historyCsv).not.toContain('deposit');expect(historyCsv).not.toContain('manual');
+  expect(historyCsv).toContain('"demo","DEMO-MOCK","USD","2023-11-14T22:13:22.000Z","deposit","50","","203"');
+  expect(historyCsv).not.toContain('manual');expect(historyCsv).not.toContain('automated');
   await expect(phone.page.locator('#connLabel')).toHaveText('Disconnected');
   expect(brokerMessages).toHaveLength(2);expect(brokerMessages[0]).toEqual({ticks:'R_75',subscribe:1,req_id:1});
   expect(brokerMessages[1]).toMatchObject({statement:1,limit:100,offset:0,req_id:2,date_from:1699920000,date_to:1700006399});
