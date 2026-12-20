@@ -154,12 +154,14 @@ assert.match(el('builderCode').textContent,/THEN Buy OVER \(barrier 5\) · 5-tic
 assert.match(el('builderCode').textContent,/overrides Auto-Trader recovery/);
 assert.match(el('builderCode').textContent,/after 3 consecutive losses/);
 assert.doesNotMatch(el('builderCode').textContent,/ON EVERY TICK|Base stake: \$/);
+assert.match(el('builderFlow').innerHTML,/aria-label="Remove block 1"/);
 run("S.builderBlocks=['even','odd','buy_even']; renderBuilder()");assert.match(el('builderFlowCheck').textContent,/contradict each other/);
 run("S.builderBlocks=['buy_even']; renderBuilder()");assert.match(el('builderFlowCheck').textContent,/No conditions/);assert.match(el('builderCode').textContent,/None: action can qualify/);
 run("S.builderBlocks=['buy_even','buy_odd']; renderBuilder()");assert.match(el('builderCode').textContent,/Choose exactly one buy action/);assert.match(el('builderFlowCheck').textContent,/currently 2/);
 assert.equal(sent.length,0);
 assert.match(html,/id="builderStake"[^>]*oninput="renderBuilder\(\)"/);
 assert.match(html,/id="builderSymbol"[^>]*onchange="renderBuilder\(\)"/);
+assert.match(html,/class="block-palette" role="group" aria-label="Strategy builder blocks"/);
 // Confirmation must not apply a stale saved flow after state changes in the dialog.
 for(const change of [
   "S.auto.running=true", "readDemoAutoStart=()=>({})", "S.accountId='OTHER'", "S.selected='R_50'",

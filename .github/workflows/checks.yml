@@ -31,6 +31,7 @@ jobs:
       - run: node --check server/synthetic-tick-gate.cjs
       - run: node --check server/worker-review-journal.cjs
       - run: node --check server/fenced-order-ledger.cjs
+      - run: node --check server/deriv-order-store.cjs
       - run: node --check server/oidc-login.cjs
       - run: node --check server/oidc-transaction-store.cjs
       - run: node --check server/deriv-link-attempt.cjs
@@ -133,6 +134,7 @@ jobs:
             node tests/order-ledger-postgres.test.cjs
             node tests/worker-lease-postgres.test.cjs
             node tests/fenced-order-ledger-postgres.test.cjs
+            node tests/deriv-order-store-postgres.test.cjs
             node tests/worker-control-postgres.test.cjs
             node tests/worker-review-journal-postgres.test.cjs
             node tests/user-identity-postgres.test.cjs

@@ -326,3 +326,296 @@ body{background:var(--bg);font-family:Inter,system-ui,sans-serif;color:var(--txt
 .auto-compare{border-top:1px solid #34475b;margin-top:16px;padding-top:14px}.auto-compare pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:260px;overflow:auto;font-size:12px;line-height:1.6;color:#dce7ef}
 
 #autoScanResetDetails{white-space:pre-wrap;overflow-wrap:anywhere;max-height:180px;overflow:auto}
+
+/* Mobile navigation dismissal and faster access to account history */
+.sidebar-backdrop{display:none}
+@media(max-width:820px){
+  .sidebar{z-index:110;height:100vh;height:100dvh;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
+  .sidebar-backdrop{display:block;position:fixed;inset:0;z-index:100;width:100%;height:100%;padding:0;border:0;background:rgba(4,6,12,.68);backdrop-filter:blur(2px)}
+  .sidebar-backdrop[hidden]{display:none}
+  body.mobile-nav-open{overflow:hidden}
+  .sidebar .nav-item{min-height:44px}
+  #view-trade > .grid-2 > :last-child{display:contents}
+  #view-trade > .grid-2 > :first-child{order:0}
+  #tradeHistoryPanel{order:1;min-width:0}
+  #view-trade > .grid-2 > :last-child > .card:nth-child(1){order:2}
+  #view-trade > .grid-2 > :last-child > .card:nth-child(2){order:3}
+  #view-trade > .grid-2 > :last-child > .card:nth-child(4){order:4}
+  #view-trade > .grid-2 > :last-child > .card:nth-child(5){order:5}
+  #view-trade > .grid-2 > *{min-width:0}
+  #view-trade > .grid-2 > :last-child > .card{min-width:0}
+  #tradeHistoryPanel .log-box{overflow-wrap:anywhere}
+}
+@media(max-width:520px){
+  #tradeHistoryPanel>.card-head{justify-content:flex-start;align-items:stretch;gap:8px}
+  #tradeHistoryPanel>.card-head h4{flex:1 0 100%}
+  #tradeHistoryPanel>.card-head button{flex:1 1 auto;min-height:44px}
+  #tradeHistoryPanel .btn-row button{min-height:44px}
+  #tradeHistoryPanel .input,#tradeHistoryPanel .select{min-width:0}
+}
+@media(prefers-reduced-motion:reduce){.sidebar{transition:none}}
+
+/* Dashboard actions keep comfortable touch targets on compact screens. */
+@media(max-width:520px){
+  .topbar-right>.select,.topbar-right>button{min-height:44px}
+  #view-dashboard .dashboard-intro>.btn,#view-dashboard .text-link,#view-dashboard .chart-empty .btn{min-height:44px}
+  #view-dashboard .text-link{display:inline-flex;align-items:center;justify-content:center;padding:8px 4px}
+  #view-dashboard .quick-action{min-height:56px;padding:12px 0}
+  #view-dashboard .snapshot-grid>button.sym-card{cursor:pointer}
+  #view-dashboard .snapshot-grid>button.sym-card:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+}
+
+/* Market Monitor controls and chart metadata reflow on phones. */
+@media(max-width:520px){
+  #view-markets .toolbar{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;align-items:stretch}
+  #view-markets .toolbar .search{grid-column:1/-1;width:100%;min-width:0;min-height:44px}
+  #view-markets .toolbar #tfSelect,#view-markets .toolbar #chartTypeSel{width:100%;min-width:0;min-height:44px;padding:8px 6px;font-size:12px}
+  #view-markets .toolbar>.btn{grid-column:1/-1;min-height:44px}
+  #view-markets .cards-grid.wide{grid-template-columns:minmax(0,1fr);gap:10px}
+  #view-markets .cards-grid.wide>*{min-width:0}
+  #view-markets .chart-card{min-width:0}
+  #view-markets .chart-card .card-head{display:grid;grid-template-columns:minmax(0,1fr);gap:8px}
+  #view-markets .chart-card .card-head h4{overflow-wrap:anywhere}
+  #view-markets .chart-legend{display:flex;flex-wrap:wrap;gap:6px 10px;min-width:0}
+  #view-markets #ohlcInfo{flex:1 1 100%;overflow-wrap:anywhere}
+  #view-markets .ind-table{grid-template-columns:minmax(0,1fr)}
+}
+
+/* Digit tables remain locally scrollable and summary values wrap on phones. */
+.digit-scroll-hint{display:none}
+@media(max-width:520px){
+  #view-digits .big-stat,#view-digits .streak-row{flex-wrap:wrap;gap:4px 10px;align-items:flex-start}
+  #view-digits .big-stat span,#view-digits .streak-row span{flex:1 1 100%;min-width:0}
+  #view-digits .big-stat b,#view-digits .streak-row b{flex:1 1 100%;min-width:0;overflow-wrap:anywhere;line-height:1.45;text-align:left}
+  #view-digits .digit-barrier-wrap,#view-digits .matrix-wrap{max-width:100%;overscroll-behavior-x:contain;-webkit-overflow-scrolling:touch}
+  #view-digits .digit-barrier-wrap:focus-visible,#view-digits .matrix-wrap:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+  #view-digits .digit-barrier-action{min-height:44px}
+  #view-digits .digit-scroll-hint{display:block;margin:8px 0 5px}
+}
+
+/* Observed Frequencies remains touch-friendly with a locally scrollable table. */
+.signal-scroll-hint{display:none}
+@media(max-width:520px){
+  #view-signals .toolbar{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;align-items:stretch}
+  #view-signals .toolbar>.btn{width:100%;min-height:44px}
+  #view-signals .toolbar .check{min-height:44px;min-width:0}
+  #view-signals .toolbar .check input{width:20px;height:20px;flex:none}
+  #view-signals #scanInfo{min-width:0;overflow-wrap:anywhere}
+  #view-signals .signal-card{min-width:0}
+  #view-signals .signal-card .head{gap:8px;min-width:0}
+  #view-signals .signal-card .head>div:first-child{min-width:0;overflow-wrap:anywhere}
+  #view-signals .signal-card .conf{flex:none}
+  #view-signals .signal-card .btn{min-height:44px}
+  #view-signals .table-wrap{max-width:100%;overscroll-behavior-x:contain;-webkit-overflow-scrolling:touch}
+  #view-signals .table-wrap:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+  #view-signals #signalTable{min-width:650px}
+  #view-signals .signal-scroll-hint{display:block;margin:8px 0}
+}
+
+/* Digit Workspace controls and wide matrices remain usable on phones. */
+.digit-workspace-scroll-hint{display:none}
+@media(max-width:520px){
+  #view-digit-workspace .workspace-window-controls{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;width:100%}
+  #view-digit-workspace .workspace-window-controls label{width:100%;min-width:0;min-height:44px;justify-content:space-between;gap:10px}
+  #view-digit-workspace .workspace-window-controls select{width:65%;max-width:200px;min-width:0;min-height:44px}
+  #view-digit-workspace .btn-row button{min-height:44px}
+  #view-digit-workspace .workspace-mesh,#view-digit-workspace #digitSplitTable{max-width:100%;overscroll-behavior-x:contain;-webkit-overflow-scrolling:touch}
+  #view-digit-workspace .workspace-mesh table,#view-digit-workspace #digitSplitTable table{min-width:520px}
+  #view-digit-workspace .workspace-mesh:focus-visible,#view-digit-workspace #digitSplitTable:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+  #view-digit-workspace .digit-workspace-scroll-hint{display:block;margin:8px 0}
+}
+
+/* Bot Workspace controls and custom-flow targets stay comfortable on phones. */
+@media(max-width:520px){
+  #view-bot-workspace .input,#view-bot-workspace .select{width:100%;max-width:100%;min-width:0;min-height:44px}
+  #view-bot-workspace .block-palette{grid-template-columns:repeat(2,minmax(0,1fr))}
+  #view-bot-workspace .block{min-width:0;min-height:48px;line-height:1.4;overflow-wrap:anywhere}
+  #view-bot-workspace button.btn{min-height:44px}
+  #view-bot-workspace .card-head>div{min-width:0}
+  #view-bot-workspace .card-head>.btn{flex:none}
+  #view-bot-workspace .flow-item{min-width:0;gap:8px}
+  #view-bot-workspace .flow-item span{min-width:0;overflow-wrap:anywhere}
+  #view-bot-workspace .flow-item button{display:grid;place-items:center;flex:none;width:44px;height:44px;min-width:44px;min-height:44px}
+  #view-bot-workspace .workspace-preflight,#view-bot-workspace .workspace-pair-results{min-width:0;overflow-wrap:anywhere}
+}
+
+/* Manual Trade fields and its quote-preview control remain easy to use on phones. */
+@media(max-width:520px){
+  #view-trade > .grid-2 > .card .select,#view-trade > .grid-2 > .card .input{min-width:0;max-width:100%;min-height:44px}
+  #view-trade > .grid-2 > .card .form-grid{grid-template-columns:minmax(0,1fr)}
+  #view-trade > .grid-2 > .card > .btn{width:100%;min-height:48px}
+  #view-trade > .grid-2 > .card details>summary{display:flex;align-items:center;min-height:44px;padding:10px 0}
+  #view-trade > .grid-2 > .card details>.btn{min-height:44px}
+  #view-trade > .grid-2 > .card .proposal-box,#view-trade > .grid-2 > .card #manualPreviewStatus,#view-trade > .grid-2 > .card #manualPreviewResult{min-width:0;overflow-wrap:anywhere}
+}
+
+/* Bot Library cards wrap long saved-flow text and expose full-size phone targets. */
+@media(max-width:520px){
+  #view-bots #botGrid{grid-template-columns:minmax(0,1fr);gap:10px}
+  #view-bots #botGrid>.bot-card{min-width:0}
+  #view-bots .bot-card h4,#view-bots .bot-card p{min-width:0;overflow-wrap:anywhere}
+  #view-bots .bot-card .btn-row{align-items:stretch;gap:8px}
+  #view-bots .btn-row>.btn{min-height:44px}
+  #view-bots .saved-flow-preview summary{display:flex;align-items:center;min-height:44px}
+  #view-bots .saved-flow-body{min-width:0;overflow-wrap:anywhere}
+}
+
+/* Bot Builder palette, controls and generated logic reflow for phones. */
+@media(max-width:520px){
+  #view-builder>.grid-2{grid-template-columns:minmax(0,1fr)}
+  #view-builder>.grid-2>*{min-width:0}
+  #view-builder .input,#view-builder .select{width:100%;max-width:100%;min-width:0;min-height:44px}
+  #view-builder .block-palette{grid-template-columns:repeat(2,minmax(0,1fr))}
+  #view-builder .block{min-width:0;min-height:48px;line-height:1.4;overflow-wrap:anywhere}
+  #view-builder .btn-row>.btn{min-height:44px}
+  #view-builder .flow-item{min-width:0;gap:8px}
+  #view-builder .flow-item span{min-width:0;overflow-wrap:anywhere}
+  #view-builder .flow-item button{display:grid;place-items:center;flex:none;width:44px;height:44px;min-width:44px;min-height:44px}
+  #view-builder .workspace-preflight{min-width:0;overflow-wrap:anywhere}
+  #view-builder .code{max-width:100%;min-width:0;overflow-wrap:anywhere;overscroll-behavior-x:contain}
+  #view-builder .block:focus-visible,#view-builder .flow-item button:focus-visible,#view-builder .btn:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+}
+
+/* Auto-Trader selectors, settings and safeguards fit narrow phone layouts. */
+@media(max-width:520px){
+  #view-autotrader .auto-selectors{grid-template-columns:minmax(0,1fr);gap:12px}
+  #view-autotrader .auto-selectors>*{min-width:0}
+  #view-autotrader .auto-selectors .scan-caption{grid-column:1/-1;overflow-wrap:anywhere}
+  #view-autotrader .auto-terminal .scan-rings{justify-content:space-between;gap:4px;max-width:100%}
+  #view-autotrader .auto-terminal .scan-ring{width:min(25vw,120px);max-width:calc((100% - 8px)/3);padding:5px}
+  #view-autotrader .auto-fold-body .input,#view-autotrader .auto-fold-body .select{display:block;width:100%;max-width:100%;min-width:0;min-height:44px}
+  #view-autotrader .auto-terminal button.btn{min-height:44px}
+  #view-autotrader #autoStartBtn{width:100%;min-height:52px}
+  #view-autotrader .auto-fold>summary{min-height:48px;padding:12px 14px}
+  #view-autotrader label.check{min-width:0;min-height:44px;align-items:flex-start;padding:8px 0;line-height:1.4}
+  #view-autotrader label.check input{width:20px;height:20px;flex:none;margin-top:2px}
+  #view-autotrader .auto-important,#view-autotrader .auto-arm-status,#view-autotrader .auto-fold-body .muted.small{overflow-wrap:anywhere}
+}
+
+/* AI Prediction summaries and log remain readable and scrollable on phones. */
+.ai-log-scroll-hint{display:none}
+@media(max-width:520px){
+  #view-ai #aiCalibration{grid-template-columns:minmax(0,1fr)}
+  #view-ai .big-stat{flex-wrap:wrap;gap:4px 10px;align-items:flex-start;min-width:0}
+  #view-ai .big-stat span,#view-ai .big-stat b{flex:1 1 100%;min-width:0;overflow-wrap:anywhere;text-align:left}
+  #view-ai .ai-log-scroll-hint{display:block;margin:8px 0}
+  #view-ai .table-wrap{max-width:100%;overscroll-behavior-x:contain;-webkit-overflow-scrolling:touch}
+  #view-ai .table-wrap:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+  #view-ai #aiLogTable{min-width:620px}
+  #view-ai > .card:last-child .card-head{align-items:flex-start}
+  #view-ai > .card:last-child .card-head>.btn-row{flex:1 1 100%;width:100%;margin-top:0}
+  #view-ai > .card:last-child .card-head>.btn-row>.btn{flex:1 1 100px;min-height:44px}
+}
+
+/* Risk controls and account summaries stay legible and tappable on phones. */
+@media(max-width:520px){
+  #view-risk>.grid-3,#view-risk>.grid-3>.card{min-width:0}
+  #view-risk>.grid-3{grid-template-columns:minmax(0,1fr)}
+  #view-risk .card p{overflow-wrap:anywhere}
+  #view-risk .lbl{line-height:1.4}
+  #view-risk .input.full{display:block;width:100%;max-width:100%;min-width:0;min-height:44px}
+  #view-risk button.btn{min-height:44px}
+  #view-risk .btn-block{min-height:48px}
+  #view-risk .big-stat{flex-wrap:wrap;gap:4px 10px;align-items:flex-start;min-width:0}
+  #view-risk .big-stat span,#view-risk .big-stat b{flex:1 1 100%;min-width:0;overflow-wrap:anywhere;text-align:left}
+  #view-risk #riskStatus,#view-risk #riskStats{min-width:0;overflow-wrap:anywhere}
+  #view-risk #riskEquity{max-width:100%}
+}
+
+/* Connect controls, account guidance and local logs reflow on phones. */
+@media(max-width:520px){
+  #view-connect>.grid-2{grid-template-columns:minmax(0,1fr)}
+  #view-connect>.grid-2>*{min-width:0}
+  #view-connect .card{min-width:0}
+  #view-connect .card p{overflow-wrap:anywhere}
+  #view-connect .card-head>*{min-width:0}
+  #view-connect .input,#view-connect .select,#view-connect textarea{width:100%;max-width:100%;min-width:0;min-height:44px}
+  #view-connect textarea.input{min-height:160px}
+  #view-connect .reconnect-option{min-width:0;min-height:44px;align-items:flex-start;padding:8px 0;line-height:1.4}
+  #view-connect .reconnect-option input{width:20px;height:20px;flex:none;margin-top:2px}
+  #view-connect .btn-row{align-items:stretch}
+  #view-connect .btn-row>.btn,#view-connect .btn-row>form{flex:1 1 100%;min-width:0}
+  #view-connect .btn-row>form>.btn,#view-connect .btn-row>.btn{width:100%;max-width:100%;min-height:44px}
+  #view-connect #connectBtn,#view-connect .btn-lg.btn-block{min-height:48px}
+  #view-connect .btn-block{width:100%}
+  #view-connect #marketDiscoveryStatus + .btn{min-height:44px}
+  #view-connect #marketDiscoveryStatus,#view-connect #tickDiagnostics,#view-connect #connectLog{min-width:0;max-width:100%;overflow-wrap:anywhere}
+  #view-connect #connectLog{min-height:88px;max-height:240px;overflow-x:hidden}
+}
+
+/* Backtester inputs, summaries, equity curve and results stay usable on phones. */
+.backtest-scroll-hint{display:none}
+@media(max-width:520px){
+  #view-backtest>.card{min-width:0}
+  #view-backtest .toolbar{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;align-items:stretch}
+  #view-backtest .toolbar>.select,#view-backtest .toolbar>.input{display:block;width:100%;max-width:100%;min-width:0;min-height:44px}
+  #view-backtest .toolbar>#btStake{width:100%!important}
+  #view-backtest .toolbar>.btn{width:100%;min-height:48px}
+  #view-backtest .toolbar>label{display:flex;align-items:flex-start;gap:8px;min-width:0;min-height:44px;padding:8px 0;line-height:1.4}
+  #view-backtest #btHoldout{width:20px;height:20px;flex:none;margin:2px 0 0}
+  #view-backtest .card>p{overflow-wrap:anywhere}
+  #view-backtest #btResults .bt-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  #view-backtest #btResults .bt-grid>div{min-width:0;padding:10px;overflow-wrap:anywhere}
+  #view-backtest #btResults .table-wrap{max-width:100%;overscroll-behavior-x:contain;-webkit-overflow-scrolling:touch}
+  #view-backtest #btResults .table-wrap:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+  #view-backtest #btResults .table-wrap table{min-width:600px}
+  #view-backtest .backtest-scroll-hint{display:block;margin:8px 0}
+  #view-backtest #btChart{display:block;width:100%;max-width:100%}
+}
+
+/* Trading Journal summaries and wide settled-contract rows fit phone screens. */
+.journal-scroll-hint{display:none}
+@media(max-width:520px){
+  #view-journal .toolbar{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;align-items:stretch}
+  #view-journal .toolbar>.btn{width:100%;min-height:44px}
+  #view-journal #journalInfo{min-width:0;overflow-wrap:anywhere}
+  #view-journal #journalStats{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+  #view-journal #journalStats>.sym-card{min-width:0;padding:12px}
+  #view-journal #journalStats .name{min-width:0;overflow-wrap:anywhere;line-height:1.35}
+  #view-journal #journalStats .price{font-size:clamp(14px,5vw,18px);line-height:1.25;overflow-wrap:anywhere;white-space:normal}
+  #view-journal .table-wrap{max-width:100%;overscroll-behavior-x:contain;-webkit-overflow-scrolling:touch}
+  #view-journal .table-wrap:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+  #view-journal #journalTable{min-width:880px}
+  #view-journal .journal-scroll-hint{display:block;margin:8px 0}
+}
+
+/* Academy progress and lesson controls wrap cleanly on narrow screens. */
+@media(max-width:520px){
+  #view-academy>.hero.small{grid-template-columns:minmax(0,1fr);gap:14px;padding:18px;align-items:stretch}
+  #view-academy>.hero.small>*{min-width:0}
+  #view-academy .hero h2{font-size:clamp(24px,8vw,30px);overflow-wrap:anywhere}
+  #view-academy .hero p{overflow-wrap:anywhere}
+  #view-academy .progress-wrap{width:100%;min-width:0;text-align:left}
+  #view-academy #coursePct{display:block;font-size:20px}
+  #view-academy .progress{width:100%}
+  #view-academy #courseList{min-width:0}
+  #view-academy .course-item{min-width:0}
+  #view-academy .course-head{align-items:flex-start;gap:8px;min-width:0;min-height:48px;padding:12px}
+  #view-academy .course-head .num{flex:none;white-space:nowrap}
+  #view-academy .course-head .course-title{flex:1;min-width:0;overflow-wrap:anywhere;line-height:1.4}
+  #view-academy .course-head .done{flex:none;white-space:nowrap}
+  #view-academy .course-body,#view-academy .course-body p{min-width:0;overflow-wrap:anywhere}
+  #view-academy .course-body>.btn{min-height:44px}
+}
+
+/* Alerts drawer and trade confirmation remain fully usable on phones. */
+@media(max-width:520px){
+  .alerts-drawer{top:40px;left:12px;right:12px;width:auto;max-width:100%;max-height:calc(100vh - 56px);max-height:calc(100dvh - 56px);padding:12px;overscroll-behavior:contain}
+  .alerts-drawer .card-head{align-items:center;min-width:0}
+  .alerts-drawer .card-head h4{min-width:0;overflow-wrap:anywhere}
+  .alerts-drawer .card-head>.btn{width:44px;height:44px;min-width:44px;min-height:44px;padding:0;flex:none}
+  .alerts-drawer #alertsList,.alerts-drawer .alert-item{min-width:0;overflow-wrap:anywhere}
+  .trade-confirm{width:calc(100vw - 24px);max-width:520px;max-height:calc(100vh - 24px);max-height:calc(100dvh - 24px);padding:16px;overflow-y:auto;overscroll-behavior:contain}
+  .trade-confirm h2{font-size:clamp(20px,6vw,24px);overflow-wrap:anywhere}
+  .trade-confirm p{min-width:0;overflow-wrap:anywhere}
+  .trade-confirm .btn-row{display:grid;grid-template-columns:minmax(0,1fr);gap:8px}
+  .trade-confirm .btn-row>.btn{width:100%;min-height:48px}
+}
+
+/* Keep the terminal header controls aligned at laptop-width viewports. */
+@media (min-width:1251px) and (max-width:1450px){
+  .topbar{gap:8px}
+  .topbar-right{flex:1 1 0;min-width:0;flex-wrap:nowrap;justify-content:space-between;gap:5px}
+  .topbar-right>.select{flex:0 1 250px;min-width:210px}
+  .topbar-right>.price-chip{flex:1 1 248px;min-width:185px;padding:8px;font-size:10px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+}

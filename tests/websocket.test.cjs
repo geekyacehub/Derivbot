@@ -4,8 +4,9 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
-const source = fs.readFileSync('app.js', 'utf8').replace('const REAL_DATA_ONLY=true;', 'const REAL_DATA_ONLY=false;');
-function harness(store=new Map(), tabStore=new Map()){
+const appSource = fs.readFileSync('app.js', 'utf8');
+const source = appSource.replace('const REAL_DATA_ONLY=true;', 'const REAL_DATA_ONLY=false;');
+function harness(store=new Map(), tabStore=new Map(), productionMode=false){
   const elements=new Map(), sockets=[];
   function el(id){
     if(!elements.has(id)) elements.set(id,{value:'',textContent:'',innerHTML:'',checked:false,style:{},classList:{add(){},remove(){}},appendChild(){}});
@@ -21,7 +22,7 @@ function harness(store=new Map(), tabStore=new Map()){
   }
   const sessionStorage={getItem:k=>tabStore.get(k)??null,setItem:(k,v)=>tabStore.set(k,String(v)),removeItem:k=>tabStore.delete(k)};
   const ctx=vm.createContext({console,URL,WebSocket:FakeWebSocket,localStorage,sessionStorage,document:{getElementById:el,createElement(){return el('created')},addEventListener(){}},window:{confirm:()=>true},setTimeout(){return 1},clearTimeout(){}});
-  vm.runInContext(source,ctx);
+  vm.runInContext(productionMode?appSource:source,ctx);
   const run=code=>vm.runInContext(code,ctx);
   // Rendering is not under test; keep the real transport and order handlers.
   run('onTick=()=>{}; initMock()');
@@ -37,6 +38,56 @@ function authenticateLegacy(h,isVirtual=1){
   return ws;
 }
 function feed(ws){for(let i=0;i<100;i++) ws.message({tick:{symbol:'R_75',quote:100+(i%10)/100,pip_size:2}});}
+// Exercise the unmodified production data-mode build through a verified Real
+// authorization, fresh quote, confirmation, write-ahead marker, buy and settlement.
+// The fake WebSocket prevents all external network or broker activity.
+{
+  const h=harness(new Map(),new Map(),true), ws=authenticateLegacy(h,0);
+  assert.equal(h.run('REAL_DATA_ONLY'),true);
+  assert.equal(h.run('S.isDemo'),false);
+  assert.equal(h.run('verifiedRealConnection.accountId'),'CR123');
+  h.run("S.activeMarkets=['R_75']; S.selected='R_75'");
+  for(const [id,value] of Object.entries({contractType:'DIGITEVEN',barrier:'5',stake:'1',duration:'5'})) h.el(id).value=value;
+  let confirmation=''; h.ctx.window.confirm=message=>{confirmation=message;return true;};
+  h.run('buyContract()');
+  const proposal=ws.sent.find(x=>x.proposal); assert.ok(proposal);
+  assert.equal(proposal.underlying_symbol,'R_75');
+  let markerPresentBeforeBuy=false;
+  const send=ws.send.bind(ws);
+  ws.send=message=>{
+    const request=JSON.parse(message);
+    if(request.buy){
+      const raw=h.store.get('dbx_uncertain_order');
+      markerPresentBeforeBuy=!!raw && JSON.parse(raw).accountId==='CR123';
+    }
+    send(message);
+  };
+  ws.message({req_id:proposal.req_id,proposal:{id:'real-manual-quote',ask_price:1,payout:1.95}});
+  assert.match(confirmation,/ACCOUNT TRADE \(REAL\)/);
+  const buy=ws.sent.find(x=>x.buy); assert.ok(buy);
+  assert.equal(buy.buy,'real-manual-quote');
+  assert.equal(buy.price,1);
+  assert.equal(markerPresentBeforeBuy,true,'the uncertain-order marker must be saved before the purchase request');
+  ws.message({req_id:buy.req_id,buy:{contract_id:654321}});
+  assert.equal(h.run('S.uncertainOrder'),null);
+  assert.equal(h.run('S.accountContracts[0].status'),'OPEN');
+  ws.message({proposal_open_contract:{contract_id:654321,is_sold:1,profit:.95}});
+  assert.equal(h.run('S.accountContracts[0].status'),'SETTLED');
+  assert.equal(h.run('S.accountContracts[0].profit'),.95);
+  assert.equal(h.run('S.openContracts.length'),0,'the Real order must not enter the simulator');
+}
+// Declining a Real quote is not an order and never writes an uncertain-buy marker.
+{
+  const h=harness(new Map(),new Map(),true), ws=authenticateLegacy(h,0);
+  h.run("S.activeMarkets=['R_75']; S.selected='R_75'");
+  for(const [id,value] of Object.entries({contractType:'CALL',barrier:'5',stake:'1',duration:'5'})) h.el(id).value=value;
+  h.ctx.window.confirm=()=>false;
+  h.run('buyContract()'); const proposal=ws.sent.find(x=>x.proposal); assert.ok(proposal);
+  ws.message({req_id:proposal.req_id,proposal:{id:'declined-real-quote',ask_price:1,payout:1.95}});
+  assert.equal(ws.sent.some(x=>x.buy),false);
+  assert.equal(h.run('S.manualOrder'),null);
+  assert.equal(h.run('S.uncertainOrder'),null);
+}
 {
   const h=harness(), ws=authenticateLegacy(h);
   assert.equal(h.run('S.connected'),true);

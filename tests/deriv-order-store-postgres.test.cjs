@@ -1,0 +1,87 @@
+'use strict';
+// Isolated PostgreSQL order-state tests only. No OAuth, broker, WebSocket or trade calls.
+const assert=require('node:assert/strict');
+const crypto=require('node:crypto');
+const fs=require('node:fs');
+const {Pool}=require('pg');
+const {createDerivOrderStore}=require('../server/deriv-order-store.cjs');
+const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+const key=()=>crypto.randomBytes(32).toString('base64url');
+function intent(overrides={}){
+ return {accountId:'CR_STORE_A',mode:'real',idempotencyKey:key(),currency:'USD',symbol:'R_75',contractType:'DIGITOVER',duration:1,barrier:'5',requestedAmount:2,proposalId:'quote_'+crypto.randomBytes(8).toString('hex'),askPrice:1.5,quoteExpiresAtMs:Date.now()+30_000,...overrides};
+}
+(async()=>{
+ if(!process.env.ORDER_LEDGER_TEST_DATABASE_URL){console.log('PostgreSQL Deriv order store test skipped: no dedicated test DB configured');return;}
+ const admin=new Pool({connectionString:process.env.ORDER_LEDGER_TEST_DATABASE_URL,max:1});
+ const schema='deriv_intent_'+crypto.randomBytes(8).toString('hex');let pool;
+ try{
+  await admin.query(`CREATE SCHEMA ${schema}`);
+  pool=new Pool({connectionString:process.env.ORDER_LEDGER_TEST_DATABASE_URL,max:12,options:`-c search_path=${schema}`});
+  await pool.query(fs.readFileSync('server/sql/deriv-order-intent.sql','utf8'));
+  const firstStore=createDerivOrderStore({db:pool}),secondStore=createDerivOrderStore({db:pool});
+
+  // Concurrent independent clients still get one durable active-order slot.
+  const concurrentA=intent({accountId:'CR_RACE_A'}),concurrentB=intent({accountId:'CR_RACE_A'});
+  const race=await Promise.all([firstStore.prepare(concurrentA),secondStore.prepare(concurrentB)]);
+  assert.equal(race.filter(result=>result.ok).length,1);
+  const winnerIndex=race.findIndex(result=>result.ok),winnerInput=winnerIndex===0?concurrentA:concurrentB,winner=race[winnerIndex].order;
+  const loser=race[1-winnerIndex];assert.equal(loser.error,'active-order');
+
+  // Same idempotency key and terms returns the same row; changed terms conflict.
+  const replay=await secondStore.prepare(winnerInput);assert.equal(replay.ok,true);assert.equal(replay.replayed,true);assert.equal(replay.order.orderId,winner.orderId);
+  const altered=await secondStore.prepare({...winnerInput,requestedAmount:3});assert.deepEqual(altered,{ok:false,error:'idempotency-conflict'});
+  const stored=(await pool.query('SELECT idempotency_key_hash,request_fingerprint,state FROM deriv_order_intent WHERE order_id=$1',[winner.orderId])).rows[0];
+  assert.equal(stored.idempotency_key_hash.length,32);assert.equal(stored.request_fingerprint.length,32);assert.equal(stored.state,'prepared');
+  assert.equal(stored.idempotency_key_hash.toString('base64url'),crypto.createHash('sha256').update(winnerInput.idempotencyKey).digest('base64url'),'only a digest of the intent key is persisted');
+
+  // Persist the submission barrier before any external buy; repeated attempts cannot send twice.
+  const submitRace=await Promise.all([firstStore.markSubmitting(winner),secondStore.markSubmitting(winner)]);
+  assert.equal(submitRace.filter(result=>result.ok).length,1);
+  assert.ok(submitRace.some(result=>!result.ok));
+  const blocked=await firstStore.prepare(intent({accountId:'CR_RACE_A'}));assert.equal(blocked.error,'active-order');assert.equal(blocked.active.state,'submitting');
+  const uncertain=await secondStore.markUncertain(winner);assert.equal(uncertain.order.state,'uncertain');
+  assert.equal((await firstStore.markUncertain(winner)).replayed,true);
+  const stillBlocked=await firstStore.prepare(intent({accountId:'CR_RACE_A'}));assert.equal(stillBlocked.error,'active-order');assert.equal(stillBlocked.active.state,'uncertain');
+
+  // A late broker acceptance may move an uncertain intent to open; duplicate
+  // acknowledgments are idempotent, but conflicting contracts are not accepted.
+  const accepted=await firstStore.markAccepted({...winner,contractId:'123456789'});assert.equal(accepted.order.state,'open');
+  assert.equal((await secondStore.markAccepted({...winner,contractId:'123456789'})).replayed,true);
+  assert.equal((await secondStore.markAccepted({...winner,contractId:'987654321'})).ok,false);
+  const openBlocked=await secondStore.prepare(intent({accountId:'CR_RACE_A'}));assert.equal(openBlocked.error,'active-order');assert.equal(openBlocked.active.state,'open');
+  assert.equal((await firstStore.markSettled({...winner,contractId:'987654321'})).ok,false);
+  const settled=await secondStore.markSettled({...winner,contractId:'123456789'});assert.equal(settled.order.state,'settled');
+  assert.equal((await firstStore.markSettled({...winner,contractId:'123456789'})).replayed,true);
+
+  // Resolved settlement frees the active-account slot, but never makes an old quote reusable.
+  const reused=await firstStore.prepare({...intent({accountId:'CR_RACE_A',proposalId:winnerInput.proposalId}),idempotencyKey:key()});
+  assert.deepEqual(reused,{ok:false,error:'proposal-reused',orderId:winner.orderId});
+  const nextInput=intent({accountId:'CR_RACE_A'}),next=await firstStore.prepare(nextInput);assert.equal(next.ok,true);
+  const duplicateContract=await firstStore.markSubmitting(next.order);assert.equal(duplicateContract.ok,true);
+  assert.deepEqual(await secondStore.markAccepted({...next.order,contractId:'123456789'}),{ok:false,error:'contract-conflict'});
+  assert.equal((await firstStore.status(next.order)).state,'submitting','a reused contract ID leaves the order blocking');
+
+  // Definitely pre-send intents may be cancelled; post-send ambiguity has no
+  // automatic release operation and therefore blocks further orders.
+  const cancelInput=intent({accountId:'CR_CANCEL'}),cancelOrder=await firstStore.prepare(cancelInput);assert.equal(cancelOrder.ok,true);
+  assert.equal((await secondStore.cancelBeforeSend(cancelOrder.order)).order.state,'cancelled');
+  assert.equal((await firstStore.cancelBeforeSend(cancelOrder.order)).replayed,true);
+  const quoteReuse=await secondStore.prepare({...intent({accountId:'CR_CANCEL',proposalId:cancelInput.proposalId}),idempotencyKey:key()});
+  assert.deepEqual(quoteReuse,{ok:false,error:'proposal-reused',orderId:cancelOrder.order.orderId});
+
+  // The quote's server-derived expiry is persisted and rechecked by PostgreSQL
+  // immediately before the caller may send. Expiry cannot silently reset state.
+  const expiringInput=intent({accountId:'CR_EXPIRE',quoteExpiresAtMs:Date.now()+3_000});
+  const expiring=await firstStore.prepare(expiringInput);assert.equal(expiring.ok,true);
+  await wait(3_100);
+  assert.deepEqual(await secondStore.markSubmitting(expiring.order),{ok:false,error:'quote-expired'});
+  assert.equal((await firstStore.cancelBeforeSend(expiring.order)).order.state,'cancelled');
+
+  const noBarrier=await firstStore.prepare(intent({accountId:'CR_CALL',contractType:'CALL',barrier:undefined}));assert.equal(noBarrier.ok,true);
+  assert.equal(await firstStore.status({...noBarrier.order,accountId:'CR_OTHER'}),null,'order reads are scoped by canonical account ID');
+  console.log('PostgreSQL Deriv order state, account lock, idempotency and quote expiry checks passed');
+ }finally{
+  if(pool)await pool.end();
+  try{await admin.query(`DROP SCHEMA IF EXISTS ${schema} CASCADE`);}finally{await admin.end();}
+ }
+})().catch(error=>{console.error(error);process.exitCode=1});
