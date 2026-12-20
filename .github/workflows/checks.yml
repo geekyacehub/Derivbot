@@ -23,6 +23,7 @@ jobs:
       - run: node --check server/worker-frequency-review.cjs
       - run: node --check server/worker-indicator-review.cjs
       - run: node --check server/worker-builder-review.cjs
+      - run: node --check server/synthetic-tick-gate.cjs
       - run: node --check server/worker-review-journal.cjs
       - run: node --check server/fenced-order-ledger.cjs
       - run: node --check server/oidc-login.cjs
