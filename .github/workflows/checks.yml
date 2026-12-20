@@ -137,6 +137,7 @@ jobs:
             node tests/login-attempt-cleanup-postgres.test.cjs
             node tests/oidc-transaction-postgres.test.cjs
             node tests/test-account-schema-postgres.test.cjs
+            node tests/shared-account-migration-postgres.test.cjs
             node tests/deriv-link-attempt-postgres.test.cjs
             node tests/shared-oidc-postgres.test.cjs
             node tests/deriv-authorization-postgres.test.cjs

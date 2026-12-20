@@ -87,3 +87,7 @@ The test router now provides fixed, credential-free confirmation pages for Googl
 ## Database pool wiring
 
 The candidate `server/shared-account-database.cjs` constructs a bounded PostgreSQL pool using the validated configuration, requests certificate verification, and checks the first connection reports TLS. It redacts startup failures and closes on an idle-pool error. `server/shared-account-managed.cjs` connects this pool to the candidate assembly and supports shutdown, but does not listen or enable the panel. Tests use a synthetic pool, not Render PostgreSQL or a real TLS handshake. Actual CA/hostname verification, pool monitoring and process shutdown, migrations, privileges, backups, rotations, ingress and security review are still outstanding. Do not deploy or enter real credentials yet.
+
+## Candidate account-table baseline
+
+The candidate baseline migration is `server/migrations/001-shared-accounts.sql`, with an explicit administrative function in `server/shared-account-migration.cjs`. It targets only a pre-created, empty `dbx_shared` schema, serializes concurrent initializers and uses one transaction plus a version/checksum record. It is not run at startup and has no CLI. The checksum does not verify table integrity, privileges or restored data. The database pool is not yet configured to use this schema; migrations, database roles/search path, backup and recovery, key management, production access controls and independent review remain necessary. Do not apply the candidate to a real account database.
