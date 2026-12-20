@@ -38,7 +38,9 @@ for(const bad of [undefined,{...env,ENABLE_GOOGLE_LOGIN_SMOKE:'0'},{...env,SHARE
   const sessionCookie=cookies.match(/__Host-dbx_session=[^;,]+/)[0];
   const result=await request('/login/result?status=complete');const resultText=await result.text();assert.equal(result.status,200);assert.match(resultText,/Google sign-in succeeded/);assert.doesNotMatch(resultText,/one-time-code|mock-secret|@/);
   const session=await request('/login/session',{headers:{cookie:sessionCookie}});assert.equal(session.status,200);const sessionBody=await session.json();assert.equal(sessionBody.authenticated,true);assert.equal(typeof sessionBody.expiresAt,'string');
-  const logout=await request('/login/logout',{method:'POST',headers:{origin,cookie:sessionCookie,'sec-fetch-site':'same-origin'}});assert.equal(logout.status,200);assert.deepEqual(await logout.json(),{authenticated:false});
+  assert.match(resultText,/<a href="\/login\/logout">Clear test session<\/a>/);
+  const logout=await request('/login/logout',{headers:{cookie:sessionCookie}});assert.equal(logout.status,303);assert.equal(logout.headers.get('location'),'/');assert.match(logout.setCookies.join(', '),/__Host-dbx_session=; Path=\/; Secure; HttpOnly; SameSite=Lax; Max-Age=0/);
+  const loggedOut=await request('/login/session',{headers:{cookie:sessionCookie}});assert.equal((await loggedOut.json()).authenticated,false);
   assert.equal(cancels,0);
   const badResult=await request('/login/result?status=complete&email=private@example.test');assert.equal(badResult.status,404);
   console.log('Google login smoke HTTP boundary checks passed with a fake login provider');

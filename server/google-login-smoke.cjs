@@ -18,7 +18,7 @@ const HEADERS={
  'X-Frame-Options':'DENY'
 };
 const HOME='<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Google sign-in test</title></head><body><main><h1>Google sign-in test</h1><p>Temporary test only. This page does not connect a Deriv account or place trades.</p><p><a href="/login/start">Continue with Google</a></p></main></body></html>';
-const COMPLETE='<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Sign-in test complete</title></head><body><main><h1>Google sign-in succeeded</h1><p>This smoke test did not save your email or connect a Deriv account.</p><form method="post" action="/login/logout"><button type="submit">Clear test session</button></form><p><a href="/">Return</a></p></main></body></html>';
+const COMPLETE='<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Sign-in test complete</title></head><body><main><h1>Google sign-in succeeded</h1><p>This smoke test did not save your email or connect a Deriv account.</p><p><a href="/login/logout">Clear test session</a></p><p><a href="/">Return</a></p></main></body></html>';
 const FAILED='<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Sign-in test failed</title></head><body><main><h1>Google sign-in did not complete</h1><p>No account information was saved. Return to the test page and try again.</p><p><a href="/">Return</a></p></main></body></html>';
 function createSmokeSessions({now=Date.now}={}){
  if(typeof now!=='function')throw Error('Invalid session clock');
@@ -45,7 +45,7 @@ function createSmokeSessions({now=Date.now}={}){
 function createGoogleLoginSmokeServer({origin,login,now=Date.now}={}){
  let base;try{base=new URL(origin);}catch{throw Error('Invalid Google smoke origin');}
  if(base.protocol!=='https:'||base.origin!==origin||base.username||base.password||!login||['begin','complete','cancel'].some(k=>typeof login[k]!=='function')||typeof now!=='function')throw Error('Invalid Google smoke server configuration');
- const routes=createDeviceLoginRoutes({origin,login,sessions:createSmokeSessions({now}),allowGetLoginStart:true});
+ const routes=createDeviceLoginRoutes({origin,login,sessions:createSmokeSessions({now}),allowGetLoginStart:true,allowGetSmokeLogout:true});
  let windowStart=0,starts=0;
  function send(res,status,body,contentType='text/html; charset=utf-8',extra={}){
   res.writeHead(status,{...HEADERS,'Content-Type':contentType,...extra});res.end(body);
