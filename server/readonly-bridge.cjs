@@ -86,4 +86,4 @@ function createReadOnlyBridge({browser,upstream,session,manager,now=Date.now,int
   if(timer && typeof timer.unref==='function')timer.unref();
   return {close};
 }
-module.exports={createReadOnlyBridge};
+module.exports={createReadOnlyBridge,validRequest,sensitive};
