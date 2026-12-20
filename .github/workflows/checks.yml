@@ -14,6 +14,8 @@ jobs:
       - run: node --check app.js
       - run: node --check server/oauth.cjs
       - run: node --check server/google-login.cjs
+      - run: node --check server/google-login-smoke.cjs
+      - run: node --check server/google-login-smoke-entry.cjs
       - run: node --check server/login-attempt.cjs
       - run: node --check server/login-attempt-cleanup.cjs
       - run: node --check server/worker-control.cjs
