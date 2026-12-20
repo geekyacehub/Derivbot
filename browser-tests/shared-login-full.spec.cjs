@@ -109,7 +109,7 @@ test('isolated browser sign-in and per-device logout across shared instances',as
   // fetch the same synthetic account from both independent device contexts.
   await pc.page.goto(origin+'/account-test');
   await expect(pc.page.locator('#connection-status')).toHaveText('Simulated Deriv connection needed or expired.');
-  await pc.page.getByRole('button',{name:'Connect simulated Deriv'}).click();
+  await pc.page.getByRole('button',{name:'Connect simulated Deriv',exact:true}).click();
   await expect(pc.page.getByRole('link',{name:'Approve simulated Deriv link'})).toBeVisible();
   await pc.page.getByRole('link',{name:'Approve simulated Deriv link'}).click();
   await expect(pc.page).toHaveURL(/\/linked-deriv\/result\?status=complete$/);
