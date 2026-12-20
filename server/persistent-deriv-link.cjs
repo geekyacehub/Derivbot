@@ -48,6 +48,11 @@ function createPersistentDerivLink({manager,store,fetchImpl=globalThis.fetch}={}
     const result=await accounts.list(key);
     const status=await store.status(userId);
     if(!status||status.state!=='active'||status.version!==meta.version){outcome={ok:false,error:'changed'};return;}
+    // Account discovery and the version check can complete after expiry. Do
+    // not return a successful snapshot in that case; no automatic refresh is
+    // assumed. This local-clock check is not a substitute for trusted time or
+    // a transactional response boundary and cannot cancel an in-flight call.
+    if(Date.now()>=meta.expiresMs){outcome={ok:false,error:'reauthorize'};return;}
     if(!result.ok&&result.error==='session'){
      outcome=await store.invalidate(userId,meta.version)?{ok:false,error:'reauthorize'}:{ok:false,error:'changed'};return;
     }

@@ -2,13 +2,13 @@
 
 ## Current status
 
-Google was selected as the DerivBot identity provider. The code in `server/google-login.cjs` is an **unmounted test prototype**. No public backend, Google OAuth client, Render database, managed encryption key, live Deriv connection or hosted bot has been created or validated. Do not enter actual credentials into a preview or deploy the prototype for real accounts. The existing static site and its manual account trading are unchanged.
+Google was selected as the DerivBot identity provider. The code in `server/google-login.cjs` is an **unmounted test prototype**. A Google Web application client has been created in the DerivBot Test project; its redirect URI has not been configured yet. No public backend, Render database, managed encryption key, live Deriv connection or hosted bot has been created or validated. Do not enter actual credentials into a preview or deploy the prototype for real accounts. The existing static site and its manual account trading are unchanged.
 
 ## Google Cloud preparation
 
 1. Sign in to the Google Cloud Console with the account that will own the app, and select or create a project.
 2. Open **Google Auth Platform** (or **APIs & Services → OAuth consent screen**, depending on the console layout). Configure the branding and the appropriate audience. For an external app in testing, add only the intended test Google accounts as test users. Google may require domain verification and app review before public use.
-3. Under **Clients**, create an **OAuth client ID** of type **Web application**. Give it a recognizable name for the separate staging environment.
+3. The **Web application** OAuth client has already been created. Do not create a duplicate or share its client secret.
 4. Once the separate HTTPS test-backend hostname is actually provisioned, add the exact authorized redirect URI: that hostname followed by `/login/callback`. Example format only: `https://<staging-host>/login/callback`. Do not enter the placeholder; use the real staging hostname and match the path exactly. The current `derivbot.geekyacedigitalhub.com` site is static and does not serve this callback yet.
 5. Keep the client secret private. When a reviewed staging deployment is ready, configure the client ID and secret directly in the hosting dashboard's protected environment settings. **Never paste a client secret, password, access token or verification code into chat or a repository.** No configuration variable names or deployment commands are specified yet because a production entry point and key-management design have not been finalized.
 
@@ -23,3 +23,7 @@ The current prototype requests `openid email` because Google's OIDC documentatio
 - Deriv OAuth access expires and Deriv documents no refresh tokens; the user must reauthorize after expiry or revocation. A running bot cannot be assumed uninterrupted.
 
 References: https://developers.google.com/identity/openid-connect/openid-connect and https://developers.deriv.com/docs/intro/oauth/.
+
+## Expiry behavior under test
+
+The unmounted shared-link prototype requests renewed Deriv authorization when access has expired, including if it expires while an account lookup is completing. This is covered with a synthetic provider and simulated time; no real Google or Deriv account has been tested. Local-clock checks do not establish trusted time, eliminate every response race, or prove production security.
