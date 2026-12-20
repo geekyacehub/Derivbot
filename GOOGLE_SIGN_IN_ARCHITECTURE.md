@@ -57,6 +57,23 @@ The identity API factory currently handles only its four JSON/OIDC routes. A fut
 4. **Prove log hygiene.** Send a unique fake query sentinel through the mocked callback route and inspect edge, platform, application, trace, and error sinks. Check retention/access policies. Do not use a real callback, authorization code, secret, or user identity.
 5. **Write down cost, owner, and rollback.** A front door could require DNS or TLS ownership and a future public-domain cutover. Record the responsible operator, recurring cost, incident access, old-origin behavior, and exact rollback path before asking for any change approval.
 
+### Provider-specific review worksheet (read-only)
+
+Do not score a capability as supported from the provider name or a marketing page alone. For each row, record **confirmed**, **not supported**, or **unknown**, with a source and the applicable product tier/region. Unknown remains a blocker; do not fill gaps by assumption.
+
+| Capability to verify | Read-only evidence and pass condition |
+| --- | --- |
+| Product and ownership | Identify the edge product/tier, its operator, who controls the app hostname and TLS, and who can approve or roll back a route. No credential or secret is needed for this first identification. |
+| Route order and exact matching | Provider documentation plus sanitized current rule/config view show explicit method-and-path rules are evaluated before the static `/* -> /index.html` fallback. Only the listed `/login/*` pairs reach the API; unknown login paths fail closed. |
+| Two-origin model and bypass prevention | Confirm the edge can use the unchanged static asset origin and a separate isolated Node origin on the same public host, and that direct public access to the API origin can be blocked or otherwise restricted to the reviewed edge. |
+| Request and response fidelity | Confirm the edge preserves public `Host` and browser `Origin`, forwards cookies and multiple `Set-Cookie` headers, passes the callback query unchanged to the OIDC handler, preserves methods/statuses/allowlisted headers, and does not follow or rewrite the provider redirect. |
+| TLS and proxy trust | Confirm public TLS termination, origin TLS/SNI and certificate validation where applicable, and a defined trusted-proxy chain. The API must not trust arbitrary `X-Forwarded-*` values. |
+| Log and trace hygiene | Identify every applicable edge/access, WAF, platform, application, APM/trace, and error sink. Confirm query redaction can be configured at each layer and later proved with a synthetic callback sentinel; inspect retention and access controls. |
+| Limits and failure behavior | Confirm controls for body/header size, request and origin timeouts, connections/rates, health/failure responses, and safe behavior during an origin outage. Client IP handling must rely only on a verified proxy source. |
+| Cost and rollback | Record operator, recurring cost/limits, change approval, monitoring/incident access, existing-origin behavior, and a precise rollback that does not depend on an untested production cutover. |
+
+For a first pass, the edge provider/product name is sufficient; no credentials, tokens, secret-bearing exports, or live callback are required. Any later configuration review should be read-only and sanitized. If the provider cannot establish a capability or the applicable logs cannot be inspected, leave it **unknown** and stop before any provider callback or hosting change.
+
 `tests/google-identity-edge-routing.test.cjs` is a repository-local mock of this route contract: it checks static/API dispatch, preserved public Host/Origin and cookies, callback-query forwarding, and a path-only in-memory log. It uses loopback HTTP and synthetic responses, not TLS, a real edge, Google, or platform log sinks. It is not evidence that real callback queries are redacted.
 
 No non-production hostname, DNS record, proxy, Render service, database, callback registration, or secret is created by this plan.
