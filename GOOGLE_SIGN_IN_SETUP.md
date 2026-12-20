@@ -71,3 +71,7 @@ The unmounted shared-login routes now accept authorization redirects only to the
 ## Interrupted test sign-in
 
 In the unmounted prototype, a callback with a missing or ambiguous pending cookie fails without completing login or replacing an existing session. The abandoned attempt cannot be identified from that callback; database expiry prevents a later claim or session issuance, and the isolated cleanup prototype can remove old attempts after its grace period. Cleanup is not scheduled or deployed. These checks do not resolve lost-cookie races, already-issued sessions, ambiguous commits, clock failures or recovery after database restoration.
+
+## Main-app account panel (disabled)
+
+The Connect view now contains a hidden, disabled-by-default shared-account panel. Its controller can display session and linked Demo/Real account status and initiate separate sign-in/link actions, but deliberately never attaches the terminal socket or enables trading. The static build makes no shared-account requests. Do not enable the panel for real credentials: there is no deployed backend, callback return integration or production review. In particular, the current static page and test router use `Referrer-Policy: no-referrer`; prior browser tests showed that this can produce `Origin: null` for POSTs, which the backend rejects. A deployment must resolve and verify that behavior without exposing callback query strings, and test session races, unlink/sign-out, browser navigation and provider compatibility before use. The panel is not shared trading or a hosted bot.

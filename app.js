@@ -4744,8 +4744,66 @@ function loginWithToken(){
 }
 document.addEventListener('DOMContentLoaded',()=>{
   init();
+  initSharedAccountPanel();
   if(readLocalValue('dbx_entered')==='1' || S.token){
     if($('loginGate')) $('loginGate').style.display='none';
   }
   if(S.token){ logConn('Restoring saved connection; waiting for Deriv authorization.'); connectDeriv(); }
 });
+
+// Shared-account UI integration is disabled in the static site. Enabling it
+// requires a reviewed same-origin backend, compatible referrer/Origin handling,
+// safe callback routing and end-to-end provider tests. This is account linking
+// only: it intentionally never assigns S.ws, S.token or S.connected.
+function initSharedAccountPanel(){
+  const panel=document.getElementById('sharedAccountPanel');
+  if(!panel || panel.dataset?.enabled!=='true') return;
+  const get=id=>document.getElementById(id);
+  const status=get('sharedAccountStatus'),message=get('sharedAccountMessage'),list=get('sharedAccountList');
+  const signin=get('sharedSignin'),link=get('sharedLink'),unlink=get('sharedUnlink'),signout=get('sharedSignout'),refresh=get('sharedRefresh');
+  const signinForm=get('sharedSigninForm'),linkForm=get('sharedLinkForm');
+  if([status,message,list,signin,link,unlink,signout,refresh,signinForm,linkForm].some(x=>!x)) return;
+  let state='unknown',busy=false;
+  const controls=()=>{
+    signin.disabled=busy||state!=='signed-out';
+    link.disabled=busy||state!=='reauthorize';
+    unlink.disabled=busy||!['reauthorize','linked'].includes(state);
+    signout.disabled=busy||!['reauthorize','linked'].includes(state);
+    refresh.disabled=busy;
+  };
+  const request=(url,method='GET')=>fetch(url,{method,credentials:'same-origin',cache:'no-store',redirect:'error',headers:{Accept:'application/json'}});
+  async function check(){
+    if(busy)return;
+    busy=true;state='unknown';controls();list.replaceChildren();status.textContent='Checking shared account…';
+    try{
+      const response=await request('/login/session');if(!response.ok)throw Error('Unavailable');
+      const session=await response.json();if(typeof session?.authenticated!=='boolean')throw Error('Invalid session');
+      if(!session.authenticated){state='signed-out';status.textContent='Sign in with Google on this device.';return;}
+      const accountsResponse=await request('/linked-deriv/accounts');
+      if(accountsResponse.status===401){
+        const result=await accountsResponse.json();
+        if(result?.error==='Sign in required.'){state='signed-out';status.textContent='Sign in with Google on this device.';return;}
+        if(result?.error==='Deriv authorization required.'){state='reauthorize';status.textContent='Deriv authorization is needed or has expired.';return;}
+        throw Error('Unknown authorization status');
+      }
+      if(!accountsResponse.ok)throw Error('Unavailable');
+      const result=await accountsResponse.json();
+      if(!Array.isArray(result?.accounts)||result.accounts.length>100||result.accounts.some(a=>!a||typeof a.accountId!=='string'||!/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(a.accountId)||!['demo','real'].includes(a.mode)||typeof a.currency!=='string'||!/^[A-Z0-9]{2,12}$/.test(a.currency)))throw Error('Invalid accounts');
+      for(const account of result.accounts){const item=document.createElement('li');item.textContent=`${account.mode==='demo'?'Demo':'Real'} · ${account.accountId} · ${account.currency}`;list.appendChild(item);}
+      state='linked';status.textContent=result.accounts.length?'Shared Deriv authorization found. The trading terminal is not connected through it.':'Shared Deriv authorization found; no accounts returned.';
+    }catch{state='unknown';list.replaceChildren();status.textContent='Shared account status unavailable. Do not assume it is disconnected.';}
+    finally{busy=false;controls();}
+  }
+  signinForm.addEventListener('submit',event=>{if(busy||state!=='signed-out'){event.preventDefault();return;}busy=true;controls();message.textContent='Opening Google sign-in…';});
+  linkForm.addEventListener('submit',event=>{if(busy||state!=='reauthorize'){event.preventDefault();return;}busy=true;controls();message.textContent='Opening Deriv authorization…';});
+  async function mutate(path,expected,success,failure){
+    busy=true;controls();message.textContent='Please wait…';
+    try{const response=await request(path,'POST');if(!response.ok||!(await expected(await response.json())))throw Error('Unconfirmed');message.textContent=success;}
+    catch{message.textContent=failure;}
+    busy=false;await check();
+  }
+  signout.addEventListener('click',()=>{if(!busy&&['linked','reauthorize'].includes(state))mutate('/login/logout',x=>x?.authenticated===false,'Signed out on this device.','Sign-out could not be confirmed; the session may remain active.');});
+  unlink.addEventListener('click',()=>{if(!busy&&['linked','reauthorize'].includes(state)&&window.confirm('Disconnect shared Deriv authorization for all devices? This does not disconnect the current terminal.'))mutate('/linked-deriv/unlink',x=>x?.linked===false,'Shared Deriv disconnected.','Disconnect could not be confirmed; authorization may remain active.');});
+  refresh.addEventListener('click',()=>{message.textContent='';check();});
+  panel.hidden=false;controls();check();
+}

@@ -1,0 +1,30 @@
+'use strict';
+// Main-app integration remains disabled by default; no real credentials or trades.
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+const html=fs.readFileSync('index.html','utf8'),source=fs.readFileSync('app.js','utf8');
+assert.match(html,/id="sharedAccountPanel" data-enabled="false" hidden/);
+const fragment=source.slice(source.indexOf('function initSharedAccountPanel()'));
+function makeElement(){return {dataset:{},hidden:true,disabled:true,textContent:'',children:[],events:{},addEventListener(name,fn){this.events[name]=fn;},replaceChildren(){this.children=[];},appendChild(item){this.children.push(item);}};}
+async function run(enabled,replies){
+ const ids=['sharedAccountPanel','sharedAccountStatus','sharedAccountMessage','sharedAccountList','sharedSignin','sharedLink','sharedUnlink','sharedSignout','sharedRefresh','sharedSigninForm','sharedLinkForm'];
+ const nodes=Object.fromEntries(ids.map(id=>[id,makeElement()]));nodes.sharedAccountPanel.dataset.enabled=String(enabled);
+ const calls=[],document={getElementById:id=>nodes[id]||null,createElement:()=>makeElement(),addEventListener(){}};
+ const ctx=vm.createContext({document,window:{confirm:()=>true},fetch:async(url,options)=>{calls.push([url,options]);const r=replies.shift();if(!r)throw Error('unexpected request');if(r.reject)throw Error('offline');return {ok:r.status>=200&&r.status<300,status:r.status,json:async()=>r.body};}});
+ vm.runInContext(fragment,ctx);ctx.initSharedAccountPanel();
+ const settle=async()=>{for(let i=0;i<12;i++)await new Promise(resolve=>setImmediate(resolve));};
+ await settle();return {nodes,calls,settle};
+}
+(async()=>{
+ let x=await run(false,[]);assert.equal(x.calls.length,0);assert.equal(x.nodes.sharedAccountPanel.hidden,true);
+ x=await run(true,[{status:200,body:{authenticated:false}}]);assert.equal(x.nodes.sharedAccountPanel.hidden,false);assert.equal(x.nodes.sharedSignin.disabled,false);assert.equal(x.nodes.sharedLink.disabled,true);assert.deepEqual(x.calls.map(c=>c[0]),['/login/session']);
+ let prevented=false;x.nodes.sharedLinkForm.events.submit({preventDefault(){prevented=true;}});assert.equal(prevented,true);
+ x=await run(true,[{status:200,body:{authenticated:true}},{status:401,body:{error:'Deriv authorization required.'}}]);assert.equal(x.nodes.sharedLink.disabled,false);assert.equal(x.nodes.sharedSignout.disabled,false);
+ x=await run(true,[{status:200,body:{authenticated:true}},{status:200,body:{accounts:[{accountId:'VRTC123',mode:'demo',currency:'USD'},{accountId:'CR123',mode:'real',currency:'USD'}]}}]);
+ assert.equal(x.nodes.sharedAccountList.children.length,2);assert.match(x.nodes.sharedAccountList.children[0].textContent,/Demo/);assert.match(x.nodes.sharedAccountList.children[1].textContent,/Real/);assert.match(x.nodes.sharedAccountStatus.textContent,/not connected/);
+ x=await run(true,[{status:200,body:{authenticated:true}},{status:200,body:{accounts:[{accountId:'<script>',mode:'demo',currency:'USD'}]}}]);assert.match(x.nodes.sharedAccountStatus.textContent,/unavailable/);assert.equal(x.nodes.sharedAccountList.children.length,0);assert.equal(x.nodes.sharedUnlink.disabled,true);
+ x=await run(true,[{reject:true}]);assert.match(x.nodes.sharedAccountStatus.textContent,/unavailable/);assert.equal(x.nodes.sharedSignin.disabled,true);assert.equal(x.nodes.sharedRefresh.disabled,false);
+ x=await run(true,[{status:200,body:{authenticated:true}},{status:401,body:{error:'Deriv authorization required.'}},{status:200,body:{authenticated:false}},{status:200,body:{authenticated:false}}]);
+ x.nodes.sharedSignout.events.click();await x.settle();assert.equal(x.calls[2][0],'/login/logout');assert.equal(x.calls[2][1].method,'POST');assert.equal(x.nodes.sharedSignin.disabled,false);
+ assert.doesNotMatch(fragment,/S\.ws\s*=|S\.token\s*=|S\.connected\s*=/);
+ console.log('Disabled-by-default main app shared-account panel checks passed');
+})().catch(e=>{console.error(e);process.exitCode=1});
