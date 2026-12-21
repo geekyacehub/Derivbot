@@ -1,0 +1,176 @@
+'use strict';
+// Main-site Authorization Code + PKCE client. OAuth tokens and the verifier
+// remain on the separate backend; this UI does not open the trading WebSocket.
+(()=>{
+  const MAIN_ORIGIN='https://derivbot.geekyacedigitalhub.com';
+  const API_ORIGIN='https://oauth.derivbot.geekyacedigitalhub.com';
+  // Render's free web service can take 50 seconds or longer to wake after idle.
+  // Do not abort the first session/start request before the backend has time to boot.
+  const API_TIMEOUT_MS=90_000;
+  const CONSENT_REQUIRED_MESSAGE='Confirm that you understand Deriv will grant trade-capable access before signing in.';
+  const SIGNED_OUT_MESSAGE='Not signed in. Choose Sign in with Deriv to continue.';
+  const SESSION_UNAVAILABLE_MESSAGE='The secure Deriv service could not verify this session. No account was connected. Retry the session check after the service responds.';
+  if(location.origin!==MAIN_ORIGIN||!['/','/index.html'].includes(location.pathname)||window.__DERIV_OAUTH_STAGING_MODE===true)return;
+
+  const callbackPage=new URL(location.href),statusValues=callbackPage.searchParams.getAll('status');
+  const returned=statusValues.length===1&&['complete','failed'].includes(statusValues[0])?statusValues[0]:'';
+  if(statusValues.length){
+    callbackPage.searchParams.delete('status');
+    try{history.replaceState(null,'',callbackPage.pathname+callbackPage.search+callbackPage.hash);}catch{}
+  }
+
+  const $=id=>document.getElementById(id);
+  const startButton=$('oauthLink'),consent=$('mainOAuthConsent'),status=$('mainOAuthStatus'),retryButton=$('mainOAuthRetry');
+  const accountPanel=$('mainOAuthAccountPanel'),accountSelect=$('mainOAuthAccount'),terminalStatus=$('mainOAuthTerminalStatus'),signOutButton=$('mainOAuthLogout');
+  if([startButton,consent,status,retryButton,accountPanel,accountSelect,terminalStatus,signOutButton].some(value=>!value))return;
+  // The OAuth callback returns to the site root. Open the connection view so
+  // the session result is visible instead of leaving it on the dashboard.
+  if(returned){
+    const openConnectionView=()=>{try{window.showView?.('connect');}catch{}};
+    if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',openConnectionView,{once:true});
+    else openConnectionView();
+  }
+
+  const ACCOUNT=/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
+  const CURRENCY=/^[A-Z0-9]{2,12}$/;
+  let state='unknown',busy=false,revision=0,accounts=[];
+  const api=(path,options={})=>{
+    const {timeoutMs=API_TIMEOUT_MS,...fetchOptions}=options;
+    const request={cache:'no-store',credentials:'include',redirect:'error',referrerPolicy:'no-referrer',...fetchOptions};
+    if(!request.signal&&typeof AbortSignal==='function'&&typeof AbortSignal.timeout==='function')request.signal=AbortSignal.timeout(timeoutMs);
+    return fetch(API_ORIGIN+path,request);
+  };
+  function controls(){
+    startButton.disabled=busy||state==='signed-in'||state==='checking'||!consent.checked;
+    startButton.textContent=state==='signed-in'?'OAuth session active':'Sign in with Deriv';
+    consent.disabled=busy||state==='signed-in';
+    accountPanel.hidden=state!=='signed-in';
+    accountSelect.disabled=busy||state!=='signed-in'||!accounts.length;
+    signOutButton.hidden=state==='signed-out';
+    signOutButton.disabled=busy||state==='signed-out';
+    retryButton.hidden=state!=='unknown';
+    retryButton.disabled=busy||state==='checking';
+  }
+  function statusForCurrentState(){
+    if(state==='checking')return 'Checking the secure Deriv session. Keep this tab open while the service responds.';
+    if(state==='signed-out')return SIGNED_OUT_MESSAGE;
+    if(state==='signed-in')return 'Signed in with Deriv. OAuth credentials remain on the server.';
+    return SESSION_UNAVAILABLE_MESSAGE;
+  }
+  function consentChanged(){
+    if(status.textContent===CONSENT_REQUIRED_MESSAGE)status.textContent=statusForCurrentState();
+    controls();
+  }
+  function clearAccounts(){
+    accounts=[];accountSelect.replaceChildren();accountPanel.hidden=true;
+    terminalStatus.textContent='';
+  }
+  function showAccounts(rows){
+    if(!Array.isArray(rows)||rows.length>100)throw Error('Invalid account list');
+    const seen=new Set(),safe=[];
+    for(const row of rows){
+      if(!row||typeof row!=='object'||Array.isArray(row)||typeof row.accountId!=='string'||!ACCOUNT.test(row.accountId)||seen.has(row.accountId)||!['demo','real'].includes(row.mode)||typeof row.currency!=='string'||!CURRENCY.test(row.currency)||typeof row.balance!=='number'||!Number.isFinite(row.balance))throw Error('Invalid account list');
+      seen.add(row.accountId);safe.push({accountId:row.accountId,mode:row.mode,currency:row.currency});
+    }
+    const previous=accountSelect.value;accounts=safe;accountSelect.replaceChildren();
+    const placeholder=document.createElement('option');placeholder.value='';placeholder.textContent='Select an account';placeholder.disabled=true;placeholder.selected=true;accountSelect.appendChild(placeholder);
+    for(const row of accounts){
+      const option=document.createElement('option');option.value=row.accountId;
+      option.textContent=`${row.mode==='demo'?'Demo':'Real'} · ${row.accountId} · ${row.currency}`;
+      accountSelect.appendChild(option);
+    }
+    if(accounts.some(row=>row.accountId===previous))accountSelect.value=previous;
+    accountPanel.hidden=false;
+    terminalStatus.textContent=accounts.length
+      ?'The server verified this OAuth session and listed your accounts. The trading terminal is not connected yet; its secure trading adapter remains disabled.'
+      :'No active Deriv accounts were returned. The trading terminal is not connected.';
+  }
+  async function loadSession(){
+    const attempt=++revision;state='checking';busy=false;controls();
+    const wakeHint='A sleeping service may take up to 90 seconds to wake; keep this tab open.';
+    status.textContent=returned==='failed'?`Deriv sign-in was canceled or did not complete. Checking for an existing session… ${wakeHint}`:returned==='complete'?`Sign-in returned to the site. Verifying the secure session… ${wakeHint}`:`Checking the secure Deriv session… ${wakeHint}`;
+    try{
+      const response=await api('/auth/session');
+      if(!response.ok)throw Error('Session unavailable');
+      const session=await response.json();
+      if(attempt!==revision)return;
+      if(typeof session?.authenticated!=='boolean')throw Error('Invalid session');
+      if(!session.authenticated){
+        state='signed-out';clearAccounts();
+        status.textContent=returned==='failed'?'Sign-in was not completed. No account was connected.':returned==='complete'?'The callback returned, but the backend session could not be verified. No account was connected.':SIGNED_OUT_MESSAGE;
+        controls();return;
+      }
+      state='signed-in';status.textContent='Secure Deriv session verified. Loading account list…';controls();
+      const responseAccounts=await api('/auth/accounts');
+      if(!responseAccounts.ok)throw Error('Accounts unavailable');
+      const result=await responseAccounts.json();
+      if(attempt!==revision)return;
+      showAccounts(result.accounts);
+      status.textContent='Signed in with Deriv. OAuth credentials remain on the server.';controls();
+    }catch{
+      if(attempt!==revision)return;
+      state='unknown';clearAccounts();
+      status.textContent=SESSION_UNAVAILABLE_MESSAGE;controls();
+    }
+  }
+  function validAuthorizationUrl(value){
+    let target;try{target=new URL(value);}catch{return false;}
+    const params=target.searchParams,keys=['response_type','client_id','redirect_uri','scope','state','code_challenge','code_challenge_method'];
+    return target.origin==='https://oauth.deriv.com'&&target.pathname==='/oauth2/authorize'&&!target.username&&!target.password&&!target.hash&&
+      [...params.keys()].length===keys.length&&keys.every(key=>params.getAll(key).length===1)&&
+      params.get('response_type')==='code'&&/^[A-Za-z0-9][A-Za-z0-9._-]{0,255}$/.test(params.get('client_id')||'')&&
+      params.get('redirect_uri')===API_ORIGIN+'/auth/callback'&&params.get('scope')==='trade'&&
+      /^[A-Za-z0-9_-]{43}$/.test(params.get('state')||'')&&/^[A-Za-z0-9_-]{43}$/.test(params.get('code_challenge')||'')&&params.get('code_challenge_method')==='S256';
+  }
+  async function clearPending(){
+    try{
+      const response=await api('/auth/logout',{method:'POST',headers:{Accept:'application/json'}});
+      return response.ok&&(await response.json())?.authenticated===false;
+    }catch{return false;}
+  }
+  async function start(){
+    if(busy)return false;
+    if(state==='checking'){
+      status.textContent='The secure session check is still running. Wait for it to finish before starting sign-in.';
+      try{window.showView?.('connect');}catch{}
+      return false;
+    }
+    if(state==='signed-in'){
+      status.textContent='You are signed in, but the main trading terminal is not connected yet.';return false;
+    }
+    if(!consent.checked){
+      status.textContent=CONSENT_REQUIRED_MESSAGE;
+      try{window.showView?.('connect');}catch{}
+      return false;
+    }
+    busy=true;++revision;controls();status.textContent='Starting secure Deriv sign-in. A sleeping service may take up to 90 seconds to wake; keep this tab open.';
+    try{
+      const response=await api('/auth/start',{method:'POST',headers:{Accept:'application/json'}});
+      if(!response.ok)throw Error('Sign-in unavailable');
+      const data=await response.json();
+      if(!validAuthorizationUrl(data?.authorizationUrl))throw Error('Unexpected authorization request');
+      location.assign(data.authorizationUrl);return true;
+    }catch{
+      const cleared=await clearPending();busy=false;state=cleared?'signed-out':'unknown';
+      status.textContent=cleared?'Secure sign-in could not be started. The pending request was cleared. Retry after confirming the service is available.':'Secure sign-in could not be started or safely cleared. No account was connected. Retry the session check before trying again.';
+      controls();return false;
+    }
+  }
+  async function signOut(){
+    if(busy||state==='signed-out')return false;
+    busy=true;++revision;clearAccounts();controls();status.textContent='Signing out of the secure Deriv session…';
+    try{
+      const response=await api('/auth/logout',{method:'POST',headers:{Accept:'application/json'}});
+      if(!response.ok||(await response.json())?.authenticated!==false)throw Error('Sign-out unavailable');
+      state='signed-out';status.textContent='Signed out of the secure Deriv session.';return true;
+    }catch{
+      state='unknown';status.textContent='Sign-out could not be confirmed. The server session may still be active.';return false;
+    }finally{busy=false;controls();}
+  }
+
+  consent.addEventListener('change',consentChanged);
+  retryButton.addEventListener('click',()=>{void loadSession();});
+  signOutButton.addEventListener('click',()=>{void signOut();});
+  window.__DERIV_MAIN_OAUTH={start,refresh:loadSession,signOut};
+  controls();void loadSession();
+})();

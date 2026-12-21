@@ -13,6 +13,9 @@ jobs:
       - run: npm ci --ignore-scripts --no-audit --no-fund
       - run: node --check app.js
       - run: node --check oauth-return-bootstrap.js
+      - run: node --check oauth-main-client.js
+      - run: node --check main-oauth-client.js
+      - run: node --check server/main-trading-entry.cjs
       - run: node --check server/oauth.cjs
       - run: node --check server/google-login.cjs
       - run: node --check server/google-identity-api.cjs
@@ -56,6 +59,9 @@ jobs:
       - run: node --check server/shared-readonly-bridge.cjs
       - run: node --check server/shared-readonly-upgrade.cjs
       - run: node --check server/oauth-routes.cjs
+      - run: node --check server/main-oauth-pg.cjs
+      - run: node --check server/main-oauth-storage-check.cjs
+      - run: node --check server/main-trading-entry.cjs
       - run: node --check server/deriv-accounts.cjs
       - run: node --check server/readonly-bridge.cjs
       - run: node --check server/readonly-upgrade.cjs
@@ -67,7 +73,7 @@ jobs:
           set -eu
           for f in tests/*.test.cjs; do node "$f"; done
       - run: bash scripts/build-site.sh
-      - run: test "$(find dist -type f | wc -l)" -eq 4 && test -f dist/index.html && test -f dist/app.js && test -f dist/oauth-return-bootstrap.js && test -f dist/style.css
+      - run: test "$(find dist -type f | wc -l)" -eq 6 && test -f dist/index.html && test -f dist/app.js && test -f dist/main-oauth-client.js && test -f dist/oauth-main-client.js && test -f dist/oauth-return-bootstrap.js && test -f dist/style.css
   browser-preview:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -151,6 +157,7 @@ jobs:
             node tests/shared-oidc-postgres.test.cjs
             node tests/deriv-authorization-postgres.test.cjs
             node tests/shared-deriv-postgres.test.cjs
+            node tests/main-oauth-postgres.test.cjs
           ) 2>&1 | tee postgres-ci.log
           status=${PIPESTATUS[0]}
           if [ "$status" -ne 0 ]; then
@@ -160,3 +167,4 @@ jobs:
           exit "$status"
         env:
           ORDER_LEDGER_TEST_DATABASE_URL: postgres://ledger_test:ledger_test@localhost:5432/ledger_test
+          MAIN_OAUTH_TEST_DATABASE_URL: postgres://ledger_test:ledger_test@localhost:5432/ledger_test

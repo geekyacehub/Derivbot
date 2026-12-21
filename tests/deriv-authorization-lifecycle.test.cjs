@@ -8,8 +8,8 @@ const {createDerivAccounts}=require('../server/deriv-accounts.cjs');
  const manager=createOAuthManager({clientId:'test-client',origin:'https://example.test',now:()=>clock,fetchImpl:async()=>{
   exchanges++;return new Response(JSON.stringify({access_token:'mock-private-token-'+exchanges,token_type:'Bearer',expires_in:2}));
  }});
- const accounts=createDerivAccounts({manager,fetchImpl:async()=>{
-  accountCalls++;if(return401)return new Response('{}',{status:401});
+ const accounts=createDerivAccounts({manager,derivAppId:'test-deriv-app',fetchImpl:async(_url,options)=>{
+  assert.equal(options.headers['Deriv-App-ID'],'test-deriv-app');accountCalls++;if(return401)return new Response('{}',{status:401});
   return new Response(JSON.stringify({data:[{account_id:'DEMO1',account_type:'demo',currency:'USD',balance:100,status:'active'}]}));
  }});
  async function connect(){const tx=manager.begin();return manager.complete({handle:tx.handle,state:new URL(tx.authorizationUrl).searchParams.get('state'),code:'mock-code'});}
@@ -21,7 +21,7 @@ const {createDerivAccounts}=require('../server/deriv-accounts.cjs');
  return401=true;assert.deepEqual(await accounts.list(second.session),{ok:false,error:'session'});assert.equal(manager.getSession(second.session),null);
  const after401=accountCalls;assert.deepEqual(await accounts.list(second.session),{ok:false,error:'session'});assert.equal(accountCalls,after401,'do not retry 401 with revoked session');assert.equal(exchanges,3,'do not silently reauthorize');
  return401=false;assert.equal((await accounts.list(third.session)).ok,true,'unrelated session remains intact');
- const delayedAccounts=createDerivAccounts({manager,fetchImpl:()=>new Promise(r=>{release=r;})});
+ const delayedAccounts=createDerivAccounts({manager,derivAppId:'test-deriv-app',fetchImpl:()=>new Promise(r=>{release=r;})});
  const inflight=delayedAccounts.list(third.session);clock+=2000;
  release(new Response(JSON.stringify({data:[{account_id:'DEMO1',account_type:'demo',currency:'USD',balance:100,status:'active'}]})));
  assert.deepEqual(await inflight,{ok:false,error:'session'},'response after expiry must not expose stale account data');

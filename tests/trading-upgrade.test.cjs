@@ -5,7 +5,7 @@ const WebSocket=require('ws');
 const {WebSocketServer}=WebSocket;
 const {createDerivAccounts}=require('../server/deriv-accounts.cjs');
 const {createTradingUpgrade}=require('../server/trading-upgrade.cjs');
-const session='b'.repeat(43),cookie=`__Host-deriv_session=${session}`,origin='https://example.test';
+const session='b'.repeat(43),cookie=`__Host-deriv_session=${session}`,origin='https://example.test',clientOrigin='https://ui.example.test';
 const once=(emitter,event)=>new Promise((resolve,reject)=>{const timer=setTimeout(()=>reject(Error('Timed out waiting for '+event)),5000);emitter.once(event,(...args)=>{clearTimeout(timer);resolve(args);});});
 const demo={account_id:'DEMO1',account_type:'demo',currency:'USD',balance:100,status:'active'};
 const real={account_id:'REAL1',account_type:'real',currency:'EUR',balance:200,status:'active'};
@@ -20,9 +20,9 @@ const response=data=>new Response(JSON.stringify(data),{status:200});
   logout:()=>{active=false;},
   withAccessToken:async(value,callback)=>{if(!active||value!==session)return false;await callback('private-oauth-token');return true;}
  };
- const accounts=createDerivAccounts({manager,fetchImpl:async(url,options)=>{
+ const accounts=createDerivAccounts({manager,derivAppId:'test-deriv-app',fetchImpl:async(url,options)=>{
   accountRequests++;
-  assert.equal(options.headers.Authorization,'Bearer private-oauth-token','Deriv bearer stays in the server-side API call');
+  assert.equal(options.headers.Authorization,'Bearer private-oauth-token','Deriv bearer stays in the server-side API call');assert.equal(options.headers['Deriv-App-ID'],'test-deriv-app');
   assert.equal(options.redirect,'error');
   if(url.endsWith('/otp')){otpRequests++;return response({data:{url:'wss://api.derivws.com/trading/v1/options/ws/demo?otp=private-one-time'}});}
   return response({data:[demo,real]});
@@ -41,7 +41,7 @@ const response=data=>new Response(JSON.stringify(data),{status:200});
    }
   });
  });
- const upgrade=createTradingUpgrade({origin,manager,accounts,connectUpstream:url=>{
+ const upgrade=createTradingUpgrade({origin,clientOrigins:[clientOrigin],manager,accounts,connectUpstream:url=>{
   assert.equal(url,'wss://api.derivws.com/trading/v1/options/ws/demo?otp=private-one-time');
   return new WebSocket(`ws://127.0.0.1:${upstreamServer.address().port}`,{perMessageDeflate:false});
  }});
@@ -49,7 +49,7 @@ const response=data=>new Response(JSON.stringify(data),{status:200});
  httpServer.on('upgrade',upgrade.accept);
  await new Promise(resolve=>httpServer.listen(0,'127.0.0.1',resolve));
  const address=`ws://127.0.0.1:${httpServer.address().port}`;
- const options=(overrides={})=>({headers:{Host:'example.test',Origin:origin,Cookie:cookie,...overrides}});
+ const options=(overrides={})=>({headers:{Host:'example.test',Origin:clientOrigin,Cookie:cookie,...overrides}});
  const clients=[];
  async function rejected(path,headers){
   const ws=new WebSocket(address+path,options(headers));clients.push(ws);
@@ -127,7 +127,7 @@ const response=data=>new Response(JSON.stringify(data),{status:200});
  // A failed account/socket bootstrap must not escape an event handler or keep
  // the per-session slot after the browser transport closes.
  active=true;
- const failingUpgrade=createTradingUpgrade({origin,manager,accounts:{withAccountSocket(){throw Error('private service failure');}}});
+ const failingUpgrade=createTradingUpgrade({origin,clientOrigins:[clientOrigin],manager,accounts:{withAccountSocket(){throw Error('private service failure');}}});
  const failingServer=http.createServer((_req,res)=>{res.writeHead(404);res.end();});
  failingServer.on('upgrade',failingUpgrade.accept);
  await new Promise(resolve=>failingServer.listen(0,'127.0.0.1',resolve));

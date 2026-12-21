@@ -26,7 +26,15 @@ services:
       - path: /*
         name: Referrer-Policy
         value: no-referrer
-
+      - path: /*
+        name: Content-Security-Policy
+        value: "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'self'; form-action 'self'; script-src 'self'; script-src-elem 'self'; script-src-attr 'none'; style-src 'self' https://fonts.googleapis.com; style-src-elem 'self' https://fonts.googleapis.com; style-src-attr 'none'; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self' https://oauth-preview.derivbot.geekyacedigitalhub.com https://oauth.derivbot.geekyacedigitalhub.com https://api.derivws.com https://fonts.googleapis.com https://fonts.gstatic.com wss://oauth-preview.derivbot.geekyacedigitalhub.com wss://oauth.derivbot.geekyacedigitalhub.com wss://api.derivws.com wss://ws.derivws.com wss://blue.derivws.com wss://frontend.derivws.com wss://ws.binaryws.com; upgrade-insecure-requests"
+      - path: /*
+        name: Strict-Transport-Security
+        value: max-age=31536000
+      - path: /*
+        name: Permissions-Policy
+        value: camera=(), geolocation=(), microphone=(), payment=(), usb=()
   - type: web
     name: derivbot-oauth-preview
     runtime: node
@@ -42,5 +50,40 @@ services:
         value: https://oauth-preview.derivbot.geekyacedigitalhub.com
       - key: OAUTH_PREVIEW_CLIENT_ID
         sync: false
+      - key: OAUTH_PREVIEW_DERIV_APP_ID
+        sync: false
       - key: OAUTH_PREVIEW_LISTEN
+        value: 0.0.0.0
+  # Main-site OAuth/sign-in candidate. Keep its trading upgrade disabled until
+  # the production adapter and independent security/logging review are complete.
+  - type: web
+    name: derivbot-main-oauth
+    runtime: node
+    plan: free
+    buildCommand: npm ci
+    startCommand: node server/main-trading-entry.cjs
+    domains:
+      - oauth.derivbot.geekyacedigitalhub.com
+    envVars:
+      - key: OAUTH_MAIN_ENABLE
+        sync: false
+      - key: OAUTH_MAIN_TRADING_ENABLE
+        value: "0"
+      - key: OAUTH_MAIN_ORIGIN
+        value: https://oauth.derivbot.geekyacedigitalhub.com
+      - key: OAUTH_MAIN_UI_ORIGIN
+        value: https://derivbot.geekyacedigitalhub.com
+      - key: OAUTH_MAIN_RETURN_URL
+        value: https://derivbot.geekyacedigitalhub.com/
+      - key: OAUTH_MAIN_CLIENT_ID
+        sync: false
+      - key: OAUTH_MAIN_DERIV_APP_ID
+        sync: false
+      - key: OAUTH_MAIN_DATABASE_URL
+        sync: false
+      - key: OAUTH_MAIN_STORAGE_KEY
+        sync: false
+      - key: OAUTH_MAIN_STORAGE_KEY_ID
+        value: v1
+      - key: OAUTH_MAIN_LISTEN
         value: 0.0.0.0

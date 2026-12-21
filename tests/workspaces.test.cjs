@@ -159,8 +159,8 @@ run("S.builderBlocks=['even','odd','buy_even']; renderBuilder()");assert.match(e
 run("S.builderBlocks=['buy_even']; renderBuilder()");assert.match(el('builderFlowCheck').textContent,/No conditions/);assert.match(el('builderCode').textContent,/None: action can qualify/);
 run("S.builderBlocks=['buy_even','buy_odd']; renderBuilder()");assert.match(el('builderCode').textContent,/Choose exactly one buy action/);assert.match(el('builderFlowCheck').textContent,/currently 2/);
 assert.equal(sent.length,0);
-assert.match(html,/id="builderStake"[^>]*oninput="renderBuilder\(\)"/);
-assert.match(html,/id="builderSymbol"[^>]*onchange="renderBuilder\(\)"/);
+assert.match(html,/id="builderStake"[^>]*data-csp-input="renderBuilder\(\)"/);
+assert.match(html,/id="builderSymbol"[^>]*data-csp-change="renderBuilder\(\)"/);
 assert.match(html,/class="block-palette" role="group" aria-label="Strategy builder blocks"/);
 // Confirmation must not apply a stale saved flow after state changes in the dialog.
 for(const change of [

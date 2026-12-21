@@ -13,7 +13,8 @@ const {createPersistentDerivLink}=require('../server/persistent-deriv-link.cjs')
   unlink:async user=>{rows.set(user,{state:'unlinked',version:crypto.randomUUID()});}};
  let exchanges=0,mode='ok',release;
  const manager=createOAuthManager({clientId:'test',origin:'https://example.test',fetchImpl:async()=>new Response(JSON.stringify({access_token:'mock-secret-'+(++exchanges),token_type:'Bearer',expires_in:3600}))});
- const link=createPersistentDerivLink({manager,store,fetchImpl:async()=>{if(mode==='wait')return new Promise(r=>{release=r;});if(mode==='401')return new Response('{}',{status:401});return new Response(JSON.stringify({data:[{account_id:'DEMO1',account_type:'demo',currency:'USD',balance:100,status:'active'}]}));}});
+ assert.throws(()=>createPersistentDerivLink({manager,store,fetchImpl:async()=>new Response('{}')}));
+ const link=createPersistentDerivLink({manager,store,derivAppId:'shared-test-app',fetchImpl:async(_url,options)=>{assert.equal(options.headers['Deriv-App-ID'],'shared-test-app');if(mode==='wait')return new Promise(r=>{release=r;});if(mode==='401')return new Response('{}',{status:401});return new Response(JSON.stringify({data:[{account_id:'DEMO1',account_type:'demo',currency:'USD',balance:100,status:'active'}]}));}});
  async function authorization(){const p=manager.begin();return manager.complete({handle:p.handle,state:new URL(p.authorizationUrl).searchParams.get('state'),code:'mock'});}
  assert.equal(await link.version(user),null);const first=await authorization();assert.equal((await link.bind(user,first.session,null)).ok,true);assert.equal(manager.getSession(first.session),null);
  const pc=await link.list(user),phone=await link.list(user);assert.equal(pc.ok,true);assert.deepEqual(pc,phone);assert.doesNotMatch(JSON.stringify(pc),/mock-secret|token/i);

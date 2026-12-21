@@ -17,15 +17,16 @@ const {createAtomicDerivUnlink}=require('./atomic-deriv-unlink.cjs');
 const {createSharedDerivOAuth}=require('./shared-deriv-oauth.cjs');
 const {createSharedDerivOAuthRoutes}=require('./shared-deriv-oauth-routes.cjs');
 const {createPersistentDerivLink}=require('./persistent-deriv-link.cjs');
+const {validDerivAppId}=require('./deriv-accounts.cjs');
 const {createSharedReadOnlyBootstrap}=require('./shared-readonly-bootstrap.cjs');
 const {createSharedReadOnlyUpgrade}=require('./shared-readonly-upgrade.cjs');
 const ISSUER='https://accounts.google.com';
 function endpoint(value,host){
  try{const u=new URL(value);return u.protocol==='https:'&&u.hostname===host&&!u.port&&!u.username&&!u.password&&!u.search&&!u.hash;}catch{return false;}
 }
-function createSharedAccountTestRuntime({origin,providerOrigin,config,db,transactionKey,authorizationKey,derivClientId,brokerFetch,accountFetch,connectUpstream}={}){
+function createSharedAccountTestRuntime({origin,providerOrigin,config,db,transactionKey,authorizationKey,derivClientId,derivAppId,brokerFetch,accountFetch,connectUpstream}={}){
  let local;try{local=new URL(providerOrigin);}catch{throw Error('Invalid test provider');}
- if(local.protocol!=='https:'||local.hostname!=='127.0.0.2'||local.origin!==providerOrigin||local.username||local.password||typeof config?.serverMetadata!=='function'||!db||typeof db.query!=='function'||typeof db.connect!=='function'||!Buffer.isBuffer(transactionKey)||transactionKey.length!==32||!Buffer.isBuffer(authorizationKey)||authorizationKey.length!==32||typeof brokerFetch!=='function'||typeof accountFetch!=='function')throw Error('Invalid test runtime');
+ if(local.protocol!=='https:'||local.hostname!=='127.0.0.2'||local.origin!==providerOrigin||local.username||local.password||typeof config?.serverMetadata!=='function'||!db||typeof db.query!=='function'||typeof db.connect!=='function'||!Buffer.isBuffer(transactionKey)||transactionKey.length!==32||!Buffer.isBuffer(authorizationKey)||authorizationKey.length!==32||!validDerivAppId(derivAppId)||typeof brokerFetch!=='function'||typeof accountFetch!=='function')throw Error('Invalid test runtime');
  const metadata=config.serverMetadata();
  if(metadata.issuer!==ISSUER||typeof metadata.supportsPKCE!=='function'||!metadata.supportsPKCE('S256')||!endpoint(metadata.authorization_endpoint,'accounts.google.com')||!endpoint(metadata.token_endpoint,'oauth2.googleapis.com')||!endpoint(metadata.jwks_uri,'www.googleapis.com'))throw Error('Invalid simulated provider metadata');
  const sessions=createDeviceSessions(db),attempts=createLoginAttempts(db);
@@ -45,14 +46,14 @@ function createSharedAccountTestRuntime({origin,providerOrigin,config,db,transac
  const oauth=createSharedDerivOAuth({origin,clientId:derivClientId,linkAttempts,attempts,sessions,store,binder,fetchImpl:brokerFetch});
  // Only list() is used. The compatibility object cannot supply a token.
  const dummy={getSession:()=>null,withAccessToken:async()=>false,logout:()=>false};
- const links=createPersistentDerivLink({manager:dummy,store,fetchImpl:accountFetch});
+ const links=createPersistentDerivLink({manager:dummy,store,fetchImpl:accountFetch,derivAppId});
  const derivHandler=createSharedDerivOAuthRoutes({origin,oauth,attempts:linkAttempts,sessions,links,unlinker});
  const handler=createSharedAccountTestHandler({origin,loginHandler,derivHandler,localProviderOrigin:providerOrigin});
  // Only test callers may opt in, with an injected loopback mock connector. This
  // runtime does not create a listener or implement a live broker connection.
  if(connectUpstream!==undefined){
   if(typeof connectUpstream!=='function')throw Error('Invalid simulated connector');
-  const bootstrap=createSharedReadOnlyBootstrap({sessions,store,fetchImpl:accountFetch});
+  const bootstrap=createSharedReadOnlyBootstrap({sessions,store,fetchImpl:accountFetch,derivAppId});
   const upgrade=createSharedReadOnlyUpgrade({origin,sessions,bootstrap,connectUpstream});
   handler.acceptUpgrade=upgrade.accept;handler.closeUpgrade=upgrade.close;
  }

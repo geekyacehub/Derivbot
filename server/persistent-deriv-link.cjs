@@ -5,12 +5,12 @@
 // device, protect keys, enforce authorization transactionally, and review
 // races, broker behavior, persistence, logs, and operational security. This
 // module cannot cancel a broker request already in flight and makes no buys.
-const {createDerivAccounts}=require('./deriv-accounts.cjs');
+const {createDerivAccounts,validDerivAppId}=require('./deriv-accounts.cjs');
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const SESSION=/^[A-Za-z0-9_-]{43}$/;
 const validUser=v=>typeof v==='string'&&UUID.test(v);
-function createPersistentDerivLink({manager,store,fetchImpl=globalThis.fetch}={}){
- if(!manager||['getSession','withAccessToken','logout'].some(k=>typeof manager[k]!=='function')||!store||['put','status','withToken','invalidate','unlink'].some(k=>typeof store[k]!=='function')||typeof fetchImpl!=='function')throw Error('Invalid persistent link configuration');
+function createPersistentDerivLink({manager,store,derivAppId,fetchImpl=globalThis.fetch}={}){
+ if(!manager||['getSession','withAccessToken','logout'].some(k=>typeof manager[k]!=='function')||!store||['put','status','withToken','invalidate','unlink'].some(k=>typeof store[k]!=='function')||!validDerivAppId(derivAppId)||typeof fetchImpl!=='function')throw Error('Invalid persistent link configuration');
  // A future trusted OAuth transaction must remember this version at its start.
  async function version(userId){
   if(!validUser(userId))throw Error('Invalid user');
@@ -44,7 +44,7 @@ function createPersistentDerivLink({manager,store,fetchImpl=globalThis.fetch}={}
     let active=true;const key='ephemeral';
     const ephemeral={getSession:s=>s===key&&active&&Date.now()<meta.expiresMs?{expires:meta.expiresMs}:null,
      withAccessToken:async(s,cb)=>{if(!ephemeral.getSession(s))return false;await cb(token);return true;},logout:s=>{if(s===key)active=false;}};
-    const accounts=createDerivAccounts({manager:ephemeral,fetchImpl});
+    const accounts=createDerivAccounts({manager:ephemeral,fetchImpl,derivAppId});
     const result=await accounts.list(key);
     const status=await store.status(userId);
     if(!status||status.state!=='active'||status.version!==meta.version){outcome={ok:false,error:'changed'};return;}

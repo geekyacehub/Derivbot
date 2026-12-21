@@ -3,12 +3,12 @@
 // broker responses and callbacks require independent verification. It does not
 // proxy a WebSocket, fence in-flight requests, automatically monitor revocation,
 // authorize trades or make purchases. Never use with real credentials/accounts.
-const {createDerivAccounts}=require('./deriv-accounts.cjs');
+const {createDerivAccounts,validDerivAppId}=require('./deriv-accounts.cjs');
 const HANDLE=/^[A-Za-z0-9_-]{43}$/;
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const ACCOUNT=/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
-function createSharedReadOnlyBootstrap({sessions,store,fetchImpl=globalThis.fetch}={}){
- if(typeof sessions?.lookup!=='function'||typeof store?.withToken!=='function'||typeof store?.status!=='function'||typeof fetchImpl!=='function')throw Error('Invalid shared bootstrap configuration');
+function createSharedReadOnlyBootstrap({sessions,store,derivAppId,fetchImpl=globalThis.fetch}={}){
+ if(typeof sessions?.lookup!=='function'||typeof store?.withToken!=='function'||typeof store?.status!=='function'||!validDerivAppId(derivAppId)||typeof fetchImpl!=='function')throw Error('Invalid shared bootstrap configuration');
  async function open(session,selection,attach){
   if(typeof session!=='string'||!HANDLE.test(session)||!selection||typeof selection!=='object'||Array.isArray(selection)||Object.keys(selection).sort().join(',')!=='accountId,mode'||typeof selection.accountId!=='string'||!ACCOUNT.test(selection.accountId)||!['demo','real'].includes(selection.mode)||typeof attach!=='function')return {ok:false,error:'invalid'};
   let user;try{user=await sessions.lookup(session);}catch{return {ok:false,error:'unavailable'};}
@@ -30,7 +30,7 @@ function createSharedReadOnlyBootstrap({sessions,store,fetchImpl=globalThis.fetc
     // Recheck before and after each outbound request. These checks cannot undo
     // a request that was already sent or make the result transactional.
     const guardedFetch=async(...args)=>{if(!await verify())throw Error('Binding changed');const response=await fetchImpl(...args);if(!await verify())throw Error('Binding changed');return response;};
-    const accounts=createDerivAccounts({manager,fetchImpl:guardedFetch});
+    const accounts=createDerivAccounts({manager,fetchImpl:guardedFetch,derivAppId});
     const result=await accounts.withAccountSocket(key,selection,async(url,account)=>{
      if(!await verify())throw Error('Binding changed');
      // Callback is trusted server-only code. It must return a cleanup function

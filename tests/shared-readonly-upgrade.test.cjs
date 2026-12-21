@@ -12,11 +12,11 @@ const once=(emitter,event)=>new Promise((resolve,reject)=>{const t=setTimeout(()
  const store={status:async()=>({state,version}),withToken:async(_user,cb)=>{if(state!=='active')return {ok:false,error:'reauthorize'};await cb('fake-secret',{version,expiresMs:Date.now()+60000});return {ok:true};}};
  const json=data=>new Response(JSON.stringify(data));
  const fetchImpl=async(url,opts)=>{
-  assert.equal(opts.headers.Authorization,'Bearer fake-secret');
+  assert.equal(opts.headers.Authorization,'Bearer fake-secret');assert.equal(opts.headers['Deriv-App-ID'],'shared-test-app');
   if(url.endsWith('/otp')){otp++;if(holdOtp){signalOtp();await new Promise(resolve=>{releaseOtp=resolve;});}return json({data:{url:'wss://api.derivws.com/trading/v1/options/ws/demo?otp=mock-otp'}});}
   return json({data:[{account_id:'DEMO-TEST',account_type:'demo',currency:'USD',balance:100,status:'active'}]});
  };
- const bootstrap=createSharedReadOnlyBootstrap({sessions,store,fetchImpl});
+ const bootstrap=createSharedReadOnlyBootstrap({sessions,store,fetchImpl,derivAppId:'shared-test-app'});
  const upstreamServer=new WebSocketServer({port:0,host:'127.0.0.1'});await once(upstreamServer,'listening');
  upstreamServer.on('connection',ws=>{connected++;ws.on('message',raw=>{const m=JSON.parse(raw);messages.push(m);if(m.ticks)ws.send(JSON.stringify({req_id:m.req_id,tick:{symbol:m.ticks,quote:100.01,pip_size:2}}));});});
  const upgrade=createSharedReadOnlyUpgrade({origin,sessions,bootstrap,connectUpstream:url=>{assert.match(url,/otp=mock-otp/);return new WebSocket(`ws://127.0.0.1:${upstreamServer.address().port}`);}});

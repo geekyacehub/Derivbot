@@ -9,9 +9,12 @@ const { createReadOnlyBridge } = require('./readonly-bridge.cjs');
 const { validSocketUrl } = require('./deriv-accounts.cjs');
 const ACCOUNT_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
 const MAX_TOTAL=1000, MAX_PER_SESSION=2;
-function createReadOnlyUpgrade({origin,manager,accounts,connectUpstream,demoOnly=false}={}){
+function createReadOnlyUpgrade({origin,manager,accounts,connectUpstream,demoOnly=false,clientOrigins=[origin]}={}){
   let base;try{base=new URL(origin);}catch{throw Error('Invalid public origin');}
-  if(typeof demoOnly!=='boolean' || base.origin!==origin || (base.protocol!=='https:' && !(base.protocol==='http:' && ['localhost','127.0.0.1'].includes(base.hostname))) || manager?.redirectUri!==`${origin}/auth/callback` || typeof manager?.getSession!=='function' || typeof accounts?.withAccountSocket!=='function')throw Error('Invalid upgrade configuration');
+  if(typeof demoOnly!=='boolean' || !Array.isArray(clientOrigins) || base.origin!==origin || (base.protocol!=='https:' && !(base.protocol==='http:' && ['localhost','127.0.0.1'].includes(base.hostname))) || manager?.redirectUri!==`${origin}/auth/callback` || typeof manager?.getSession!=='function' || typeof accounts?.withAccountSocket!=='function')throw Error('Invalid upgrade configuration');
+  const allowedOrigins=new Set([origin]);
+  for(const value of clientOrigins){let candidate;try{candidate=new URL(value);}catch{throw Error('Invalid upgrade origin');}if(candidate.origin!==value||candidate.username||candidate.password||candidate.pathname!=='/'||candidate.search||candidate.hash||(candidate.protocol!=='https:'&&!(candidate.protocol==='http:'&&['localhost','127.0.0.1'].includes(candidate.hostname))))throw Error('Invalid upgrade origin');allowedOrigins.add(value);}
+  const safeFetchSite=value=>!value||value==='same-origin'||value==='same-site';
   const connect=connectUpstream || (url=>new WebSocket(url,{maxPayload:256*1024,perMessageDeflate:false,followRedirects:false,handshakeTimeout:12000}));
   if(typeof connect!=='function')throw Error('Invalid upstream connector');
   const wss=new WebSocketServer({noServer:true,maxPayload:16*1024,perMessageDeflate:false,clientTracking:false});
@@ -20,7 +23,7 @@ function createReadOnlyUpgrade({origin,manager,accounts,connectUpstream,demoOnly
   function accept(req,socket,head){
     let session;
     try{
-      if(req.method!=='GET' || req.url!=='/auth/stream' || req.headers.host!==base.host || req.headers.origin!==origin || req.headers['sec-websocket-protocol'] || req.headers['transfer-encoding'] || (req.headers['content-length']!==undefined && req.headers['content-length']!=='0') || (req.headers['sec-fetch-site'] && req.headers['sec-fetch-site']!=='same-origin'))return reject(socket);
+      if(req.method!=='GET' || req.url!=='/auth/stream' || req.headers.host!==base.host || !allowedOrigins.has(req.headers.origin) || req.headers['sec-websocket-protocol'] || req.headers['transfer-encoding'] || (req.headers['content-length']!==undefined && req.headers['content-length']!=='0') || !safeFetchSite(req.headers['sec-fetch-site']))return reject(socket);
       session=parseCookie(req.headers.cookie,SESSION_COOKIE);
       if(!session || !manager.getSession(session) || total>=MAX_TOTAL || (counts.get(session)||0)>=MAX_PER_SESSION)return reject(socket);
     }catch{return reject(socket);}

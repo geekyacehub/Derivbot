@@ -9,7 +9,7 @@ function harness(demo=true){
  const ctx=vm.createContext({console,localStorage,socket,document:{getElementById:el,createElement:()=>({}),addEventListener(){}},window:{confirm:()=>true},setTimeout(){},clearTimeout(){}});
  vm.runInContext(src,ctx);const run=s=>vm.runInContext(s,ctx);
  for(const [id,value] of Object.entries({contractType:'DIGITEVEN',barrier:'5',stake:'1',duration:'5'}))el(id).value=value;
- ctx.demo=demo;run("Date.now=()=>100000; S.connected=true; S.isDemo=demo; S.feed='deriv'; S.activeMarkets=['R_75']; S.ws=socket; S.accountId=demo?'VRTC1':'CR1'; S.currency='USD'; S.balance=100; S.balanceReceivedAt=Date.now(); S.risk={dailyLoss:20,maxStakePct:5,maxLossStreak:3,timer:0}; S.uncertainOrder=null; S.accountContracts=[];");
+ ctx.demo=demo;run("Date.now=()=>100000; S.connected=true; S.isDemo=demo; S.feed='deriv'; S.activeMarkets=['R_75']; S.ws=socket; S.accountId=demo?'VRTC1':'CR1'; S.currency='USD'; S.balance=100; S.balanceReceivedAt=Date.now(); S.risk={dailyLoss:20,maxStakePct:5,maxLossStreak:3,timer:0}; localStorage.setItem('dbx_risk',JSON.stringify(S.risk)); S.uncertainOrder=null; S.accountContracts=[];");
  function propose(id='quote'){run('buyContract()');const req=sent.at(-1).req_id;ctx.msg={req_id:req,proposal:{id,ask_price:1,payout:1.9}};return ()=>run('handleManualOrderMessage(msg,socket)');}
  return {el,run,ctx,sent,store,propose};
 }
@@ -29,6 +29,16 @@ for(const id of [null,{},'  ']){
  const h=harness(),reply=h.propose(id);reply();assert.equal(h.sent.filter(x=>x.buy).length,0);assert.equal(h.run('S.manualOrder'),null);
 }
 console.log('Manual confirmation reentrancy and freshness checks passed');
+// Staging mode blocks every legacy account-order entry point before requests.
+{
+ const h=harness();h.run("window.__DERIV_OAUTH_STAGING_MODE=true; buyContract()");
+ assert.equal(h.sent.length,0,'staging mode must not request a legacy manual account quote');
+ assert.equal(h.run('S.manualOrder'),null);
+ h.run('startAutoTrader()');assert.equal(h.sent.length,0,'staging mode must not start legacy automation');assert.equal(h.run('S.auto.running'),false);
+ h.run("showView('trade')");assert.equal(h.sent.length,0,'staging mode cannot enter a legacy trading view');
+ const direct=harness();direct.run("window.__DERIV_OAUTH_STAGING_MODE=true; globalThis.pendingOrder={phase:'locking',kind:'manual',accountId:S.accountId,currency:S.currency,symbol:'R_75'}; S.manualOrder=pendingOrder; submitCoordinatedBuy(pendingOrder,socket,{id:'blocked-quote'},1,Date.now())");
+ assert.equal(direct.sent.some(message=>message.buy),false,'the final legacy send boundary blocks staged orders even when called directly');assert.equal(direct.run('S.manualOrder'),null);
+}
 // Read-only arithmetic uses the actual quote, and is shown before explicit consent.
 {
  const h=harness(),reply=h.propose();h.ctx.msg.proposal.payout=1.63;let prompt='';h.ctx.window.confirm=text=>{prompt=text;return false};reply();

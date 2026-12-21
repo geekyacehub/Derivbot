@@ -1,51 +1,28 @@
-> **Current production policy:** The interface does not generate mock ticks or simulated orders. Connect Deriv for market data and account quotes. Backtesting, simulation journal, copy trading and placeholder academy are unavailable in the interface. The simulator and replay code remain test-only. Market indicators and predictions are calculations, not verified forecasts; charts group ticks, not time candles. Manual account orders and the Auto-Trader's verified Demo/Real account paths are experimental and have not been independently validated against Deriv. Auto-Trader requires explicit confirmation; real-account orders risk actual funds, and local limits are not account-wide. The static site uses a browser-held Deriv token; the separate server OAuth/trading prototypes are not mounted.
+> **Current production policy:** The interface does not generate mock ticks or simulated orders. Connect Deriv for market data and account quotes. Backtesting, simulation journal, copy trading and placeholder academy are unavailable in the interface. The simulator and replay code remain test-only. Market indicators and predictions are calculations, not verified forecasts; charts group ticks, not time candles. Manual account orders and the Auto-Trader's verified Demo/Real account paths are experimental and have not been independently validated against Deriv. Auto-Trader requires explicit confirmation; real-account orders risk actual funds, and local limits are not account-wide. The existing manual-token connection remains browser-direct. This branch adds a main-site OAuth client and candidate backend for server-side sign-in/account listing, but they are not deployed and do not yet connect the trading terminal.
 
 # DerivBot Pro X — experimental Deriv trading terminal
 
-> **Safety review:** Experimental Auto-Trader execution is available on verified Deriv Demo and Real account connections after explicit confirmation; real-account automation risks actual funds. Manual account orders also require quote confirmation. Neither path has been independently validated against Deriv, and local bot limits only cover this browser session, not the whole account. The static app connects directly from the browser; the separate server OAuth/trading prototypes are not wired into this deployment. Credential sync links and follower-token entry remain disabled. See [AUDIT.md](./AUDIT.md). Revoke tokens exposed through old sync links.
+> **Safety review:** Experimental Auto-Trader execution is available on verified Deriv Demo and Real account connections after explicit confirmation; real-account automation risks actual funds. Manual account orders also require quote confirmation. Neither path has been independently validated against Deriv, and local bot limits only cover this browser session, not the whole account. The static manual-token connection remains browser-direct. The new OAuth client uses the candidate backend for server-side sign-in/account listing only; it does not connect or trade through the existing terminal, and the backend is not deployed. Credential sync links and follower-token entry remain disabled. See [AUDIT.md](./AUDIT.md). Revoke tokens exposed through old sync links.
 
-The descriptions below are legacy feature claims and should not be treated as verified functionality.
+## Current production scope
 
-**TraderScheme × Expert Analysis Tool × ProCortex — combined, with ×10 features.**
+- The deployed frontend remains a static, browser-direct Deriv client. This branch adds a separate main-site OAuth client and backend candidate for server-side sign-in/account listing, but neither is deployed and neither connects the existing terminal to OAuth accounts.
+- The static page runs same-origin scripts only, disallows executable inline handlers, and delegates UI actions from data attributes. Static and generated markup use stylesheet-backed classes rather than inline style attributes or direct DOM `.style` mutations. The CSP blocks style attributes with `style-src-attr 'none'` and permits only same-origin CSS plus Google Fonts; this is not a complete CSP or XSS audit.
+- Market charts, digit frequencies, and prediction scores are local calculations from browser-observed data; they are not forecasts or evidence of an edge. Charts group ticks rather than displaying Deriv time candles.
+- Manual account orders require a correlated Deriv quote and per-order confirmation. The experimental Auto-Trader can place subsequent Demo or Real orders automatically after explicit session confirmation; Real use can lose actual funds.
+- Risk settings, order tracking, and participating-tab coordination are browser-local and incomplete. They do not enforce account-wide limits or cover other devices, origins, older clients, or direct account activity.
+- Copy trading, the backtester, simulation journal, and Academy are unavailable in the production interface. Simulator/replay code is test-only.
 
-🎉 **All features are free for personal use. No paid plans, no subscriptions, no paywalls, no locked features.** Some features are experimental or incomplete; copy trading is not implemented and academy lessons are placeholders.
+See [AUDIT.md](./AUDIT.md) for known limitations and [DEPLOY.md](./DEPLOY.md) for deployment checks. No live Deriv or production deployment verification is implied.
 
-One browser workspace that connects to **your own Deriv account** and provides live digit analysis, experimental account Auto-Trading for verified Demo and Real connections, manual tick-contract orders, and read-only account history. Prediction scores are uncalibrated; the backtester, copy trading and Academy are unavailable in the production interface.
-
-> ⚠️ Trading involves risk of loss. This is a third-party tool, not affiliated with Deriv Ltd. Past performance and displayed win rates do not guarantee future results. Never trade money you cannot afford to lose.
-
----
-
-## What was combined
-
-| Source | Features brought in |
-|---|---|
-| **TraderScheme** | Free bot library, Smart AI Recovery, Speedbot, Pro Charts (50+ indicators), visual Bot Builder, copy trader, 30-chapter course, Deriv login |
-| **Expert Analysis Tool** | Live Over/Under, Even/Odd, Matches/Differs win-rate signals, Rise/Fall bias, Deriv OAuth, courses, copy trading |
-| **ProCortex** | Live market monitor, probability distributions, digit transition analysis, 96-indicator auto-trader, in-browser AI prediction engine, copy trading (100 accounts), trading journal |
-
-## ×10 additions (new in this build)
-
-1. **Signal Scanner** — ranks every symbol by statistical edge
-2. **Transition Matrix** — P(next digit | current digit) heatmap
-3. **D-Circles** — visual digit frequency distribution
-4. **Streak & Gap counters** — hot/cold digits, current streaks
-5. **Backtester** — replay supported strategies on available local ticks, with illustrative payout and drawdown
-6. **Risk Manager** — daily loss limit, max stake %, Kelly position sizing, equity curve
-7. **AI Prediction Engine** — Markov + frequency model, runs in-browser, calibration log
-8. **Speedbot mode** — reacts every tick with confidence gating
-9. **Drawdown guard + Smart AI Recovery** — Martingale / D'Alembert / AI recovery modes
-10. **Live ticker tape + alerts** — all symbols streaming, session P/L tracking
-
-## Pricing
-
-**$0 forever.** This build is for personal use — there are no paid plans, tiers, or locked features. The only cost is your own Deriv account (trading happens through your account via Deriv's official API).
+> ⚠️ Trading involves risk of loss. This is a third-party tool, not affiliated with Deriv Ltd. Past performance and displayed scores do not guarantee future results. Never trade money you cannot afford to lose.
 
 ---
+
 
 ## Run it
 
-No build step, no dependencies. Any static server works:
+The browser client has no npm runtime dependencies. For local inspection, any static server can serve the repository root:
 
 ```bash
 # Python (included on most systems)
@@ -56,7 +33,7 @@ python3 -m http.server 8000
 npx serve .
 ```
 
-The app works **immediately in demo mode** — a simulated Deriv feed streams live ticks so you can explore every feature with zero setup.
+Serving the files locally only opens the interface; it does **not** generate mock ticks, simulated quotes, or simulated orders. Connect to Deriv to receive market data and request account quotes. Without a connection, live-data and account features remain unavailable. The simulator/replay implementation is test-only and is not a production demo mode.
 
 ## Connect your Deriv account
 
@@ -66,40 +43,39 @@ The app works **immediately in demo mode** — a simulated Deriv feed streams li
 
 Your token is kept in page memory by default. To reconnect after a refresh or unexpected disconnect, opt into “Reconnect after refresh or connection loss in this tab”; an authorized token is stored in browser session storage until disconnect or the browser ends the tab session. Browser session restore or tab duplication may preserve or copy session storage. Scripts and extensions with access to the origin can read it. Disconnect clears the token where storage is available. The app may send it to Deriv's account REST API or to its WebSocket authorization endpoint. Browser extensions and scripts running in the page can still access in-memory credentials. Previously saved `dbx_token` values are removed on initialization where browser storage is available.
 
-You can also use **Continue with Deriv (OAuth)** — the link on the Connect page opens Deriv's secure authorization flow.
+The main-site **Sign in with Deriv** button now targets the candidate backend using Authorization Code + PKCE. The browser sends no OAuth token to Deriv APIs; after callback it verifies the backend session and lists accounts. The existing terminal adapter is not connected to this OAuth session yet, and the backend is not deployed. The old implicit browser-token callback is scrubbed but no longer accepted. The manual API-token option remains separate and browser-direct.
 
-## Views
+## Available interface areas
 
-- **Dashboard** — hero, live snapshot, top signals, session P/L, reviews
-- **Market Monitor** — watchlist, candlestick/line/area chart, 50+ indicators
-- **Digit Analysis** — frequency, Over/Under, Even/Odd, Matches/Differs, Rise/Fall, transitions, streaks, D-Circles, distribution
-- **Live Signals** — scanner ranked by edge across all symbols
-- **Manual Trade** — digit & Rise/Fall contracts, proposals, open contracts, portfolio
-- **Bot Library** — 12 strategies (Apex, Speedbot, Over/Under Sniper, Martingale, D'Alembert, Boom/Crash, Step, RSI, D-Circles…)
-- **Bot Builder** — click-to-add visual blocks → generates strategy logic
-- **Auto-Trader** — confidence gating, TP/SL, recovery modes, full trade log with reasoning
-- **Copy Trading** — follower tokens with per-token stake/symbol limits (up to 100, free)
-- **AI Prediction** — next-digit distribution + auditable prediction log
-- **Backtester** — win rate, P/L, max drawdown, equity curve
-- **Risk Manager** — guards, Kelly calculator, equity curve
-- **Journal** — settled contracts, CSV export
-- **Academy** — 30 chapters with progress tracking
-- **Connect Deriv** — API token, OAuth
+- **Dashboard and Market Monitor** — observed market data and tick-grouped charts when connected to Deriv.
+- **Digit Analysis and Signals** — descriptive frequencies and comparisons from observed ticks; not win rates, forecasts, or trade signals.
+- **Manual Trade** — quote preview, per-order confirmation, and local tracking for supported account contracts. Verify account activity in Deriv.
+- **Bot Library and Builder** — experimental strategies and configuration; some presets share logic, and unsupported modes are rejected.
+- **Auto-Trader** — verified Demo and Real account sessions with explicit session confirmation. Orders after start can be automatic; a Real session risks funds.
+- **AI Prediction** — uncalibrated score output and a browser-local evaluation log, not a verified probability.
+- **Risk Manager** — local settings; limits are not account-wide or broker-enforced.
+- **Connect Deriv** — a separate browser-held manual-token path plus a server-side OAuth sign-in/account-list client. The OAuth session does not yet connect to the trading terminal; trading remains disabled on the candidate backend.
+
+Copy trading, backtesting, simulation journal, and Academy are not available in the production interface. Some historical feature names remain in code and docs for compatibility; they do not imply a supported product feature.
 
 ## Files
 
 ```
-index.html   — app shell & all views
-style.css    — dark trading-terminal theme
-app.js       — Deriv WebSocket client, mock feed, indicators, digit engine,
-               signals, bots, auto-trader, AI, backtester, risk, journal
+index.html                 — app shell, views and declarative data-csp-* UI actions
+oauth-return-bootstrap.js — synchronous same-origin cleanup for legacy callback credentials
+main-oauth-client.js      — main-site server OAuth start, callback/session check, and account list
+oauth-main-client.js      — isolated, explicit demo-only staging OAuth test client
+app.js                    — delegated UI actions, browser-side manual-token Deriv client, indicators,
+                            experimental account Auto-Trader, prediction and local risk controls
+style.css                 — dark trading-terminal theme
+scripts/build-site.sh     — produces the versioned static files in dist/
 ```
 
 ## Deploy
 
-**Render (recommended):** See [DEPLOY.md](./DEPLOY.md) — Blueprint (`render.yaml`) deploys this static site in ~2 minutes on Render's free tier. No build command needed.
+**Render:** See [DEPLOY.md](./DEPLOY.md). The Blueprint (`render.yaml`) builds the static site with `bash scripts/build-site.sh`; check the Render dashboard for current plan, domain, TLS, revision, and response-header status.
 
-Alternatives: GitHub Pages (Settings → Pages → deploy from branch), Netlify, Vercel, or Cloudflare Pages. Build with `bash scripts/build-site.sh` and publish all four files from `dist/` so the cache-hashed callback bootstrap is present.
+Alternatives: GitHub Pages (Settings → Pages → deploy from branch), Netlify, Vercel, or Cloudflare Pages. Build with `bash scripts/build-site.sh` and publish all six files from `dist/`, including the versioned OAuth clients.
 
 ## Deriv API notes
 
@@ -109,9 +85,11 @@ Alternatives: GitHub Pages (Settings → Pages → deploy from branch), Netlify,
 
 ## Tests
 
-Run `node tests/safety.test.cjs`, `node tests/websocket.test.cjs`, `node tests/credentials.test.cjs`, `node tests/storage.test.cjs` and `node tests/markets.test.cjs` for mocked safety, bot, market-data and WebSocket lifecycle checks. The WebSocket suite includes a production-mode Real manual-order lifecycle using a fake socket; the Auto-Trader Real path is also covered with synthetic broker responses. These tests do not connect to Deriv or certify account trading.
+Run all local Node suites with `for f in tests/*.test.cjs; do node "$f" || exit 1; done`. Strict-CSP regression checks cover the external callback bootstrap, absence of executable inline handlers and style attributes, delegated action allowlisting, stylesheet-backed dynamic presentation, the static build and the deployed-header validator. These suites are mostly mocked; PostgreSQL integration tests require a dedicated test database and self-skip without one. Browser specs are in `browser-tests/` and require an installed Playwright browser. No local suite connects to Deriv or certifies browser UI behavior, live response headers, account trading or account-wide risk controls.
 
-## Bot simulator updates
+## Strategy and replay notes
+
+The algorithms below are experimental. Simulator/replay code and results are not exposed as a production backtester and do not validate the account Auto-Trader's predictive value.
 
 MACD crossover, Bollinger squeeze, cold-digit Differs, Over 1/Under 8 and parity-streak reversal use distinct experimental decision rules. The builder applies its RSI, Martingale and three-loss-stop blocks in simulation and replay. Presets that share a scan are labeled; unfinished strategies cannot silently execute another strategy. Scores and simulated payouts are not evidence of profitability. The browser app also supports experimental Auto-Trader sessions on verified Deriv Demo and Real connections after explicit confirmation; a Real session can place funded orders. Neither account flow has been independently validated against Deriv, and browser-local limits are not account-wide protection.
 
@@ -215,7 +193,7 @@ The original visual builder uses the same validation and storage checks as Bot W
 
 If another tab changes saved bots, use **Refresh saved bots** in Bot Library to reload supported settings without reloading the page. Refresh reads only local bot settings and does not replace the current visual flow, modify saved data, disconnect the account or start/stop automation. It cannot repair unreadable data; restore a backup through the import control instead.
 
-Named custom flows can be saved locally to Bot Library and reopened with **Edit flow**, or deleted after confirmation. Saving creates a new copy rather than overwriting a flow; market, stake and blocks are saved, but Auto-Trader limits are not. Export bot settings to back up drafts. Loading replaces the shared builder flow only after confirmation and does not start a bot or place an order. Storage is browser-local. Where Web Locks are available, participating tabs serialize bot settings writes and reject stale changes; unsupported browsers still have a simultaneous-write race. Other origins, devices, extensions and older app versions do not participate. Avoid editing settings in multiple tabs and export backups.
+Named custom flows can be saved locally to Bot Library and reopened with **Edit flow**, or deleted after confirmation. Saving creates a new copy rather than overwriting a flow; market, stake and blocks are saved, but Auto-Trader limits are not. Export bot settings to back up drafts. Loading replaces the shared builder flow only after confirmation and does not start a bot or place an order. Storage is browser-local. Where Web Locks are available, participating tabs serialize bot sces, extensions and older app versions do not participate. Avoid editing settings in multiple tabs and export backups.
 
 Bot Workspace also counts how many recent browser-observed ticks match the flow’s simple digit conditions, using a selectable 25–500 tick window and reporting partial windows. It requires a fresh Deriv feed and verified precision. RSI and streak filters, action timing, quotes and settlement are not evaluated; counts are not signals, win rates or predictions.
 
@@ -275,7 +253,7 @@ When discovery or a subscription error removes a selected market, trading and bu
 
 Connection, order and monitor diagnostics do not display raw broker error messages or WebSocket close reasons, which could contain sensitive values. A small set of recognized error codes may be shown; other codes are reported as unclassified. Check Deriv for details and never share tokens or authorization URLs when reporting a problem.
 
-The connection form accepts bounded alphanumeric App IDs (plus hyphens and underscores) for the REST flow; decimal IDs used by the legacy WebSocket remain limited to 20 digits and cannot be all zero. These format checks do not prove that Deriv recognizes an ID or that the app registration permits the requested flow. The Deriv sign-in entry sends the currently configured App ID as-is to `https://oauth.deriv.com/oauth2/authorize`; it does not replace a nonnumeric value with `1089`. It requests `response_type=token` and `trade,accounts_read`, includes a per-tab OAuth `state`, and returns to the current origin and path with query and fragment omitted. Register that exact return URL in the Deriv app settings and verify the app ID and redirect allowlist with Deriv if approval does not return to the site. The browser flow is not PKCE, and local tests cannot validate provider-side app configuration or a real Deriv callback. Never put a token or client secret in the App ID field; the configured ID is saved in browser storage so the callback can reconnect with the same ID. See the [Deriv API workflow documentation](https://developers.deriv.com/docs/workflows/).
+The manual connection form accepts bounded alphanumeric Deriv App IDs for REST requests; legacy WebSocket IDs have stricter numeric rules. This is separate from the OAuth client ID. The main-site OAuth client requests Authorization Code + PKCE with the `trade` scope from `https://oauth.deriv.com/oauth2/authorize`, using `https://oauth.derivbot.geekyacedigitalhub.com/auth/callback` as the backend callback and returning to the main-site root. The server stores the OAuth token; the browser receives only an HttpOnly session cookie and an account list. The exact callback is not registered in the Deriv dashboard, the backend is not deployed, and the OAuth session does not yet connect to the trading terminal. Do not enable the candidate trading WebSocket until its risk controls and order recovery are complete. The old browser-token OAuth return is scrubbed but never used to authorize the app. See [AUDIT.md](./AUDIT.md) and the [Deriv OAuth documentation](https://developers.deriv.com/docs/intro/oauth/).
 
 If market discovery fails, returns no usable markets or times out after 15 seconds, account quote requests remain blocked. The Connect Deriv page can retry the unavailable market list without disconnecting the account; stop automation and monitoring, cancel armed auto-start and finish pending orders first. Late responses and timers from an earlier attempt are ignored. A successfully loaded list is not refreshed by this button; reconnect to request a fresh list. Live Deriv behavior remains unverified.
 
@@ -286,3 +264,4 @@ Observed Frequencies can prepare a read-only one-tick quote from a displayed con
 Manual trade confirmation shows the last browser-received market tick updating while the dialog is open (or labels it stale/unavailable), separately from the quoted contract cost and payout. Confirming does not automatically cancel just because the displayed market price changes. A separate broker quote is subject to expiry and rechecked account/risk safeguards; the broker may reject it. Browser ticks may be delayed or incomplete, and the eventual entry or execution price is not guaranteed. Where the live dialog is unsupported, a standard confirmation warns that live price updates are unavailable. No purchase is sent without confirmation.
 
 When a matching one-tick contract is prepared from Observed Frequencies, manual confirmation also displays the prepared condition beside the currently observed condition, its sample and frequency. Changes or unavailable observations are labelled; the chosen contract is not silently changed and a changing condition does not automatically cancel the purchase. This is a description of recent browser observations, not a prediction or guarantee of a winning trade.
+ the purchase. This is a description of recent browser observations, not a prediction or guarantee of a winning trade.

@@ -11,14 +11,15 @@ function setup(){
  const store={status:async()=>({state,version:currentVersion}),withToken:async(_user,cb)=>{if(state!=='active'||Date.now()>=expiresMs)return {ok:false,error:'reauthorize'};await cb('fake-secret',{version:currentVersion,expiresMs});return {ok:true};}};
  const paths=[];
  const fetchImpl=async(url,options)=>{
-  const parsed=new URL(url);paths.push(parsed.pathname);assert.equal(parsed.origin,'https://api.derivws.com');assert.equal(options.headers.Authorization,'Bearer fake-secret');
+  const parsed=new URL(url);paths.push(parsed.pathname);assert.equal(parsed.origin,'https://api.derivws.com');assert.equal(options.headers.Authorization,'Bearer fake-secret');assert.equal(options.headers['Deriv-App-ID'],'shared-test-app');
   if(block===parsed.pathname){notify();await new Promise(r=>{release=r;});}
   if(mode==='unauthorized')return new Response('{}',{status:401});
   if(parsed.pathname==='/trading/v1/options/accounts')return json({data:[{account_id:'DEMO-TEST',account_type:'demo',currency:'USD',balance:100,status:'active'}]});
   if(parsed.pathname==='/trading/v1/options/accounts/DEMO-TEST/otp')return json({data:{url:'wss://api.derivws.com/trading/v1/options/ws/demo?otp=synthetic'}});
   throw Error('Unexpected mock request');
  };
- const api=createSharedReadOnlyBootstrap({sessions,store,fetchImpl}),selection={accountId:'DEMO-TEST',mode:'demo'};
+ assert.throws(()=>createSharedReadOnlyBootstrap({sessions,store,fetchImpl}));
+ const api=createSharedReadOnlyBootstrap({sessions,store,fetchImpl,derivAppId:'shared-test-app'}),selection={accountId:'DEMO-TEST',mode:'demo'};
  const attach=async(url,account)=>{attached++;assert.match(url,/otp=synthetic/);assert.equal(account.accountId,'DEMO-TEST');return async()=>{closed++;};};
  return {api,selection,attach,pc,phone,paths,devices,
   setState:x=>{state=x;},replace:()=>{currentVersion=crypto.randomUUID();},expire:()=>{expiresMs=0;},setMode:x=>{mode=x;},

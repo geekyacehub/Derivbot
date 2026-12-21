@@ -21,7 +21,7 @@ const {createSharedDerivRoutes}=require('../server/shared-deriv-routes.cjs');
   const origin='https://app.example',broker=async()=>new Response(JSON.stringify({data:[{account_id:'DEMO1',account_type:'demo',currency:'USD',balance:100,status:'active'}]}));
   function instance(){
    const manager=createOAuthManager({clientId:'test',origin,fetchImpl:async()=>{exchanges++;if(wait)await wait;return new Response(JSON.stringify({access_token:'mock-private',token_type:'Bearer',expires_in:60}));}});
-   const links=createPersistentDerivLink({manager,store,fetchImpl:broker});return createSharedDerivRoutes({origin,sessions,manager,links});
+   const links=createPersistentDerivLink({manager,store,derivAppId:'shared-test-app',fetchImpl:broker});return createSharedDerivRoutes({origin,sessions,manager,links});
   }
   async function request(handler,url,method,headers={}){const res={writeHead(status,headers){this.status=status;this.headers=headers;},end(body){this.body=body;}};assert.equal(await handler({url,method,headers:{host:'app.example',...headers}},res),true);return res;}
   const dc=token=>'__Host-dbx_session='+token, cookie=x=>x.split(';')[0];

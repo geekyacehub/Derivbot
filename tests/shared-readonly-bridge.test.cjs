@@ -89,8 +89,8 @@ function harness(){
   const devices=new Map([[pc,user],[phone,user]]);let state='active',cleanup=0;
   const sessions={lookup:async id=>devices.has(id)?{user_id:devices.get(id)}:null};
   const store={status:async()=>({state,version}),withToken:async(_id,cb)=>{await cb('fake-secret',{version,expiresMs:Date.now()+60000});return {ok:true};}};
-  const fetchImpl=async url=>new Response(JSON.stringify(url.endsWith('/otp')?{data:{url:'wss://api.derivws.com/trading/v1/options/ws/demo?otp=mock'}}:{data:[{account_id:'DEMO-TEST',account_type:'demo',currency:'USD',balance:100,status:'active'}]}));
-  const bootstrap=createSharedReadOnlyBootstrap({sessions,store,fetchImpl}),bridges=[];
+  const fetchImpl=async (url,options)=>{assert.equal(options.headers['Deriv-App-ID'],'shared-test-app');return new Response(JSON.stringify(url.endsWith('/otp')?{data:{url:'wss://api.derivws.com/trading/v1/options/ws/demo?otp=mock'}}:{data:[{account_id:'DEMO-TEST',account_type:'demo',currency:'USD',balance:100,status:'active'}]}));};
+  const bootstrap=createSharedReadOnlyBootstrap({sessions,store,fetchImpl,derivAppId:'shared-test-app'}),bridges=[];
   for(const device of [pc,phone]){
    const browser=new Socket(),upstream=new Socket(),lease=await bootstrap.open(device,{accountId:'DEMO-TEST',mode:'demo'},async()=>async()=>{cleanup++;});
    assert.equal(lease.ok,true);let tick;

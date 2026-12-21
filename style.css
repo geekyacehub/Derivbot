@@ -303,7 +303,7 @@ body{background:var(--bg);font-family:Inter,system-ui,sans-serif;color:var(--txt
 .digit-barrier-action{font:inherit;color:inherit;background:transparent;border:1px solid #40516b;border-radius:5px;padding:4px;cursor:pointer;white-space:nowrap}.digit-barrier-action:hover:not(:disabled),.digit-barrier-action:focus-visible{border-color:#ec4853;background:#2b1e2a;outline:2px solid #ec4853;outline-offset:1px}.digit-barrier-action:disabled{opacity:.65;cursor:not-allowed}
 
 /* Auto-Trader read-only live movement scanner */
-.scan-panel{margin-bottom:18px;background:linear-gradient(145deg,#111d2e,#0c1522);border:1px solid #283b52}.scan-heading,.scan-list-head{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}.scan-heading h3{font-size:21px;margin:5px 0}.scan-heading p{margin:0}.scan-eyebrow,.scan-selected-label{font-size:10px;font-weight:700;letter-spacing:.13em;color:#9caec2}.scan-feed{font-size:10px;letter-spacing:.08em;color:#71d4b2;background:#12332f;border:1px solid #285548;padding:7px 10px;border-radius:20px}.scan-overview{display:grid;grid-template-columns:minmax(0,1fr) 210px;gap:20px;margin:22px 0}.scan-selected-label strong{color:#edf4fb}.scan-rings{display:flex;justify-content:space-around;gap:12px;margin:15px 0}.scan-ring{width:clamp(95px,13vw,145px);aspect-ratio:1;flex:none;border-radius:50%;padding:7px;background:conic-gradient(var(--scan-color) var(--scan-value),#263342 0)}.scan-ring>div{width:100%;height:100%;border-radius:50%;background:#111c2b;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px}.scan-ring span{font-size:11px;color:var(--scan-color)}.scan-ring strong{font-size:clamp(17px,2vw,26px);color:#f2f7fc}.scan-ring small{font-size:10px;color:#9cabbc}.scan-caption{font-size:11px;line-height:1.5;color:#9cabbc;margin:8px 0}.scan-side{padding:18px;border-radius:12px;border:1px solid #293a4c;background:#0d1826}.scan-side strong{display:block;font-size:28px;margin-top:8px;color:#f1f6fc}.scan-side p{margin:4px 0 12px}.scan-progress{height:5px;background:#263342;border-radius:9px;overflow:hidden}.scan-progress span{display:block;height:100%;background:#42d4a2}.scan-list-head{border-top:1px solid #29384a;padding-top:16px;margin-bottom:10px}.scan-list-head span,.scan-market small{font-size:11px;color:#9cabbc}.scan-market-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:9px}.scan-market{background:#101c2a;border:1px solid #293a4d;padding:12px;border-radius:10px;min-width:0}.scan-market.is-selected{border-color:#ec5360}.scan-market-name{display:flex;justify-content:space-between;gap:8px;margin-bottom:6px;font-size:12px}.scan-market-name b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.scan-market-name span{color:#55d7a9;font-size:9px;white-space:nowrap}.is-waiting .scan-market-name span{color:#a8b1bd}.scan-bars{display:flex;height:5px;margin-top:10px;background:#273443;border-radius:4px;overflow:hidden}.scan-bars i{height:100%;background:#37ca9b}.scan-bars i:nth-child(2){background:#8190a4}.scan-bars i:nth-child(3){background:#ff6875}@media(max-width:640px){.scan-overview{grid-template-columns:1fr}.scan-side{padding:12px}.scan-side strong{font-size:22px}.scan-rings{gap:6px}.scan-ring{width:min(27vw,120px);padding:5px}.scan-ring strong{font-size:19px}.scan-ring small{font-size:9px}.scan-market-grid{grid-template-columns:1fr}}
+.scan-panel{margin-bottom:18px;background:linear-gradient(145deg,#111d2e,#0c1522);border:1px solid #283b52}.scan-heading,.scan-list-head{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}.scan-heading h3{font-size:21px;margin:5px 0}.scan-heading p{margin:0}.scan-eyebrow,.scan-selected-label{font-size:10px;font-weight:700;letter-spacing:.13em;color:#9caec2}.scan-feed{font-size:10px;letter-spacing:.08em;color:#71d4b2;background:#12332f;border:1px solid #285548;padding:7px 10px;border-radius:20px}.scan-overview{display:grid;grid-template-columns:minmax(0,1fr) 210px;gap:20px;margin:22px 0}.scan-selected-label strong{color:#edf4fb}.scan-rings{display:flex;justify-content:space-around;gap:12px;margin:15px 0}.scan-ring{width:clamp(95px,13vw,145px);aspect-ratio:1;flex:none;border-radius:50%;padding:7px;background:conic-gradient(var(--scan-color) var(--visual-percent,0%),#263342 0)}.scan-ring>div{width:100%;height:100%;border-radius:50%;background:#111c2b;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px}.scan-ring span{font-size:11px;color:var(--scan-color)}.scan-ring strong{font-size:clamp(17px,2vw,26px);color:#f2f7fc}.scan-ring small{font-size:10px;color:#9cabbc}.scan-caption{font-size:11px;line-height:1.5;color:#9cabbc;margin:8px 0}.scan-side{padding:18px;border-radius:12px;border:1px solid #293a4c;background:#0d1826}.scan-side strong{display:block;font-size:28px;margin-top:8px;color:#f1f6fc}.scan-side p{margin:4px 0 12px}.scan-progress{height:5px;background:#263342;border-radius:9px;overflow:hidden}.scan-progress span{display:block;height:100%;background:#42d4a2}.scan-list-head{border-top:1px solid #29384a;padding-top:16px;margin-bottom:10px}.scan-list-head span,.scan-market small{font-size:11px;color:#9cabbc}.scan-market-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:9px}.scan-market{background:#101c2a;border:1px solid #293a4d;padding:12px;border-radius:10px;min-width:0}.scan-market.is-selected{border-color:#ec5360}.scan-market-name{display:flex;justify-content:space-between;gap:8px;margin-bottom:6px;font-size:12px}.scan-market-name b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.scan-market-name span{color:#55d7a9;font-size:9px;white-space:nowrap}.is-waiting .scan-market-name span{color:#a8b1bd}.scan-bars{display:flex;height:5px;margin-top:10px;background:#273443;border-radius:4px;overflow:hidden}.scan-bars i{height:100%;background:#37ca9b}.scan-bars i:nth-child(2){background:#8190a4}.scan-bars i:nth-child(3){background:#ff6875}@media(max-width:640px){.scan-overview{grid-template-columns:1fr}.scan-side{padding:12px}.scan-side strong{font-size:22px}.scan-rings{gap:6px}.scan-ring{width:min(27vw,120px);padding:5px}.scan-ring strong{font-size:19px}.scan-ring small{font-size:9px}.scan-market-grid{grid-template-columns:1fr}}
 
 /* Auto-Trader: focused, mobile-first trading terminal */
 .auto-terminal{max-width:1050px;margin:0 auto;background:#101b29;border:1px solid #293a4c;border-radius:16px;padding:clamp(16px,3vw,30px);box-shadow:0 16px 45px #0002}
@@ -623,3 +623,90 @@ body{background:var(--bg);font-family:Inter,system-ui,sans-serif;color:var(--txt
   .topbar-right>.select{flex:0 1 250px;min-width:210px}
   .topbar-right>.price-chip{flex:1 1 248px;min-width:185px;padding:8px;font-size:10px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 }
+
+/* Keep chart summaries available to assistive technology without changing layout. */
+.visually-hidden{position:absolute!important;width:1px!important;height:1px!important;padding:0!important;margin:-1px!important;overflow:hidden!important;clip:rect(0,0,0,0)!important;white-space:nowrap!important;border:0!important}
+
+
+/* CSP-compatible presentation: dynamic visual values use finite utility classes. */
+[hidden]{display:none!important}
+.login-gate{position:fixed;inset:0;z-index:9999;display:none;align-items:center;justify-content:center;padding:20px;background:radial-gradient(circle at top,#1a1f2e,#0b0e14)}
+.login-gate-panel{width:100%;max-width:420px;background:#131722;border:1px solid #262d3d;border-radius:16px;padding:32px;box-shadow:0 24px 60px rgba(0,0,0,.6);text-align:center}
+.login-gate-mark{font-size:36px;margin-bottom:8px}
+.login-gate-title{margin:0 0 6px;font-size:24px}
+.login-gate-title span{color:#ff444f}
+.login-gate-copy{color:#8aa0b8;font-size:13px;margin:0 0 24px}
+.login-gate-action{display:block;text-align:center;margin-bottom:14px}
+.login-gate-separator{color:#5c6b7f;font-size:12px;margin:14px 0}
+.login-gate-token{margin-bottom:10px}
+.login-gate-token-submit{margin-bottom:14px}
+.account-mode-row{margin:6px 0 8px;gap:6px}
+.account-mode-option{flex:1;padding:4px 6px;font-size:11px}
+.side-login-button{display:block}
+.space-top-12{margin-top:12px}
+.space-top-16{margin-top:16px}
+.space-vertical-12{margin:12px 0}
+.btn-row-space-top-10{margin-top:10px}
+.input-width-100{width:100px}
+.market-card-header{display:flex;justify-content:space-between}
+.value-positive{color:var(--green)}
+.value-negative{color:var(--red)}
+.value-amber{color:var(--amber)}
+.matrix-cell-high{background:rgba(0,208,156,.35)}
+.matrix-cell-medium{background:rgba(255,176,32,.25)}
+.signal-conf-high{color:var(--green)}
+.signal-conf-caution{color:var(--amber)}
+.signal-description{font-size:20px;font-weight:800}
+.signal-quote-button{margin-top:10px}
+.ai-prediction-content{text-align:center;padding:10px}
+.ai-prediction-score{font-size:22px;font-weight:800;margin-top:8px}
+.course-completion{margin-top:10px}
+.badge.is-running{background:rgba(0,208,156,.2)}
+.review .stars{margin-left:auto}
+.avatar-tone-red{background:#ff444f}
+.avatar-tone-blue{background:#2e9bff}
+.avatar-tone-green{background:#00d09c}
+.avatar-tone-amber{background:#ffb020}
+.avatar-tone-violet{background:#b388ff}
+.avatar-tone-orange{background:#ff7a45}
+
+/* One reusable percentage token supports bars, progress indicators and rings. */
+.percent-0{--visual-percent:0%}.percent-1{--visual-percent:1%}.percent-2{--visual-percent:2%}.percent-3{--visual-percent:3%}.percent-4{--visual-percent:4%}
+.percent-5{--visual-percent:5%}.percent-6{--visual-percent:6%}.percent-7{--visual-percent:7%}.percent-8{--visual-percent:8%}.percent-9{--visual-percent:9%}
+.percent-10{--visual-percent:10%}.percent-11{--visual-percent:11%}.percent-12{--visual-percent:12%}.percent-13{--visual-percent:13%}.percent-14{--visual-percent:14%}
+.percent-15{--visual-percent:15%}.percent-16{--visual-percent:16%}.percent-17{--visual-percent:17%}.percent-18{--visual-percent:18%}.percent-19{--visual-percent:19%}
+.percent-20{--visual-percent:20%}.percent-21{--visual-percent:21%}.percent-22{--visual-percent:22%}.percent-23{--visual-percent:23%}.percent-24{--visual-percent:24%}
+.percent-25{--visual-percent:25%}.percent-26{--visual-percent:26%}.percent-27{--visual-percent:27%}.percent-28{--visual-percent:28%}.percent-29{--visual-percent:29%}
+.percent-30{--visual-percent:30%}.percent-31{--visual-percent:31%}.percent-32{--visual-percent:32%}.percent-33{--visual-percent:33%}.percent-34{--visual-percent:34%}
+.percent-35{--visual-percent:35%}.percent-36{--visual-percent:36%}.percent-37{--visual-percent:37%}.percent-38{--visual-percent:38%}.percent-39{--visual-percent:39%}
+.percent-40{--visual-percent:40%}.percent-41{--visual-percent:41%}.percent-42{--visual-percent:42%}.percent-43{--visual-percent:43%}.percent-44{--visual-percent:44%}
+.percent-45{--visual-percent:45%}.percent-46{--visual-percent:46%}.percent-47{--visual-percent:47%}.percent-48{--visual-percent:48%}.percent-49{--visual-percent:49%}
+.percent-50{--visual-percent:50%}.percent-51{--visual-percent:51%}.percent-52{--visual-percent:52%}.percent-53{--visual-percent:53%}.percent-54{--visual-percent:54%}
+.percent-55{--visual-percent:55%}.percent-56{--visual-percent:56%}.percent-57{--visual-percent:57%}.percent-58{--visual-percent:58%}.percent-59{--visual-percent:59%}
+.percent-60{--visual-percent:60%}.percent-61{--visual-percent:61%}.percent-62{--visual-percent:62%}.percent-63{--visual-percent:63%}.percent-64{--visual-percent:64%}
+.percent-65{--visual-percent:65%}.percent-66{--visual-percent:66%}.percent-67{--visual-percent:67%}.percent-68{--visual-percent:68%}.percent-69{--visual-percent:69%}
+.percent-70{--visual-percent:70%}.percent-71{--visual-percent:71%}.percent-72{--visual-percent:72%}.percent-73{--visual-percent:73%}.percent-74{--visual-percent:74%}
+.percent-75{--visual-percent:75%}.percent-76{--visual-percent:76%}.percent-77{--visual-percent:77%}.percent-78{--visual-percent:78%}.percent-79{--visual-percent:79%}
+.percent-80{--visual-percent:80%}.percent-81{--visual-percent:81%}.percent-82{--visual-percent:82%}.percent-83{--visual-percent:83%}.percent-84{--visual-percent:84%}
+.percent-85{--visual-percent:85%}.percent-86{--visual-percent:86%}.percent-87{--visual-percent:87%}.percent-88{--visual-percent:88%}.percent-89{--visual-percent:89%}
+.percent-90{--visual-percent:90%}.percent-91{--visual-percent:91%}.percent-92{--visual-percent:92%}.percent-93{--visual-percent:93%}.percent-94{--visual-percent:94%}
+.percent-95{--visual-percent:95%}.percent-96{--visual-percent:96%}.percent-97{--visual-percent:97%}.percent-98{--visual-percent:98%}.percent-99{--visual-percent:99%}
+.percent-100{--visual-percent:100%}
+
+.auto-digit-track i{height:var(--visual-percent,0%)}
+.scan-progress span{width:var(--visual-percent,0%);transition:width .2s}
+.scan-ring-up{--scan-color:#38cf9b}
+.scan-ring-flat{--scan-color:#8190a4}
+.scan-ring-down{--scan-color:#ff6875}
+.scan-bars i{width:var(--visual-percent,0%)}
+.edge-bar i{width:var(--visual-percent,0%)}
+.progress div{width:var(--visual-percent,0%)}
+
+/* The opt-in OAuth test presents only its demo-market-data panel. */
+html.oauth-staging-mode [data-oauth-legacy],
+html.oauth-staging-mode .view:not(#view-connect){display:none!important}
+html.oauth-staging-mode .app-shell{display:block;min-height:100vh}
+html.oauth-staging-mode .main{max-width:900px;margin:0 auto;padding:32px 24px}
+html.oauth-staging-mode #view-connect{display:block!important;padding-top:0;animation:none}
+html.oauth-staging-mode #view-connect>.grid-2{display:none!important}
+html.oauth-staging-mode #view-connect>.staging-oauth-panel{max-width:760px;margin:0 auto}

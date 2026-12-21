@@ -103,7 +103,7 @@ console.log('Persisted account record integrity checks passed');
 // Storage denial must not break gate entry, account-mode selection, or fail open on order tracking.
 t=setup({},true);
 t.run("enterDemoMode(); switchAccountMode('demo')");
-assert.equal(t.get('loginGate').style.display,'none');
+assert.equal(t.get('loginGate').hidden,true);
 assert.equal(t.run('readLocalValue("dbx_entered")'),null);
 assert.equal(t.run('S.uncertainOrder.trackingDamaged'),true);
 t.run("S.bots=defaultBots(); var firstBot=S.bots.find(b=>!b.unavailable); var previous=firstBot.installed; installBot(firstBot.id)");

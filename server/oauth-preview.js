@@ -1,9 +1,10 @@
 'use strict';
-// Isolated read-only preview. It neither receives tokens nor submits orders.
+// Isolated demo-only browser client. Tokens stay server-side; this client only requests market data.
 (() => {
   const $=id=>document.getElementById(id);
   const SYMBOL=/^[A-Za-z0-9_.-]{1,64}$/;
   const ACCOUNT=/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
+  const resultStatus=new URLSearchParams(location.search).get('status');
   let accounts=[],socket=null,current=null,requestId=0,subscription=null,lastTickAt=null,revision=0,logoutInProgress=false;
   const notice=text=>{$('authStatus').textContent=text;};
   function stopFeed(message='No feed connected.'){
@@ -21,8 +22,8 @@
       const session=await status.json();
       if(attempt!==revision)return;
       if(typeof session.authenticated!=='boolean')throw Error();
-      if(!session.authenticated){stopFeed();resetAccounts();$('logout').hidden=true;$('loginForm').hidden=false;notice('Sign in to test a read-only connection.');return;}
-      $('logout').hidden=false;$('loginForm').hidden=true;notice('Signed in. Choose an account for read-only data.');
+      if(!session.authenticated){stopFeed();resetAccounts();$('logout').hidden=true;$('loginForm').hidden=false;notice(resultStatus==='failed'?'Sign-in was canceled or not completed; no session was created.':'Sign in with a demo account to test account filtering and market data. Deriv will request trade-capable permission.');return;}
+      $('logout').hidden=false;$('loginForm').hidden=true;notice('Signed in. Choose a demo account for market data; order requests are rejected here.');
       const response=await fetch('/auth/accounts',{credentials:'same-origin',cache:'no-store'});
       if(!response.ok)throw Error();
       const data=await response.json();
@@ -48,9 +49,9 @@
   function connect(){
     const value=$('accountSelect').value, index=Number(value), market=$('market').value.trim();
     if(!value || !Number.isInteger(index) || !accounts[index] || accounts[index].mode!=='demo' || !SYMBOL.test(market)){ $('feedStatus').textContent='Select a demo account and enter a valid market code.';return; }
-    stopFeed('Connecting read-only feed…');
+    stopFeed('Connecting market data feed…');
     const account=accounts[index], protocol=location.protocol==='https:'?'wss:':'ws:';
-    let ws;try{ws=new WebSocket(protocol+'//'+location.host+'/auth/stream');}catch{$('feedStatus').textContent='Could not open the read-only feed.';return;}
+    let ws;try{ws=new WebSocket(protocol+'//'+location.host+'/auth/stream');}catch{$('feedStatus').textContent='Could not open the market data feed.';return;}
     socket=ws;current={...account,market,req:++requestId,ready:false};
     ws.onopen=()=>{if(socket===ws)ws.send(JSON.stringify({accountId:account.accountId,mode:account.mode}));};
     ws.onmessage=event=>{
@@ -75,7 +76,7 @@
       if(id && !subscription)subscription=id;
       const pip=d.tick.pip_size, quote=d.tick.quote;
       const price=Number.isInteger(pip) && pip>=0 && pip<=10 && Number(quote.toFixed(pip))===quote?quote.toFixed(pip):String(quote);
-      lastTickAt=Date.now();$('feedStatus').textContent='Read-only feed connected; updates may be incomplete.';
+      lastTickAt=Date.now();$('feedStatus').textContent='Market data feed connected; updates may be incomplete.';
       $('lastPrice').textContent=`Last browser-received ${current.market} price: ${price}. Not a guaranteed current or entry price.`;
     };
     ws.onclose=()=>{if(socket===ws){stopFeed('Feed disconnected.');loadSession();}};
@@ -103,7 +104,7 @@
       const response=await fetch('/auth/start',{method:'POST',credentials:'same-origin',cache:'no-store',headers:{Accept:'application/json'}});
       if(!response.ok)throw Error();
       const data=await response.json(), destination=new URL(data.authorizationUrl);
-      if(destination.origin!=='https://auth.deriv.com' || destination.pathname!=='/oauth2/auth' || destination.username || destination.password || destination.hash)throw Error();
+      if(destination.origin!=='https://oauth.deriv.com' || destination.pathname!=='/oauth2/authorize' || destination.username || destination.password || destination.hash)throw Error();
       location.assign(destination.href);
     }catch{button.disabled=false;notice('Could not start sign-in. Please try again.');}
   });

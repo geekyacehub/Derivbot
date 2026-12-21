@@ -1,11 +1,14 @@
 'use strict';
 
 // Server-only Deriv account discovery and socket bootstrap. Not an HTTP route or
-// a WebSocket proxy. Never return/log the token or OTP URL to a browser.
+// a WebSocket proxy. Every instance requires the Deriv App ID for REST headers.
+// Never return/log the token or OTP URL to a browser.
 const API='https://api.derivws.com';
 const MAX_RESPONSE=128*1024;
 const ACCOUNT_ID=/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
 const CURRENCY=/^[A-Z0-9]{2,12}$/;
+const DERIV_APP_ID=/^[A-Za-z0-9][A-Za-z0-9._-]{0,255}$/;
+const validDerivAppId=value=>typeof value==='string'&&DERIV_APP_ID.test(value);
 
 async function readJson(response){
   if(!response.body || typeof response.body.getReader!=='function') throw Error('Invalid response');
@@ -39,18 +42,19 @@ function validSocketUrl(value,mode){
     return u.protocol==='wss:' && u.hostname==='api.derivws.com' && !u.port && !u.username && !u.password && !u.hash && u.pathname===`/trading/v1/options/ws/${mode}` && [...u.searchParams.keys()].length===1 && otp.length===1 && /^[A-Za-z0-9_-]{1,2048}$/.test(otp[0]);
   }catch{return false;}
 }
-function createDerivAccounts({manager,fetchImpl=globalThis.fetch,demoOnly=false}={}){
-  if(!manager || typeof manager.withAccessToken!=='function' || typeof manager.getSession!=='function' || typeof manager.logout!=='function' || typeof fetchImpl!=='function' || typeof demoOnly!=='boolean') throw Error('Invalid account service configuration');
+function createDerivAccounts({manager,fetchImpl=globalThis.fetch,demoOnly=false,derivAppId}={}){
+  if(!manager || typeof manager.withAccessToken!=='function' || typeof manager.getSession!=='function' || typeof manager.logout!=='function' || typeof fetchImpl!=='function' || typeof demoOnly!=='boolean' || !validDerivAppId(derivAppId)) throw Error('Invalid account service configuration');
   async function api(session,path,method){
     let outcome={ok:false,error:'session'};
     try{
       const used=await manager.withAccessToken(session,async token=>{
-        const response=await fetchImpl(API+path,{method,headers:{Authorization:`Bearer ${token}`,Accept:'application/json'},redirect:'error',signal:AbortSignal.timeout(12000)});
-        if(!manager.getSession(session)){outcome={ok:false,error:'session'};return;}
-        if(response.status===401){manager.logout(session);outcome={ok:false,error:'session'};return;}
+        const headers={Authorization:`Bearer ${token}`,Accept:'application/json','Deriv-App-ID':derivAppId};
+        const response=await fetchImpl(API+path,{method,headers,redirect:'error',signal:AbortSignal.timeout(12000)});
+        if(!await manager.getSession(session)){outcome={ok:false,error:'session'};return;}
+        if(response.status===401){await manager.logout(session);outcome={ok:false,error:'session'};return;}
         if(!response.ok){outcome={ok:false,error:'unavailable'};return;}
         const json=await readJson(response);
-        outcome=manager.getSession(session)?{ok:true,data:json}:{ok:false,error:'session'};
+        outcome=await manager.getSession(session)?{ok:true,data:json}:{ok:false,error:'session'};
       });
       if(!used) return {ok:false,error:'session'};
       return outcome;
@@ -73,10 +77,10 @@ function createDerivAccounts({manager,fetchImpl=globalThis.fetch,demoOnly=false}
     if(!otp.ok)return otp;
     const url=otp.data?.data?.url;
     if(!validSocketUrl(url,mode))return {ok:false,error:'unavailable'};
-    if(!manager.getSession(session))return {ok:false,error:'session'};
+    if(!await manager.getSession(session))return {ok:false,error:'session'};
     try{
       const close = await callback(url,{...account});
-      if(!manager.getSession(session)){
+      if(!await manager.getSession(session)){
         if(typeof close==='function') {try{await close();}catch{ /* do not expose upstream details */ }}
         return {ok:false,error:'session'};
       }
@@ -85,4 +89,4 @@ function createDerivAccounts({manager,fetchImpl=globalThis.fetch,demoOnly=false}
   }
   return {list,withAccountSocket};
 }
-module.exports={createDerivAccounts,validSocketUrl};
+module.exports={createDerivAccounts,validSocketUrl,validDerivAppId};
