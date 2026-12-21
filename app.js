@@ -636,12 +636,50 @@ function autoAccountValid(){
 function isTrustedDerivSocketURL(value){
   try{ const url=new URL(value); return url.protocol==='wss:' && !url.username && !url.password && !url.port && (url.hostname==='derivws.com' || url.hostname.endsWith('.derivws.com')); }catch(e){ return false; }
 }
-// Legacy WebSocket and OAuth IDs remain numeric; newer REST app IDs may differ.
-function validRestAppId(value){ return typeof value==='string' && /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(value) && /[A-Za-z1-9]/.test(value); }
+// Legacy WebSocket IDs remain numeric. This syntax check does not verify provider registration.
+function validAppIdFormat(value){
+  if(typeof value!=='string' || !/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(value) || !/[A-Za-z1-9]/.test(value)) return false;
+  return !/^[0-9]+$/.test(value) || validDerivAppId(value);
+}
 function validDerivAppId(value){ return typeof value==='string' && /^[0-9]{1,20}$/.test(value) && /[1-9]/.test(value); }
-function derivOAuthURL(appId,redirect){
-  if(!validDerivAppId(appId)) return null;
-  return `https://app.deriv.com/oauth2/authorize?app_id=${encodeURIComponent(appId)}&redirect_uri=${encodeURIComponent(redirect)}&scope=trade,accounts_read`;
+const DERIV_OAUTH_STATE_KEY='dbx_oauth_state';
+function derivOAuthURL(appId,redirect,state){
+  if(!validAppIdFormat(appId) || typeof redirect!=='string' || !redirect) return null;
+  let callback;
+  try{callback=new URL(redirect,location.origin);}catch{return null;}
+  if(callback.origin!==location.origin || callback.username || callback.password || callback.search || callback.hash || callback.href!==redirect) return null;
+  if(state!==undefined && (typeof state!=='string' || !/^[a-f0-9]{64}$/.test(state))) return null;
+  const params=new URLSearchParams({app_id:appId,redirect_uri:callback.href,response_type:'token',scope:'trade,accounts_read'});
+  if(state!==undefined) params.set('state',state);
+  return `https://oauth.deriv.com/oauth2/authorize?${params.toString()}`;
+}
+function derivOAuthRedirectURI(){
+  const pathname='/'+String(location.pathname||'/').replace(/^[\\/]+/,'');
+  return new URL(pathname,location.origin).href;
+}
+function newDerivOAuthState(){
+  const cryptoApi=window.crypto;
+  if(!cryptoApi || typeof cryptoApi.getRandomValues!=='function') throw new Error('Secure random state is unavailable');
+  const bytes=new Uint8Array(32);cryptoApi.getRandomValues(bytes);
+  return Array.from(bytes,value=>value.toString(16).padStart(2,'0')).join('');
+}
+function startDerivOAuth(){
+  const appId=$('appIdInput')?.value.trim()||'';
+  if(!validAppIdFormat(appId)){
+    try{sessionStorage.removeItem(DERIV_OAUTH_STATE_KEY);}catch{}
+    return toast('Enter the Deriv App ID registered for this site. Sign-in will not substitute another ID.');
+  }
+  let state,target;
+  try{
+    state=newDerivOAuthState();sessionStorage.setItem(DERIV_OAUTH_STATE_KEY,state);
+    localStorage.setItem('dbx_appid',appId);
+    target=derivOAuthURL(appId,derivOAuthRedirectURI(),state);
+  }catch{
+    try{sessionStorage.removeItem(DERIV_OAUTH_STATE_KEY);}catch{}
+    return toast('Could not save the sign-in state or App ID in this browser. Check browser storage and try again.');
+  }
+  if(!target){try{sessionStorage.removeItem(DERIV_OAUTH_STATE_KEY);}catch{}return toast('Deriv sign-in settings are invalid. Check the App ID and callback URL.');}
+  location.assign(target);
 }
 function derivURL(ep){ return `${ep||DERIV_ENDPOINTS[0]}?app_id=${encodeURIComponent(S.appId||'1089')}`; }
 // Optional reconnect survives reload in this tab, not an explicit disconnect.
@@ -720,7 +758,7 @@ async function connectDeriv(isReconnect=false){
   if(_connecting) return toast('Connection attempt already in progress.');
   if(S.openContracts.length) return toast('Wait for simulated contracts to settle before connecting.');
   const appId = isReconnect?S.appId:($('appIdInput').value.trim()||'1089');
-  if(!validRestAppId(appId) || (/^[0-9]+$/.test(appId) && !validDerivAppId(appId))) return toast('Enter a valid Deriv App ID using letters, numbers, hyphens or underscores. Do not enter a token here.');
+  if(!validAppIdFormat(appId) || (/^[0-9]+$/.test(appId) && !validDerivAppId(appId))) return toast('Enter a valid Deriv App ID using letters, numbers, hyphens or underscores. Do not enter a token here.');
   if(S.ws) disconnectDeriv({preserveToken:true});
   if(S.auto.running) stopAutoTrader();
   const generation=++_connectionGeneration;
@@ -1456,11 +1494,7 @@ function renderBalanceLabel(){
 }
 function topConnectAction(){
   if(S.connected) return showView('connect');
-  const configured=$('appIdInput')?.value.trim()||S.appId||'1089';
-  const appId=validDerivAppId(configured)?configured:'1089';
-  const target=derivOAuthURL(appId,location.origin+location.pathname);
-  if(target) location.assign(target);
-  else showView('connect');
+  startDerivOAuth();
 }
 function updateConnUI(){
   $('connDot').className='dot'+(S.connected?' live':'');
@@ -4848,7 +4882,7 @@ function prepareCredentialSession(){
   try{ localStorage.removeItem('dbx_token'); localStorage.removeItem('dbx_followers'); }catch(e){}
   const callback=typeof window==='object'?window.__derivOAuthReturn:null;
   if(typeof window==='object') try{delete window.__derivOAuthReturn;}catch(e){}
-  if(callback?.failed){ toast('Could not safely clear the Deriv login return from the address bar. Do not copy or share this URL; reload before trying again.'); return; }
+  if(callback?.failed){ toast('Deriv sign-in could not be verified or safely cleared; no token was used. Retry sign-in and confirm the registered callback URL.'); return; }
   if(typeof callback?.token==='string' && callback.token) S.token=callback.token;
   if(callback?.hadSync) toast('Old sync links can expose credentials. Revoke any token shared this way.');
 }
@@ -4857,13 +4891,13 @@ function init(){
   expirePendingPredictions('Page reloaded');
   if(REAL_DATA_ONLY){ SYMBOLS.forEach(s=>{S.ticks[s.sym]=[]; S.candles[s.sym]=[];}); updateFeedUI(); } else initMock();
   // restore
-  const savedApp=readLocalValue('dbx_appid'); if(savedApp && validRestAppId(savedApp) && (!/^[0-9]+$/.test(savedApp) || validDerivAppId(savedApp))){ $('appIdInput').value=savedApp; S.appId=savedApp; } else if(savedApp){ $('appIdInput').value='1089'; toast('Invalid saved App ID ignored; review the default before connecting.'); }
+  const savedApp=readLocalValue('dbx_appid'); if(savedApp && validAppIdFormat(savedApp) && (!/^[0-9]+$/.test(savedApp) || validDerivAppId(savedApp))){ $('appIdInput').value=savedApp; S.appId=savedApp; } else if(savedApp){ $('appIdInput').value='1089'; toast('Invalid saved App ID ignored; review the default before connecting.'); }
   const savedDemo=readLocalValue('dbx_isdemo'); if(savedDemo!==null) S.isDemo=(savedDemo==='1');
+  if($('derivOAuthRedirectUri')) $('derivOAuthRedirectUri').textContent=derivOAuthRedirectURI();
+  for(const id of ['oauthLink','gateOAuthBtn']) $(id)?.addEventListener('click',event=>{event.preventDefault();startDerivOAuth();});
+  $('topConnectBtn')?.addEventListener('click',event=>{event.preventDefault();topConnectAction();});
   restoreTabConnection(); renderDemoAutoStart();
   if($('btnDemoAcc')) $('btnDemoAcc').className='btn '+(S.isDemo?'btn-outline':'btn-ghost')+' btn-sm'; if($('btnRealAcc')) $('btnRealAcc').className='btn '+(!S.isDemo?'btn-red':'btn-ghost')+' btn-sm';
-  const oauthURL=derivOAuthURL(validDerivAppId(S.appId)?S.appId:'1089',location.origin+location.pathname);
-  if($('oauthLink')) $('oauthLink').href=oauthURL;
-  if($('gateOAuthBtn')) $('gateOAuthBtn').href=oauthURL;
   // selects
   const opts=SYMBOLS.map(s=>`<option value="${s.sym}">${s.name} (${s.sym})</option>`).join('');
   $('symbolSelect').innerHTML=opts; $('symbolSelect').value=S.selected;

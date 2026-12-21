@@ -1,6 +1,6 @@
 # Deploy to Render
 
-Render serves the three site files from `dist/`, built by `bash scripts/build-site.sh`. The build output excludes repository documentation, tests and scripts; never commit credentials to the repository regardless.
+Render serves the static site assets from `dist/`, built by `bash scripts/build-site.sh`; this build includes `index.html`, `app.js`, `oauth-return-bootstrap.js` and `style.css`. The build output excludes repository documentation, tests and scripts; never commit credentials to the repository regardless.
 
 For a Blueprint, connect the repository and apply `render.yaml`. For a manually configured static site, set the branch to `main`, build command to `bash scripts/build-site.sh`, and publish directory to `dist`. Configure auto-deploy in Render; merging to main alone does not confirm deployment. Existing manually configured services may need these settings changed in the Render dashboard.
 

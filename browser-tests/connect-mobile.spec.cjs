@@ -4,7 +4,7 @@ const {test,expect}=require('@playwright/test');
 const fs=require('node:fs');
 const path=require('node:path');
 const root=path.resolve(__dirname,'..');
-const assets={'/':['index.html','text/html'],'/app.js':['app.js','text/javascript'],'/style.css':['style.css','text/css']};
+const assets={'/':['index.html','text/html'],'/app.js':['app.js','text/javascript'],'/oauth-return-bootstrap.js':['oauth-return-bootstrap.js','text/javascript'],'/style.css':['style.css','text/css']};
 
 test('Connect Deriv phone layout and laptop-width header stay usable',async({page})=>{
  await page.setViewportSize({width:320,height:720});
