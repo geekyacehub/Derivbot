@@ -42,7 +42,7 @@ test('Connect Deriv phone layout and laptop-width header stay usable',async({pag
  await expect(page.getByLabel('Deriv App ID')).toBeVisible();
  await expect(page.getByLabel(/Deriv API Token/)).toBeVisible();
  await expect(page.getByRole('checkbox',{name:/Reconnect after refresh or connection loss/})).toBeVisible();
- await expect(page.getByRole('link',{name:'Sign in with Deriv'})).toHaveAttribute('href',/https:\/\/app\.deriv\.com\/oauth2\/authorize/);
+ await expect(page.getByRole('button',{name:'Sign in with Deriv'})).toHaveAttribute('type','button');
  expect(await page.evaluate(()=>window.testMessages)).toEqual([]);
 
  await page.setViewportSize({width:1366,height:900});

@@ -53,7 +53,7 @@ test('phone viewport shows a same-tab Deriv sign-in that returns to this app',as
   await expect(topSignIn).toBeVisible();
   await expect(topSignIn).toHaveText('Sign in with Deriv');
   await topSignIn.click();
-  await expect(page).toHaveURL(url=>url.startsWith('https://oauth.deriv.com/oauth2/authorize'));
+  await expect(page).toHaveURL(url=>url.origin==='https://oauth.deriv.com'&&url.pathname==='/oauth2/authorize');
   const directAuth=new URL(page.url());
   expect(directAuth.searchParams.get('app_id')).toBe('1089');
   expect(directAuth.searchParams.get('redirect_uri')).toBe(origin+'/');
@@ -67,7 +67,7 @@ test('phone viewport shows a same-tab Deriv sign-in that returns to this app',as
   const signIn=page.getByRole('button',{name:'Sign in with Deriv'});
   await expect(signIn).toBeVisible();
   await signIn.click();
-  await expect(page).toHaveURL(url=>url.startsWith('https://oauth.deriv.com/oauth2/authorize'));
+  await expect(page).toHaveURL(url=>url.origin==='https://oauth.deriv.com'&&url.pathname==='/oauth2/authorize');
   const auth=new URL(page.url());
   expect(auth.origin).toBe('https://oauth.deriv.com');
   expect(auth.pathname).toBe('/oauth2/authorize');
