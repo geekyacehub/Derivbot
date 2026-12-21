@@ -12,15 +12,15 @@ function authorizationUrl(){
  return url.href;
 }
 class Element{
- constructor(id){this.id=id;this.hidden=id==='mainOAuthAccountPanel'||id==='mainOAuthLogout';this.disabled=false;this.checked=false;this.value='';this.textContent='';this.listeners={};this.children=[];this.selected=false;}
+ constructor(id){this.id=id;this.hidden=id==='mainOAuthAccountPanel'||id==='mainOAuthLogout'||id==='mainOAuthRetry';this.disabled=false;this.checked=false;this.value='';this.textContent='';this.listeners={};this.children=[];this.selected=false;}
  addEventListener(type,listener){(this.listeners[type]??=[]).push(listener);}
  replaceChildren(...children){this.children=children;this.value='';}
  appendChild(child){this.children.push(child);if(child.selected)this.value=child.value;return child;}
 }
 function harness(initialUrl,{authenticated=false,accounts=[{accountId:'DEMO1',mode:'demo',currency:'USD',balance:100}],sessionOk=true,accountStatus=200,startPayload=null,logoutOk=true,staging=false}={}){
- let current=new URL(initialUrl),authenticatedNow=authenticated;
+ let current=new URL(initialUrl),authenticatedNow=authenticated,sessionAvailable=sessionOk;
  const elements=new Map();
- for(const id of ['oauthLink','mainOAuthConsent','mainOAuthStatus','mainOAuthAccountPanel','mainOAuthAccount','mainOAuthTerminalStatus','mainOAuthLogout'])elements.set(id,new Element(id));
+ for(const id of ['oauthLink','mainOAuthConsent','mainOAuthStatus','mainOAuthRetry','mainOAuthAccountPanel','mainOAuthAccount','mainOAuthTerminalStatus','mainOAuthLogout'])elements.set(id,new Element(id));
  const documentListeners={},calls=[],navigations=[];
  const location={
   get href(){return current.href;},get origin(){return current.origin;},get pathname(){return current.pathname;},get search(){return current.search;},get hash(){return current.hash;},
@@ -31,7 +31,7 @@ function harness(initialUrl,{authenticated=false,accounts=[{accountId:'DEMO1',mo
  const fetch=async(url,options={})=>{
   const target=new URL(url);calls.push({url:target.href,path:target.pathname,options:{...options}});
   if(target.origin!==API)throw Error('Unexpected fetch origin');
-  if(target.pathname==='/auth/session')return sessionOk?response({authenticated:authenticatedNow}):response({error:'unavailable'},503);
+  if(target.pathname==='/auth/session')return sessionAvailable?response({authenticated:authenticatedNow}):response({error:'unavailable'},503);
   if(target.pathname==='/auth/accounts')return response({accounts},accountStatus);
   if(target.pathname==='/auth/start')return startPayload?response(startPayload):response({authorizationUrl:authorizationUrl()});
   if(target.pathname==='/auth/logout'){
@@ -45,11 +45,13 @@ function harness(initialUrl,{authenticated=false,accounts=[{accountId:'DEMO1',mo
   addEventListener(type,listener){(documentListeners[type]??=[]).push(listener);}
  };
  const window={__DERIV_OAUTH_STAGING_MODE:staging,showView(value){window.lastView=value;}};
- const context={window,location,history,document,fetch,URL,URLSearchParams,console,Number,Array,Object,RegExp,JSON,Error,Promise};
+ function TestAbortSignal(){}
+ TestAbortSignal.timeout=milliseconds=>({timeoutMs:milliseconds});
+ const context={window,location,history,document,fetch,AbortSignal:TestAbortSignal,URL,URLSearchParams,console,Number,Array,Object,RegExp,JSON,Error,Promise};
  vm.runInNewContext(source,context,{filename:'main-oauth-client.js'});
  const fire=async(element,type,event={})=>{for(const listener of element.listeners[type]||[])await listener(event);};
  const settle=()=>new Promise(resolve=>setImmediate(resolve));
- return {elements,window,location,calls,navigations,fire,settle,setAuthenticated(value){authenticatedNow=value;}};
+ return {elements,window,location,calls,navigations,fire,settle,setAuthenticated(value){authenticatedNow=value;},setSessionAvailable(value){sessionAvailable=value;}};
 }
 (async()=>{
  const wrongOrigin=harness('http://127.0.0.1/');
@@ -59,22 +61,35 @@ function harness(initialUrl,{authenticated=false,accounts=[{accountId:'DEMO1',mo
  const idle=harness(MAIN+'/');
  assert.deepEqual(idle.calls.map(call=>call.path),['/auth/session']);
  assert.equal(idle.calls[0].options.credentials,'include');assert.equal(idle.calls[0].options.cache,'no-store');
- assert.equal(idle.calls[0].options.redirect,'error');assert.equal(idle.calls.some(call=>call.path==='/auth/start'),false,'page load must never start OAuth automatically');
- idle.elements.get('mainOAuthConsent').checked=true;await idle.fire(idle.elements.get('mainOAuthConsent'),'change');
+ assert.equal(idle.calls[0].options.redirect,'error');assert.equal(idle.calls[0].options.signal.timeoutMs,90_000,'session checks must allow the free backend to wake');
+ assert.equal(idle.calls.some(call=>call.path==='/auth/start'),false,'page load must never start OAuth automatically');
  assert.equal(idle.elements.get('oauthLink').disabled,true,'OAuth stays blocked until the existing backend session check settles');
  await idle.settle();
  assert.match(idle.elements.get('mainOAuthStatus').textContent,/Not signed in/);
+ await idle.window.__DERIV_MAIN_OAUTH.start();
+ assert.match(idle.elements.get('mainOAuthStatus').textContent,/Confirm that you understand/);
+ assert.equal(idle.calls.some(call=>call.path==='/auth/start'),false,'an unchecked consent must not start OAuth');
+ idle.elements.get('mainOAuthConsent').checked=true;await idle.fire(idle.elements.get('mainOAuthConsent'),'change');
+ assert.match(idle.elements.get('mainOAuthStatus').textContent,/Not signed in/,'checking consent clears the stale blocked-click warning');
  assert.equal(idle.elements.get('oauthLink').disabled,false,'explicit trade-capable permission consent enables sign-in after the check');
  await idle.window.__DERIV_MAIN_OAUTH.start();
  const start=idle.calls.find(call=>call.path==='/auth/start');
  assert.equal(start.options.method,'POST');assert.equal(start.options.headers.Accept,'application/json');
- assert.equal(start.options.credentials,'include');
+ assert.equal(start.options.credentials,'include');assert.equal(start.options.signal.timeoutMs,90_000,'sign-in start must not time out during a free-service cold start');
  const authorization=new URL(idle.navigations.at(-1));
  assert.equal(authorization.origin,'https://oauth.deriv.com');assert.equal(authorization.pathname,'/oauth2/authorize');
  assert.equal(authorization.searchParams.get('response_type'),'code');assert.equal(authorization.searchParams.get('client_id'),'unit-test-client');
  assert.equal(authorization.searchParams.get('redirect_uri'),API+'/auth/callback');assert.equal(authorization.searchParams.get('scope'),'trade');
  assert.equal(authorization.searchParams.get('code_challenge_method'),'S256');
  assert.equal(idle.calls.some(call=>JSON.stringify(call.options).toLowerCase().includes('authorization')),false,'the browser never receives or sends an OAuth bearer token');
+
+ const unavailable=harness(MAIN+'/',{sessionOk:false});await unavailable.settle();
+ assert.match(unavailable.elements.get('mainOAuthStatus').textContent,/could not verify this session/);
+ assert.equal(unavailable.elements.get('mainOAuthRetry').hidden,false,'an unavailable service offers a retry instead of requiring a page reload');
+ unavailable.setSessionAvailable(true);
+ await unavailable.fire(unavailable.elements.get('mainOAuthRetry'),'click');await unavailable.settle();
+ assert.match(unavailable.elements.get('mainOAuthStatus').textContent,/Not signed in/);
+ assert.equal(unavailable.elements.get('mainOAuthRetry').hidden,true,'successful retry removes the recovery action');
 
  const returned=harness(MAIN+'/?status=complete',{authenticated:true});await returned.settle();
  assert.equal(returned.location.href,MAIN+'/','remove the callback status from the address bar after capture');

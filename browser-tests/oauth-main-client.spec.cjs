@@ -31,6 +31,13 @@ test('main-site root keeps the production connection UI unless staging mode is e
  await page.goto(MAIN+'/');
  await expect(page.locator('#mainOAuthStatus')).toContainText('Not signed in');
  expect(await page.locator('#serverOAuthTestPanel').evaluate(element=>element.hidden)).toBe(true);
+ await page.locator('#topConnectBtn').click();
+ await expect(page.locator('#mainOAuthStatus')).toContainText('Confirm that you understand');
+ await page.locator('#mainOAuthConsent').check();
+ await expect(page.locator('#mainOAuthStatus')).toContainText('Not signed in');
+ await expect(page.locator('#oauthLink')).toBeEnabled();
+ expect(mainRequests).toEqual(['/auth/session'],'consent changes must not trigger OAuth or any extra backend request');
+ await page.locator('#mainOAuthConsent').uncheck();
  await page.locator('#mainNav [data-view="connect"]').click();
  await expect(page.locator('#serverOAuthTestPanel')).toBeHidden();
  await expect(page.locator('#appIdInput')).toBeVisible();

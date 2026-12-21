@@ -13,6 +13,8 @@ assert.ok(html.includes(`src="oauth-return-bootstrap.js?v=${hash('dist/oauth-ret
 assert.ok(html.includes(`href="style.css?v=${hash('dist/style.css')}"`));
 assert.match(html,/id="googleIdentityPanel" data-enabled="false" hidden/);
 assert.match(html,/id="sharedAccountPanel" data-enabled="false" hidden/);
+assert.ok(html.indexOf('id="mainOAuthConsent"')<html.indexOf('id="oauthLink"'),'trade-scope consent must appear before the sign-in action');
+assert.match(html,/id="mainOAuthRetry"[^>]*hidden/,'an explicit retry control is available for a cold or unavailable backend');
 assert.equal((html.match(/src="app\.js\?v=/g)||[]).length,1);
 assert.equal((html.match(/src="main-oauth-client\.js\?v=/g)||[]).length,1);
 assert.equal((html.match(/src="oauth-main-client\.js\?v=/g)||[]).length,1);

@@ -550,9 +550,11 @@
           <input class="input full mono" id="appIdInput" value="" placeholder="Enter the App ID from your Deriv Developer app" maxlength="64" pattern="[A-Za-z0-9][A-Za-z0-9_-]*" autocomplete="off" data-oauth-legacy>
           <p class="muted small" data-oauth-legacy>Enter the App ID for the app you registered in Deriv Developer. Do not use 1089 unless that is the ID registered for this site. The value is sent as entered; format checks do not confirm provider registration. Never enter an API token or client secret.</p>
           <p class="muted small" data-oauth-legacy>Server callback: <code id="derivOAuthRedirectUri">https://oauth.derivbot.geekyacedigitalhub.com/auth/callback</code>. Register this exact URL in the Deriv OAuth app. The OAuth client ID and Deriv App ID are separate values.</p>
-          <button type="button" class="btn btn-red btn-lg btn-block" id="oauthLink" data-csp-click="startDerivOAuth()" data-oauth-legacy>Sign in with Deriv</button>
           <label class="check" data-oauth-legacy><input id="mainOAuthConsent" type="checkbox"> I understand this OAuth permission can place trades on my Deriv account.</label>
+          <p class="muted small" data-oauth-legacy>Review the trade-capable permission before continuing. This sign-in does not connect the trading terminal or place an order.</p>
+          <button type="button" class="btn btn-red btn-lg btn-block" id="oauthLink" data-csp-click="startDerivOAuth()" data-oauth-legacy>Sign in with Deriv</button>
           <p id="mainOAuthStatus" class="muted small" role="status">Secure Deriv sign-in has not been checked.</p>
+          <button id="mainOAuthRetry" class="btn btn-outline btn-sm" type="button" hidden>Retry secure session check</button>
           <div id="mainOAuthAccountPanel" hidden>
             <label class="lbl" for="mainOAuthAccount">Deriv account</label>
             <select id="mainOAuthAccount" class="select full"></select>
