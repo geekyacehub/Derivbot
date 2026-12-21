@@ -1,4 +1,4 @@
-# Render Blueprint — DerivBot Pro X (100% Free, Static Site)
+# Render Blueprint — DerivBot Pro X static site + isolated OAuth preview
 # Deploy: Render Dashboard → New → Blueprint → connect this repo
 # Or manually: New → Static Site → Repo: geekyacehub/Derivbot, Branch: main
 services:
@@ -26,3 +26,21 @@ services:
       - path: /*
         name: Referrer-Policy
         value: no-referrer
+
+  - type: web
+    name: derivbot-oauth-preview
+    runtime: node
+    plan: free
+    buildCommand: npm ci
+    startCommand: node server/preview-entry.cjs
+    domains:
+      - oauth-preview.derivbot.geekyacedigitalhub.com
+    envVars:
+      - key: OAUTH_PREVIEW_ENABLE
+        value: "1"
+      - key: OAUTH_PREVIEW_ORIGIN
+        value: https://oauth-preview.derivbot.geekyacedigitalhub.com
+      - key: OAUTH_PREVIEW_CLIENT_ID
+        sync: false
+      - key: OAUTH_PREVIEW_LISTEN
+        value: 0.0.0.0
