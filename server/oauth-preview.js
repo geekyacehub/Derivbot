@@ -30,7 +30,7 @@
       if(!Array.isArray(data.accounts) || data.accounts.length>100)throw Error();
       const seen=new Set();
       for(const a of data.accounts){
-        if(!a || typeof a.accountId!=='string' || !ACCOUNT.test(a.accountId) || seen.has(a.accountId) || !['demo','real'].includes(a.mode) || typeof a.currency!=='string' || !/^[A-Z0-9]{2,12}$/.test(a.currency))throw Error();
+        if(!a || typeof a.accountId!=='string' || !ACCOUNT.test(a.accountId) || seen.has(a.accountId) || a.mode!=='demo' || typeof a.currency!=='string' || !/^[A-Z0-9]{2,12}$/.test(a.currency))throw Error();
         seen.add(a.accountId);
       }
       const oldValue=$('accountSelect').value,selected=oldValue?accounts[Number(oldValue)]:null;
@@ -39,7 +39,7 @@
       accounts=nextAccounts;
       $('accountSelect').replaceChildren();
       const placeholder=document.createElement('option');placeholder.value='';placeholder.textContent='Select an account';placeholder.disabled=true;placeholder.selected=true;$('accountSelect').appendChild(placeholder);
-      accounts.forEach((a,i)=>{const option=document.createElement('option');option.value=String(i);option.textContent=`${a.mode==='demo'?'Demo':'Real'} · ${a.accountId} · ${a.currency}`;$('accountSelect').appendChild(option);});
+      accounts.forEach((a,i)=>{const option=document.createElement('option');option.value=String(i);option.textContent=`Demo · ${a.accountId} · ${a.currency}`;$('accountSelect').appendChild(option);});
       if(selected){const index=accounts.findIndex(a=>a.accountId===selected.accountId && a.mode===selected.mode && a.currency===selected.currency);if(index>=0)$('accountSelect').value=String(index);}
       $('accountPanel').hidden=false;$('connect').disabled=!accounts.length;
       if(!accounts.length)notice('No active accounts were returned.');
@@ -47,7 +47,7 @@
   }
   function connect(){
     const value=$('accountSelect').value, index=Number(value), market=$('market').value.trim();
-    if(!value || !Number.isInteger(index) || !accounts[index] || !SYMBOL.test(market)){ $('feedStatus').textContent='Select an account and enter a valid market code.';return; }
+    if(!value || !Number.isInteger(index) || !accounts[index] || accounts[index].mode!=='demo' || !SYMBOL.test(market)){ $('feedStatus').textContent='Select a demo account and enter a valid market code.';return; }
     stopFeed('Connecting read-only feed…');
     const account=accounts[index], protocol=location.protocol==='https:'?'wss:':'ws:';
     let ws;try{ws=new WebSocket(protocol+'//'+location.host+'/auth/stream');}catch{$('feedStatus').textContent='Could not open the read-only feed.';return;}

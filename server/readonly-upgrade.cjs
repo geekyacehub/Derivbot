@@ -9,9 +9,9 @@ const { createReadOnlyBridge } = require('./readonly-bridge.cjs');
 const { validSocketUrl } = require('./deriv-accounts.cjs');
 const ACCOUNT_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
 const MAX_TOTAL=1000, MAX_PER_SESSION=2;
-function createReadOnlyUpgrade({origin,manager,accounts,connectUpstream}={}){
+function createReadOnlyUpgrade({origin,manager,accounts,connectUpstream,demoOnly=false}={}){
   let base;try{base=new URL(origin);}catch{throw Error('Invalid public origin');}
-  if(base.origin!==origin || (base.protocol!=='https:' && !(base.protocol==='http:' && ['localhost','127.0.0.1'].includes(base.hostname))) || manager?.redirectUri!==`${origin}/auth/callback` || typeof manager?.getSession!=='function' || typeof accounts?.withAccountSocket!=='function')throw Error('Invalid upgrade configuration');
+  if(typeof demoOnly!=='boolean' || base.origin!==origin || (base.protocol!=='https:' && !(base.protocol==='http:' && ['localhost','127.0.0.1'].includes(base.hostname))) || manager?.redirectUri!==`${origin}/auth/callback` || typeof manager?.getSession!=='function' || typeof accounts?.withAccountSocket!=='function')throw Error('Invalid upgrade configuration');
   const connect=connectUpstream || (url=>new WebSocket(url,{maxPayload:256*1024,perMessageDeflate:false,followRedirects:false,handshakeTimeout:12000}));
   if(typeof connect!=='function')throw Error('Invalid upstream connector');
   const wss=new WebSocketServer({noServer:true,maxPayload:16*1024,perMessageDeflate:false,clientTracking:false});

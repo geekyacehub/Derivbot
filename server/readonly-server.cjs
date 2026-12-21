@@ -12,7 +12,7 @@ const {createRequestLimiter}=require('./request-limiter.cjs');
 function createReadOnlyServer({origin,manager,accounts,connectUpstream,assetsRoot=path.resolve(__dirname,'..'),previewOnly=false,tls}={}){
   if(typeof previewOnly!=='boolean')throw Error('Invalid preview configuration');
   const oauth=createOAuthRoutes({origin,manager,resultPath:'/oauth-preview'});
-  const upgrade=createReadOnlyUpgrade({origin,manager,accounts,connectUpstream});
+  const upgrade=createReadOnlyUpgrade({origin,manager,accounts,connectUpstream,demoOnly:previewOnly});
   const allowRequest=createRequestLimiter();
   const base=new URL(origin);
   const files={'/':'index.html','/index.html':'index.html','/app.js':'app.js','/style.css':'style.css'};
@@ -25,6 +25,11 @@ function createReadOnlyServer({origin,manager,accounts,connectUpstream,assetsRoo
       // immediately and close rather than buffering or draining attacker data.
       if(req.headers['transfer-encoding'] || (req.headers['content-length']!==undefined && req.headers['content-length']!=='0')){
         res.setHeader('Connection','close');send(res,413,{error:'Request body not accepted.'});return;
+      }
+      // Render probes the service's configured health path using its onrender.com
+      // hostname, not the OAuth custom origin. Expose only an empty liveness reply.
+      if(req.method==='GET' && req.url==='/health'){
+        res.writeHead(200,{...headers,'Content-Length':'0'});res.end();return;
       }
       if(req.headers.host!==base.host){send(res,403,{error:'Request rejected.'});return;}
       if(req.url==='/auth/start' && req.method==='POST' && !allowRequest(req.socket.remoteAddress,'login')){send(res,429,{error:'Too many requests. Try again later.'});return;}
