@@ -71,13 +71,17 @@ async function openMainOAuthDatabase({storage,PoolClass=Pool}={}){
  };
  try{
   if(!storage?.database||!Buffer.isBuffer(storage.key)||storage.key.length!==32||typeof storage.keyId!=='string'||!KEY_ID.test(storage.keyId)||typeof PoolClass!=='function')throw Error('Invalid storage');
-  pool=new PoolClass({...storage.database,max:4,connectionTimeoutMillis:5000,idleTimeoutMillis:10000,statement_timeout:10000,query_timeout:8000});
+  pool=new PoolClass({...storage.database,max:4,connectionTimeoutMillis:5000,idleTimeoutMillis:10000,statement_timeout:10000,query_timeout:8000,enableChannelBinding:true});
   if(typeof pool?.query!=='function'||typeof pool?.connect!=='function'||typeof pool?.end!=='function'||typeof pool?.on!=='function')throw Error('Invalid pool');
   pool.on('error',()=>{void close();});
   failureCode='CONNECTION';
-  const tls=await pool.query('SELECT ssl FROM pg_catalog.pg_stat_ssl WHERE pid=pg_catalog.pg_backend_pid()');
-  failureCode='TLS';
-  if(failed||tls.rows.length!==1||tls.rows[0].ssl!==true)throw Error('TLS unavailable');
+  const client=await pool.connect();
+  if(typeof client?.release!=='function')throw Error('Invalid database client');
+  try{
+   failureCode='TLS';
+   const stream=client.connection?.stream;
+   if(failed||stream?.encrypted!==true||stream?.authorized!==true)throw Error('TLS unavailable');
+  }finally{client.release();}
   failureCode='SCHEMA_ROLE_PRIVILEGES';
   await checkMainOAuthStorage(pool);
   failureCode='POOL_HEALTH';

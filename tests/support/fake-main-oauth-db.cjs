@@ -19,7 +19,7 @@ const same=(left,right)=>Buffer.isBuffer(left)&&Buffer.isBuffer(right)&&left.equ
 
 class FakeMainOAuthPool extends EventEmitter{
  constructor(config={},options={}){
-  super();this.config=config;this.clock=options.clock||(()=>100000);this.ssl=options.ssl!==false;this.roleSafe=options.roleSafe!==false;this.schemaReady=options.schemaReady!==false;
+  super();this.config=config;this.clock=options.clock||(()=>100000);this.ssl=options.ssl!==false;this.authorized=options.authorized!==false;this.roleSafe=options.roleSafe!==false;this.schemaReady=options.schemaReady!==false;
   this.pending=new Map();this.sessions=new Map();this.ended=0;this.closed=false;this.failNextMatch=null;this.failNextError=Error('synthetic database failure');
  }
  failNext(match,error=Error('synthetic database failure')){this.failNextMatch=match;this.failNextError=error;}
@@ -107,7 +107,7 @@ class FakeMainOAuthPool extends EventEmitter{
  }
 }
 class FakeClient{
- constructor(pool){this.pool=pool;this.transaction=null;this.released=false;}
+ constructor(pool){this.pool=pool;this.transaction=null;this.released=false;this.connection={stream:{encrypted:pool.ssl,authorized:pool.authorized}};}
  async query(sql,args=[]){
   if(sql==='BEGIN'){if(this.transaction)throw Error('nested fake transaction');this.transaction={pending:copyMap(this.pool.pending),sessions:copyMap(this.pool.sessions)};return {rows:[]};}
   if(sql==='COMMIT'){if(!this.transaction)throw Error('no fake transaction');this.pool.pending=this.transaction.pending;this.pool.sessions=this.transaction.sessions;this.transaction=null;return {rows:[]};}
