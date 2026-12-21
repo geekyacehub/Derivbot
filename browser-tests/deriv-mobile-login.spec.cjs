@@ -64,7 +64,7 @@ test('phone viewport shows a same-tab Deriv sign-in that returns to this app',as
   await page.goto(origin+'/');
   await page.locator('.hamburger').click();
   await page.locator('#mainNav').getByRole('button',{name:'Connect Deriv'}).click();
-  const signIn=page.getByRole('button',{name:'Sign in with Deriv'});
+  const signIn=page.locator('#oauthLink');
   await expect(signIn).toBeVisible();
   await signIn.click();
   await expect(page).toHaveURL(url=>url.origin==='https://oauth.deriv.com'&&url.pathname==='/oauth2/authorize');
