@@ -30,13 +30,23 @@ const storage=readMainOAuthStorageConfig(env);
 (async()=>{
  assert.equal(storage.database.connectionString,env.OAUTH_MAIN_DATABASE_URL);
  assert.deepEqual(storage.database.ssl,{rejectUnauthorized:true});
+ const neonStorage=readMainOAuthStorageConfig({...env,OAUTH_MAIN_DATABASE_URL:env.OAUTH_MAIN_DATABASE_URL+'?sslmode=require&channel_binding=require'});
+ assert.equal(neonStorage.database.connectionString,env.OAUTH_MAIN_DATABASE_URL,'approved Neon options are stripped before node-postgres sees the URL');
+ assert.deepEqual(neonStorage.database.ssl,{rejectUnauthorized:true},'application TLS verification cannot be overridden by connection-string options');
  assert.equal(JSON.stringify(storage),'"[main OAuth storage configuration redacted]"');
  assert.match(inspect(storage),/redacted/);assert.doesNotMatch(inspect(storage),/synthetic-password|OAUTH_MAIN_STORAGE_KEY/);
  for(const [bad,code] of [
-  [{...env,OAUTH_MAIN_DATABASE_URL:'postgresql://user:password@db.example/test'},'DATABASE_URL'],
-  [{...env,OAUTH_MAIN_DATABASE_URL:'postgresql://derivbot_main_oauth_runtime:password@localhost/test'},'DATABASE_URL'],
-  [{...env,OAUTH_MAIN_DATABASE_URL:'postgresql://derivbot_main_oauth_runtime:password@127.2.3.4/test'},'DATABASE_URL'],
-  [{...env,OAUTH_MAIN_DATABASE_URL:env.OAUTH_MAIN_DATABASE_URL+'?sslmode=disable'},'DATABASE_URL'],
+  [{...env,OAUTH_MAIN_DATABASE_URL:'not a url'},'DATABASE_URL_FORMAT'],
+  [{...env,OAUTH_MAIN_DATABASE_URL:'https://derivbot_main_oauth_runtime:password@db.example/test'},'DATABASE_URL_SCHEME'],
+  [{...env,OAUTH_MAIN_DATABASE_URL:'postgresql://user:password@db.example/test'},'DATABASE_URL_ROLE'],
+  [{...env,OAUTH_MAIN_DATABASE_URL:'postgresql://derivbot_main_oauth_runtime@db.example/test'},'DATABASE_URL_PASSWORD'],
+  [{...env,OAUTH_MAIN_DATABASE_URL:'postgresql://derivbot_main_oauth_runtime:password@localhost/test'},'DATABASE_URL_HOST'],
+  [{...env,OAUTH_MAIN_DATABASE_URL:'postgresql://derivbot_main_oauth_runtime:password@127.2.3.4/test'},'DATABASE_URL_HOST'],
+  [{...env,OAUTH_MAIN_DATABASE_URL:'postgresql://derivbot_main_oauth_runtime:password@db.example/'},'DATABASE_URL_DATABASE'],
+  [{...env,OAUTH_MAIN_DATABASE_URL:env.OAUTH_MAIN_DATABASE_URL+'#fragment'},'DATABASE_URL_FRAGMENT'],
+  [{...env,OAUTH_MAIN_DATABASE_URL:env.OAUTH_MAIN_DATABASE_URL+'?sslmode=disable'},'DATABASE_URL_OPTIONS'],
+  [{...env,OAUTH_MAIN_DATABASE_URL:env.OAUTH_MAIN_DATABASE_URL+'?sslmode=require&sslmode=require'},'DATABASE_URL_OPTIONS'],
+  [{...env,OAUTH_MAIN_DATABASE_URL:env.OAUTH_MAIN_DATABASE_URL+'?options=--untrusted'},'DATABASE_URL_OPTIONS'],
   [{...env,OAUTH_MAIN_STORAGE_KEY:'short'},'STORAGE_KEY'],
   [{...env,OAUTH_MAIN_STORAGE_KEY_ID:'bad key'},'STORAGE_KEY_ID']
  ])assert.throws(()=>readMainOAuthStorageConfig(bad),error=>error.message==='Invalid main OAuth storage configuration'&&error.code===`MAIN_OAUTH_CONFIG_${code}`);

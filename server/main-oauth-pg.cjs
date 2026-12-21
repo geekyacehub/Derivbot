@@ -29,17 +29,31 @@ function readMainOAuthStorageConfig(env){
  const invalid=field=>{const error=Error('Invalid main OAuth storage configuration');error.code=`MAIN_OAUTH_CONFIG_${field}`;throw error;};
  if(!env||typeof env!=='object')return invalid('ENVIRONMENT');
  const databaseUrl=env.OAUTH_MAIN_DATABASE_URL,keyText=env.OAUTH_MAIN_STORAGE_KEY,keyId=env.OAUTH_MAIN_STORAGE_KEY_ID;
- let database;try{database=new URL(databaseUrl);}catch{return invalid('DATABASE_URL');}
+ let database;try{database=new URL(databaseUrl);}catch{return invalid('DATABASE_URL_FORMAT');}
+ if(!['postgres:','postgresql:'].includes(database.protocol))return invalid('DATABASE_URL_SCHEME');
  const host=database.hostname.toLowerCase(),ip=host.replace(/^\[|\]$/g,'');
  const loopback=host==='localhost'||host.endsWith('.localhost')||(isIP(ip)===4&&ip.split('.')[0]==='127')||ip==='::1'||ip.toLowerCase().startsWith('::ffff:127.');
- if(!['postgres:','postgresql:'].includes(database.protocol)||!database.hostname||database.username!=='derivbot_main_oauth_runtime'||!database.password||!database.pathname||database.pathname==='/'||database.search||database.hash||loopback)return invalid('DATABASE_URL');
+ if(!host||loopback)return invalid('DATABASE_URL_HOST');
+ if(database.username!=='derivbot_main_oauth_runtime')return invalid('DATABASE_URL_ROLE');
+ if(!database.password)return invalid('DATABASE_URL_PASSWORD');
+ if(!database.pathname||database.pathname==='/')return invalid('DATABASE_URL_DATABASE');
+ if(database.hash)return invalid('DATABASE_URL_FRAGMENT');
+ const safeQuery=new Map([['sslmode','require'],['channel_binding','require']]),seenQuery=new Set();
+ for(const [name,value] of database.searchParams){
+  if(!safeQuery.has(name)||safeQuery.get(name)!==value||seenQuery.has(name))return invalid('DATABASE_URL_OPTIONS');
+  seenQuery.add(name);
+ }
+ // Neon includes these query options in its URI. Do not pass them through to
+ // node-postgres: the app sets certificate-verified TLS explicitly, and
+ // node-postgres negotiates SCRAM channel binding from the TLS stream.
+ database.search='';
  if(typeof keyText!=='string'||!/^[A-Za-z0-9_-]{43}$/.test(keyText))return invalid('STORAGE_KEY');
  if(typeof keyId!=='string'||!KEY_ID.test(keyId))return invalid('STORAGE_KEY_ID');
  const key=Buffer.from(keyText,'base64url');
  if(key.length!==32||key.toString('base64url')!==keyText)return invalid('STORAGE_KEY');
  const storage={};
  Object.defineProperties(storage,{
-  database:{value:Object.freeze({connectionString:databaseUrl,ssl:Object.freeze({rejectUnauthorized:true})})},
+  database:{value:Object.freeze({connectionString:database.href,ssl:Object.freeze({rejectUnauthorized:true})})},
   key:{value:Buffer.from(key)},
   keyId:{value:keyId},
   toJSON:{value:()=> '[main OAuth storage configuration redacted]'},
