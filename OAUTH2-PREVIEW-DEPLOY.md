@@ -15,6 +15,7 @@ Use `derivbot-staging-check` (the Node web service), not the production static s
 - Root Directory: blank (repository root)
 - Build Command: `npm ci`
 - Start Command: `node server/preview-entry.cjs`
+- Health Check Path: `/health` (empty success response; no secrets or service details)
 - Node version: 22 or newer
 
 The code must first be merged into `main`. Do not deploy an older commit or the current working branch unless it contains the demo-only fix. Keep the production static service and its domain untouched. The Render blueprint still declares a separate preview service; do not sync it if you are reusing the existing staging service.

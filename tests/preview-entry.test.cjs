@@ -36,6 +36,8 @@ const {readConfig,createPreviewService}=require('../server/preview-entry.cjs');
   const expectResponse=await raw('POST /auth/start HTTP/1.1\r\nHost: preview.example\r\nExpect: 100-continue\r\nContent-Length: 100\r\n\r\n');assert.match(expectResponse,/^HTTP\/1\.1 417/);assert.doesNotMatch(expectResponse,/100 Continue|Set-Cookie/i);
   const hugeHeader=await raw('GET / HTTP/1.1\r\nHost: preview.example\r\nX-Fill: '+ 'x'.repeat(9000)+'\r\n\r\n');assert.match(hugeHeader,/^HTTP\/1\.1 431/);
   const root=await request('/');assert.equal(root.status,303);assert.equal(root.headers.location,'/oauth-preview');
+  const health=await request('/health',{headers:{Host:'derivbot-staging-check.onrender.com:10000'}});assert.equal(health.status,200);assert.equal(health.body,'');
+  assert.equal((await request('/oauth-preview',{headers:{Host:'derivbot-staging-check.onrender.com'}})).status,403,'only the empty health response bypasses the exact-origin Host check');
   assert.equal((await request('/oauth-preview')).status,200);assert.equal((await request('/oauth-preview.js')).status,200);
   for(const path of ['/index.html','/app.js','/style.css','/server/oauth.cjs','/package.json'])assert.equal((await request(path)).status,404);
   assert.deepEqual(JSON.parse((await request('/auth/session')).body),{authenticated:false});

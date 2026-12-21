@@ -26,6 +26,11 @@ function createReadOnlyServer({origin,manager,accounts,connectUpstream,assetsRoo
       if(req.headers['transfer-encoding'] || (req.headers['content-length']!==undefined && req.headers['content-length']!=='0')){
         res.setHeader('Connection','close');send(res,413,{error:'Request body not accepted.'});return;
       }
+      // Render probes the service's configured health path using its onrender.com
+      // hostname, not the OAuth custom origin. Expose only an empty liveness reply.
+      if(req.method==='GET' && req.url==='/health'){
+        res.writeHead(200,{...headers,'Content-Length':'0'});res.end();return;
+      }
       if(req.headers.host!==base.host){send(res,403,{error:'Request rejected.'});return;}
       if(req.url==='/auth/start' && req.method==='POST' && !allowRequest(req.socket.remoteAddress,'login')){send(res,429,{error:'Too many requests. Try again later.'});return;}
       if(await oauth(req,res))return;
