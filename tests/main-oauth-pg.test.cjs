@@ -65,9 +65,9 @@ const storage=readMainOAuthStorageConfig(env);
  class UntrustedCertificatePool extends FakeMainOAuthPool{constructor(config){super(config,{clock:()=>clock,authorized:false});latest=this;}}
  await rejectedStorage(openMainOAuthDatabase({storage,PoolClass:UntrustedCertificatePool}),'TLS');assert.equal(latest.ended,1);
  class BadRolePool extends FakeMainOAuthPool{constructor(config){super(config,{clock:()=>clock,roleSafe:false});latest=this;}}
- await rejectedStorage(openMainOAuthDatabase({storage,PoolClass:BadRolePool}),'SCHEMA_ROLE_PRIVILEGES');assert.equal(latest.ended,1);
+ await rejectedStorage(openMainOAuthDatabase({storage,PoolClass:BadRolePool}),'SCHEMA_RUNTIME_ROLE');assert.equal(latest.ended,1);
  class BadSchemaPool extends FakeMainOAuthPool{constructor(config){super(config,{clock:()=>clock,schemaReady:false});latest=this;}}
- await rejectedStorage(openMainOAuthDatabase({storage,PoolClass:BadSchemaPool}),'SCHEMA_ROLE_PRIVILEGES');assert.equal(latest.ended,1);
+ await rejectedStorage(openMainOAuthDatabase({storage,PoolClass:BadSchemaPool}),'SCHEMA_RUNTIME_ROLE');assert.equal(latest.ended,1);
  class BadConnectionPool extends FakeMainOAuthPool{constructor(config){super(config,{clock:()=>clock});latest=this;}async connect(){throw Error('synthetic-password');}}
  await rejectedStorage(openMainOAuthDatabase({storage,PoolClass:BadConnectionPool}),'CONNECTION');assert.equal(latest.ended,1);
 

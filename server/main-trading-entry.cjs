@@ -119,6 +119,13 @@ if(require.main===module){
       MAIN_OAUTH_STORAGE_CONNECTION:'database connection',
       MAIN_OAUTH_STORAGE_TLS:'database TLS verification',
       MAIN_OAUTH_STORAGE_SCHEMA_ROLE_PRIVILEGES:'database schema/runtime-role verification',
+      MAIN_OAUTH_STORAGE_SCHEMA_RUNTIME_ROLE:'database runtime-role safety verification',
+      MAIN_OAUTH_STORAGE_SCHEMA_TABLES:'OAuth storage table/migration verification',
+      MAIN_OAUTH_STORAGE_SCHEMA_SCHEMA_PRIVILEGES:'OAuth storage schema privilege verification',
+      MAIN_OAUTH_STORAGE_SCHEMA_TABLE_PRIVILEGES:'OAuth storage table privilege verification',
+      MAIN_OAUTH_STORAGE_SCHEMA_COLUMNS:'OAuth storage column verification',
+      MAIN_OAUTH_STORAGE_SCHEMA_CONSTRAINTS:'OAuth storage constraint verification',
+      MAIN_OAUTH_STORAGE_SCHEMA_PUBLIC_ACCESS:'OAuth storage public-access verification',
       MAIN_OAUTH_STORAGE_POOL_HEALTH:'database health verification'
     };
     const configurationStages={

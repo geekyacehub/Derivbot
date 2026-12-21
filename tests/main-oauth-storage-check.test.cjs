@@ -25,10 +25,17 @@ async function fakeFor(mode='ok'){
 }
 (async()=>{
  assert.equal(await checkMainOAuthStorage(await fakeFor()),true);
- for(const mode of ['bad-role','unsafe-role','session-user','missing-table','schema-create','extra-table-privilege','missing-table-privilege','wrong-column-type','nullable-required-column','missing-constraint','unvalidated-constraint','public-access','query-error']){
+ const stages={
+  'bad-role':'RUNTIME_ROLE','unsafe-role':'RUNTIME_ROLE','session-user':'RUNTIME_ROLE',
+  'missing-table':'TABLES','schema-create':'SCHEMA_PRIVILEGES',
+  'extra-table-privilege':'TABLE_PRIVILEGES','missing-table-privilege':'TABLE_PRIVILEGES',
+  'wrong-column-type':'COLUMNS','nullable-required-column':'COLUMNS','query-error':'COLUMNS',
+  'missing-constraint':'CONSTRAINTS','unvalidated-constraint':'CONSTRAINTS','public-access':'PUBLIC_ACCESS'
+ };
+ for(const [mode,stage] of Object.entries(stages)){
   const db=await fakeFor(mode);
-  await assert.rejects(()=>checkMainOAuthStorage(db),error=>error.message==='Main OAuth schema or runtime privileges unavailable',mode);
+  await assert.rejects(()=>checkMainOAuthStorage(db),error=>error.message==='Main OAuth schema or runtime privileges unavailable'&&error.code===`MAIN_OAUTH_STORAGE_SCHEMA_${stage}`,mode);
  }
- await assert.rejects(()=>checkMainOAuthStorage({query:async()=>{throw Error('secret');}}),error=>error.message==='Main OAuth schema or runtime privileges unavailable');
+ await assert.rejects(()=>checkMainOAuthStorage({query:async()=>{throw Error('secret');}}),error=>error.message==='Main OAuth schema or runtime privileges unavailable'&&error.code==='MAIN_OAUTH_STORAGE_SCHEMA_RUNTIME_ROLE');
  console.log('Main OAuth schema, TLS-runtime-role, and privilege guard checks passed');
 })().catch(error=>{console.error(error);process.exitCode=1});

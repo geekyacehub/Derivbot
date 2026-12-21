@@ -13,6 +13,7 @@ const constraints={
  oauth_session:{oauth_session_pkey:'p',oauth_session_hash_length:'c',oauth_session_key_id_valid:'c',oauth_session_created_valid:'c',oauth_session_expiry_valid:'c',oauth_session_nonce_length:'c',oauth_session_ciphertext_length:'c',oauth_session_auth_tag_length:'c'}
 };
 async function checkMainOAuthStorage(db){
+ let failureStage='RUNTIME_ROLE';
  try{
   if(typeof db?.query!=='function')throw Error('Invalid database');
   const role=await db.query(`SELECT r.rolname,
@@ -27,13 +28,16 @@ async function checkMainOAuthStorage(db){
    WHERE r.rolname=current_user AND r.rolname=session_user AND n.nspname='main_oauth'`);
   if(role.rows.length!==1||role.rows[0].rolname!=='derivbot_main_oauth_runtime'||role.rows[0].safe!==true)throw Error('Invalid runtime role');
 
+  failureStage='TABLES';
   const found=await db.query(`SELECT c.relname,c.relkind FROM pg_catalog.pg_class c
    JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
    WHERE n.nspname='main_oauth' AND c.relname=ANY($1::text[])`,[tables]);
   if(found.rows.length!==tables.length||new Set(found.rows.map(r=>r.relname)).size!==tables.length||found.rows.some(r=>!tables.includes(r.relname)||r.relkind!=='r'))throw Error('Missing table');
 
+  failureStage='SCHEMA_PRIVILEGES';
   const schema=await db.query("SELECT pg_catalog.has_schema_privilege(current_user,'main_oauth','USAGE') AS can_use,pg_catalog.has_schema_privilege(current_user,'main_oauth','CREATE') AS can_create");
   if(schema.rows.length!==1||schema.rows[0].can_use!==true||schema.rows[0].can_create!==false)throw Error('Schema privileges');
+  failureStage='TABLE_PRIVILEGES';
   const relations=await db.query(`SELECT c.relname,
    pg_catalog.has_table_privilege(current_user,c.oid,'SELECT') AS can_select,
    pg_catalog.has_table_privilege(current_user,c.oid,'INSERT') AS can_insert,
@@ -49,6 +53,7 @@ async function checkMainOAuthStorage(db){
    if(!tables.includes(row.relname)||row.can_select!==true||row.can_insert!==true||row.can_update!==true||row.can_delete!==true||row.can_truncate!==false||row.can_reference!==false||row.can_trigger!==false)throw Error('Relation privileges');
   }
 
+  failureStage='COLUMNS';
   const actualColumns=await db.query(`SELECT c.relname,a.attname,pg_catalog.format_type(a.atttypid,a.atttypmod) AS data_type,a.attnotnull
    FROM pg_catalog.pg_attribute a JOIN pg_catalog.pg_class c ON c.oid=a.attrelid
    JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
@@ -61,6 +66,7 @@ async function checkMainOAuthStorage(db){
    seenColumns.add(name);
   }
 
+  failureStage='CONSTRAINTS';
   const actualConstraints=await db.query(`SELECT c.relname,co.conname,co.contype,co.convalidated
    FROM pg_catalog.pg_constraint co JOIN pg_catalog.pg_class c ON c.oid=co.conrelid
    JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
@@ -73,6 +79,7 @@ async function checkMainOAuthStorage(db){
    seenConstraints.add(name);
   }
 
+  failureStage='PUBLIC_ACCESS';
   const publicAccess=await db.query(`SELECT
    EXISTS(SELECT 1 FROM pg_catalog.pg_namespace n,LATERAL pg_catalog.aclexplode(COALESCE(n.nspacl,pg_catalog.acldefault('n',n.nspowner))) a
     WHERE n.nspname='main_oauth' AND a.grantee=0)
@@ -84,6 +91,10 @@ async function checkMainOAuthStorage(db){
     WHERE n.nspname='main_oauth' AND a.grantee=0) AS exposed`);
   if(publicAccess.rows.length!==1||publicAccess.rows[0].exposed!==false)throw Error('Public access');
   return true;
- }catch{throw Error('Main OAuth schema or runtime privileges unavailable');}
+ }catch{
+  const error=Error('Main OAuth schema or runtime privileges unavailable');
+  error.code=`MAIN_OAUTH_STORAGE_SCHEMA_${failureStage}`;
+  throw error;
+ }
 }
 module.exports={checkMainOAuthStorage};
