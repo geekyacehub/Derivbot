@@ -17,7 +17,7 @@ const {createSharedDerivOAuthRoutes}=require('../server/shared-deriv-oauth-route
    put:async()=>null,invalidate:async()=>{invalidations++;return true;},unlink:async()=>{}
   };
   const manager={getSession:()=>null,withAccessToken:async()=>false,logout:()=>false};
-  const links=createPersistentDerivLink({manager,store,fetchImpl:async()=>new Response(JSON.stringify({data:[{account_id:'DEMO-TEST',account_type:'demo',currency:'USD',balance:100,status:'active'}]}))});
+  const links=createPersistentDerivLink({manager,store,derivAppId:'shared-test-app',fetchImpl:async()=>new Response(JSON.stringify({data:[{account_id:'DEMO-TEST',account_type:'demo',currency:'USD',balance:100,status:'active'}]}))});
   const sessions={lookup:async token=>token===session?{user_id:user}:null};
   const handler=createSharedDerivOAuthRoutes({origin:'https://app.example',oauth:{begin:async()=>null,complete:async()=>({ok:false})},attempts:{cancel:async()=>{}},sessions,links,unlinker:{unlink:async()=>false}});
   const res={writeHead(status,headers){this.status=status;this.headers=headers;},end(body){this.body=body;}};

@@ -47,7 +47,7 @@ const {createPersistentDerivLink}=require('../server/persistent-deriv-link.cjs')
   const binder=createAtomicDerivBinding({db:pool,keyId:'auth',key:authKey});
   let exchangeCount=0,wait=null,entered=null,lastVerifier;
   const mockFetch=async(url,options)=>{
-   assert.equal(url,'https://auth.deriv.com/oauth2/token');exchangeCount++;
+   assert.equal(url,'https://oauth.deriv.com/oauth2/token');exchangeCount++;
    lastVerifier=new URLSearchParams(options.body).get('code_verifier');
    if(entered)entered();if(wait)await wait;
    return new Response(JSON.stringify({access_token:'synthetic-broker-token',token_type:'Bearer',expires_in:60}),{status:200});
@@ -124,7 +124,7 @@ const {createPersistentDerivLink}=require('../server/persistent-deriv-link.cjs')
   // Exercise the new shared HTTP composition across separate instances.
   // Provider and broker are simulated; no listener or real credentials.
   const dummyManager={getSession:()=>null,withAccessToken:async()=>false,logout:()=>false};
-  const links=createPersistentDerivLink({manager:dummyManager,store,fetchImpl:async()=>new Response(JSON.stringify({data:[{account_id:'DEMO-MOCK',account_type:'demo',currency:'USD',balance:100,status:'active'}]}))});
+  const links=createPersistentDerivLink({manager:dummyManager,store,derivAppId:'shared-test-app',fetchImpl:async()=>new Response(JSON.stringify({data:[{account_id:'DEMO-MOCK',account_type:'demo',currency:'USD',balance:100,status:'active'}]}))});
   const unlinker=createAtomicDerivUnlink({db:pool,key:authKey,keyId:'auth'});
   const route=()=>createSharedDerivOAuthRoutes({origin:'https://app.example',oauth:oauth(),attempts:instance(),sessions,links,unlinker});
   const routeA=route(),routeB=route(),origin='https://app.example';

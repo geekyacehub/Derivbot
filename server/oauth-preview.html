@@ -12,7 +12,7 @@
   <main>
     <div class="card">
       <h1>OAuth connection test</h1>
-      <p class="muted">Read-only demo test. Only demo accounts are available; no orders can be placed here. Connection and feed completeness are not guaranteed.</p>
+      <p class="muted"><strong>Demo-only test.</strong> Deriv's OAuth consent grants trade-capable permission to place trades; it is not a read-only permission. This preview displays demo accounts only and the server rejects order requests. Use only demo accounts; never place an order. Connection and feed completeness are not guaranteed.</p>
       <p id="authStatus" role="status">Checking session…</p>
       <form id="loginForm" method="post" action="/auth/start" hidden><button class="btn btn-red" type="submit">Sign in with Deriv</button></form>
       <button id="logout" class="btn btn-outline" type="button" hidden>Sign out</button>
@@ -21,7 +21,7 @@
         <select class="select full" id="accountSelect"></select>
         <label class="lbl" for="market">Deriv market code</label>
         <input class="input full mono" id="market" value="R_75" maxlength="64" autocomplete="off">
-        <div class="btn-row"><button id="connect" class="btn btn-red" type="button">Connect read-only feed</button><button id="stop" class="btn btn-outline" type="button">Stop feed</button></div>
+        <div class="btn-row"><button id="connect" class="btn btn-red" type="button">Connect market feed</button><button id="stop" class="btn btn-outline" type="button">Stop feed</button></div>
         <p id="feedStatus" role="status">No feed connected.</p>
         <p id="lastPrice" role="status">No recent tick received.</p>
       </div>

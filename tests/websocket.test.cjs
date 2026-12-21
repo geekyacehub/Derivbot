@@ -259,30 +259,24 @@ console.log('Mock WebSocket integration checks passed');
   assert.equal(sharedTab.has('dbx_tab_connection'),false);
   console.log('Async connection cancellation checks passed');
 })().catch(err=>{console.error(err);process.exitCode=1});
-// Malformed App IDs cannot alter OAuth parameters or trigger a credentialed connection.
+// Malformed App IDs cannot trigger a credentialed manual connection, and browser-token OAuth is removed.
 (async()=>{
  for(const bad of ['123&redirect_uri=https://evil.invalid','1\nX-Foo: a','-1','bad id','a&b']){
   const h=harness(),ws=authenticateLegacy(h);let calls=0;h.ctx.fetch=async()=>{calls++;return {ok:false}};h.el('appIdInput').value=bad;h.el('tokenInput').value='input-secret';const sent=ws.sent.length;
   await h.run('connectDeriv()');assert.equal(calls,0,bad);assert.equal(ws.readyState,1,'invalid input must not disconnect an existing account');assert.equal(h.run('S.connected'),true);assert.equal(ws.sent.length,sent);assert.equal(h.el('tokenInput').value,'input-secret');assert.match(h.el('toast').textContent,/valid Deriv App ID/);
-  h.ctx.input=bad;assert.equal(h.run('derivOAuthURL(input,"https://example.test/app")'),null);
  }
  for(const legacyOnly of ['0','000','1'.repeat(21)]){
   const x=harness();assert.equal(x.run(`validDerivAppId('${legacyOnly}')`),false);
-  x.ctx.legacyOnly=legacyOnly;assert.equal(x.run("derivOAuthURL(legacyOnly,'https://example.test/app')"),null);
  }
- const h=harness();const link=new URL(h.run("derivOAuthURL('1089','https://example.test/path')"));
- assert.equal(link.origin,'https://oauth.deriv.com');assert.equal(link.searchParams.get('app_id'),'1089');assert.equal(link.searchParams.get('redirect_uri'),'https://example.test/path');
- assert.equal(link.searchParams.get('response_type'),'token');assert.equal(link.searchParams.get('scope'),'trade,accounts_read');
- assert.equal(h.run("derivOAuthURL('1089','https://example.test/path?x=1&y=2')"),null,'callback URI must not include a query string');
- assert.equal(h.run("derivOAuthURL('1089','https://evil.invalid/callback')"),null,'callback URI must stay on the current origin');
- assert.equal(h.run("derivOAuthURL('1089','//evil.invalid/callback')"),null,'a network-path callback must not escape the app origin');
- assert.equal(h.run("validDerivAppId('123456')"),true);
+ const h=harness();assert.equal(h.run("validDerivAppId('123456')"),true);
+ assert.equal(h.run('derivOAuthRedirectURI()'),'https://oauth.derivbot.geekyacedigitalhub.com/auth/callback');
+ assert.doesNotMatch(appSource,/function derivOAuthURL|response_type:'token'/,'main-site OAuth must not launch an implicit browser-token flow');
 })().catch(err=>{console.error(err);process.exitCode=1});
-// Alphanumeric configured App IDs are passed to OAuth as entered, but not to legacy WebSockets.
+// Alphanumeric configured App IDs remain separate for the legacy manual-token connection.
 (async()=>{
  const h=harness(); h.el('appIdInput').value='exampleApp123';h.el('tokenInput').value='mock-token';const requests=[];
  h.ctx.fetch=async (url,options)=>{requests.push({url,headers:options.headers});return url.includes('/otp')?{ok:true,json:async()=>({data:{url:'wss://api.derivws.com/trading/v1/options/ws/demo?otp=mock'}})}:{ok:true,json:async()=>({data:[{account_id:'VRTC1',account_type:'demo',currency:'USD',balance:1000}]})}};
- await h.run('connectDeriv()');assert.equal(requests.length,2);assert.equal(requests[0].headers['Deriv-App-ID'],'exampleApp123');assert.equal(requests[1].headers['Deriv-App-ID'],'exampleApp123');assert.equal(h.sockets.length,1);const oauth=new URL(h.run("derivOAuthURL('exampleApp123','https://example.test/')"));assert.equal(oauth.origin,'https://oauth.deriv.com');assert.equal(oauth.searchParams.get('app_id'),'exampleApp123');assert.equal(h.run('S.appId'),'exampleApp123');assert.equal(h.el('tokenInput').value,'');
+ await h.run('connectDeriv()');assert.equal(requests.length,2);assert.equal(requests[0].headers['Deriv-App-ID'],'exampleApp123');assert.equal(requests[1].headers['Deriv-App-ID'],'exampleApp123');assert.equal(h.sockets.length,1);assert.equal(h.run('S.appId'),'exampleApp123');assert.equal(h.el('tokenInput').value,'');assert.equal(h.run('derivOAuthRedirectURI()'),'https://oauth.derivbot.geekyacedigitalhub.com/auth/callback');
  for(const fail of ['http','empty','network','otp']){
   const x=harness();x.el('appIdInput').value='exampleApp123';x.el('tokenInput').value='mock-token';x.ctx.fetch=async url=>{if(fail==='network')throw Error('network');if(fail==='http')return {ok:false,status:401};if(fail==='empty')return {ok:true,json:async()=>({data:[]})};return url.includes('/otp')?{ok:false,status:403}:{ok:true,json:async()=>({data:[{account_id:'VRTC1',account_type:'demo',currency:'USD'}]})}};
   await x.run('connectDeriv()');assert.equal(x.sockets.length,0,fail);assert.equal(x.el('connectBtn').disabled,false,fail);assert.equal(x.run('S.connected'),false,fail);

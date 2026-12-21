@@ -43,8 +43,29 @@ function readAccountState(){
     return {order,contracts};
   }catch(e){ return {order:{trackingDamaged:true},contracts:[]}; }
 }
+const DEFAULT_RISK_SETTINGS=Object.freeze({dailyLoss:20,maxStakePct:5,maxLossStreak:5,timer:0});
+function validRiskSettings(r){
+  return !!r && Number.isFinite(r.dailyLoss) && r.dailyLoss>0 && Number.isFinite(r.maxStakePct) && r.maxStakePct>0 && r.maxStakePct<=100 && Number.isInteger(r.maxLossStreak) && r.maxLossStreak>0 && Number.isFinite(r.timer) && r.timer>=0;
+}
+function canonicalRiskSettings(value){
+  if(!value || typeof value!=='object' || Array.isArray(value)) return null;
+  const risk={dailyLoss:value.dailyLoss,maxStakePct:value.maxStakePct,maxLossStreak:value.maxLossStreak,timer:value.timer};
+  return validRiskSettings(risk)?risk:null;
+}
+function sameRiskSettings(a,b){
+  return validRiskSettings(a) && validRiskSettings(b) && ['dailyLoss','maxStakePct','maxLossStreak','timer'].every(key=>a[key]===b[key]);
+}
+function readStoredRiskSettings(){
+  try{
+    const raw=localStorage.getItem('dbx_risk');
+    if(raw===null) return {ok:true,risk:{...DEFAULT_RISK_SETTINGS}};
+    const risk=canonicalRiskSettings(JSON.parse(raw));
+    return risk?{ok:true,risk}:{ok:false,risk:{}};
+  }catch(e){return {ok:false,risk:{}};}
+}
 function readRisk(){
-  try{ const raw=localStorage.getItem('dbx_risk'); if(raw===null) return {dailyLoss:20,maxStakePct:5,maxLossStreak:5,timer:0}; const value=JSON.parse(raw); return value && typeof value==='object' && !Array.isArray(value)?value:{}; }catch(e){ return {}; }
+  const saved=readStoredRiskSettings();
+  return saved.ok?saved.risk:{};
 }
 function readArray(key){ const value=readLocalJSON(key,[]); return Array.isArray(value)?value:[]; }
 function readJournal(){
@@ -69,6 +90,95 @@ const S = {
   uncertainOrder:savedAccountState.order, accountContracts:savedAccountState.contracts, portfolioRequest:null, accountPortfolio:null, portfolioStatus:'not requested', portfolioDiagnostic:'', statementRequest:null, statementTimeout:null, accountStatement:null, statementPages:null, tradeHistoryScan:null, statementStatus:'not requested', statementDiagnostic:'', recoveryRequests:{}, recoverySeen:new Set(), recoveryStatus:'Not checked.', copyResults:{},
 };
 const $ = id => document.getElementById(id);
+// Dynamic visual magnitudes map to stylesheet classes instead of inline styles.
+function percentClass(value){
+  const numeric=Number(value);
+  const percent=Number.isFinite(numeric)?Math.max(0,Math.min(100,numeric)):0;
+  return `percent-${Math.round(percent)}`;
+}
+function pnlClass(value){ return Number(value)>=0?'value-positive':'value-negative'; }
+// Declarative data attributes replace executable inline event-handler attributes.
+// The parser below accepts only these named UI actions and a small literal grammar;
+// it never evaluates arbitrary source text.
+const CSP_ACTION_DATA_KEYS=new Set(['sym']);
+const CSP_ACTION_NAMES=new Set([
+  'acknowledgeUncertainOrder','addBlock','aiPredict','allowOneDollarStake','approveLiveTradeConfirmation','armDemoAutoStart','autoTraderMarketChanged','backtestBot','buyContract','calcPosition','cancelLiveTradeConfirmation','cancelReadOnlyQuoteComparison','changeChartType','changeTF','checkContractAvailability','clearAutoBrokerEvents','clearAutoLog','clearBuilder','clearDigitRecorder','clearJournal','clearManualQuoteHistory','clearPredictionLog','clearQuoteMonitor','connectDeriv','deleteWorkspaceBot','disarmDemoAutoStart','disconnectDeriv','editWorkspaceBot','enterDemoMode','exportAllAutoContractHistory','exportAllDerivTradeHistory','exportAutoSessionContracts','exportBotSettings','exportCurrentAutoContractHistory','exportDigitRecorder','exportDigitWorkspace','exportJournal','exportLocalAutoHistory','exportQuoteMonitor','exportTradeStatementPage','fetchPortfolio','fetchStatement','importBotSettings','installBot','invalidatePairQuote','listLocalAutoSessions','loadAllDerivTradeHistory','loadTradeHistoryDate','loginWithToken','moveTradeHistoryResults','pageStatement','prepareBotWorkspace','prepareObservedBarrier','prepareObservedQuote','probeRejectedDemoQuote','refreshAccountBalance','refreshSavedBots','refreshTrackedContracts','removeBlock','renderAutoVisualScanner','renderBotObservedConditions','renderBotWorkspace','renderBuilder','renderDigitWorkspace','renderLocalAutoHistory','renderSignals','renderWatchlist','requestManualQuotePreview','requestPairQuotes','resetAutoStats','retryMarketDiscovery','runBacktest','runBot','runBuilderBot','saveBuilderBot','saveRisk','saveWorkspaceBot','scanSignals','selectSymbol','showView','startDigitRecorder','startQuoteMonitor','startReadOnlyQuoteComparison','startDerivOAuth','stopAllDerivTradeHistory','stopDigitRecorder','stopQuoteMonitor','switchAccountMode','toggleAlerts','toggleAutoTrader','toggleCourse','topConnectAction','updateProposal','updateTabReconnect'
+]);
+function splitCspActionParts(source,separator){
+  const parts=[];let start=0,quote='',escaped=false,depth=0;
+  for(let i=0;i<source.length;i++){
+    const ch=source[i];
+    if(quote){if(escaped){escaped=false;continue;}if(ch==='\\'){escaped=true;continue;}if(ch===quote)quote='';continue;}
+    if(ch==='\''||ch==='"'){quote=ch;continue;}
+    if(ch==='('){depth++;continue;}
+    if(ch===')'){if(--depth<0)throw new Error('unbalanced action');continue;}
+    if(ch===separator&&depth===0){parts.push(source.slice(start,i).trim());start=i+1;}
+  }
+  if(quote||depth!==0||escaped)throw new Error('malformed action');
+  parts.push(source.slice(start).trim());return parts;
+}
+function parseCspStringLiteral(token){
+  const quote=token[0];if(token.length<2||(quote!=='\''&&quote!=='"')||token.at(-1)!==quote)throw new Error('invalid string');
+  let result='';
+  for(let i=1;i<token.length-1;i++){
+    const ch=token[i];if(ch===quote)throw new Error('unescaped quote');if(ch!== '\\'){result+=ch;continue;}
+    const next=token[++i];if(next===undefined)throw new Error('invalid escape');
+    const escapes={"\\":"\\","'":"'",'"':'"',n:'\n',r:'\r',t:'\t',b:'\b',f:'\f',v:'\v',0:'\0'};
+    if(Object.prototype.hasOwnProperty.call(escapes,next)){result+=escapes[next];continue;}
+    if(next==='x'||next==='u'){
+      const length=next==='x'?2:4,hex=token.slice(i+1,i+1+length);
+      if(!new RegExp(`^[0-9a-fA-F]{${length}}$`).test(hex))throw new Error('invalid unicode escape');
+      result+=String.fromCharCode(parseInt(hex,16));i+=length;continue;
+    }
+    throw new Error('unsupported escape');
+  }
+  return result;
+}
+function parseCspActionArgument(token,element){
+  if(token==='this')return element;
+  if(token==='this.value')return element.value;
+  if(token==='this.checked')return Boolean(element.checked);
+  const dataset=token.match(/^this\.dataset\.([A-Za-z][A-Za-z0-9_]*)$/);
+  if(dataset && CSP_ACTION_DATA_KEYS.has(dataset[1]))return element.dataset?.[dataset[1]]??'';
+  if(token==='true')return true;if(token==='false')return false;if(token==='null')return null;
+  if(/^[-+]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(token)){const value=Number(token);if(Number.isFinite(value))return value;}
+  if(token[0]==='\''||token[0]==='"')return parseCspStringLiteral(token);
+  throw new Error('unsupported argument');
+}
+function dispatchCspAction(source,element,event){
+  if(typeof source!=='string'||source.length>4096||!element)return false;
+  try{
+    const statements=splitCspActionParts(source,';');
+    if(!statements.length||statements.length>8||statements.some(statement=>!statement))return false;
+    const calls=statements.map(statement=>{
+      const match=statement.match(/^([A-Za-z_$][A-Za-z0-9_$]*)\s*\((.*)\)$/s);
+      if(!match||!CSP_ACTION_NAMES.has(match[1]))throw new Error('unknown action');
+      const name=match[1],action=window[name];if(typeof action!=='function')throw new Error('unavailable action');
+      const raw=match[2].trim(),args=raw?splitCspActionParts(raw,',').map(part=>parseCspActionArgument(part,element)):[];
+      if(args.length>8)throw new Error('too many arguments');
+      return {action,args};
+    });
+    for(const call of calls)call.action.apply(element,call.args);
+    return true;
+  }catch(error){console.error('Ignored invalid declarative UI action.');return false;}
+}
+function closestCspActionElement(event,attribute){
+  const target=event.target?.nodeType===1?event.target:event.target?.parentElement;
+  return target?.closest?.(`[${attribute}]`)||null;
+}
+function installCspActionHandlers(){
+  for(const [type,attribute] of [['click','data-csp-click'],['change','data-csp-change'],['input','data-csp-input']]){
+    document.addEventListener(type,event=>{const element=closestCspActionElement(event,attribute);if(element)dispatchCspAction(element.getAttribute(attribute),element,event);});
+  }
+  document.addEventListener('click',event=>{
+    const element=closestCspActionElement(event,'data-csp-toggle-parent');if(!element)return;
+    const name=element.getAttribute('data-csp-toggle-parent');
+    if(/^[A-Za-z_-][A-Za-z0-9_-]{0,63}$/.test(name||''))element.parentElement?.classList.toggle(name);
+  });
+  $('tradeConfirmDialog')?.addEventListener?.('cancel',event=>{event.preventDefault();cancelLiveTradeConfirmation();});
+}
+// app.js is loaded after the static document, so these listeners can be attached now.
+installCspActionHandlers();
 const DERIV_STATEMENT_LIMIT=100, DERIV_STATEMENT_MAX_OFFSET=1_000_000;
 const TRADE_HISTORY_BATCH_PAGES=100, TRADE_HISTORY_MAX_PAGES=1000, TRADE_HISTORY_PAGE_DELAY_MS=250, TRADE_HISTORY_DISPLAY_PAGE_SIZE=100;
 const fmt = (n,d=2)=> Number(n||0).toLocaleString('en-US',{minimumFractionDigits:d,maximumFractionDigits:d});
@@ -642,44 +752,15 @@ function validAppIdFormat(value){
   return !/^[0-9]+$/.test(value) || validDerivAppId(value);
 }
 function validDerivAppId(value){ return typeof value==='string' && /^[0-9]{1,20}$/.test(value) && /[1-9]/.test(value); }
-const DERIV_OAUTH_STATE_KEY='dbx_oauth_state';
-function derivOAuthURL(appId,redirect,state){
-  if(!validAppIdFormat(appId) || typeof redirect!=='string' || !redirect) return null;
-  let callback;
-  try{callback=new URL(redirect,location.origin);}catch{return null;}
-  if(callback.origin!==location.origin || callback.username || callback.password || callback.search || callback.hash || callback.href!==redirect) return null;
-  if(state!==undefined && (typeof state!=='string' || !/^[a-f0-9]{64}$/.test(state))) return null;
-  const params=new URLSearchParams({app_id:appId,redirect_uri:callback.href,response_type:'token',scope:'trade,accounts_read'});
-  if(state!==undefined) params.set('state',state);
-  return `https://oauth.deriv.com/oauth2/authorize?${params.toString()}`;
-}
 function derivOAuthRedirectURI(){
-  const pathname='/'+String(location.pathname||'/').replace(/^[\\/]+/,'');
-  return new URL(pathname,location.origin).href;
-}
-function newDerivOAuthState(){
-  const cryptoApi=window.crypto;
-  if(!cryptoApi || typeof cryptoApi.getRandomValues!=='function') throw new Error('Secure random state is unavailable');
-  const bytes=new Uint8Array(32);cryptoApi.getRandomValues(bytes);
-  return Array.from(bytes,value=>value.toString(16).padStart(2,'0')).join('');
+  return 'https://oauth.derivbot.geekyacedigitalhub.com/auth/callback';
 }
 function startDerivOAuth(){
-  const appId=$('appIdInput')?.value.trim()||'';
-  if(!validAppIdFormat(appId)){
-    try{sessionStorage.removeItem(DERIV_OAUTH_STATE_KEY);}catch{}
-    return toast('Enter the Deriv App ID registered for this site. Sign-in will not substitute another ID.');
-  }
-  let state,target;
-  try{
-    state=newDerivOAuthState();sessionStorage.setItem(DERIV_OAUTH_STATE_KEY,state);
-    localStorage.setItem('dbx_appid',appId);
-    target=derivOAuthURL(appId,derivOAuthRedirectURI(),state);
-  }catch{
-    try{sessionStorage.removeItem(DERIV_OAUTH_STATE_KEY);}catch{}
-    return toast('Could not save the sign-in state or App ID in this browser. Check browser storage and try again.');
-  }
-  if(!target){try{sessionStorage.removeItem(DERIV_OAUTH_STATE_KEY);}catch{}return toast('Deriv sign-in settings are invalid. Check the App ID and callback URL.');}
-  location.assign(target);
+  if(window.__DERIV_OAUTH_STAGING_MODE===true) return toast('Use the separate demo-only staging connection panel.');
+  const mainOAuth=window.__DERIV_MAIN_OAUTH;
+  if(mainOAuth&&typeof mainOAuth.start==='function') return mainOAuth.start();
+  showView('connect');
+  return toast('Secure Deriv sign-in is unavailable. Refresh the page and try again.');
 }
 function derivURL(ep){ return `${ep||DERIV_ENDPOINTS[0]}?app_id=${encodeURIComponent(S.appId||'1089')}`; }
 // Optional reconnect survives reload in this tab, not an explicit disconnect.
@@ -754,6 +835,7 @@ async function fetchDerivWithTimeout(url,options={}){
   finally{clearTimeout(timeout); if(_restAbort===controller) _restAbort=null;}
 }
 async function connectDeriv(isReconnect=false){
+  if(window.__DERIV_OAUTH_STAGING_MODE===true) return toast('Legacy Deriv trading connections are disabled in staging mode.');
   if(!isReconnect) cancelReconnect();
   if(_connecting) return toast('Connection attempt already in progress.');
   if(S.openContracts.length) return toast('Wait for simulated contracts to settle before connecting.');
@@ -797,9 +879,15 @@ async function connectDeriv(isReconnect=false){
             if(!isTrustedDerivSocketURL(wsUrl)) throw new Error('Deriv returned an untrusted WebSocket URL');
             openNewDerivWS(wsUrl, target);
             return;
-          }else logConn(`Deriv OTP request returned HTTP ${otpRes.status || 'error'}.`);
+          }else{
+            logConn(`Deriv OTP request returned HTTP ${otpRes.status || 'error'}.`);
+            if(otpRes.status===401 || otpRes.status===403) logConn('REST authorization was rejected; trying legacy WebSocket authorization for compatibility. If it also fails, check the API token and its permissions.');
+          }
         }else logConn('Deriv returned no accounts.');
-      }else logConn(`Deriv account request returned HTTP ${accRes.status || 'error'}.`);
+      }else{
+        logConn(`Deriv account request returned HTTP ${accRes.status || 'error'}.`);
+        if(accRes.status===401 || accRes.status===403) logConn('REST authorization was rejected; trying legacy WebSocket authorization for compatibility. If it also fails, check the API token and its permissions.');
+      }
     }catch(e){ if(generation!==_connectionGeneration) return; logConn(e.name==='TimeoutError'?'Deriv REST request timed out.':'Deriv REST request failed (network, browser policy, or invalid response).'); }
   }
   if(generation!==_connectionGeneration) return;
@@ -859,8 +947,8 @@ function tryConnect(token){
   try{ if(S.ws) S.ws.close(); }catch(e){}
   clearTimeout(_connTimer);
   const ep=DERIV_ENDPOINTS[_epIdx];
-  logConn('Connecting to Deriv WebSocket API…');
-  let authorized=false;
+  logConn(`Connecting to Deriv WebSocket API (endpoint ${_epIdx+1} of ${DERIV_ENDPOINTS.length})…`);
+  let authorized=false,terminalFailureMessage='';
   let ws; try{ ws=new WebSocket(derivURL(ep)); }catch(e){ setConnecting(false); logConn('⚠️ WebSocket could not be created in this browser.'); scheduleReconnect(); return; }
   S.ws=ws;
   _connTimer=setTimeout(()=>{ if(ws.readyState===0){ logConn('⏱️ Connection timed out — trying next endpoint…'); try{ws.close();}catch(e){} } }, 10000);
@@ -890,8 +978,8 @@ function tryConnect(token){
     const balanceHandled=handleBalanceMessage(d,ws);
     if(d.tick) handleTickMessage(d,ws);
     if(d.active_symbols && marketHandled){ logConn(`Received ${d.active_symbols.length} market entries from Deriv.`); }
-    if(d.authorize && d.req_id===3 && !authorized){ if(!reconnectAccountMatches(d.authorize.loginid,d.authorize.currency,isVerifiedDemoAccount(d.authorize))){logConn('Reconnect account changed; reconnect manually.'); cancelReconnect(); _epIdx=DERIV_ENDPOINTS.length-1; ws.close(); return;} clearTimeout(_connTimer); reconnectSucceeded(); authorized=true; activateLiveFeed(ws); setConnecting(false); S.connected=true; S.balance=parseAccountBalance(d.authorize.balance); S.balanceReceivedAt=Number.isFinite(S.balance)?Date.now():null; S.currency=validAccountCurrency(d.authorize.currency)?d.authorize.currency:''; clearBalanceRequest(); S.isDemo=isVerifiedDemoAccount(d.authorize); S.accountId=String(d.authorize.loginid||''); verifiedRealConnection=isVerifiedRealAccount(d.authorize)?{ws,accountId:S.accountId,currency:S.currency}:null; S.accountName=S.accountId||'Deriv'; updateConnUI(); resumeAccountTracking(ws); saveTabConnection(); subscribeAccountBalance(ws); logConn(`✅ Authorized! Balance: ${S.currency} ${fmtAccountAmount(S.balance)} (${S.isDemo?'Demo':'Real'} account)`); toast('Connected to Deriv — balance '+fmtAccountAmount(S.balance)); fetchPortfolio(); }
-    if(d.error && !clockHandled && !autoOfferingsHandled && !rejectedProbeHandled && !quoteComparisonHandled && !availabilityHandled && !marketHandled && !portfolioHandled && !statementHandled && !monitorHandled && !pairHandled && !previewHandled && !recoveryHandled && !balanceHandled){ logConn('Deriv error: '+safeBrokerErrorCode(d.error)+'. Check Deriv.'); toast('Deriv error: '+safeBrokerErrorCode(d.error)+'.'); if(d.req_id===3 && !authorized){ cancelReconnect(); _epIdx=DERIV_ENDPOINTS.length-1; ws.close(); return; } }
+    if(d.authorize && d.req_id===3 && !authorized){ if(!reconnectAccountMatches(d.authorize.loginid,d.authorize.currency,isVerifiedDemoAccount(d.authorize))){terminalFailureMessage='Reconnect account changed; reconnect manually. No other endpoint will be tried.';logConn(terminalFailureMessage);cancelReconnect();ws.close();return;} clearTimeout(_connTimer); reconnectSucceeded(); authorized=true; activateLiveFeed(ws); setConnecting(false); S.connected=true; S.balance=parseAccountBalance(d.authorize.balance); S.balanceReceivedAt=Number.isFinite(S.balance)?Date.now():null; S.currency=validAccountCurrency(d.authorize.currency)?d.authorize.currency:''; clearBalanceRequest(); S.isDemo=isVerifiedDemoAccount(d.authorize); S.accountId=String(d.authorize.loginid||''); verifiedRealConnection=isVerifiedRealAccount(d.authorize)?{ws,accountId:S.accountId,currency:S.currency}:null; S.accountName=S.accountId||'Deriv'; updateConnUI(); resumeAccountTracking(ws); saveTabConnection(); subscribeAccountBalance(ws); logConn(`✅ Authorized! Balance: ${S.currency} ${fmtAccountAmount(S.balance)} (${S.isDemo?'Demo':'Real'} account)`); toast('Connected to Deriv — balance '+fmtAccountAmount(S.balance)); fetchPortfolio(); }
+    if(d.error && !clockHandled && !autoOfferingsHandled && !rejectedProbeHandled && !quoteComparisonHandled && !availabilityHandled && !marketHandled && !portfolioHandled && !statementHandled && !monitorHandled && !pairHandled && !previewHandled && !recoveryHandled && !balanceHandled){ logConn('Deriv error: '+safeBrokerErrorCode(d.error)+'. Check Deriv.'); toast('Deriv error: '+safeBrokerErrorCode(d.error)+'.'); if(d.req_id===3 && !authorized){ terminalFailureMessage='Legacy WebSocket authorization was rejected. Check the API token and its permissions; no further endpoints will be tried.';cancelReconnect();ws.close();return; } }
     handleManualOrderMessage(d, ws);
     if(!recoveryHandled) handleAccountContractMessage(d,ws);
     if(d.history){ /* journal sync */ }
@@ -905,9 +993,9 @@ function tryConnect(token){
     failManualOrder('Connection closed; check your Deriv account before placing another order.');
     clearTimeout(_connTimer);
     logConn(`WebSocket closed (code ${Number.isInteger(ev.code)?ev.code:'unknown'}).`);
-    const fallbackPending=!S.connected && _epIdx < DERIV_ENDPOINTS.length-1;
-    if(fallbackPending){ _epIdx++; logConn('🔄 Trying fallback endpoint…'); const generation=_connectionGeneration; setTimeout(()=>{ if(generation===_connectionGeneration) tryConnect(token); },800); }
-    else if(!S.connected){ setConnecting(false); logConn('Could not connect to Deriv. Check network access, browser restrictions and App ID, then retry.'); }
+    const fallbackPending=!S.connected && !terminalFailureMessage && _epIdx < DERIV_ENDPOINTS.length-1;
+    if(fallbackPending){ const failedEndpoint=_epIdx+1;_epIdx++;logConn(`Legacy WebSocket endpoint ${failedEndpoint} closed; trying endpoint ${_epIdx+1} of ${DERIV_ENDPOINTS.length}…`);const generation=_connectionGeneration;setTimeout(()=>{if(generation===_connectionGeneration)tryConnect(token);},800); }
+    else if(!S.connected){ setConnecting(false); logConn(terminalFailureMessage||`Could not connect after all ${DERIV_ENDPOINTS.length} legacy WebSocket endpoints. Check browser/network WebSocket access, App ID and token permissions, then retry.`); }
     S.connected=false; S.accountId=''; S.ws=null; clearBalanceRequest(); S.balanceReceivedAt=null; clearRecoveryRequests(); invalidatePortfolio(); restoreSimulationFeed(); updateConnUI(); renderAccountTracking();
     if(wasConnected || !fallbackPending) scheduleReconnect();
   };
@@ -1493,6 +1581,7 @@ function renderBalanceLabel(){
   $('connBalance').textContent = REAL_DATA_ONLY && !S.connected?'Account balance unavailable':`${S.currency||'Currency unavailable'} ${Number.isFinite(S.balance)?fmtAccountAmount(S.balance):'—'} · ${S.connected ? (S.isDemo?'Demo':'Real') : 'Simulated'} account${S.connected ? (Number.isFinite(S.balance) && balanceIsRecent()?' · recently received':' · stale or unavailable') : ''}`;
 }
 function topConnectAction(){
+  if(window.__DERIV_OAUTH_STAGING_MODE===true) return showView('connect');
   if(S.connected) return showView('connect');
   startDerivOAuth();
 }
@@ -1501,7 +1590,7 @@ function updateConnUI(){
   $('connLabel').textContent = S.connected ? `Connected · ${S.accountName}` : (REAL_DATA_ONLY?'Disconnected':'Demo Mode');
   $('connBadge').textContent = S.connected ? (S.isDemo?'DEMO':'REAL') : (REAL_DATA_ONLY?'OFFLINE':'DEMO');
   renderBalanceLabel();
-  if($('sideLoginBtn')) $('sideLoginBtn').style.display = S.connected ? 'none' : 'block';
+  if($('sideLoginBtn')) $('sideLoginBtn').hidden = S.connected;
   $('connSub').textContent = S.connected ? 'Trading through your Deriv account via official API.' : 'Connect a Deriv account to receive market data and trade.';
   $('topConnectBtn').textContent = S.connected ? '✓ Connected' : 'Sign in with Deriv';
   $('tradeModeBadge').textContent = S.connected ? (S.isDemo?'DEMO ACCOUNT':'REAL ACCOUNT') : (REAL_DATA_ONLY?'DISCONNECTED':'DEMO / MOCK');
@@ -1928,7 +2017,7 @@ function renderAutoDigitInsight(sym){
   if(!verified){chart.innerHTML=''; sample.textContent='No fresh verified digit data'; preview.textContent='Waiting for fresh ticks and verified precision. No order requested.'; return;}
   const ticks=S.ticks[sym]||[], stats=digitStats(sym,ticks);
   sample.textContent=`${stats.n} observed ticks · ${sym}`;
-  chart.innerHTML=stats.n?stats.freq.map((n,d)=>`<div class="auto-digit-column" aria-label="Digit ${d}: ${n} of ${stats.n}"><span class="auto-digit-count">${n}</span><div class="auto-digit-track"><i style="height:${n/stats.n*100}%"></i></div><b>${d}</b></div>`).join(''):'';
+  chart.innerHTML=stats.n?stats.freq.map((n,d)=>`<div class="auto-digit-column" aria-label="Digit ${d}: ${n} of ${stats.n}"><span class="auto-digit-count">${n}</span><div class="auto-digit-track"><i class="${percentClass(n/stats.n*100)}"></i></div><b>${d}</b></div>`).join(''):'';
   if(stats.n<50){preview.textContent=`Collecting verified ticks: ${stats.n}/50. No order requested by this snapshot.`;return;}
   const strategy=S.auto.running?S.auto.strategy:$('autoStrategy')?.value;
   if(strategy!=='over_under'){preview.textContent='Over/Under snapshot is available when that strategy is selected. Digit counts remain read-only.';return;}
@@ -1952,15 +2041,15 @@ function renderAutoVisualScanner(){
   renderAutoDigitInsight(sym);
   $('autoScanFeed').textContent=selected?'LIVE OBSERVATIONS':'WAITING FOR DATA';
   $('autoScanCoverage').textContent=`${fresh} / ${rows.length}`;
-  $('autoScanProgress').innerHTML=`<span style="width:${rows.length?fresh/rows.length*100:0}%"></span>`;
+  $('autoScanProgress').innerHTML=`<span class="${percentClass(rows.length?fresh/rows.length*100:0)}"></span>`;
   if($('autoScanEvaluated')){
     const approved=S.auto.running && S.auto.mode==='account' && S.auto.scanTrade?S.auto.scanSymbols:[];
     const checked=approved.filter(symbol=>marketHasRecentTick(symbol) && S.activeMarkets?.includes(symbol) && subscribed.has(symbol) && S.auto.scanEvaluations?.[symbol]);
     const passed=checked.filter(symbol=>S.auto.scanEvaluations[symbol].passed).length;
     $('autoScanEvaluated').textContent=approved.length?`Last checks: ${checked.length}/${approved.length} approved markets · ${passed} met the score filter. Not quotes or predictions.`:(S.auto.running?'Multi-market scan is not active for this session.':'Bot stopped: live market movements below are observations, not strategy checks.');
   }
-  const ring=(name,count,pct,color)=>`<div class="scan-ring" style="--scan-value:${selected && selected.moves?pct:0}%;--scan-color:${color}"><div><span>${name}</span><strong>${selected && selected.moves?pct.toFixed(1)+'%':'—'}</strong><small>${selected?count+' moves':'No fresh data'}</small></div></div>`;
-  $('autoScanRings').innerHTML=ring('↑ Up',selected?.up,selected?.upPct,'#38cf9b')+ring('→ Flat',selected?.flat,selected?.flatPct,'#8190a4')+ring('↓ Down',selected?.down,selected?.downPct,'#ff6875');
+  const ring=(name,count,pct,colorClass)=>`<div class="scan-ring ${percentClass(selected && selected.moves?pct:0)} ${colorClass}"><div><span>${name}</span><strong>${selected && selected.moves?pct.toFixed(1)+'%':'—'}</strong><small>${selected?count+' moves':'No fresh data'}</small></div></div>`;
+  $('autoScanRings').innerHTML=ring('↑ Up',selected?.up,selected?.upPct,'scan-ring-up')+ring('→ Flat',selected?.flat,selected?.flatPct,'scan-ring-flat')+ring('↓ Down',selected?.down,selected?.downPct,'scan-ring-down');
   $('autoScanSample').textContent=selected?`${selected.n} / 50 ticks · ${selected.moves} observed moves${selected.n<50?' · collecting':''}`:'Waiting for fresh ticks on the bot market.';
   $('autoScanMarkets').innerHTML=rows.length?rows.map(({m,data})=>{
     const title=htmlEscape(m.name), code=htmlEscape(m.sym);
@@ -1973,7 +2062,7 @@ function renderAutoVisualScanner(){
     const lastCheck=evaluation && Number.isFinite(evaluation.at)
       ?`<div class="scan-evaluation"><span>LAST CHECK · ${evaluation.durationBlocked?'DURATION SKIPPED':evaluation.cooldown?'QUOTE COOLDOWN':evaluation.passed?(S.auto.strategy==='unified'?'SIGNAL MET':'FILTER MET'):(Number.isFinite(evaluation.score)?'BELOW FILTER':'NO QUALIFYING SIGNAL')}</span>${Number.isFinite(evaluation.score)?`<b>${evaluation.type==='DIGITOVER'?'Over':evaluation.type==='DIGITUNDER'?'Under':htmlEscape(evaluation.type)}${['DIGITOVER','DIGITUNDER','DIGITDIFF','DIGITMATCH'].includes(evaluation.type)?' '+evaluation.barrier:''} · ${evaluation.score.toFixed(1)}%</b>`:''}${!evaluation.passed && evaluation.explanation?`<small>${htmlEscape(evaluation.explanation)} ${Number.isFinite(evaluation.below) && Number.isFinite(evaluation.minimum)?`${evaluation.below} group(s) below ${evaluation.minimum}% filter.`:''}</small>`:''}<small>${evaluation.sample} observed ticks · ${new Date(evaluation.at).toLocaleTimeString()}</small></div>`
       :approved?'<div class="scan-evaluation"><span>NO STRATEGY CHECK YET</span></div>':'';
-    return `<div class="scan-market${m.sym===sym?' is-selected':''}"><div class="scan-market-name"><b>${title}</b><span>${scanStatus}</span></div><small>${code} · ${data.n}/50 ticks · ${detail}</small><div class="scan-bars" role="img" aria-label="${data.up} up, ${data.flat} flat, ${data.down} down moves"><i style="width:${data.upPct}%"></i><i style="width:${data.flatPct}%"></i><i style="width:${data.downPct}%"></i></div>${lastCheck}</div>`;
+    return `<div class="scan-market${m.sym===sym?' is-selected':''}"><div class="scan-market-name"><b>${title}</b><span>${scanStatus}</span></div><small>${code} · ${data.n}/50 ticks · ${detail}</small><div class="scan-bars" role="img" aria-label="${data.up} up, ${data.flat} flat, ${data.down} down moves"><i class="${percentClass(data.upPct)}"></i><i class="${percentClass(data.flatPct)}"></i><i class="${percentClass(data.downPct)}"></i></div>${lastCheck}</div>`;
   }).join(''):'<p class="scan-caption">Connect to Deriv and wait for market subscriptions.</p>';
 }
 // Keep equal observed frequencies together; a tie is not a unique leader.
@@ -2004,7 +2093,7 @@ function renderDigits(){
     barrierWrap.innerHTML='<table class="digit-barrier-table" data-sym="'+htmlEscape(sym)+'"><caption>Counts and percentages of the observed tick sample</caption><thead><tr><th scope="col">Barrier</th><th scope="col">Over</th><th scope="col">Equal</th><th scope="col">Under</th></tr></thead><tbody>'+st.freq.map((equal,b)=>{
       const below=st.freq.slice(0,b).reduce((sum,n)=>sum+n,0),above=st.n-below-equal;
       const cell=count=>`<span data-count>${count}</span> <span data-percent>(${(count/st.n*100).toFixed(1)}%)</span>`;
-      const action=(direction,count)=>`<button type="button" class="digit-barrier-action" data-sym="${htmlEscape(sym)}" data-direction="${direction}" data-barrier="${b}" aria-label="Prepare ${direction.toLowerCase()} ${b} read-only quote" onclick="prepareObservedBarrier(this.dataset.sym,'${direction}',${b})" ${barrierReady?'':'disabled'}>${cell(count)}</button>`;
+      const action=(direction,count)=>`<button type="button" class="digit-barrier-action" data-sym="${htmlEscape(sym)}" data-direction="${direction}" data-barrier="${b}" aria-label="Prepare ${direction.toLowerCase()} ${b} read-only quote" data-csp-click="prepareObservedBarrier(this.dataset.sym,'${direction}',${b})" ${barrierReady?'':'disabled'}>${cell(count)}</button>`;
       return `<tr><th scope="row">${b}</th><td>${action('OVER',above)}</td><td data-equal="${b}">${cell(equal)}</td><td>${action('UNDER',below)}</td></tr>`;
     }).join('')+'</tbody></table>';
   }else{
@@ -2022,14 +2111,14 @@ function renderDigits(){
   }
   $('parityPanel').innerHTML = `
     <div class="big-stat"><span>Even</span><b class="up">${st.evenPct.toFixed(1)}%</b></div>
-    <div class="big-stat"><span>Odd</span><b style="color:var(--amber)">${st.oddPct.toFixed(1)}%</b></div>
+    <div class="big-stat"><span>Odd</span><b class="value-amber">${st.oddPct.toFixed(1)}%</b></div>
     <div class="big-stat"><span>Rise (non-flat moves)</span><b class="up">${st.movements?st.risePct.toFixed(1)+'%':'—'}</b></div>
     <div class="big-stat"><span>Fall (non-flat moves)</span><b class="down">${st.movements?st.fallPct.toFixed(1)+'%':'—'}</b></div>
     <div class="big-stat"><span>Most observed match digits</span><b>${extremes.most}</b></div>
     <div class="big-stat"><span>Most observed non-match digits</span><b>${extremes.nonMatches}</b></div>`;
   // transition matrix
   let html='<table class="matrix"><tr><th>From (n) →</th>'+Array.from({length:10},(_,i)=>`<th>${i}</th>`).join('')+'</tr>';
-  st.transPct.forEach((row,i)=>{ const count=st.trans[i].reduce((a,b)=>a+b,0); html+=`<tr><th>${i} (${count})</th>`+row.map(v=>{ const bg=v>15?'rgba(0,208,156,.35)':v>11?'rgba(255,176,32,.25)':'transparent'; return `<td style="background:${bg}">${count?v.toFixed(0):'—'}</td>`; }).join('')+'</tr>'; });
+  st.transPct.forEach((row,i)=>{ const count=st.trans[i].reduce((a,b)=>a+b,0); html+=`<tr><th>${i} (${count})</th>`+row.map(v=>{ const tone=v>15?' matrix-cell-high':v>11?' matrix-cell-medium':''; return `<td class="matrix-value${tone}">${count?v.toFixed(0):'—'}</td>`; }).join('')+'</tr>'; });
   $('transitionMatrix').innerHTML=html+'</table>';
   $('streakPanel').innerHTML = `
     <div class="streak-row"><span>Most observed digits</span><b>${extremes.most}</b></div>
@@ -2077,13 +2166,13 @@ function renderSignals(){
   const shown=only? sigs.filter(s=>s.win>55):sigs;
   $('signalPill').textContent=shown.length;
   $('signalCards').innerHTML=shown.slice(0,8).map(s=>`
-    <div class="signal-card"><div class="head"><div><b>${s.name}</b><div class="muted small mono">${s.sym}</div></div><div class="conf" style="color:${s.win>55?'var(--green)':'var(--amber)'}">${s.win.toFixed(1)}%</div></div>
-    <div style="font-size:20px;font-weight:800">⚡ ${s.signal}</div><div class="edge-bar"><i style="width:${s.win}%"></i></div>
+    <div class="signal-card"><div class="head"><div><b>${s.name}</b><div class="muted small mono">${s.sym}</div></div><div class="conf ${s.win>55?'signal-conf-high':'signal-conf-caution'}">${s.win.toFixed(1)}%</div></div>
+    <div class="signal-description">⚡ ${s.signal}</div><div class="edge-bar"><i class="${percentClass(s.win)}"></i></div>
     <div class="muted small">Observed frequency · ${signalSample(s)}</div>
-    <button class="btn btn-red btn-sm btn-block" style="margin-top:10px" onclick="prepareObservedQuote('${s.sym}','${s.signal}')">Prepare 1-tick quote →</button>
-    <button class="btn btn-ghost btn-sm btn-block" onclick="selectSymbol('${s.sym}');showView('digits')">View analysis</button></div>`).join('')||'<p class="muted">No recent markets with enough verified observations.</p>';
+    <button class="btn btn-red btn-sm btn-block signal-quote-button" data-csp-click="prepareObservedQuote('${s.sym}','${s.signal}')">Prepare 1-tick quote →</button>
+    <button class="btn btn-ghost btn-sm btn-block" data-csp-click="selectSymbol('${s.sym}');showView('digits')">View analysis</button></div>`).join('')||'<p class="muted">No recent markets with enough verified observations.</p>';
   $('signalTable').innerHTML=`<tr><th>Symbol</th><th>Signal</th><th>Observed frequency</th><th>Sample</th><th></th></tr>`+
-    shown.map(s=>`<tr><td>${s.name}</td><td><b>${s.signal}</b></td><td><span class="pill-win">${s.win.toFixed(1)}%</span></td><td>${signalSample(s)}</td><td><button class="btn btn-ghost btn-sm" onclick="prepareObservedQuote('${s.sym}','${s.signal}')">Prepare quote</button> <button class="btn btn-ghost btn-sm" onclick="selectSymbol('${s.sym}');showView('digits')">Analyse</button></td></tr>`).join('');
+    shown.map(s=>`<tr><td>${s.name}</td><td><b>${s.signal}</b></td><td><span class="pill-win">${s.win.toFixed(1)}%</span></td><td>${signalSample(s)}</td><td><button class="btn btn-ghost btn-sm" data-csp-click="prepareObservedQuote('${s.sym}','${s.signal}')">Prepare quote</button> <button class="btn btn-ghost btn-sm" data-csp-click="selectSymbol('${s.sym}');showView('digits')">Analyse</button></td></tr>`).join('');
   $('dashSignals').innerHTML=sigs.slice(0,5).map(s=>`<div class="ou-row"><span>${s.name} — <b>${s.signal}</b></span><span class="pill-win">${s.win.toFixed(1)}% · ${signalSample(s)}</span></div>`).join('')||'<p class="muted small">Waiting for enough live ticks.</p>';
   $('scanInfo').textContent=`${sigs.length} recent markets with enough ticks · ${new Date().toLocaleTimeString()}`;
 }
@@ -2274,6 +2363,7 @@ function handleManualQuotePreviewMessage(d,ws){
   return true;
 }
 function buyContract(){
+  if(window.__DERIV_OAUTH_STAGING_MODE===true) return toast('Legacy manual trading is disabled in the demo-only staging test.');
   invalidateManualQuotePreview('Purchase requires a new quote and confirmation.');
   if(S.monitor.running) return toast('Stop the read-only monitor before placing an order.');
   const p=updateProposal();
@@ -2281,6 +2371,7 @@ function buyContract(){
   if(REAL_DATA_ONLY && !S.connected) return toast('Connect to Deriv to request an account quote.');
   if(!Number.isFinite(p.stake) || p.stake<=0 || !Number.isInteger(p.dur) || p.dur<1 || !Number.isInteger(p.barrier) || p.barrier<0 || p.barrier>9) return toast('Enter a positive stake, whole-number duration and barrier from 0 to 9.');
   if(S.connected){
+    if(!ensureRiskSettingsCurrent()) return toast('Risk settings changed or could not be verified. Review and save valid limits before requesting a quote.');
     if(REAL_DATA_ONLY && (!Array.isArray(S.activeMarkets) || !S.activeMarkets.includes(S.selected))) return toast('Wait for an available Deriv market before requesting a quote.');
     if(S.auto.running && S.auto.mode==='account') return toast('Stop the account bot before placing a manual order.');
     if(!S.ws || S.ws.readyState!==1) return toast('Connection unavailable; no order was sent.');
@@ -2324,7 +2415,7 @@ function renderAccountTracking(){
   }
   if($('recoveryStatus')) $('recoveryStatus').textContent=S.recoveryStatus;
   if($('orderCoordination')) $('orderCoordination').textContent=hasBuyLock()?'Same-origin tabs can coordinate purchase submissions and settlement writes. Other devices and older app versions are not covered.':'Cross-tab order and settlement coordination unavailable in this browser. Avoid other tabs; other devices are not covered.';
-  if($('ackOrderBtn')) $('ackOrderBtn').style.display=S.uncertainOrder?'':'none';
+  if($('ackOrderBtn')) $('ackOrderBtn').hidden=!S.uncertainOrder;
   const list=$('accountContracts'); if(!list) return;
   const records=Array.isArray(S.accountContracts)?S.accountContracts:[];
   const current=records.filter(c=>c.accountId===S.accountId).slice(0,20);
@@ -2509,6 +2600,11 @@ function hasBuyLock(){ return typeof navigator!=='undefined' && !!navigator.lock
 function releaseBuyLock(order){ if(order && order.releaseBuyLock){ const release=order.releaseBuyLock; order.releaseBuyLock=null; release(); } }
 function submitCoordinatedBuy(order,ws,quote,ask,quoteReceivedAt){
   if(S.manualOrder!==order || order.phase!=='locking') return;
+  if(window.__DERIV_OAUTH_STAGING_MODE===true) return failManualOrder('Legacy order submission is disabled in staging mode; no purchase was sent.');
+  if(!ensureRiskSettingsCurrent()){
+    if(S.manualOrder===order) failManualOrder('Risk settings changed or could not be verified; no purchase sent.');
+    return;
+  }
   // Even without Web Locks, re-read persisted safety state immediately before buying.
   // This detects prior changes but does not make simultaneous writes atomic.
   const shared=readAccountState();
@@ -2563,6 +2659,7 @@ function submitCoordinatedBuy(order,ws,quote,ask,quoteReceivedAt){
     const cap=Number(S.risk && S.risk.maxStakePct);
     if(S.isDemo!==order.confirmedDemoMode || !timestampWithin(quoteReceivedAt,30000) || !Number.isFinite(S.balance) || ask>S.balance || !Number.isFinite(cap) || cap<=0 || cap>100 || ask>S.balance*cap/100) return cancelBeforeSend('Quote, account or stake limit changed before buy; no purchase sent.');
   }
+  if(!persistedRiskSettingsMatch()) return cancelBeforeSend('Risk settings changed or could not be verified before buy; no purchase sent.');
   if(S.manualOrder!==order || S.uncertainOrder!==marker || !S.connected || S.ws!==ws || ws.readyState!==1 || S.accountId!==order.accountId || S.currency!==order.currency || (REAL_DATA_ONLY && (!balanceIsRecent() || !S.activeMarkets?.includes(order.symbol)))) return cancelBeforeSend('Connection, balance or market changed before buy; no purchase sent.');
   try { ws.send(JSON.stringify({buy:quote.id, price:ask, req_id:order.req})); }
   catch(e){ return failManualOrder('Buy could not be confirmed.'); }
@@ -2847,7 +2944,7 @@ function renderPortfolio(){
   if(REAL_DATA_ONLY && !S.connected){ $('portfolioBox').textContent='Connect to Deriv to view account balance. Check Deriv for your portfolio.'; return; }
   if(S.connected){ const snapshot=S.accountPortfolio; const detail=S.portfolioStatus==='loaded' && snapshot && snapshot.accountId===S.accountId && snapshot.currency===S.currency?` Open positions snapshot: ${new Date(snapshot.receivedAt).toLocaleTimeString()}.`:' Open positions snapshot unavailable.'; const time=S.balanceReceivedAt!==null?`Last balance received at ${new Date(S.balanceReceivedAt).toLocaleTimeString()}; it may be stale.`:'Balance has not been received.'; const status=S.balanceStatus==='loading'?' Refreshing balance…':S.balanceDiagnostic?' '+S.balanceDiagnostic:''; $('portfolioBox').textContent=`Account balance: ${S.currency||'currency unavailable'} ${Number.isFinite(S.balance)?fmtAccountAmount(S.balance):'unavailable'}. ${time}${status}${detail} Check Deriv for account history and P/L.`; return; }
   const openStake=S.openContracts.reduce((a,c)=>a+c.stake,0);
-  $('portfolioBox').innerHTML=`<div class="big-stat"><span>Balance</span><b>$${fmtAccountAmount(S.balance)}</b></div><div class="big-stat"><span>Open stake</span><b>$${fmt(openStake)}</b></div><div class="big-stat"><span>Session P/L</span><b style="color:${S.balance-10000>=0?'var(--green)':'var(--red)'}">${S.balance-10000>=0?'+':''}$${fmt(S.balance-10000)}</b></div>`;
+  $('portfolioBox').innerHTML=`<div class="big-stat"><span>Balance</span><b>$${fmtAccountAmount(S.balance)}</b></div><div class="big-stat"><span>Open stake</span><b>$${fmt(openStake)}</b></div><div class="big-stat"><span>Session P/L</span><b class="${pnlClass(S.balance-10000)}">${S.balance-10000>=0?'+':''}$${fmt(S.balance-10000)}</b></div>`;
 }
 
 /* ================= BOTS ================= */
@@ -2926,7 +3023,7 @@ function savedFlowPreview(bot){
 }
 function renderBots(){
   const bots=(S.bots||defaultBots()).filter(b=>!REAL_DATA_ONLY || (b.strategy!=='multi_market' && b.recovery!=='kelly'));
-  $('botGrid').innerHTML=bots.map(b=>`<div class="bot-card"><div class="ic">${htmlEscape(b.icon)}</div><h4>${htmlEscape(b.name)}</h4><p>${htmlEscape(b.unavailable?'Not implemented yet; this card cannot run an unrelated fallback strategy.':b.desc)}${REAL_DATA_ONLY && (b.strategy==='multi_market' || b.recovery==='kelly')?' Not available in real-data mode.':''}</p><div class="bot-meta">${(b.tags||[]).map(t=>`<span>${htmlEscape(t)}</span>`).join('')}</div>${savedFlowPreview(b)}<div class="btn-row">${b.unavailable?'<span class="muted">Not implemented</span>':`<button class="btn ${b.installed?'btn-outline':'btn-red'} btn-sm" onclick="installBot('${b.id}')">${b.installed?'✓ Installed':'Install Bot'}</button><button class="btn btn-ghost btn-sm" onclick="runBot('${b.id}')">Review in Auto-Trader</button>${b.strategy==='custom' && /^custom-\d+$/.test(b.id)?`<button class="btn btn-ghost btn-sm" onclick="editWorkspaceBot('${b.id}')">✎ Edit flow</button><button class="btn btn-ghost btn-sm" onclick="deleteWorkspaceBot('${b.id}')">Delete flow</button>`:''}${REAL_DATA_ONLY?'':`<button class="btn btn-ghost btn-sm" onclick="backtestBot('${b.id}')">◐ Backtest</button>`}`}</div></div>`).join('');
+  $('botGrid').innerHTML=bots.map(b=>`<div class="bot-card"><div class="ic">${htmlEscape(b.icon)}</div><h4>${htmlEscape(b.name)}</h4><p>${htmlEscape(b.unavailable?'Not implemented yet; this card cannot run an unrelated fallback strategy.':b.desc)}${REAL_DATA_ONLY && (b.strategy==='multi_market' || b.recovery==='kelly')?' Not available in real-data mode.':''}</p><div class="bot-meta">${(b.tags||[]).map(t=>`<span>${htmlEscape(t)}</span>`).join('')}</div>${savedFlowPreview(b)}<div class="btn-row">${b.unavailable?'<span class="muted">Not implemented</span>':`<button class="btn ${b.installed?'btn-outline':'btn-red'} btn-sm" data-csp-click="installBot('${b.id}')">${b.installed?'✓ Installed':'Install Bot'}</button><button class="btn btn-ghost btn-sm" data-csp-click="runBot('${b.id}')">Review in Auto-Trader</button>${b.strategy==='custom' && /^custom-\d+$/.test(b.id)?`<button class="btn btn-ghost btn-sm" data-csp-click="editWorkspaceBot('${b.id}')">✎ Edit flow</button><button class="btn btn-ghost btn-sm" data-csp-click="deleteWorkspaceBot('${b.id}')">Delete flow</button>`:''}${REAL_DATA_ONLY?'':`<button class="btn btn-ghost btn-sm" data-csp-click="backtestBot('${b.id}')">◐ Backtest</button>`}`}</div></div>`).join('');
 }
 function installBot(id){
   withBotSettingsLock(()=>{
@@ -3006,8 +3103,8 @@ function clearBuilder(){ S.builderBlocks=[]; renderBuilder(); }
 function renderBuilder(){
   $('builderCount').textContent=S.builderBlocks.length+' blocks';
   renderBotWorkspace(); renderBotFlowCheck();
-  if($('bwFlow')) $('bwFlow').innerHTML=S.builderBlocks.length?S.builderBlocks.map((k,i)=>`<div class="flow-item"><span>${i+1}. ${htmlEscape(BLOCKS[k].label)}</span><button aria-label="Remove block ${i+1}" onclick="removeBlock(${i})">✕</button></div>`).join(''):'<p class="muted">Add a condition and an action to begin.</p>';
-  $('builderFlow').innerHTML=S.builderBlocks.length? S.builderBlocks.map((k,i)=>`<div class="flow-item"><span>${i+1}. ${htmlEscape(BLOCKS[k].label)}</span><button aria-label="Remove block ${i+1}" onclick="removeBlock(${i})">✕</button></div>`).join('') : '<p class="muted">Your flow is empty — click blocks on the left to build a strategy.</p>';
+  if($('bwFlow')) $('bwFlow').innerHTML=S.builderBlocks.length?S.builderBlocks.map((k,i)=>`<div class="flow-item"><span>${i+1}. ${htmlEscape(BLOCKS[k].label)}</span><button aria-label="Remove block ${i+1}" data-csp-click="removeBlock(${i})">✕</button></div>`).join(''):'<p class="muted">Add a condition and an action to begin.</p>';
+  $('builderFlow').innerHTML=S.builderBlocks.length? S.builderBlocks.map((k,i)=>`<div class="flow-item"><span>${i+1}. ${htmlEscape(BLOCKS[k].label)}</span><button aria-label="Remove block ${i+1}" data-csp-click="removeBlock(${i})">✕</button></div>`).join('') : '<p class="muted">Your flow is empty — click blocks on the left to build a strategy.</p>';
   const notes=builderFlowDiagnostics(S.builderBlocks);
   if($('builderFlowCheck')) $('builderFlowCheck').textContent=notes.length?notes.join('\n'):'Add blocks to inspect the flow.';
   const name=$('builderName')?.value||'My Bot', blocks=S.builderBlocks;
@@ -3107,6 +3204,7 @@ function armDemoAutoStart(){
   try{return armDemoAutoStartAttempt(revision);}finally{autoIntentInProgress=false;}
 }
 function armDemoAutoStartAttempt(revision){
+  if(!ensureRiskSettingsCurrent()) return reportDemoAutoStartError('Risk settings changed or could not be verified; review and save valid limits before arming.');
   if($('autoScanTrade')?.checked) return reportDemoAutoStartError('Multi-market scanning requires a manually confirmed session; turn it off to arm single-market auto-start.');
   if(_autoStartBlocked){ if($('autoStartStatus')) $('autoStartStatus').textContent='Automatic start blocked; close this tab or clear site data.'; return toast('Automatic demo start is blocked; close this tab or clear site data.'); }
   if(readDemoAutoStart()){ refreshArmedDemoStatus(); return toast('Already armed. Cancel the existing consent before changing settings.'); }
@@ -3137,6 +3235,7 @@ function prepareDemoAutoStartMarket(){
   if(c && S.connected && S.isDemo && S.accountId===c.accountId && S.currency===c.currency && Array.isArray(S.activeMarkets) && S.activeMarkets.includes(c.symbol)) subscribeLiveSymbol(c.symbol);
 }
 function maybeStartArmedDemo(sym){
+  if(!ensureRiskSettingsCurrent()) return;
   const c=readDemoAutoStart();
   if(_autoStartBlocked || !c || sym!==c.symbol || !S.connected || !S.isDemo || S.feed!=='deriv' || S.accountId!==c.accountId || S.currency!==c.currency || !S.ws || S.ws.readyState!==1 || S.auto.running || S.manualOrder || S.uncertainOrder || (S.accountContracts||[]).some(x=>x.accountId===c.accountId && x.status==='OPEN') || !S.activeMarkets?.includes(sym) || S.precisionKnown[sym]===undefined || (S.ticks[sym]||[]).length<50 || !marketHasRecentTick(sym)) return;
   if(!sameBotRisk(c.risk,S.risk) || !Number.isFinite(S.balance) || c.stake>S.balance || c.stake>S.balance*S.risk.maxStakePct/100 || c.stake>c.sl || c.stake>S.risk.dailyLoss){ if(!disarmDemoAutoStart(false)){ if($('autoStartStatus')) $('autoStartStatus').textContent='Automatic start blocked; could not clear consent. Close this tab or clear site data.'; return; } reportDemoAutoStartError('Account or risk limits changed; automatic start cancelled.'); logConn('Automatic demo start cancelled: account or risk limits changed.'); return; }
@@ -3165,16 +3264,18 @@ function recordDemoScanMetric(key,sessionId){
   m[key]=Math.min(Number.MAX_SAFE_INTEGER,m[key]+1);
   try{renderDemoScanMetrics();}catch(e){ /* Diagnostics must never affect order flow. */ }
 }
-function autoLog(msg,cls='info'){ S.auto.latestMessage=msg; if(S.auto.running) setAutoRunStatus(msg); const style=['info','win','loss','warn'].includes(cls)?cls:'info'; S.auto.log.unshift(`<div class="${style}">[${new Date().toLocaleTimeString()}] ${htmlEscape(msg)}</div>`); if(S.auto.log.length>120)S.auto.log.pop(); $('autoLog').innerHTML=S.auto.log.join(''); }
+function autoLog(msg,cls='info'){ S.auto.latestMessage=msg; if(S.auto.running) setAutoRunStatus(msg); const logClass=['info','win','loss','warn'].includes(cls)?cls:'info'; S.auto.log.unshift(`<div class="${logClass}">[${new Date().toLocaleTimeString()}] ${htmlEscape(msg)}</div>`); if(S.auto.log.length>120)S.auto.log.pop(); $('autoLog').innerHTML=S.auto.log.join(''); }
 function clearAutoLog(){ S.auto.log=[]; $('autoLog').innerHTML=''; }
 function toggleAutoTrader(){ S.auto.running? stopAutoTrader('Stopped by user.') : startAutoTrader(); }
 function startAutoTrader(permit){
+  if(window.__DERIV_OAUTH_STAGING_MODE===true) return toast('Legacy automated trading is disabled in the demo-only staging test.');
   if(S.auto.running) return toast('A bot is already running. Stop it before starting another session.');
   if(autoIntentInProgress) return toast('An automation confirmation is already in progress.');
   autoIntentInProgress=true; const revision=autoIntentRevision;
   try{return startAutoTraderAttempt(permit,revision);}finally{autoIntentInProgress=false;}
 }
 function startAutoTraderAttempt(permit,revision){
+  if(!ensureRiskSettingsCurrent()) return autoStartError('Risk settings changed or could not be verified; review and save valid limits before starting.');
   cancelReadOnlyQuoteComparison('Bot start requested; comparison stopped. No purchase sent.');
   if(S.monitor.running) return autoStartError('Stop the read-only monitor before starting the bot.');
   if(permit!==DEMO_AUTO_PERMIT && !disarmDemoAutoStart(false) && typeof sessionStorage!=='undefined') return autoStartError('Could not clear auto-start consent; close this tab or clear site data.');
@@ -3232,7 +3333,7 @@ function startAutoTraderAttempt(permit,revision){
   // Begin scheduler monitoring at consent, not at a historical timer gap.
   if(accountMode && !S.isDemo){const heartbeatNow=brokerMonotonicNow();feedHeartbeatLast=Number.isFinite(heartbeatNow)?heartbeatNow:null;}
   S.auto={...S.auto,running:true,mode:accountMode?'account':'simulation',accountId:accountMode?S.accountId:'',currency:accountMode?S.currency:'USD',confirmedReal:accountMode && !S.isDemo,realOneDollarOverride:accountMode && realOneDollarOverride,confirmedWs:accountMode?S.ws:null,sessionId:`${startedAt}-${Math.random().toString(36).slice(2)}`,lastDecisionTick:-1,scanTrade:c.scanTrade,scanSymbols,scanCounts:{},scanResets:[],quoteCooldowns:[],scanEvaluations:{},scanMetrics:accountMode?newDemoScanMetrics():null,lastScanSymbol:'',startedAt,lastClockAt:startedAt,startBalance:S.balance,strategy:c.strategy,symbol:c.symbol,stake:c.stake,minProfit:c.minProfit,quoteSearch:c.quoteSearch,guard:c.guard,blocks:c.blocks,maxTrades:c.maxTrades,tp:c.tp,sl:c.sl,conf:c.conf,recovery:c.recovery,trades:0,wins:0,losses:0,breakEven:0,grossWins:0,grossLosses:0,pnl:0,totalStake:0,totalPayout:0,recoveryState:{},curStake:c.stake,lossStreak:0};
-  $('autoBadge').textContent=accountMode?(S.isDemo?'DEMO ACCOUNT RUNNING':'REAL ACCOUNT RUNNING'):'SIMULATOR RUNNING'; $('autoBadge').style.background='rgba(0,208,156,.2)';
+  $('autoBadge').textContent=accountMode?(S.isDemo?'DEMO ACCOUNT RUNNING':'REAL ACCOUNT RUNNING'):'SIMULATOR RUNNING'; $('autoBadge').classList.add('is-running');
   $('autoPill').textContent='ON'; $('autoStartBtn').textContent='■ STOP AUTO-TRADER';
   if(c.scanTrade && $('autoScanDetails')) $('autoScanDetails').open=true;
   renderDemoScanMetrics();
@@ -3242,6 +3343,7 @@ function startAutoTraderAttempt(permit,revision){
 }
 function checkAutoTimer(){
   if(!S.auto.running) return;
+  if(!ensureRiskSettingsCurrent()) return;
   const now=Date.now(), started=S.auto.startedAt, previous=S.auto.lastClockAt ?? started;
   if(!Number.isFinite(now) || !Number.isFinite(started) || !Number.isFinite(previous) || now<started || now<previous){
     autoLog('Browser clock changed or is invalid; stopping the bot. Check any open contract in Deriv.','warn'); stopAutoTrader('Browser clock changed or is invalid; stopping the bot. Check any open contract in Deriv.'); return;
@@ -3249,7 +3351,7 @@ function checkAutoTimer(){
   S.auto.lastClockAt=now;
   if(S.risk.timer>0 && now-started>=S.risk.timer*60000){ autoLog('Session timer reached — stopping; any open contract may still settle','warn'); stopAutoTrader('Session timer reached — stopping; any open contract may still settle'); }
 }
-function stopAutoTrader(reason='Stop reason was not recorded.'){  autoIntentRevision++; const wasRunning=S.auto.running, lastEvent=S.auto.latestMessage; const disarmed=disarmDemoAutoStart(false); if(!disarmed) toast('Could not clear auto-start consent; close this tab or clear site data.'); S.auto.running=false; if(S.manualOrder && S.manualOrder.kind==='auto' && ['offerings','proposal','balance','locking'].includes(S.manualOrder.phase)){ releaseBuyLock(S.manualOrder); S.manualOrder=null; renderAccountTracking(); } const outstanding=(S.manualOrder && S.manualOrder.kind==='auto' && S.manualOrder.phase==='buy') || (Array.isArray(S.accountContracts) && S.accountContracts.some(c=>c.botSessionId && c.botSessionId===S.auto.sessionId && c.status==='OPEN')); $('autoBadge').textContent='STOPPED'; $('autoBadge').style.background=''; $('autoPill').textContent='OFF'; $('autoStartBtn').textContent='▶ START AUTO-TRADER'; autoLog('■ Auto-Trader stopped: '+reason+(outstanding?' A submitted or open contract may still settle.':''),'warn'); setAutoRunStatus('Stopped: '+reason+(outstanding?' A submitted or open contract may still settle.':'')+(wasRunning && lastEvent?' Last event: '+lastEvent:'')); }
+function stopAutoTrader(reason='Stop reason was not recorded.'){  autoIntentRevision++; const wasRunning=S.auto.running, lastEvent=S.auto.latestMessage; const disarmed=disarmDemoAutoStart(false); if(!disarmed) toast('Could not clear auto-start consent; close this tab or clear site data.'); S.auto.running=false; if(S.manualOrder && S.manualOrder.kind==='auto' && ['offerings','proposal','balance','locking'].includes(S.manualOrder.phase)){ releaseBuyLock(S.manualOrder); S.manualOrder=null; renderAccountTracking(); } const outstanding=(S.manualOrder && S.manualOrder.kind==='auto' && S.manualOrder.phase==='buy') || (Array.isArray(S.accountContracts) && S.accountContracts.some(c=>c.botSessionId && c.botSessionId===S.auto.sessionId && c.status==='OPEN')); $('autoBadge').textContent='STOPPED'; $('autoBadge').classList.remove('is-running'); $('autoPill').textContent='OFF'; $('autoStartBtn').textContent='▶ START AUTO-TRADER'; autoLog('■ Auto-Trader stopped: '+reason+(outstanding?' A submitted or open contract may still settle.':''),'warn'); setAutoRunStatus('Stopped: '+reason+(outstanding?' A submitted or open contract may still settle.':'')+(wasRunning && lastEvent?' Last event: '+lastEvent:'')); }
 // Historical conditional counts, not broker outcomes or predictions. Each
 // sample pairs an earlier occurrence of the current digit with the fifth later
 // observed tick. Samples can overlap and use the same feed as other signals.
@@ -4018,7 +4120,7 @@ function renderAutoStats(){
   const averageWin=a.wins?`${currency} ${fmtApproxAmount((a.grossWins||0)/a.wins)}`:'—';
   const averageLoss=a.losses?`${currency} ${fmtApproxAmount((a.grossLosses||0)/a.losses)}`:'—';
   const averageResult=settled?`${currency} ${fmtApproxAmount(a.pnl/settled)}`:'—';
-  $('autoStats').innerHTML=`<div><b>${averageWin}</b><span>Average win (approx.)</span></div><div><b>${averageLoss}</b><span>Average loss (approx.)</span></div><div><b>${averageResult}</b><span>Average result / settlement (approx.)</span></div><div><b>${winRate}</b><span>Win rate (all settled)</span></div><div><b>${profitFactor}</b><span>Profit factor</span></div><div><b>${currency} ${fmtApproxAmount(totalStake)}</b><span>Total stake (approx.)</span></div><div><b>${currency} ${fmtApproxAmount(totalPayout)}</b><span>Implied return (approx.)</span></div><div><b>${a.trades}</b><span>No. of runs</span></div><div><b style="color:var(--red)">${a.losses}</b><span>Contracts lost</span></div><div><b style="color:var(--green)">${a.wins}</b><span>Contracts won</span></div><div><b>${a.breakEven||0}</b><span>Zero P/L</span></div><div><b style="color:${a.pnl>=0?'var(--green)':'var(--red)'}">${a.pnl>=0?'+':''}${currency} ${fmtApproxAmount(a.pnl)}</b><span>Total profit/loss (approx.)</span></div>`;
+  $('autoStats').innerHTML=`<div><b>${averageWin}</b><span>Average win (approx.)</span></div><div><b>${averageLoss}</b><span>Average loss (approx.)</span></div><div><b>${averageResult}</b><span>Average result / settlement (approx.)</span></div><div><b>${winRate}</b><span>Win rate (all settled)</span></div><div><b>${profitFactor}</b><span>Profit factor</span></div><div><b>${currency} ${fmtApproxAmount(totalStake)}</b><span>Total stake (approx.)</span></div><div><b>${currency} ${fmtApproxAmount(totalPayout)}</b><span>Implied return (approx.)</span></div><div><b>${a.trades}</b><span>No. of runs</span></div><div><b class="value-negative">${a.losses}</b><span>Contracts lost</span></div><div><b class="value-positive">${a.wins}</b><span>Contracts won</span></div><div><b>${a.breakEven||0}</b><span>Zero P/L</span></div><div><b class="${pnlClass(a.pnl)}">${a.pnl>=0?'+':''}${currency} ${fmtApproxAmount(a.pnl)}</b><span>Total profit/loss (approx.)</span></div>`;
 }
 
 /* ================= COPY TRADING ================= */
@@ -4105,7 +4207,7 @@ function renderAI(pred){
   const validPred=(!REAL_DATA_ONLY || marketHasRecentTick(S.selected)) && pred && pred.resolved==null && !pred.expired && Number.isInteger(pred.digit) && pred.digit>=0 && pred.digit<=9 && Array.isArray(pred.dist) && pred.dist.length===10 && pred.dist.every(v=>Number.isFinite(v) && v>=0 && v<=100);
   if(validPred){
     const score=Math.max(...pred.dist);
-    $('aiPrediction').innerHTML=`<div style="text-align:center;padding:10px"><div class="big-digit" style="font-size:52px">${pred.digit}</div><div class="muted">Selected digit · ${htmlEscape(pred.sym)}</div><div style="font-size:22px;font-weight:800;margin-top:8px">${score.toFixed(1)}% model score</div><div class="edge-bar"><i style="width:${score}%"></i></div><div class="muted small">${htmlEscape(pred.time)} · ${htmlEscape(pred.source)} · ${Number(pred.transitions)||0} matching transitions · Not a guarantee</div></div>`;
+    $('aiPrediction').innerHTML=`<div class="ai-prediction-content"><div class="big-digit">${pred.digit}</div><div class="muted">Selected digit · ${htmlEscape(pred.sym)}</div><div class="ai-prediction-score">${score.toFixed(1)}% model score</div><div class="edge-bar"><i class="${percentClass(score)}"></i></div><div class="muted small">${htmlEscape(pred.time)} · ${htmlEscape(pred.source)} · ${Number(pred.transitions)||0} matching transitions · Not a guarantee</div></div>`;
     drawBars($('aiDistChart'), ['0','1','2','3','4','5','6','7','8','9'], pred.dist, null);
     if($('aiDistLegend')) $('aiDistLegend').textContent=pred.dist.map((v,i)=>`${i}: ${v.toFixed(1)}%`).join(' · ');
     const st=digitStats(S.selected), ticks=S.ticks[S.selected]||[], r=rsi(ticks);
@@ -4187,7 +4289,7 @@ function runBacktest(){
   const options={ticks,sym,strategy,stake,confidence,recovery,maxTrades,tp,sl,blocks:[...S.builderBlocks],maxStakePct:S.risk.maxStakePct,maxLossStreak:Math.min(AUTO_MAX_CONSECUTIVE_LOSSES,S.risk.maxLossStreak),markets:strategy==='multi_market'?Object.fromEntries(SYMBOLS.map(m=>[m.sym,[...S.ticks[m.sym]]])):null};
   const result=simulateBacktest(options);
   const total=result.trades.length, wr=total?result.wins/total*100:0, pnl=result.pnl;
-  $('btResults').innerHTML=`<div class="bt-grid"><div><b>${total}</b><span>Trades</span></div><div><b>${wr.toFixed(1)}%</b><span>Win Rate</span></div><div><b style="color:${pnl>=0?'var(--green)':'var(--red)'}">${pnl>=0?'+':''}$${fmt(pnl)}</b><span>Net P/L</span></div><div><b>${result.maxDD.toFixed(1)}%</b><span>Max Drawdown</span></div></div><p class="muted">${STRATEGIES[strategy]||'Unknown strategy'} on ${strategy==='multi_market'?'all simulated markets':sym} · ${ticks.length} ${S.feed==='deriv'?'Deriv live':'simulated'} ticks · strategy-specific tick durations · Auto-Trader confidence, TP/SL, trade limit, ${recovery} recovery, maximum stake % and loss-streak limit. Daily and timer limits are not replayed. Fixed illustrative payouts are not Deriv quotes and ignore barrier-specific pricing. Live history is only collected while connected; results are not evidence of profitability.</p>`;
+  $('btResults').innerHTML=`<div class="bt-grid"><div><b>${total}</b><span>Trades</span></div><div><b>${wr.toFixed(1)}%</b><span>Win Rate</span></div><div><b class="${pnlClass(pnl)}">${pnl>=0?'+':''}$${fmt(pnl)}</b><span>Net P/L</span></div><div><b>${result.maxDD.toFixed(1)}%</b><span>Max Drawdown</span></div></div><p class="muted">${STRATEGIES[strategy]||'Unknown strategy'} on ${strategy==='multi_market'?'all simulated markets':sym} · ${ticks.length} ${S.feed==='deriv'?'Deriv live':'simulated'} ticks · strategy-specific tick durations · Auto-Trader confidence, TP/SL, trade limit, ${recovery} recovery, maximum stake % and loss-streak limit. Daily and timer limits are not replayed. Fixed illustrative payouts are not Deriv quotes and ignore barrier-specific pricing. Live history is only collected while connected; results are not evidence of profitability.</p>`;
   const rows=result.trades.slice(0,30).map((t,i)=>`<tr><td>${i+1}</td><td>${t.entryIndex} → ${t.exitIndex}</td><td>${htmlEscape(t.symbol)} · ${htmlEscape(t.type)}${['DIGITOVER','DIGITUNDER','DIGITMATCH','DIGITDIFF'].includes(t.type)?' '+t.barrier:''}</td><td>$${fmt(t.stake)}</td><td>${t.win?'Win':'Loss'}</td><td>${t.profit>=0?'+':''}$${fmt(t.profit)}</td></tr>`).join('');
   $('btResults').innerHTML+=`<p class="muted small">Replay stopped: ${htmlEscape(result.stopReason)}. Showing ${Math.min(total,30)} of ${total} trades.</p><p class="muted small backtest-scroll-hint">Swipe horizontally to review every replay column.</p><div class="table-wrap backtest-results-wrap" role="region" aria-label="Backtest trade results; scroll horizontally to view all columns" tabindex="0"><table class="table"><tr><th>#</th><th>Tick indices</th><th>Symbol / Contract</th><th>Stake</th><th>Outcome</th><th>P/L</th></tr>${rows||'<tr><td colspan="6">No trades matched the selected settings.</td></tr>'}</table></div>`;
   if($('btHoldout') && $('btHoldout').checked){
@@ -4204,10 +4306,6 @@ function autoStrategyOptions(){
   const entries=Object.entries(STRATEGIES).filter(([key])=>!REAL_DATA_ONLY || key!=='multi_market');
   entries.sort(([a],[b])=>a==='unified'?-1:b==='unified'?1:0);
   return entries.map(([key,name])=>`<option value="${htmlEscape(key)}"${key==='unified'?'':' hidden'}>${htmlEscape(name)}</option>`).join('');
-}
-
-function validRiskSettings(r){
-  return !!r && Number.isFinite(r.dailyLoss) && r.dailyLoss>0 && Number.isFinite(r.maxStakePct) && r.maxStakePct>0 && r.maxStakePct<=100 && Number.isInteger(r.maxLossStreak) && r.maxLossStreak>0 && Number.isFinite(r.timer) && r.timer>=0;
 }
 function localDay(now=new Date()){
   return `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}-${String(now.getDate()).padStart(2,'0')}`;
@@ -4233,6 +4331,47 @@ function checkSimulationRisk(stake){
   if(stake>remaining+1e-9) return 'Stake and open exposure exceed the remaining simulated daily loss budget.';
   return null;
 }
+function applyRiskSettingsToForm(risk){
+  const valid=validRiskSettings(risk);
+  for(const [id,key] of [['riskDailyLoss','dailyLoss'],['riskMaxStakePct','maxStakePct'],['riskMaxLossStreak','maxLossStreak'],['riskTimer','timer']]){
+    const field=$(id); if(field) field.value=valid?String(risk[key]):'';
+  }
+}
+// Storage events synchronize participating same-origin tabs; re-read before a buy as
+// events can be delayed. localStorage cannot atomically lock a risk write to a broker order.
+function persistedRiskSettingsMatch(){
+  const saved=readStoredRiskSettings();
+  return saved.ok && sameRiskSettings(saved.risk,S.risk);
+}
+function syncRiskSettingsFromStorage(event){
+  if(event && event.key!==null && event.key!=='dbx_risk') return {ok:true,changed:false,ignored:true};
+  if(event?.storageArea){
+    try{if(typeof localStorage!=='undefined' && event.storageArea!==localStorage) return {ok:true,changed:false,ignored:true};}
+    catch(e){/* Storage access failure is handled below as unavailable risk state. */}
+  }
+  const saved=readStoredRiskSettings(), wasValid=validRiskSettings(S.risk);
+  if(saved.ok && wasValid && sameRiskSettings(saved.risk,S.risk)) return {ok:true,changed:false};
+  const armed=!!readDemoAutoStart(), active=S.auto.running || armed || !!S.manualOrder;
+  if(!saved.ok && !wasValid && !active){applyRiskSettingsToForm({});return {ok:false,changed:false};}
+  S.risk=saved.ok?saved.risk:{};
+  applyRiskSettingsToForm(S.risk);
+  const reason=saved.ok?'Risk settings changed in another tab; automation stopped. Review the new limits.':'Risk settings are invalid or unavailable in browser storage; automation stopped. Save valid limits before trading.';
+  if(S.auto.running || armed) stopAutoTrader(reason);
+  else autoIntentRevision++;
+  if(S.manualOrder && S.manualOrder.phase!=='buy') failManualOrder(saved.ok?'Risk settings changed; pending quote cancelled. No purchase sent.':'Risk settings could not be verified; pending quote cancelled. No purchase sent.');
+  renderRisk();
+  toast(saved.ok?'Risk settings changed in another tab. This tab stopped automation; submitted or open contracts may still settle.':'Risk settings could not be verified. Automation stopped; save valid settings before trading.');
+  return {ok:saved.ok,changed:true};
+}
+function ensureRiskSettingsCurrent(){
+  const saved=readStoredRiskSettings();
+  if(saved.ok && sameRiskSettings(saved.risk,S.risk)) return true;
+  const active=S.auto.running || !!S.manualOrder || !!readDemoAutoStart();
+  if(saved.ok || validRiskSettings(S.risk) || active) syncRiskSettingsFromStorage({key:'dbx_risk'});
+  return false;
+}
+function handleRiskStorageChange(event){return syncRiskSettingsFromStorage(event);}
+if(typeof window==='object' && typeof window.addEventListener==='function') window.addEventListener('storage',handleRiskStorageChange);
 // Explicitly adjust the shared browser-local percentage, never start a trade.
 function allowOneDollarStake(){
   if(S.auto.running || readDemoAutoStart()) return autoStartError('Stop the bot and cancel armed auto-start before changing risk settings.');
@@ -4244,7 +4383,7 @@ function allowOneDollarStake(){
   if(required>100 || balance*required/100<1) return autoStartError('The current balance cannot support a $1 stake.');
   if(S.risk.maxStakePct>=required) return autoStartError('The current maximum stake percentage already allows $1 at the last received balance. Other limits still apply.');
   if(!window.confirm(`Change maximum stake from ${S.risk.maxStakePct}% to ${required}% of balance?\nAt the last received balance of USD ${fmtAccountAmount(balance)}, a $1 loss is about ${fmtApproxAmount(100/balance)}% of the balance. This setting is shared by manual trades, bots, Demo and Real accounts in this browser. If the balance falls, $1 may exceed the limit again. Other limits remain in force. No trade will be placed. Continue?`)) return autoStartError('Risk setting was not changed.');
-  if(S.auto.running || readDemoAutoStart() || !S.connected || S.feed!=='deriv' || S.accountId!==account || S.ws!==ws || ws.readyState!==1 || S.isDemo!==mode || S.currency!=='USD' || S.balance!==balance || !balanceIsRecent() || JSON.stringify(S.risk)!==risk || (!mode && (verifiedRealConnection?.ws!==ws || verifiedRealConnection.accountId!==account || verifiedRealConnection.currency!=='USD'))) return autoStartError('Account, balance or risk settings changed; no setting was saved.');
+  if(S.auto.running || readDemoAutoStart() || !persistedRiskSettingsMatch() || !S.connected || S.feed!=='deriv' || S.accountId!==account || S.ws!==ws || ws.readyState!==1 || S.isDemo!==mode || S.currency!=='USD' || S.balance!==balance || !balanceIsRecent() || JSON.stringify(S.risk)!==risk || (!mode && (verifiedRealConnection?.ws!==ws || verifiedRealConnection.accountId!==account || verifiedRealConnection.currency!=='USD'))) return autoStartError('Account, balance or risk settings changed; no setting was saved.');
   const updated={...S.risk,maxStakePct:required};
   try{localStorage.setItem('dbx_risk',JSON.stringify(updated));}catch(e){return autoStartError('Could not save risk settings in this browser.');}
   S.risk=updated; if($('riskMaxStakePct')) $('riskMaxStakePct').value=String(required);
@@ -4255,10 +4394,20 @@ function saveRisk(){
   if(S.auto.running || readDemoAutoStart()) return toast('Stop the demo bot and cancel armed auto-start before changing risk settings. Open contracts may still settle.');
   const risk={dailyLoss:+$('riskDailyLoss').value,maxStakePct:+$('riskMaxStakePct').value,maxLossStreak:+$('riskMaxLossStreak').value,timer:+$('riskTimer').value};
   if(!validRiskSettings(risk)) return toast('Use a positive daily loss and streak limit, stake percentage from 0 to 100, and non-negative timer.');
+  const saved=readStoredRiskSettings();
+  if(saved.ok && !sameRiskSettings(saved.risk,S.risk)){
+    syncRiskSettingsFromStorage({key:'dbx_risk'});
+    return toast('Risk settings changed in another tab. Review the current values and save again.');
+  }
   try{localStorage.setItem('dbx_risk',JSON.stringify(risk));}catch(e){return toast('Could not save risk settings.');}
-  S.risk=risk; renderRisk(); toast('🛡 Risk settings saved');
+  S.risk=risk; applyRiskSettingsToForm(S.risk); renderRisk(); toast('🛡 Risk settings saved');
 }
 function renderRisk(){
+  if(!validRiskSettings(S.risk)){
+    $('riskStatus').textContent='Risk settings are invalid or unavailable. Save valid limits before trading. Limits are local and not account-wide.';
+    $('riskStats').textContent='Risk statistics unavailable while limits are invalid.';
+    return;
+  }
   if(REAL_DATA_ONLY && !S.connected){ $('riskStatus').textContent='Connect to Deriv to use account trading. Limits are local and not account-wide.'; $('riskStats').textContent='No account statistics available.'; return; }
   if(S.connected){ $('riskStatus').textContent='Manual orders check maximum stake %. A confirmed Real bot may use exactly $1 above that percentage; other bot limits still apply. Account-wide loss and other devices are not tracked.'; $('riskStats').textContent='Simulator statistics are unavailable while connected.'; return; }
   const day=currentSimulationDay();
@@ -4272,15 +4421,15 @@ function calcPosition(){
   const bal=+$('calcBalance').value, riskPct=+$('calcRiskPct').value, wr=+$('calcWinRate').value, pay=+$('calcPayout').value;
   if(!Number.isFinite(bal)||bal<=0||!Number.isFinite(riskPct)||riskPct<0||riskPct>100||!Number.isFinite(wr)||wr<0||wr>100||!Number.isFinite(pay)||pay<=0){ $('calcOut').textContent='Invalid inputs; no calculation available.'; return toast('Enter a positive balance and payout, and percentages between 0 and 100.'); }
   const stake=bal*riskPct/100; const kelly=(wr/100*(pay/100)-(1-wr/100))/(pay/100);
-  $('calcOut').innerHTML=`<div class="big-stat"><span>Suggested stake (risk %)</span><b>$${fmt(stake)}</b></div><div class="big-stat"><span>Kelly %</span><b>${(kelly*100).toFixed(1)}%</b></div><div class="big-stat"><span>Half-Kelly stake</span><b>$${fmt(Math.max(0,bal*kelly/2))}</b></div><div class="big-stat"><span>Expected value / trade</span><b style="color:${(wr/100*pay/100-(1-wr/100))>=0?'var(--green)':'var(--red)'}">${((wr/100*pay/100-(1-wr/100))*100).toFixed(1)}%</b></div><p class="muted small">Illustration only; assumptions are not verified probabilities or Deriv quotes.</p>`;
+  $('calcOut').innerHTML=`<div class="big-stat"><span>Suggested stake (risk %)</span><b>$${fmt(stake)}</b></div><div class="big-stat"><span>Kelly %</span><b>${(kelly*100).toFixed(1)}%</b></div><div class="big-stat"><span>Half-Kelly stake</span><b>$${fmt(Math.max(0,bal*kelly/2))}</b></div><div class="big-stat"><span>Expected value / trade</span><b class="${pnlClass(wr/100*pay/100-(1-wr/100))}">${((wr/100*pay/100-(1-wr/100))*100).toFixed(1)}%</b></div><p class="muted small">Illustration only; assumptions are not verified probabilities or Deriv quotes.</p>`;
 }
 
 /* ================= JOURNAL ================= */
 function saveJournal(){ localStorage.setItem('dbx_journal',JSON.stringify(S.journal.slice(0,200))); }
 function renderJournal(){
   const j=S.journal; const wins=j.filter(x=>x.win).length; const pnl=j.reduce((a,x)=>a+x.profit,0);
-  $('journalStats').innerHTML=`<div class="sym-card"><div class="name">Total Trades</div><div class="price">${j.length}</div></div><div class="sym-card"><div class="name">Win Rate</div><div class="price">${j.length?(wins/j.length*100).toFixed(1)+'%':'—'}</div></div><div class="sym-card"><div class="name">Net P/L</div><div class="price" style="color:${pnl>=0?'var(--green)':'var(--red)'}">${pnl>=0?'+':''}$${fmt(pnl)}</div></div><div class="sym-card"><div class="name">Best Win</div><div class="price">${j.length?'$'+fmt(Math.max(...j.map(x=>x.profit))):'—'}</div></div>`;
-  $('journalTable').innerHTML=`<tr><th>Time</th><th>Type</th><th>Symbol</th><th>Stake</th><th>Entry</th><th>Exit</th><th>Digit</th><th>Result</th><th>P/L</th></tr>`+(j.slice(0,30).map(x=>`<tr><td>${htmlEscape(x.time)}</td><td>${htmlEscape(x.type)}</td><td>${htmlEscape(x.symbol)}</td><td>$${fmt(x.stake)}</td><td>${fmtPrice(x.entry)}</td><td>${fmtPrice(x.exit)}</td><td>${htmlEscape(x.digit)}</td><td><span class="${x.win?'pill-win':'pill-loss'}">${x.win?'WIN':'LOSS'}</span></td><td style="color:${x.profit>=0?'var(--green)':'var(--red)'}">${x.profit>=0?'+':''}$${fmt(x.profit)}</td></tr>`).join('')||'<tr><td colspan="9" class="muted">No settled trades yet — place a trade to start your journal.</td></tr>');
+  $('journalStats').innerHTML=`<div class="sym-card"><div class="name">Total Trades</div><div class="price">${j.length}</div></div><div class="sym-card"><div class="name">Win Rate</div><div class="price">${j.length?(wins/j.length*100).toFixed(1)+'%':'—'}</div></div><div class="sym-card"><div class="name">Net P/L</div><div class="price ${pnlClass(pnl)}">${pnl>=0?'+':''}$${fmt(pnl)}</div></div><div class="sym-card"><div class="name">Best Win</div><div class="price">${j.length?'$'+fmt(Math.max(...j.map(x=>x.profit))):'—'}</div></div>`;
+  $('journalTable').innerHTML=`<tr><th>Time</th><th>Type</th><th>Symbol</th><th>Stake</th><th>Entry</th><th>Exit</th><th>Digit</th><th>Result</th><th>P/L</th></tr>`+(j.slice(0,30).map(x=>`<tr><td>${htmlEscape(x.time)}</td><td>${htmlEscape(x.type)}</td><td>${htmlEscape(x.symbol)}</td><td>$${fmt(x.stake)}</td><td>${fmtPrice(x.entry)}</td><td>${fmtPrice(x.exit)}</td><td>${htmlEscape(x.digit)}</td><td><span class="${x.win?'pill-win':'pill-loss'}">${x.win?'WIN':'LOSS'}</span></td><td class="${pnlClass(x.profit)}">${x.profit>=0?'+':''}$${fmt(x.profit)}</td></tr>`).join('')||'<tr><td colspan="9" class="muted">No settled trades yet — place a trade to start your journal.</td></tr>');
   $('journalInfo').textContent=`${j.length} trades · stored locally in your browser`;
 }
 // Quote every cell and neutralize spreadsheet formulas from untrusted stored values.
@@ -4298,8 +4447,8 @@ function clearJournal(){ S.journal=[]; saveJournal(); renderJournal(); }
 /* ================= ACADEMY ================= */
 const COURSES=['What is Deriv?','Basic Financial Market Concepts','Types of Accounts on Deriv','Overview of Deriv Platforms','Understanding Synthetic Indices','Volatility Indices Explained','Boom & Crash Indices','Step Index & Range Break','Jump Indices','Forex, Crypto & Commodities','Binary Options Fundamentals','Digit Trading: Over/Under','Digit Trading: Even/Odd','Digit Trading: Matches/Differs','Rise/Fall & Multipliers','Reading Tick Charts','Candlesticks & Timeframes','Technical Indicators Masterclass','Support, Resistance & Trends','Risk Management Essentials','Money Management & Kelly Criterion','Martingale & Recovery Systems','D\'Alembert & Flat Staking','Building Your First Bot','Bot Builder Deep-Dive','Backtesting Strategies','Copy Trading Setup','Trading Psychology','Demo-to-Live Transition','Advanced: AI & Probability Edges'];
 function renderCourses(){
-  $('courseList').innerHTML=COURSES.map((c,i)=>{ const done=S.courseDone.includes(i); return `<div class="course-item ${i===0?'open':''}"><button class="course-head" onclick="this.parentElement.classList.toggle('open')"><span class="num">CH ${String(i+1).padStart(2,'0')}</span><span class="course-title">${htmlEscape(c)}</span><span class="done">${done?'✓ Done':''}</span></button><div class="course-body"><p>Chapter ${i+1}: ${htmlEscape(c)}. This lesson covers the core concepts, practical examples on live Deriv synthetic indices, and a short quiz at the end. Mark it complete when you finish.</p><button class="btn ${done?'btn-outline':'btn-green'} btn-sm" style="margin-top:10px" onclick="toggleCourse(${i})">${done?'↩ Mark incomplete':'✓ Mark complete'}</button></div></div>`; }).join('');
-  const pct=Math.round(S.courseDone.length/COURSES.length*100); $('coursePct').textContent=pct+'%'; $('courseBar').style.width=pct+'%'; $('courseCount').textContent=`${S.courseDone.length} / ${COURSES.length} chapters`;
+  $('courseList').innerHTML=COURSES.map((c,i)=>{ const done=S.courseDone.includes(i); return `<div class="course-item ${i===0?'open':''}"><button class="course-head" data-csp-toggle-parent="open"><span class="num">CH ${String(i+1).padStart(2,'0')}</span><span class="course-title">${htmlEscape(c)}</span><span class="done">${done?'✓ Done':''}</span></button><div class="course-body"><p>Chapter ${i+1}: ${htmlEscape(c)}. This lesson covers the core concepts, practical examples on live Deriv synthetic indices, and a short quiz at the end. Mark it complete when you finish.</p><button class="btn ${done?'btn-outline':'btn-green'} btn-sm course-completion" data-csp-click="toggleCourse(${i})">${done?'↩ Mark incomplete':'✓ Mark complete'}</button></div></div>`; }).join('');
+  const pct=Math.round(S.courseDone.length/COURSES.length*100); $('coursePct').textContent=pct+'%'; $('courseBar').className=percentClass(pct); $('courseCount').textContent=`${S.courseDone.length} / ${COURSES.length} chapters`;
 }
 function toggleCourse(i){ const idx=S.courseDone.indexOf(i); idx>=0? S.courseDone.splice(idx,1):S.courseDone.push(i); localStorage.setItem('dbx_course',JSON.stringify(S.courseDone)); renderCourses(); }
 
@@ -4702,6 +4851,7 @@ document.addEventListener?.('keydown',event=>{
 });
 window.addEventListener?.('resize',()=>{if(window.innerWidth>820&&$('sidebar')?.classList.contains('open'))setMobileNavigation(false);});
 function showView(v){
+  if(window.__DERIV_OAUTH_STAGING_MODE===true && v!=='connect') return toast('The legacy terminal is hidden during the demo-only staging test.');
   if(REAL_DATA_ONLY && ['backtest','journal','academy','copy'].includes(v)) return toast('This feature is unavailable until it uses verified data.');
   const navigationWasOpen=$('sidebar')?.classList.contains('open');
   document.querySelectorAll('.view').forEach(el=>el.classList.remove('active'));
@@ -4762,8 +4912,8 @@ function renderWatchlist(filter=''){
   const visible=REAL_DATA_ONLY && S.feed==='deriv' && Array.isArray(S.activeMarkets)?SYMBOLS.filter(s=>S.activeMarkets.includes(s.sym)):SYMBOLS;
   const list=visible.filter(s=>!filter||s.name.toLowerCase().includes(filter.toLowerCase())||s.sym.toLowerCase().includes(filter.toLowerCase()));
   grid.innerHTML=list.map(s=>{
-    const ticks=S.ticks[s.sym]||[]; const last=ticks[ticks.length-1]; if(last==null) return REAL_DATA_ONLY && S.feed==='deriv' && S.activeMarkets?.includes(s.sym) ? `<button class="sym-card" onclick="selectSymbol('${s.sym}')"><div class="name">${htmlEscape(s.name)}</div><div class="muted">Select to load ticks</div></button>` : `<div class="sym-card"><div class="name">${htmlEscape(s.name)}</div><div class="muted">Waiting for tick</div></div>`;
-    return `<button class="sym-card ${S.selected===s.sym?'sel':''}" onclick="selectSymbol('${s.sym}')"><div style="display:flex;justify-content:space-between"><span class="name">${s.name}</span><span class="sym">${s.sym}</span></div><div class="price">${displayMarketPrice(last,s.sym)}</div><div class="chg">${formatTenTickChange(ticks)}${REAL_DATA_ONLY && !marketHasRecentTick(s.sym)?' · stale':''} · Digit ${REAL_DATA_ONLY && S.feed==='deriv' && S.precisionKnown[s.sym]===undefined?'unavailable':lastDigit(last,s.sym)}</div><canvas data-spark="${s.sym}" height="36"></canvas></button>`;
+    const ticks=S.ticks[s.sym]||[]; const last=ticks[ticks.length-1]; if(last==null) return REAL_DATA_ONLY && S.feed==='deriv' && S.activeMarkets?.includes(s.sym) ? `<button class="sym-card" data-csp-click="selectSymbol('${s.sym}')"><div class="name">${htmlEscape(s.name)}</div><div class="muted">Select to load ticks</div></button>` : `<div class="sym-card"><div class="name">${htmlEscape(s.name)}</div><div class="muted">Waiting for tick</div></div>`;
+    return `<button class="sym-card ${S.selected===s.sym?'sel':''}" data-csp-click="selectSymbol('${s.sym}')"><div class="market-card-header"><span class="name">${s.name}</span><span class="sym">${s.sym}</span></div><div class="price">${displayMarketPrice(last,s.sym)}</div><div class="chg">${formatTenTickChange(ticks)}${REAL_DATA_ONLY && !marketHasRecentTick(s.sym)?' · stale':''} · Digit ${REAL_DATA_ONLY && S.feed==='deriv' && S.precisionKnown[s.sym]===undefined?'unavailable':lastDigit(last,s.sym)}</div><canvas data-spark="${s.sym}" height="36"></canvas></button>`;
   }).join('');
   grid.querySelectorAll('canvas[data-spark]').forEach(cv=> drawSpark(cv,(S.ticks[cv.dataset.spark]||[]).slice(-40)));
 }
@@ -4771,8 +4921,8 @@ function renderSnapshot(){
   const grid=$('snapshotGrid'); if(!grid) return;
   const visible=REAL_DATA_ONLY && S.feed==='deriv' && Array.isArray(S.activeMarkets)?SYMBOLS.filter(s=>S.activeMarkets.includes(s.sym)):SYMBOLS;
   grid.innerHTML=visible.slice(0,8).map(s=>{
-    const ticks=S.ticks[s.sym]||[]; const last=ticks[ticks.length-1]; if(last==null) return REAL_DATA_ONLY && S.feed==='deriv' && S.activeMarkets?.includes(s.sym) ? `<button class="sym-card" onclick="selectSymbol('${s.sym}');showView('markets')"><div class="name">${htmlEscape(s.name)}</div><div class="muted">Select to load ticks</div></button>` : `<div class="sym-card"><div class="name">${htmlEscape(s.name)}</div><div class="muted">Waiting for tick</div></div>`;
-    return `<button class="sym-card ${S.selected===s.sym?'sel':''}" onclick="selectSymbol('${s.sym}');showView('markets')"><div class="name">${s.name}</div><div class="price">${displayMarketPrice(last,s.sym)}</div><div class="chg">${formatTenTickChange(ticks)}${REAL_DATA_ONLY && !marketHasRecentTick(s.sym)?' · stale':''}</div></button>`;
+    const ticks=S.ticks[s.sym]||[]; const last=ticks[ticks.length-1]; if(last==null) return REAL_DATA_ONLY && S.feed==='deriv' && S.activeMarkets?.includes(s.sym) ? `<button class="sym-card" data-csp-click="selectSymbol('${s.sym}');showView('markets')"><div class="name">${htmlEscape(s.name)}</div><div class="muted">Select to load ticks</div></button>` : `<div class="sym-card"><div class="name">${htmlEscape(s.name)}</div><div class="muted">Waiting for tick</div></div>`;
+    return `<button class="sym-card ${S.selected===s.sym?'sel':''}" data-csp-click="selectSymbol('${s.sym}');showView('markets')"><div class="name">${s.name}</div><div class="price">${displayMarketPrice(last,s.sym)}</div><div class="chg">${formatTenTickChange(ticks)}${REAL_DATA_ONLY && !marketHasRecentTick(s.sym)?' · stale':''}</div></button>`;
   }).join('');
 }
 function renderMainChart(){
@@ -4790,7 +4940,20 @@ function renderIndicators(){
   if(status) status.textContent=S.feed!=='deriv'?'Waiting for Deriv data.':!(S.ticks[S.selected]||[]).length?'Waiting for observed market ticks.':marketHasRecentTick(S.selected)?'Recent browser tick · approximate local calculations.':'Last observed data is stale; values are historical.';
   $('indicatorTable').innerHTML=inds.map(([n,v])=>`<div class="ind-cell"><span class="muted">${htmlEscape(n)}</span><b>${htmlEscape(v)}</b></div>`).join('');
 }
+function updateHeroChartAccessibleText(){
+  const sym=S.selected, name=symByCode(sym).name, recent=(S.ticks[sym]||[]).slice(-60), canvas=$('heroChart'), summary=$('heroChartSummary');
+  const valid=recent.filter(Number.isFinite);
+  let label=`${name} tick chart. No observed ticks yet.`;
+  if(valid.length){
+    const last=valid.at(-1), low=Math.min(...valid), high=Math.max(...valid);
+    const freshness=REAL_DATA_ONLY && S.feed==='deriv' && !marketHasRecentTick(sym)?' The latest browser-observed tick is stale.':'';
+    label=`${name} tick chart. ${valid.length} recent browser-observed ticks; latest ${displayMarketPrice(last,sym)}, low ${displayMarketPrice(low,sym)}, high ${displayMarketPrice(high,sym)}.${freshness}`;
+  }
+  if(canvas?.setAttribute) canvas.setAttribute('aria-label',label);
+  if(summary) summary.textContent=label;
+}
 function updatePriceChip(){
+  updateHeroChartAccessibleText();
   const ticks=S.ticks[S.selected]||[]; const last=ticks[ticks.length-1]; if($('marketEmpty')) $('marketEmpty').hidden=last!=null; if($('marketIndicator')){ const fresh=last!=null && marketHasRecentTick(S.selected); $('marketIndicator').classList.toggle('has-ticks',fresh); $('marketIndicator').innerHTML=last==null?'<i></i> Awaiting feed':fresh?'<i></i> Tick received':'<i></i> Last tick stale'; } if(last==null){ $('priceChip').textContent='Waiting for price…'; return; }
   $('priceChip').innerHTML=`${S.selected}${REAL_DATA_ONLY && !marketHasRecentTick(S.selected)?' · stale':''} ${S.feed==='deriv' && S.precisionKnown[S.selected]===undefined?htmlEscape(String(last)):fmtPrice(last,symByCode(S.selected).pip)} ${formatTenTickChange(ticks)}`;
   $('heroSymbol').textContent=symByCode(S.selected).name;
@@ -4799,7 +4962,7 @@ function renderSession(){
   const j=S.journal; const pnl=S.balance-10000;
   if(REAL_DATA_ONLY && !S.connected){ $('sessionStats').textContent='Connect to Deriv to see your account balance.'; $('statTicks').textContent='0'; return; }
   if(S.connected){ $('sessionStats').innerHTML=`<div><b>${htmlEscape(S.currency)} ${Number.isFinite(S.balance)?fmtAccountAmount(S.balance):'—'}</b><span>${Number.isFinite(S.balance) && balanceIsRecent()?'Balance · recently received':'Balance · stale or unavailable'}</span></div><div><b>—</b><span>Account P/L not tracked</span></div>`; $('statTicks').textContent=S.tickCount.toLocaleString(); return; }
-  $('sessionStats').innerHTML=`<div><b>$${fmtAccountAmount(S.balance)}</b><span>Balance</span></div><div><b>${j.length}</b><span>Trades</span></div><div><b>${j.length?(j.filter(x=>x.win).length/j.length*100).toFixed(0)+'%':'—'}</b><span>Win Rate</span></div><div><b style="color:${pnl>=0?'var(--green)':'var(--red)'}">${pnl>=0?'+':''}$${fmt(pnl)}</b><span>Session P/L</span></div>`;
+  $('sessionStats').innerHTML=`<div><b>$${fmtAccountAmount(S.balance)}</b><span>Balance</span></div><div><b>${j.length}</b><span>Trades</span></div><div><b>${j.length?(j.filter(x=>x.win).length/j.length*100).toFixed(0)+'%':'—'}</b><span>Win Rate</span></div><div><b class="${pnlClass(pnl)}">${pnl>=0?'+':''}$${fmt(pnl)}</b><span>Session P/L</span></div>`;
   drawLineChart($('equityChart'), S.equity.slice(-80));
   $('statTicks').textContent=S.tickCount.toLocaleString();
 }
@@ -4833,10 +4996,11 @@ const REVIEWS=[
   ['E','Emmanuel Owusu','Verified Trader','Apex Bot 2026 adapts, recovers and profits. Best bot I have ever used on Deriv.','#00d09c'],
   ['M','Mercy Wanjiku','Verified Trader','Live charts with full indicators make me feel like a professional.','#2e9bff'],
 ];
+const REVIEW_AVATAR_CLASS={'#ff444f':'avatar-tone-red','#2e9bff':'avatar-tone-blue','#00d09c':'avatar-tone-green','#ffb020':'avatar-tone-amber','#b388ff':'avatar-tone-violet','#ff7a45':'avatar-tone-orange'};
 function renderFeatures(){
   if(REAL_DATA_ONLY){ $('featureGrid').textContent='Connect to Deriv for live ticks and account quotes. Calculated indicators and model outputs are estimates, not guarantees.'; $('reviewsGrid').textContent=''; return; }
-  $('featureGrid').innerHTML=FEATURES.map(([ic,t,d,tag,v])=>`<div class="feature" onclick="showView('${v}')"><div class="tag">${tag}</div><div class="ic">${ic}</div><b>${t}</b><p>${d}</p></div>`).join('');
-  $('reviewsGrid').innerHTML=REVIEWS.map(([a,n,r,q,c])=>`<div class="review"><div class="who"><div class="avatar" style="background:${c}">${a}</div><div><b>${n}</b><small>${r} ✓</small></div><span class="stars" style="margin-left:auto">★★★★★</span></div><p>“${q}”</p></div>`).join('');
+  $('featureGrid').innerHTML=FEATURES.map(([ic,t,d,tag,v])=>`<div class="feature" data-csp-click="showView('${v}')"><div class="tag">${tag}</div><div class="ic">${ic}</div><b>${t}</b><p>${d}</p></div>`).join('');
+  $('reviewsGrid').innerHTML=REVIEWS.map(([a,n,r,q,c])=>`<div class="review"><div class="who"><div class="avatar ${REVIEW_AVATAR_CLASS[c]||'avatar-tone-red'}">${a}</div><div><b>${n}</b><small>${r} ✓</small></div><span class="stars">★★★★★</span></div><p>“${q}”</p></div>`).join('');
 }
 
 /* ================= TICK LOOP ================= */
@@ -4882,8 +5046,7 @@ function prepareCredentialSession(){
   try{ localStorage.removeItem('dbx_token'); localStorage.removeItem('dbx_followers'); }catch(e){}
   const callback=typeof window==='object'?window.__derivOAuthReturn:null;
   if(typeof window==='object') try{delete window.__derivOAuthReturn;}catch(e){}
-  if(callback?.failed){ toast('Deriv sign-in could not be verified or safely cleared; no token was used. Retry sign-in and confirm the registered callback URL.'); return; }
-  if(typeof callback?.token==='string' && callback.token) S.token=callback.token;
+  if(callback?.failed) toast('A browser-token OAuth return is no longer accepted. Use the secure Sign in with Deriv button instead.');
   if(callback?.hadSync) toast('Old sync links can expose credentials. Revoke any token shared this way.');
 }
 function init(){
@@ -4891,12 +5054,10 @@ function init(){
   expirePendingPredictions('Page reloaded');
   if(REAL_DATA_ONLY){ SYMBOLS.forEach(s=>{S.ticks[s.sym]=[]; S.candles[s.sym]=[];}); updateFeedUI(); } else initMock();
   // restore
-  const savedApp=readLocalValue('dbx_appid'); if(savedApp && validAppIdFormat(savedApp) && (!/^[0-9]+$/.test(savedApp) || validDerivAppId(savedApp))){ $('appIdInput').value=savedApp; S.appId=savedApp; } else if(savedApp){ $('appIdInput').value='1089'; toast('Invalid saved App ID ignored; review the default before connecting.'); }
+  const savedApp=readLocalValue('dbx_appid'); if(savedApp && savedApp!=='1089' && validAppIdFormat(savedApp) && (!/^[0-9]+$/.test(savedApp) || validDerivAppId(savedApp))){ $('appIdInput').value=savedApp; S.appId=savedApp; } else if(savedApp){ $('appIdInput').value=''; try{localStorage.removeItem('dbx_appid');}catch(e){} toast(savedApp==='1089'?'Saved App ID 1089 is the shared default; enter the App ID registered for this site.':'Invalid saved App ID ignored; enter the App ID registered for this site.'); }
   const savedDemo=readLocalValue('dbx_isdemo'); if(savedDemo!==null) S.isDemo=(savedDemo==='1');
   if($('derivOAuthRedirectUri')) $('derivOAuthRedirectUri').textContent=derivOAuthRedirectURI();
-  for(const id of ['oauthLink','gateOAuthBtn']) $(id)?.addEventListener('click',event=>{event.preventDefault();startDerivOAuth();});
-  $('topConnectBtn')?.addEventListener('click',event=>{event.preventDefault();topConnectAction();});
-  restoreTabConnection(); renderDemoAutoStart();
+  if(window.__DERIV_OAUTH_STAGING_MODE!==true){restoreTabConnection();renderDemoAutoStart();}
   if($('btnDemoAcc')) $('btnDemoAcc').className='btn '+(S.isDemo?'btn-outline':'btn-ghost')+' btn-sm'; if($('btnRealAcc')) $('btnRealAcc').className='btn '+(!S.isDemo?'btn-red':'btn-ghost')+' btn-sm';
   // selects
   const opts=SYMBOLS.map(s=>`<option value="${s.sym}">${s.name} (${s.sym})</option>`).join('');
@@ -4904,10 +5065,10 @@ function init(){
   $('builderSymbol').innerHTML=opts; $('autoSymbol').innerHTML=opts; $('btSymbol').innerHTML=opts;
   $('autoStrategy').innerHTML=autoStrategyOptions();
   $('btBot').innerHTML=Object.entries(STRATEGIES).filter(([k])=>k!=='unified').map(([k,v])=>`<option value="${k}">${v}</option>`).join('');
-  // risk defaults
-  $('riskDailyLoss').value=S.risk.dailyLoss; $('riskMaxStakePct').value=S.risk.maxStakePct; $('riskMaxLossStreak').value=S.risk.maxLossStreak; $('riskTimer').value=S.risk.timer;
+  // Risk limits fail closed when persisted data is damaged or invalid.
+  applyRiskSettingsToForm(S.risk);
   S.bots=normalizeBots(S.bots);
-  renderAccountTracking(); renderFeatures(); renderBots(); renderBuilder(); renderFollowers(); renderCourses(); renderJournal(); renderAutoStats(); renderOpenContracts(); updateConnUI(); updateProposal(); renderTicker(); renderSnapshot(); renderSession(); renderSignals(); renderAI(); renderRisk();
+  renderAccountTracking(); renderFeatures(); renderBots(); renderBuilder(); renderFollowers(); renderCourses(); renderJournal(); renderAutoStats(); renderOpenContracts(); updateConnUI(); updateProposal(); updateHeroChartAccessibleText(); renderTicker(); renderSnapshot(); renderSession(); renderSignals(); renderAI(); renderRisk();
   addAlert('Connect to Deriv for market data and account trading.');
   // mock feed loop (2s ticks, like Deriv synthetic indices)
   if(!REAL_DATA_ONLY) setInterval(mockTick, 2000);
@@ -4959,22 +5120,23 @@ function importBotSettings(){
 }
 function enterDemoMode(){
   try{localStorage.setItem('dbx_entered','1');}catch(e){/* entry remains available for this page */}
-  if($('loginGate')) $('loginGate').style.display='none';
+  if($('loginGate')) $('loginGate').hidden=true;
 }
 function loginWithToken(){
+  if(window.__DERIV_OAUTH_STAGING_MODE===true) return toast('API-token trading login is disabled in staging mode.');
   const tok=($('gateTokenInput')?$('gateTokenInput').value:'').trim();
   if(!tok){ toast('Paste your Deriv API token first'); return; }
   S.token=tok; $('gateTokenInput').value=''; try{localStorage.setItem('dbx_entered','1');}catch(e){/* token stays in memory */}
-  if($('loginGate')) $('loginGate').style.display='none';
+  if($('loginGate')) $('loginGate').hidden=true;
   connectDeriv();
 }
 document.addEventListener('DOMContentLoaded',()=>{
   init();
   initSharedAccountPanel();
   if(readLocalValue('dbx_entered')==='1' || S.token){
-    if($('loginGate')) $('loginGate').style.display='none';
+    if($('loginGate')) $('loginGate').hidden=true;
   }
-  if(S.token){ logConn('Restoring saved connection; waiting for Deriv authorization.'); connectDeriv(); }
+  if(S.token && window.__DERIV_OAUTH_STAGING_MODE!==true){ logConn('Restoring saved connection; waiting for Deriv authorization.'); connectDeriv(); }
 });
 // Keep identity initialization independent of the legacy trading-app startup.
 // A trading UI initialization failure must not suppress this separate feature.

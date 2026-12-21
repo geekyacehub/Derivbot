@@ -1,0 +1,116 @@
+'use strict';
+
+// Candidate main-site OAuth/API service. It is deliberately separate from the
+// demo-only preview service and is not deployed or enabled by this repository.
+// Do not expose it for real accounts until the trading frontend adapter,
+// server-side risk limits, broker reconciliation, ingress/log review, and an
+// independent security review are complete.
+const http=require('node:http');
+const {createOAuthManager}=require('./oauth.cjs');
+const {createOAuthRoutes,parseCookie,SESSION_COOKIE}=require('./oauth-routes.cjs');
+const {createDerivAccounts,validDerivAppId}=require('./deriv-accounts.cjs');
+const {createTradingUpgrade}=require('./trading-upgrade.cjs');
+const {createRequestLimiter}=require('./request-limiter.cjs');
+
+const UI_ORIGIN_DEFAULT='https://derivbot.geekyacedigitalhub.com';
+function exactOrigin(value,{production=false}={}){
+  try{
+    const url=new URL(value);
+    return url.origin===value&&!url.username&&!url.password&&url.pathname==='/'&&!url.search&&!url.hash&&
+      (production?url.protocol==='https:':url.protocol==='https:'||(url.protocol==='http:'&&['localhost','127.0.0.1'].includes(url.hostname)))?url:null;
+  }catch{return null;}
+}
+function readConfig(env){
+  if(!env||env.OAUTH_MAIN_ENABLE!=='1')throw Error('Main OAuth service is not enabled');
+  const origin=env.OAUTH_MAIN_ORIGIN,uiOrigin=env.OAUTH_MAIN_UI_ORIGIN||UI_ORIGIN_DEFAULT;
+  const backend=exactOrigin(origin,{production:true}),ui=exactOrigin(uiOrigin,{production:true});
+  const clientId=env.OAUTH_MAIN_CLIENT_ID,derivAppId=env.OAUTH_MAIN_DERIV_APP_ID;
+  if(!backend||!ui||backend.hostname!=='oauth.derivbot.geekyacedigitalhub.com'||ui.origin!==UI_ORIGIN_DEFAULT||
+    typeof clientId!=='string'||!/^[A-Za-z0-9][A-Za-z0-9._-]{0,255}$/.test(clientId)||!validDerivAppId(derivAppId))throw Error('Invalid main OAuth configuration');
+  const returnUrl=env.OAUTH_MAIN_RETURN_URL||uiOrigin+'/';
+  let returnTarget;try{returnTarget=new URL(returnUrl);}catch{throw Error('Invalid main OAuth return URL');}
+  if(returnTarget.href!==uiOrigin+'/'||returnTarget.origin!==uiOrigin||returnTarget.pathname!=='/'||returnTarget.search||returnTarget.hash||returnTarget.username||returnTarget.password)throw Error('Invalid main OAuth return URL');
+  const rawPort=env.PORT||'3000';
+  if(!/^[0-9]{1,5}$/.test(rawPort)||Number(rawPort)<1||Number(rawPort)>65535)throw Error('Invalid main OAuth port');
+  const host=env.OAUTH_MAIN_LISTEN||'127.0.0.1';
+  if(!['127.0.0.1','0.0.0.0'].includes(host))throw Error('Invalid main OAuth listen address');
+  const tradingFlag=env.OAUTH_MAIN_TRADING_ENABLE;
+  if(tradingFlag!==undefined&&!['0','1'].includes(tradingFlag))throw Error('Invalid main trading flag');
+  return {origin,uiOrigin,returnUrl,clientId,derivAppId,port:Number(rawPort),host,tradingEnabled:tradingFlag==='1'};
+}
+function createMainTradingService(config,{fetchImpl=globalThis.fetch,connectUpstream,now=Date.now}={}){
+  if(!config||!exactOrigin(config.origin,{production:true})||config.origin!=='https://oauth.derivbot.geekyacedigitalhub.com'||
+    config.uiOrigin!==UI_ORIGIN_DEFAULT||config.returnUrl!==UI_ORIGIN_DEFAULT+'/'||
+    typeof config.clientId!=='string'||!/^[A-Za-z0-9][A-Za-z0-9._-]{0,255}$/.test(config.clientId)||!validDerivAppId(config.derivAppId)||
+    (config.tradingEnabled!==undefined&&typeof config.tradingEnabled!=='boolean')||typeof fetchImpl!=='function'||typeof now!=='function')throw Error('Invalid main OAuth service configuration');
+  const manager=createOAuthManager({clientId:config.clientId,origin:config.origin,fetchImpl,now});
+  const accounts=createDerivAccounts({manager,fetchImpl,derivAppId:config.derivAppId});
+  const oauth=createOAuthRoutes({manager,origin:config.origin,resultPath:'/auth/result',clientOrigins:[config.uiOrigin],returnUrls:{[config.uiOrigin]:config.returnUrl},fallbackReturnUrl:config.returnUrl,now});
+  const trading=config.tradingEnabled===true?createTradingUpgrade({origin:config.origin,clientOrigins:[config.uiOrigin],manager,accounts,connectUpstream,now}):null;
+  const allowRequest=createRequestLimiter({limits:{login:8,accounts:30}});
+  const safeFetchSite=req=>!req.headers['sec-fetch-site']||['same-origin','same-site'].includes(req.headers['sec-fetch-site']);
+  const headers={
+    'Cache-Control':'no-store','Pragma':'no-cache','Referrer-Policy':'no-referrer',
+    'X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'none'; frame-ancestors 'none'"
+  };
+  const send=(res,status,body)=>{
+    res.writeHead(status,{...headers,'Content-Type':'application/json; charset=utf-8'});
+    res.end(JSON.stringify(body));
+  };
+  const apiPaths=new Set(['/auth/start','/auth/session','/auth/accounts','/auth/logout']);
+  const handler=async(req,res)=>{
+    try{
+      if(req.headers['transfer-encoding']||(req.headers['content-length']!==undefined&&req.headers['content-length']!=='0')){
+        res.setHeader('Connection','close');send(res,413,{error:'Request body not accepted.'});return;
+      }
+      if(req.method==='GET'&&req.url==='/health'){
+        res.writeHead(200,{...headers,'Content-Length':'0'});res.end();return;
+      }
+      if(req.headers.host!==new URL(config.origin).host||typeof req.url!=='string'||req.url.length>8192||!req.url.startsWith('/')||req.url.startsWith('//')){send(res,403,{error:'Request rejected.'});return;}
+      const path=req.url.split('?')[0],requestOrigin=req.headers.origin;
+      if(req.method==='OPTIONS'){
+        const method=req.headers['access-control-request-method'];
+        const requested=(req.headers['access-control-request-headers']||'').split(',').map(value=>value.trim().toLowerCase()).filter(Boolean);
+        if(requestOrigin!==config.uiOrigin||!apiPaths.has(path)||!['GET','POST'].includes(method)||requested.some(value=>!['accept','content-type'].includes(value))){send(res,403,{error:'Request rejected.'});return;}
+        res.writeHead(204,{...headers,'Access-Control-Allow-Origin':config.uiOrigin,'Access-Control-Allow-Credentials':'true','Access-Control-Allow-Methods':'GET, POST, OPTIONS','Access-Control-Allow-Headers':'Accept, Content-Type','Access-Control-Max-Age':'300','Vary':'Origin'});res.end();return;
+      }
+      if(requestOrigin&&requestOrigin!==config.uiOrigin){send(res,403,{error:'Request rejected.'});return;}
+      if(requestOrigin===config.uiOrigin){
+        res.setHeader('Access-Control-Allow-Origin',config.uiOrigin);
+        res.setHeader('Access-Control-Allow-Credentials','true');
+        res.setHeader('Vary','Origin');
+      }
+      if(path!=='/auth/callback'&&!safeFetchSite(req)){send(res,403,{error:'Request rejected.'});return;}
+      if(req.url==='/auth/start'&&req.method==='POST'&&!allowRequest(req.socket.remoteAddress,'login')){send(res,429,{error:'Too many requests. Try again later.'});return;}
+      if(await oauth(req,res))return;
+      if(req.url==='/auth/accounts'){
+        if(req.method!=='GET'||(requestOrigin&&requestOrigin!==config.uiOrigin)||!safeFetchSite(req)){send(res,403,{error:'Request rejected.'});return;}
+        const session=parseCookie(req.headers.cookie,SESSION_COOKIE);
+        if(!session||!manager.getSession(session)){send(res,401,{error:'Authentication required.'});return;}
+        if(!allowRequest(req.socket.remoteAddress,'accounts')){send(res,429,{error:'Too many requests. Try again later.'});return;}
+        const result=await accounts.list(session);
+        if(!manager.getSession(session)){send(res,401,{error:'Authentication required.'});return;}
+        if(!result.ok){send(res,result.error==='session'?401:503,{error:result.error==='session'?'Authentication required.':'Accounts unavailable.'});return;}
+        send(res,200,{accounts:result.accounts});return;
+      }
+      send(res,404,{error:'Not found.'});
+    }catch{
+      if(!res.headersSent)send(res,503,{error:'Service unavailable.'});else res.destroy();
+    }
+  };
+  const server=http.createServer({maxHeaderSize:8192},handler);
+  server.on('checkContinue',(_req,res)=>{res.setHeader('Connection','close');send(res,417,{error:'Expectation not supported.'});});
+  if(trading)server.on('upgrade',trading.accept);
+  server.headersTimeout=15000;server.requestTimeout=15000;server.keepAliveTimeout=5000;server.maxHeadersCount=64;
+  return server;
+}
+if(require.main===module){
+  try{
+    const config=readConfig(process.env),server=createMainTradingService(config);
+    server.on('error',()=>{console.error('Main OAuth service could not start.');process.exitCode=1;});
+    server.listen(config.port,config.host,()=>console.log('Main OAuth service started.'));
+    const shutdown=()=>{server.close();server.closeIdleConnections();const timer=setTimeout(()=>process.exit(0),5000);timer.unref();};
+    process.once('SIGTERM',shutdown);process.once('SIGINT',shutdown);
+  }catch{console.error('Main OAuth configuration rejected.');process.exitCode=1;}
+}
+module.exports={readConfig,createMainTradingService};

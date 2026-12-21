@@ -1,0 +1,117 @@
+'use strict';
+const assert=require('node:assert/strict');
+const http=require('node:http');
+const {readConfig,createMainTradingService}=require('../server/main-trading-entry.cjs');
+const BACKEND='https://oauth.derivbot.geekyacedigitalhub.com';
+const UI='https://derivbot.geekyacedigitalhub.com';
+const env={OAUTH_MAIN_ENABLE:'1',OAUTH_MAIN_ORIGIN:BACKEND,OAUTH_MAIN_UI_ORIGIN:UI,OAUTH_MAIN_RETURN_URL:UI+'/',OAUTH_MAIN_CLIENT_ID:'oauth-client-test',OAUTH_MAIN_DERIV_APP_ID:'98765',OAUTH_MAIN_LISTEN:'127.0.0.1'};
+const config=readConfig(env);
+assert.deepEqual(config,{origin:BACKEND,uiOrigin:UI,returnUrl:UI+'/',clientId:'oauth-client-test',derivAppId:'98765',port:3000,host:'127.0.0.1',tradingEnabled:false});
+assert.equal(readConfig({...env,OAUTH_MAIN_TRADING_ENABLE:'1'}).tradingEnabled,true);
+for(const change of [
+ {OAUTH_MAIN_ENABLE:'0'},{OAUTH_MAIN_ORIGIN:'https://oauth-preview.derivbot.geekyacedigitalhub.com'},
+ {OAUTH_MAIN_ORIGIN:'http://oauth.derivbot.geekyacedigitalhub.com'},
+ {OAUTH_MAIN_UI_ORIGIN:'https://other.example'},
+ {OAUTH_MAIN_RETURN_URL:UI+'/path'},
+ {OAUTH_MAIN_CLIENT_ID:'bad id'},
+ {OAUTH_MAIN_DERIV_APP_ID:''},
+ {OAUTH_MAIN_DERIV_APP_ID:'bad\r\nHeader: injected'},
+ {OAUTH_MAIN_LISTEN:'0.0.0.0;evil'},
+ {OAUTH_MAIN_TRADING_ENABLE:'true'},
+ {PORT:'0'}
+])assert.throws(()=>readConfig({...env,...change}));
+assert.throws(()=>createMainTradingService({...config,origin:'https://other.example'}));
+
+(async()=>{
+ let tokenRequests=0,accountRequests=0;
+ const dependencies={
+  fetchImpl:async(url,options={})=>{
+   const target=new URL(url);
+   if(target.href==='https://oauth.deriv.com/oauth2/token'){
+    tokenRequests++;
+    assert.equal(options.method,'POST');
+    const form=new URLSearchParams(options.body);
+    assert.equal(form.get('grant_type'),'authorization_code');
+    assert.equal(form.get('client_id'),'oauth-client-test');
+    assert.equal(form.get('redirect_uri'),BACKEND+'/auth/callback');
+    assert.ok(form.get('code_verifier'));
+    return new Response(JSON.stringify({access_token:'MOCK_SERVER_ONLY_ACCESS_TOKEN',token_type:'Bearer',expires_in:3600}),{status:200,headers:{'Content-Type':'application/json'}});
+   }
+   if(target.href==='https://api.derivws.com/trading/v1/options/accounts'){
+    accountRequests++;
+    assert.equal(options.method,'GET');
+    assert.equal(options.headers.Authorization,'Bearer MOCK_SERVER_ONLY_ACCESS_TOKEN');
+    assert.equal(options.headers['Deriv-App-ID'],'98765');
+    return new Response(JSON.stringify({data:[
+     {account_id:'DEMO1',account_type:'demo',status:'active',currency:'USD',balance:100,is_virtual:1},
+     {account_id:'REAL1',account_type:'real',status:'active',currency:'EUR',balance:250,is_virtual:0}
+    ]}),{status:200,headers:{'Content-Type':'application/json'}});
+   }
+   throw Error(`Unexpected upstream URL: ${target.origin}${target.pathname}`);
+  },
+  connectUpstream:()=>{throw Error('No upstream connection should happen in these tests');},
+  now:()=>100000
+ };
+ const server=createMainTradingService(config,dependencies);
+ assert.equal(server.listenerCount('upgrade'),0,'trading WebSocket is disabled unless separately enabled');
+ const explicitlyEnabled=createMainTradingService({...config,tradingEnabled:true},dependencies);
+ assert.equal(explicitlyEnabled.listenerCount('upgrade'),1,'the trading upgrade requires an explicit opt-in');
+ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+ const port=server.address().port;
+ const request=(path,options={})=>new Promise((resolve,reject)=>{
+  const req=http.request({hostname:'127.0.0.1',port,path,method:options.method||'GET',headers:{Host:new URL(BACKEND).host,...options.headers}},res=>{
+   const chunks=[];res.on('data',chunk=>chunks.push(chunk));res.on('end',()=>{
+    const text=Buffer.concat(chunks).toString();
+    resolve({status:res.statusCode,headers:{get:key=>res.headers[String(key).toLowerCase()]||null},text:async()=>text,json:async()=>JSON.parse(text)});
+   });
+  });req.once('error',reject);req.end(options.body);
+ });
+ try{
+  const health=await request('/health');assert.equal(health.status,200);assert.equal(await health.text(),'');
+  const badHost=await request('/auth/session',{headers:{Host:'wrong.example',Origin:UI}});assert.equal(badHost.status,403);
+  const blocked=await request('/auth/session',{headers:{Origin:'https://evil.example'}});assert.equal(blocked.status,403);
+  const session=await request('/auth/session',{headers:{Origin:UI,'Sec-Fetch-Site':'same-site'}});
+  assert.equal(session.status,200);assert.equal(session.headers.get('access-control-allow-origin'),UI);assert.equal(session.headers.get('access-control-allow-credentials'),'true');assert.deepEqual(await session.json(),{authenticated:false});
+  const accounts=await request('/auth/accounts',{headers:{Origin:UI,'Sec-Fetch-Site':'same-site'}});
+  assert.equal(accounts.status,401);assert.equal(accounts.headers.get('access-control-allow-origin'),UI);
+  const start=await request('/auth/start',{method:'POST',headers:{Origin:UI,'Sec-Fetch-Site':'same-site',Accept:'application/json'}});
+  assert.equal(start.status,200);assert.equal(start.headers.get('access-control-allow-origin'),UI);assert.match([].concat(start.headers.get('set-cookie')||[]).join(';'),/__Host-deriv_oauth=/);
+  const {authorizationUrl}=await start.json(),authorization=new URL(authorizationUrl);
+  assert.equal(authorization.origin,'https://oauth.deriv.com');assert.equal(authorization.pathname,'/oauth2/authorize');
+  assert.equal(authorization.searchParams.get('response_type'),'code');assert.equal(authorization.searchParams.get('client_id'),'oauth-client-test');
+  assert.equal(authorization.searchParams.get('redirect_uri'),BACKEND+'/auth/callback');assert.equal(authorization.searchParams.get('scope'),'trade');
+  assert.ok(authorization.searchParams.get('code_challenge'));assert.equal(authorization.searchParams.get('code_challenge_method'),'S256');
+  assert.equal(tokenRequests,0,'the mocked sign-in start must not exchange a code or contact Deriv');
+  const cookieValue=(response,name)=>[].concat(response.headers.get('set-cookie')||[]).map(value=>value.split(';')[0]).find(value=>value.startsWith(name+'='));
+  const pendingCookie=cookieValue(start,'__Host-deriv_oauth');assert.ok(pendingCookie);
+  const pendingSetCookie=[].concat(start.headers.get('set-cookie')||[]).find(value=>value.startsWith('__Host-deriv_oauth='));
+  assert.match(pendingSetCookie,/Secure; HttpOnly; SameSite=Lax/);assert.match(pendingSetCookie,/Path=\//);assert.doesNotMatch(pendingSetCookie,/Domain=/);
+  const callback=await request('/auth/callback?'+new URLSearchParams({state:authorization.searchParams.get('state'),code:'mock-main-code'}),{headers:{Cookie:pendingCookie,'Sec-Fetch-Site':'cross-site'}});
+  assert.equal(callback.status,303);assert.equal(callback.headers.get('location'),UI+'/?status=complete');
+  assert.equal(callback.headers.get('cache-control'),'no-store');assert.equal(callback.headers.get('referrer-policy'),'no-referrer');
+  assert.equal(tokenRequests,1);
+  const callbackHeaders=[].concat(callback.headers.get('set-cookie')||[]);
+  const sessionCookie=cookieValue(callback,'__Host-deriv_session');assert.ok(sessionCookie);
+  const sessionSetCookie=callbackHeaders.find(value=>value.startsWith('__Host-deriv_session='));
+  assert.match(sessionSetCookie,/Secure; HttpOnly; SameSite=Lax/);assert.match(sessionSetCookie,/Path=\//);assert.doesNotMatch(sessionSetCookie,/Domain=/);
+  assert.doesNotMatch(JSON.stringify(callbackHeaders),/MOCK_SERVER_ONLY_ACCESS_TOKEN/);
+  const authenticated=await request('/auth/session',{headers:{Origin:UI,'Sec-Fetch-Site':'same-site',Cookie:sessionCookie}});
+  assert.equal(authenticated.status,200);assert.equal(authenticated.headers.get('access-control-allow-origin'),UI);assert.equal(authenticated.headers.get('access-control-allow-credentials'),'true');
+  assert.deepEqual(await authenticated.json(),{authenticated:true,expires:3700000});
+  const listed=await request('/auth/accounts',{headers:{Origin:UI,'Sec-Fetch-Site':'same-site',Cookie:sessionCookie}});
+  assert.equal(listed.status,200);assert.equal(listed.headers.get('access-control-allow-origin'),UI);assert.equal(listed.headers.get('access-control-allow-credentials'),'true');
+  assert.deepEqual(await listed.json(),{accounts:[{accountId:'DEMO1',mode:'demo',currency:'USD',balance:100},{accountId:'REAL1',mode:'real',currency:'EUR',balance:250}]});
+  assert.doesNotMatch(await listed.text(),/MOCK_SERVER_ONLY_ACCESS_TOKEN/);assert.equal(accountRequests,1);
+  assert.equal(tokenRequests,1,'OAuth token exchange occurs only in the server-side callback');
+  const preflight=await request('/auth/accounts',{method:'OPTIONS',headers:{Origin:UI,'Access-Control-Request-Method':'GET','Access-Control-Request-Headers':'accept'}});
+  assert.equal(preflight.status,204);assert.equal(preflight.headers.get('access-control-allow-origin'),UI);assert.equal(preflight.headers.get('access-control-allow-credentials'),'true');
+  const badPreflight=await request('/auth/accounts',{method:'OPTIONS',headers:{Origin:'https://evil.example','Access-Control-Request-Method':'GET'}});assert.equal(badPreflight.status,403);
+  const logout=await request('/auth/logout',{method:'POST',headers:{Origin:UI,'Sec-Fetch-Site':'same-site',Cookie:sessionCookie,Accept:'application/json'}});
+  assert.equal(logout.status,200);assert.equal(logout.headers.get('access-control-allow-origin'),UI);assert.deepEqual(await logout.json(),{authenticated:false});
+  const clearedCookies=[].concat(logout.headers.get('set-cookie')||[]).join(';');assert.match(clearedCookies,/__Host-deriv_session=;/);assert.match(clearedCookies,/__Host-deriv_oauth=;/);
+  const signedOut=await request('/auth/session',{headers:{Origin:UI,'Sec-Fetch-Site':'same-site',Cookie:sessionCookie}});
+  assert.equal(signedOut.status,200);assert.deepEqual(await signedOut.json(),{authenticated:false});
+  assert.equal(accountRequests,1,'logout never starts a trading or account socket');
+  console.log('Main-site OAuth client/backend contract, CORS, HttpOnly cookie lifecycle, and mocked account-list checks passed');
+ }finally{await new Promise(resolve=>server.close(resolve));}
+})().catch(error=>{console.error(error);process.exitCode=1;});

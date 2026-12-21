@@ -32,7 +32,7 @@ function createSharedDerivOAuthRoutes({origin,oauth,attempts,sessions,links,unli
     if(pending)await attempts.cancel(pending,session);
     const started=await oauth.begin(session);if(!started){send(res,401,{error:'Sign in required.'});return true;}
     let target;try{target=new URL(started.authorizationUrl);}catch{await attempts.cancel(started.handle,session);throw Error('Invalid provider');}
-    if(!HANDLE.test(started.handle)||target.origin!=='https://auth.deriv.com'||target.pathname!=='/oauth2/auth'||target.username||target.password||target.hash){await attempts.cancel(started.handle,session);throw Error('Invalid provider');}
+    if(!HANDLE.test(started.handle)||target.origin!=='https://oauth.deriv.com'||target.pathname!=='/oauth2/authorize'||target.username||target.password||target.hash){await attempts.cancel(started.handle,session);throw Error('Invalid provider');}
     res.writeHead(303,{...headers,Location:target.href,'Set-Cookie':cookie(started.handle,300)});res.end();return true;
    }
    if(url.pathname==='/linked-deriv/unlink'){

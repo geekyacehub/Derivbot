@@ -21,7 +21,7 @@ const cookie=v=>v.split(';')[0];
   withToken:async(user,cb)=>{const r=rows.get(user);if(!r||r.state!=='active')return {ok:false,error:'reauthorize'};try{await cb(r.token,{version:r.version,expiresMs:r.expiresMs});return {ok:true,version:r.version};}catch{return {ok:false,error:'unavailable'};}},
   invalidate:async(user,v)=>{const r=rows.get(user);if(!r||r.state!=='active'||r.version!==v)return false;rows.set(user,{state:'unlinked',version:crypto.randomUUID()});return true;},
   unlink:async user=>{rows.set(user,{state:'unlinked',version:crypto.randomUUID()});}};
- const links=createPersistentDerivLink({manager,store,fetchImpl:async()=>{accountCount++;if(accountWait)await accountWait;return accountResponse();}});
+ const links=createPersistentDerivLink({manager,store,derivAppId:'shared-test-app',fetchImpl:async(_url,options)=>{assert.equal(options.headers['Deriv-App-ID'],'shared-test-app');accountCount++;if(accountWait)await accountWait;return accountResponse();}});
  const handler=createSharedDerivRoutes({origin,sessions,manager,links});
  async function call(path,method='GET',headers={}){const res={writeHead(status,headers){this.status=status;this.headers=headers;},end(body){this.body=body;}};assert.equal(await handler({url:path,method,headers:{host:'app.example',...headers}},res),true);return res;}
  const dc=t=>deviceName+'='+t;
@@ -30,7 +30,7 @@ const cookie=v=>v.split(';')[0];
  assert.equal((await call('/linked-deriv/start','POST',{origin})).status,401);
  const start=await call('/linked-deriv/start','POST',{origin,cookie:dc(pc)});assert.equal(start.status,303);
  assert.match(start.headers['Set-Cookie'],/Secure; HttpOnly; SameSite=Lax/);
- const auth=new URL(start.headers.Location),pending=cookie(start.headers['Set-Cookie']);assert.equal(auth.origin,'https://auth.deriv.com');
+ const auth=new URL(start.headers.Location),pending=cookie(start.headers['Set-Cookie']);assert.equal(auth.origin,'https://oauth.deriv.com');
  const cb='/auth/callback?code=mock-code&state='+encodeURIComponent(auth.searchParams.get('state'));
  assert.equal((await call(cb,'GET',{cookie:dc(phone)+'; '+pending})).headers.Location,'/linked-deriv/result?status=failed');assert.equal(exchangeCount,0,'callback is bound to initiating device');
  assert.equal((await call(cb,'GET',{cookie:dc(pc)+'; '+pending})).headers.Location,'/linked-deriv/result?status=complete');assert.equal(exchangeCount,1);

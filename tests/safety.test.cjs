@@ -2,8 +2,9 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const elements = new Map();
+const canvasContext={setTransform(){},clearRect(){},beginPath(){},moveTo(){},lineTo(){},stroke(){},closePath(){},fill(){},arc(){},fillText(){}};
 function element(id) {
-  if (!elements.has(id)) elements.set(id, { value: '', textContent: '', innerHTML: '', style: {}, appendChild(){}, classList: { add(){}, remove(){} } });
+  if (!elements.has(id)) elements.set(id, { value: '', textContent: '', innerHTML: '', style: {}, width:600, height:200, appendChild(){}, getAttribute(name){return name==='height'?'200':null;}, getBoundingClientRect(){return {width:600,height:200};}, getContext(){return canvasContext;}, classList: { add(){}, remove(){} } });
   return elements.get(id);
 }
 const store = new Map();
@@ -147,7 +148,7 @@ run("S.balance=3; S.openContracts=[{stake:2}]; S.risk.dailyLoss=100;");
 assert.match(run('checkSimulationRisk(2)'),/balance/);
 assert.equal(run("validRiskSettings({dailyLoss:10,maxStakePct:0,maxLossStreak:2,timer:0})"),false);
 assert.equal(run("validRiskSettings({dailyLoss:10,maxStakePct:5,maxLossStreak:1.5,timer:0})"),false);
-run("S.auto={...S.auto,running:true,startedAt:Date.now()-61000,log:[]}; S.risk.timer=1;");
+run("S.auto={...S.auto,running:true,startedAt:Date.now()-61000,log:[]}; S.risk.timer=1; localStorage.setItem('dbx_risk',JSON.stringify(S.risk));");
 run('checkAutoTimer()');
 assert.equal(run('S.auto.running'),false);
 run("var capped=simulateBacktest({ticks:fixture,sym:'R_75',strategy:'even_odd',stake:2,confidence:0,maxTrades:5,tp:100,sl:1})");
@@ -211,7 +212,7 @@ run("var oneReplay=simulateBacktest({ticks:momentumTicks,sym:'1HZ100V',strategy:
 assert.ok(run('oneReplay.trades.length')>0);
 assert.equal(run('oneReplay.trades.every((t,i,a)=>t.exitIndex===t.entryIndex+1 && (!i || t.entryIndex>=a[i-1].exitIndex))'),true);
 assert.equal(run("simulateBacktest({ticks:momentumTicks.slice(0,104),sym:'R_75',strategy:'even_odd',stake:1,confidence:0,tp:100,sl:100}).stopReason"),'Not enough ticks to settle the next contract');
-run("S.connected=false; S.balance=10000; S.openContracts=[]; S.simDaily=null; S.risk={dailyLoss:100,maxStakePct:5,maxLossStreak:5,timer:0}; S.ticks['1HZ100V']=[...momentumTicks]; S.tickCounts['1HZ100V']=20; S.auto={running:true,startedAt:Date.now(),startBalance:10000,strategy:'one_tick_momentum',symbol:'1HZ100V',stake:1,curStake:1,blocks:[],maxTrades:10,tp:100,sl:100,conf:0,trades:0,wins:0,losses:0,pnl:0,lossStreak:0,totalStake:0,totalPayout:0,recovery:'none',recoveryState:{},log:[]};");
+run("S.connected=false; S.balance=10000; S.openContracts=[]; S.simDaily=null; S.risk={dailyLoss:100,maxStakePct:5,maxLossStreak:5,timer:0}; localStorage.setItem('dbx_risk',JSON.stringify(S.risk)); S.ticks['1HZ100V']=[...momentumTicks]; S.tickCounts['1HZ100V']=20; S.auto={running:true,startedAt:Date.now(),startBalance:10000,strategy:'one_tick_momentum',symbol:'1HZ100V',stake:1,curStake:1,blocks:[],maxTrades:10,tp:100,sl:100,conf:0,trades:0,wins:0,losses:0,pnl:0,lossStreak:0,totalStake:0,totalPayout:0,recovery:'none',recoveryState:{},log:[]};");
 run('autoTick()');
 assert.equal(run('S.openContracts[0].dur'),1);
 run("S.tickCounts['1HZ100V']++; S.ticks['1HZ100V'].push(101.20); settleMock()");
@@ -280,7 +281,7 @@ assert.ok(Math.abs(run('kReplay.trades[0].stake')-run('kExpected'))<1e-9);
 assert.ok(run('kReplay.trades.every(t=>t.stake<=100)'));
 run("var noKelly=simulateBacktest({ticks:fixture,sym:'R_75',strategy:'even_odd',stake:100,confidence:0,recovery:'kelly',maxTrades:4,tp:1000,sl:1000})");
 assert.equal(run('noKelly.trades.length'),0,'non-positive Kelly sizes should be skipped');
-run("S.feed='simulation'; S.connected=false; S.balance=10000; S.risk={dailyLoss:1000,maxStakePct:5,maxLossStreak:5,timer:0}; S.simDaily=null; S.openContracts=[]; S.ticks.R_75=kTicks.slice(0,100); S.tickCounts.R_75=100; S.auto={running:true,startedAt:Date.now(),startBalance:10000,strategy:'even_odd',symbol:'R_75',stake:100,curStake:100,blocks:[],maxTrades:10,tp:1000,sl:1000,conf:0,trades:0,wins:0,losses:0,pnl:0,lossStreak:0,totalStake:0,totalPayout:0,recovery:'kelly',recoveryState:{},log:[]}; autoTick()");
+run("S.feed='simulation'; S.connected=false; S.balance=10000; S.risk={dailyLoss:1000,maxStakePct:5,maxLossStreak:5,timer:0}; localStorage.setItem('dbx_risk',JSON.stringify(S.risk)); S.simDaily=null; S.openContracts=[]; S.ticks.R_75=kTicks.slice(0,100); S.tickCounts.R_75=100; S.auto={running:true,startedAt:Date.now(),startBalance:10000,strategy:'even_odd',symbol:'R_75',stake:100,curStake:100,blocks:[],maxTrades:10,tp:1000,sl:1000,conf:0,trades:0,wins:0,losses:0,pnl:0,lossStreak:0,totalStake:0,totalPayout:0,recovery:'kelly',recoveryState:{},log:[]}; autoTick()");
 assert.ok(Math.abs(run('S.openContracts[0].stake')-run('kExpected'))<1e-9,'auto-trader and replay must size identically');
 assert.equal(run("defaultBots().find(b=>b.id==='kelly').recovery"),'kelly');
 console.log('Half-Kelly simulator checks passed');
@@ -298,7 +299,7 @@ const botControls={autoStake:'1',autoMaxTrades:'3',autoTP:'10',autoSL:'10',autoC
 for(const [id,value] of Object.entries(botControls)) element(id).value=value;
 element('autoGuard').checked=false;
 ctx.window.confirm=()=>true;
-run("S.connected=true; S.feed='deriv'; S.ws=socket; S.isDemo=true; S.accountId='VRTC456'; S.currency='USD'; S.balance=10000; S.risk={dailyLoss:20,maxStakePct:5,maxLossStreak:3,timer:0}; S.manualOrder=null; S.uncertainOrder=null; S.accountContracts=[]; S.openContracts=[]; S.ticks.R_75=kTicks.slice(0,100); S.tickCounts.R_75=100; S.tickTimes.R_75=Date.now(); S.auto.running=false;");
+run("S.connected=true; S.feed='deriv'; S.ws=socket; S.isDemo=true; S.accountId='VRTC456'; S.currency='USD'; S.balance=10000; S.risk={dailyLoss:20,maxStakePct:5,maxLossStreak:3,timer:0}; localStorage.setItem('dbx_risk',JSON.stringify(S.risk)); S.manualOrder=null; S.uncertainOrder=null; S.accountContracts=[]; S.openContracts=[]; S.ticks.R_75=kTicks.slice(0,100); S.tickCounts.R_75=100; S.tickTimes.R_75=Date.now(); S.auto.running=false;");
 // Prior recovery fixtures intentionally used incomplete records; isolate the next live-order fixture.
 store.set('dbx_account_contracts','[]'); store.set('dbx_uncertain_order','null');
 const botBefore=sent.length;

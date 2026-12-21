@@ -5,18 +5,21 @@ const net=require('node:net');
 const WebSocket=require('ws');
 const {readConfig,createPreviewService}=require('../server/preview-entry.cjs');
 (async()=>{
- const env={OAUTH_PREVIEW_ENABLE:'1',OAUTH_PREVIEW_ORIGIN:'https://preview.example',OAUTH_PREVIEW_CLIENT_ID:'client-1',PORT:'3000'};
- const config=readConfig(env);assert.deepEqual(config,{origin:'https://preview.example',clientId:'client-1',port:3000,host:'127.0.0.1'});
- for(const changes of [{OAUTH_PREVIEW_ENABLE:'0'},{OAUTH_PREVIEW_ORIGIN:'http://localhost:3000'},{OAUTH_PREVIEW_ORIGIN:'https://preview.example/path'},{OAUTH_PREVIEW_ORIGIN:'https://user:pass@preview.example'},{OAUTH_PREVIEW_CLIENT_ID:'x?secret=1'},{PORT:'0'},{PORT:'65536'},{OAUTH_PREVIEW_LISTEN:'example.com'}])assert.throws(()=>readConfig({...env,...changes}));
+ const env={OAUTH_PREVIEW_ENABLE:'1',OAUTH_PREVIEW_ORIGIN:'https://preview.example',OAUTH_PREVIEW_CLIENT_ID:'client-1',OAUTH_PREVIEW_DERIV_APP_ID:'deriv-app-123',PORT:'3000'};
+ const config=readConfig(env);assert.deepEqual(config,{origin:'https://preview.example',clientId:'client-1',derivAppId:'deriv-app-123',uiOrigin:'https://preview.example',returnUrl:'https://preview.example/oauth-preview',port:3000,host:'127.0.0.1'});
+ const withoutDerivAppId={...env};delete withoutDerivAppId.OAUTH_PREVIEW_DERIV_APP_ID;assert.throws(()=>readConfig(withoutDerivAppId));
+ const mainConfig=readConfig({...env,OAUTH_PREVIEW_ORIGIN:'https://oauth-preview.derivbot.example',OAUTH_PREVIEW_UI_ORIGIN:'https://derivbot.example',OAUTH_PREVIEW_RETURN_URL:'https://derivbot.example/'});assert.equal(mainConfig.uiOrigin,'https://derivbot.example');assert.equal(mainConfig.returnUrl,'https://derivbot.example/');
+ for(const changes of [{OAUTH_PREVIEW_ENABLE:'0'},{OAUTH_PREVIEW_ORIGIN:'http://localhost:3000'},{OAUTH_PREVIEW_ORIGIN:'https://preview.example/path'},{OAUTH_PREVIEW_ORIGIN:'https://user:pass@preview.example'},{OAUTH_PREVIEW_UI_ORIGIN:'https://other.example'},{OAUTH_PREVIEW_UI_ORIGIN:'https://preview.example/path'},{OAUTH_PREVIEW_RETURN_URL:'https://evil.example/'},{OAUTH_PREVIEW_RETURN_URL:'https://preview.example/?next=https://evil.example'},{OAUTH_PREVIEW_CLIENT_ID:'x?secret=1'},{OAUTH_PREVIEW_DERIV_APP_ID:'bad\r\nHeader: injected'},{OAUTH_PREVIEW_DERIV_APP_ID:''},{PORT:'0'},{PORT:'65536'},{OAUTH_PREVIEW_LISTEN:'example.com'}])assert.throws(()=>readConfig({...env,...changes}));
  assert.equal(readConfig({...env,OAUTH_PREVIEW_LISTEN:'0.0.0.0'}).host,'0.0.0.0');
  let otpCalls=0,upstreamCalls=0;
  const fetchImpl=async(url,opts={})=>{
-  if(url==='https://auth.deriv.com/oauth2/token')return new Response(JSON.stringify({access_token:'preview-test-token',token_type:'Bearer',expires_in:3600}),{status:200});
+  if(url==='https://oauth.deriv.com/oauth2/token')return new Response(JSON.stringify({access_token:'preview-test-token',token_type:'Bearer',expires_in:3600}),{status:200});
   if(url==='https://api.derivws.com/trading/v1/options/accounts'){
    assert.equal(opts.headers.Authorization,'Bearer preview-test-token');
+   assert.equal(opts.headers['Deriv-App-ID'],'deriv-app-123');
    return new Response(JSON.stringify({data:[{account_id:'DEMO1',account_type:'demo',currency:'USD',balance:100,status:'active'},{account_id:'REAL1',account_type:'real',currency:'USD',balance:200,status:'active'}]}),{status:200});
   }
-  if(url.endsWith('/otp')){otpCalls++;return new Response(JSON.stringify({data:{url:'wss://api.derivws.com/trading/v1/options/ws/real?otp=should-not-be-requested'}}),{status:200});}
+  if(url.endsWith('/otp')){otpCalls++;assert.equal(opts.headers['Deriv-App-ID'],'deriv-app-123');return new Response(JSON.stringify({data:{url:'wss://api.derivws.com/trading/v1/options/ws/real?otp=should-not-be-requested'}}),{status:200});}
   throw Error('Unexpected mock URL');
  };
  const server=createPreviewService(config,{fetchImpl,connectUpstream:()=>{upstreamCalls++;throw Error('No upstream should be opened for a real account');}});await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
@@ -53,5 +56,10 @@ const {readConfig,createPreviewService}=require('../server/preview-entry.cjs');
   const closed=new Promise(resolve=>realSocket.once('close',resolve));realSocket.send(JSON.stringify({accountId:'REAL1',mode:'real'}));await closed;
   assert.equal(otpCalls,0);assert.equal(upstreamCalls,0,'preview must not request a real-account OTP or connect to a real account');
  }finally{await new Promise(resolve=>server.close(resolve));}
+ const mainServer=createPreviewService(mainConfig,{fetchImpl});await new Promise(resolve=>mainServer.listen(0,'127.0.0.1',resolve));
+ try{
+  const lostCallback=await new Promise((resolve,reject)=>{const req=http.request({hostname:'127.0.0.1',port:mainServer.address().port,path:'/auth/callback?error=access_denied',headers:{Host:new URL(mainConfig.origin).host}},res=>{res.resume();res.on('end',()=>resolve(res));});req.on('error',reject);req.end();});
+  assert.equal(lostCallback.statusCode,303);assert.equal(lostCallback.headers.location,mainConfig.returnUrl+'?status=failed');
+ }finally{await new Promise(resolve=>mainServer.close(resolve));}
  console.log('Read-only preview entry checks passed');
 })().catch(error=>{console.error(error);process.exitCode=1});

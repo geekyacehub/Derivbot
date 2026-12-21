@@ -2,18 +2,20 @@
 const assert=require('node:assert/strict');
 const fs=require('node:fs'),vm=require('node:vm');
 const source=fs.readFileSync('app.js','utf8');
-function harness(tab=new Map()){
- const els=new Map(),local=new Map();
+function harness(tab=new Map(),sharedLocal=new Map()){
+ const els=new Map(),local=sharedLocal,windowListeners=new Map();
  const el=id=>{if(!els.has(id))els.set(id,{value:'',textContent:'',innerHTML:'',checked:false,style:{},classList:{add(){},remove(){}},appendChild(){}});return els.get(id)};
  const sessionStorage={getItem:k=>tab.get(k)??null,setItem:(k,v)=>tab.set(k,String(v)),removeItem:k=>tab.delete(k)};
  const localStorage={getItem:k=>local.get(k)??null,setItem:(k,v)=>local.set(k,String(v)),removeItem:k=>local.delete(k)};
  const socket={readyState:1,sent:[],send(s){this.sent.push(JSON.parse(s))}};
- const ctx=vm.createContext({console,sessionStorage,localStorage,socket,document:{getElementById:el,createElement:()=>({}),addEventListener(){}},window:{confirm:()=>true},setTimeout(){},clearTimeout(){}});
+ const window={confirm:()=>true,addEventListener(type,fn){if(!windowListeners.has(type))windowListeners.set(type,[]);windowListeners.get(type).push(fn)}};
+ const ctx=vm.createContext({console,sessionStorage,localStorage,socket,document:{getElementById:el,createElement:()=>({}),addEventListener(){}},window,setTimeout(){},clearTimeout(){}});
  vm.runInContext(source,ctx);const run=s=>vm.runInContext(s,ctx);
  for(const [k,v] of Object.entries({autoStake:'1',autoMaxTrades:'1',autoTP:'1',autoSL:'1',autoConf:'0',autoMinProfit:'0.50',autoRecovery:'none',autoStrategy:'over_under',autoSymbol:'R_75'}))el(k).value=v;
  el('autoGuard').checked=true;
- run("S.connected=true; S.isDemo=true; S.feed='deriv'; S.ws=socket; S.accountId='VRTC1'; S.currency='USD'; S.balance=1000; S.activeMarkets=['R_75']; S.risk={dailyLoss:20,maxStakePct:5,maxLossStreak:3,timer:0}; S.accountContracts=[]; S.uncertainOrder=null; S.openContracts=[]; S.ticks.R_75=[]; subscribeLiveSymbol=()=>true; Date.now=()=>100000;");
- return {run,el,ctx,tab,socket,sessionStorage};
+ run("S.connected=true; S.isDemo=true; S.feed='deriv'; S.ws=socket; S.accountId='VRTC1'; S.currency='USD'; S.balance=1000; S.activeMarkets=['R_75']; S.risk={dailyLoss:20,maxStakePct:5,maxLossStreak:3,timer:0}; S.accountContracts=[]; S.uncertainOrder=null; S.openContracts=[]; S.ticks.R_75=[]; subscribeLiveSymbol=()=>true; Date.now=()=>100000; localStorage.setItem('dbx_risk',JSON.stringify(S.risk));");
+ const fireStorage=event=>{for(const fn of windowListeners.get('storage')||[])fn(event)};
+ return {run,el,ctx,tab,local,socket,sessionStorage,windowListeners,fireStorage};
 }
 {
  const h=harness(); h.ctx.window.confirm=()=>false; h.run('armDemoAutoStart()');
@@ -186,7 +188,7 @@ for(const mutation of ["S.risk.maxStakePct=4", "S.currency='EUR'", "S.balance=0.
 }
 // Session clock moves backward even if it remains later than the original start.
 {
- const h=harness();h.run('S.risk.timer=2; startAutoTrader(); Date.now=()=>110000; checkAutoTimer()');assert.equal(h.run('S.auto.running'),true);
+ const h=harness();h.run("S.risk.timer=2; localStorage.setItem('dbx_risk',JSON.stringify(S.risk)); startAutoTrader(); Date.now=()=>110000; checkAutoTimer()");assert.equal(h.run('S.auto.running'),true);
  h.run('Date.now=()=>109999; checkAutoTimer()');assert.equal(h.run('S.auto.running'),false);assert.match(h.el('autoRunStatus').textContent,/clock changed/);assert.equal(h.socket.sent.length,0);
 }
 // A clock rollback stops the bot even if a verified new tick has arrived in the meantime.
@@ -200,7 +202,7 @@ for(const mutation of ["S.risk.maxStakePct=4", "S.currency='EUR'", "S.balance=0.
  assert.equal(h.run('S.auto.running'),false);assert.ok(h.run('S.uncertainOrder'));assert.equal(h.run('S.manualOrder.phase'),'buy');assert.match(h.el('autoRunStatus').textContent,/open contract may still settle/);
 }
 {
- const h=harness();h.run('S.risk.timer=1; startAutoTrader(); Date.now=()=>159999; checkAutoTimer()');assert.equal(h.run('S.auto.running'),true);h.run('Date.now=()=>160000; checkAutoTimer()');assert.equal(h.run('S.auto.running'),false);assert.match(h.el('autoRunStatus').textContent,/Session timer reached/);
+ const h=harness();h.run("S.risk.timer=1; localStorage.setItem('dbx_risk',JSON.stringify(S.risk)); startAutoTrader(); Date.now=()=>159999; checkAutoTimer()");assert.equal(h.run('S.auto.running'),true);h.run('Date.now=()=>160000; checkAutoTimer()');assert.equal(h.run('S.auto.running'),false);assert.match(h.el('autoRunStatus').textContent,/Session timer reached/);
 }
 
 // An unsupported custom block must not be ignored at execution time.
@@ -273,7 +275,7 @@ function scanHarness(){
  assert.equal(h.socket.sent.some(x=>x.buy),false,'final pre-buy guard rejects removed market');assert.equal(h.run('S.auto.running'),false);
 }
 {
- const h=scanHarness();h.run("startAutoTrader(); autoTick(); S.manualOrder.phase='locking'; S.balanceReceivedAt=Date.now(); S.risk.dailyLoss=0.5; submitCoordinatedBuy(S.manualOrder,socket,{id:'fake'},1,Date.now())");
+ const h=scanHarness();h.run("startAutoTrader(); autoTick(); S.manualOrder.phase='locking'; S.balanceReceivedAt=Date.now(); S.risk.dailyLoss=0.5; localStorage.setItem('dbx_risk',JSON.stringify(S.risk)); submitCoordinatedBuy(S.manualOrder,socket,{id:'fake'},1,Date.now())");
  assert.equal(h.socket.sent.some(x=>x.buy),false,'final pre-buy risk guard still applies');assert.equal(h.run('S.auto.running'),false);
 }
 // End-to-end order lifecycle uses only the in-memory socket and store.
@@ -898,7 +900,7 @@ for(const mode of ['demo','real']){
  h.run("onAutoSettle({type:'PUT',stake:1,profit:-1,win:false});onAutoSettle({type:'PUT',stake:1,profit:-1,win:false})");assert.equal(h.run('S.auto.running'),false);assert.match(h.el('autoRunStatus').textContent,/Consecutive loss limit/);assert.equal(h.socket.sent.some(x=>x.buy),false);
 }
 {
- const h=harness();h.el('autoSL').value='10';h.el('autoTP').value='10';h.run("S.risk.maxLossStreak=1;startAutoTrader();onAutoSettle({type:'PUT',stake:1,profit:-1,win:false})");assert.equal(h.run('S.auto.running'),false,'stricter Risk Manager still applies');
+ const h=harness();h.el('autoSL').value='10';h.el('autoTP').value='10';h.run("S.risk.maxLossStreak=1;localStorage.setItem('dbx_risk',JSON.stringify(S.risk));startAutoTrader();onAutoSettle({type:'PUT',stake:1,profit:-1,win:false})");assert.equal(h.run('S.auto.running'),false,'stricter Risk Manager still applies');
 }
 {
  const h=harness();h.el('autoTP').value='10';h.el('autoSL').value='20';h.run("startAutoTrader();S.auto.pnl=9.99;autoTick()");assert.equal(h.run('S.auto.running'),true);h.run('S.auto.pnl=10;autoTick()');assert.equal(h.run('S.auto.running'),false);assert.match(h.el('autoRunStatus').textContent,/Take profit hit/);
@@ -1124,10 +1126,10 @@ for(const scenario of ['valid','declined','wrong-account','low-profit','stale-br
 }
 // Starting explains which limit blocks the stake; no limit is changed or bypassed.
 for(const [setup,expected] of [
- ["S.balance=0.75;S.risk.maxStakePct=100",/last received account balance/],
+ ["S.balance=0.75;S.risk.maxStakePct=100;localStorage.setItem('dbx_risk',JSON.stringify(S.risk))",/last received account balance/],
  ["S.balance=4;S.risk.maxStakePct=5",/5% of balance limit \(approximately USD 0.20/],
- ["S.balance=4;S.risk.maxStakePct=30;document.getElementById('autoSL').value='0.5'",/Auto-Trader stop loss/],
- ["S.balance=4;S.risk.maxStakePct=30;S.risk.dailyLoss=0.5",/Risk Manager bot session loss limit/]
+ ["S.balance=4;S.risk.maxStakePct=30;document.getElementById('autoSL').value='0.5';localStorage.setItem('dbx_risk',JSON.stringify(S.risk))",/Auto-Trader stop loss/],
+ ["S.balance=4;S.risk.maxStakePct=30;S.risk.dailyLoss=0.5;localStorage.setItem('dbx_risk',JSON.stringify(S.risk))",/Risk Manager bot session loss limit/]
 ]){
  const h=harness();h.run(setup+';startAutoTrader()');assert.match(h.el('autoRunStatus').textContent,expected);assert.equal(h.run('S.auto.running'),false);assert.equal(h.socket.sent.some(x=>x.buy),false);
 }

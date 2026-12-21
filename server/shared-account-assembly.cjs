@@ -17,7 +17,7 @@ async function createSharedAccountAssembly({env,db,assets,googleFetch,brokerFetc
   // reviewed entry point must enforce those TLS settings and own pool shutdown.
   if(typeof db?.query!=='function'||typeof db?.connect!=='function'||typeof healthy!=='function'||typeof healthProbe!=='function')throw Error('Invalid database');
   api=await createSharedAccountApi({
-   origin:config.origin,db,googleClientId:config.googleClientId,googleClientSecret:config.googleClientSecret,derivClientId:config.derivClientId,
+   origin:config.origin,db,googleClientId:config.googleClientId,googleClientSecret:config.googleClientSecret,derivClientId:config.derivClientId,derivAppId:config.derivAppId,
    transactionKey:config.transactionKey,transactionKeyId:config.transactionKeyId,authorizationKey:config.authorizationKey,authorizationKeyId:config.authorizationKeyId,
    ...(googleFetch===undefined?{}:{googleFetch}),...(brokerFetch===undefined?{}:{brokerFetch}),...(accountFetch===undefined?{}:{accountFetch}),...(readOnlyTestStream===undefined?{}:{readOnlyTestStream})
   });

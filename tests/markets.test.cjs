@@ -53,10 +53,16 @@ for(const kind of ['new','legacy']){
 {
  const h=harness(); h.run("openNewDerivWS('wss://api.derivws.com/ws?otp=demo',{account_id:'VRTC1',account_type:'demo',currency:'USD',balance:1000})");
  const ws=h.sockets[0];ws.open();const req=ws.sent.find(x=>x.active_symbols).req_id;
- ws.message({req_id:req,active_symbols:[{underlying_symbol:'R_75'},{underlying_symbol:'frxEURUSD'}]});
+ const hostileDisplayName='<img src=x onerror=alert(1)>';
+ ws.message({req_id:req,active_symbols:[{underlying_symbol:'R_75',display_name:hostileDisplayName},{underlying_symbol:'frxEURUSD',display_name:hostileDisplayName}]});
  h.el('watchlistGrid').querySelectorAll=()=>[];h.run('renderWatchlist()');
- assert.match(h.el('watchlistGrid').innerHTML,/onclick="selectSymbol\('frxEURUSD'\)"/);
+ assert.match(h.el('watchlistGrid').innerHTML,/data-csp-click="selectSymbol\('frxEURUSD'\)"/);
  assert.match(h.el('watchlistGrid').innerHTML,/Select to load ticks/);
+ for(const id of ['watchlistGrid','snapshotGrid','tickerTrack']) assert.doesNotMatch(h.el(id).innerHTML,/onerror=alert|<img/,'broker display names are not interpolated into market markup');
+ // Even when the dynamic-market card takes its populated branch, its display
+ // name is the validated symbol code, not the broker-provided display name.
+ h.run("S.ticks.frxEURUSD=Array(50).fill(100.01); S.tickTimes.frxEURUSD=Date.now(); S.precisionKnown.frxEURUSD=2; renderWatchlist(); renderSnapshot(); renderTicker(); renderSignals()");
+ for(const id of ['watchlistGrid','snapshotGrid','tickerTrack','signalCards','signalTable','dashSignals']) assert.doesNotMatch(h.el(id).innerHTML,/onerror=alert|<img/,'broker display names remain excluded from rendered market and signal HTML');
  assert.equal(ws.sent.filter(x=>x.ticks==='frxEURUSD').length,0);
  h.run("renderMainChart=renderDigits=renderDigitWorkspace=renderBotWorkspace=updateProposal=updatePriceChip=drawLineChart=()=>{}; selectSymbol('frxEURUSD'); selectSymbol('frxEURUSD')");
  assert.equal(ws.sent.filter(x=>x.ticks==='frxEURUSD').length,1);assert.equal(ws.sent.some(x=>x.buy||x.proposal),false);
@@ -151,7 +157,7 @@ for(const kind of ['new','legacy']){
  const h=harness();h.run(`Date.now=()=>100000; S.connected=true; S.feed='deriv'; S.activeMarkets=['R_75']; S.selected='R_75'; S.precisionKnown.R_75=2; S.tickTimes.R_75=Date.now(); S.ticks.R_75=Array(50).fill(100); drawBars=()=>{}; setupCanvas=()=>({ctx:{clearRect(){},beginPath(){},arc(){},fill(){},fillText(){}},w:400,h:200}); renderDigits()`);
  assert.match(h.el('parityPanel').innerHTML,/Rise \(non-flat moves\)<\/span><b class="up">—/);
  assert.match(h.el('parityPanel').innerHTML,/Fall \(non-flat moves\)<\/span><b class="down">—/);
- assert.match(h.el('transitionMatrix').innerHTML,/<th>0 \(49\)<\/th>/);assert.match(h.el('transitionMatrix').innerHTML,/<th>1 \(0\)<\/th><td style="background:transparent">—<\/td>/);
+ assert.match(h.el('transitionMatrix').innerHTML,/<th>0 \(49\)<\/th>/);assert.match(h.el('transitionMatrix').innerHTML,/<th>1 \(0\)<\/th><td class="matrix-value">—<\/td>/);
  h.run(`var pred={digit:0,sym:'R_75',time:'12:00',source:'deriv',transitions:0,dist:Array(10).fill(10),resolved:null}; renderAI(pred)`);
  assert.match(h.el('aiFeatures').innerHTML,/Rise \/ Fall \(non-flat\)<\/span><b>—/);
  h.run(`S.ticks.R_75=[...Array(51).fill(100),...Array.from({length:9},(_,i)=>100+(i+1)/100)]; renderSignals()`);
@@ -201,7 +207,7 @@ for(const kind of ['new','legacy']){
 // Recheck manual account guards after the user confirms the quote.
 for(const change of [
   'S.balance=0.5',
-  'S.risk.maxStakePct=0.05',
+  "S.risk.maxStakePct=0.05;localStorage.setItem('dbx_risk',JSON.stringify(S.risk))",
   "S.activeMarkets=[]",
   "S.currency='EUR'",
   'Date.now=()=>100000',
@@ -1698,4 +1704,12 @@ for(const kind of ['new','legacy']){
  assert.equal(h.run('S.balanceReceivedAt'),125000);h.run('Date.now=()=>180001;refreshStaleBalanceAutomatically()');assert.equal(ws.sent.filter(x=>x.balance===1&&!x.subscribe).length,2);
  h.run('Date.now=()=>210000;refreshStaleBalanceAutomatically()');assert.equal(ws.sent.filter(x=>x.balance===1&&!x.subscribe).length,3);assert.equal(ws.sent.some(x=>x.buy),false);
  ws.close();h.run('Date.now=()=>300000;refreshStaleBalanceAutomatically()');assert.equal(ws.sent.filter(x=>x.balance===1&&!x.subscribe).length,3);
+}
+// The dashboard's canvas has a live text equivalent for recent tick-chart values.
+{
+ const h=harness();h.run("S.feed='deriv'; S.selected='R_75'; S.precisionKnown.R_75=2; S.ticks.R_75=[100.01,100.04]; updateHeroChartAccessibleText()");
+ assert.match(h.el('heroChartSummary').textContent,/Volatility 75 Index tick chart/);
+ assert.match(h.el('heroChartSummary').textContent,/2 recent browser-observed ticks/);
+ assert.match(h.el('heroChartSummary').textContent,/latest 100\.04/);
+ h.run("S.ticks.R_75=[]; updateHeroChartAccessibleText()");assert.match(h.el('heroChartSummary').textContent,/No observed ticks yet/);
 }

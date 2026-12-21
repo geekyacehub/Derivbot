@@ -5,7 +5,7 @@ const {startCandidateSharedAccount,candidatePort}=require('../server/shared-acco
 const {createManagedSharedAccount}=require('../server/shared-account-managed.cjs');
 const {candidateVersion,candidateChecksum}=require('../server/shared-account-migration.cjs');
 const {privilegeRows}=require('./shared-privilege-fixture.cjs');
-const env={ENABLE_SHARED_ACCOUNT_CANDIDATE:'1',SHARED_ORIGIN:'https://app.example',SHARED_DATABASE_URL:'postgresql://fake:synthetic-password@db.example/dbx',SHARED_GOOGLE_CLIENT_ID:'123-test.apps.googleusercontent.com',SHARED_GOOGLE_CLIENT_SECRET:'synthetic-secret',SHARED_DERIV_CLIENT_ID:'fake',SHARED_TRANSACTION_KEY:Buffer.alloc(32,1).toString('base64url'),SHARED_TRANSACTION_KEY_ID:'tx',SHARED_AUTHORIZATION_KEY:Buffer.alloc(32,2).toString('base64url'),SHARED_AUTHORIZATION_KEY_ID:'auth'};
+const env={ENABLE_SHARED_ACCOUNT_CANDIDATE:'1',SHARED_ORIGIN:'https://app.example',SHARED_DATABASE_URL:'postgresql://fake:synthetic-password@db.example/dbx',SHARED_GOOGLE_CLIENT_ID:'123-test.apps.googleusercontent.com',SHARED_GOOGLE_CLIENT_SECRET:'synthetic-secret',SHARED_DERIV_CLIENT_ID:'fake',SHARED_DERIV_APP_ID:'shared-test-app',SHARED_TRANSACTION_KEY:Buffer.alloc(32,1).toString('base64url'),SHARED_TRANSACTION_KEY_ID:'tx',SHARED_AUTHORIZATION_KEY:Buffer.alloc(32,2).toString('base64url'),SHARED_AUTHORIZATION_KEY_ID:'auth'};
 const assets={index:fs.readFileSync('index.html'),script:fs.readFileSync('app.js'),style:fs.readFileSync('style.css')};
 class FakePool extends EventEmitter{
  static instance;

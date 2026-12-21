@@ -87,7 +87,7 @@ const {createSharedAccountServer}=require('../server/shared-account-server.cjs')
   const derivKey=crypto.randomBytes(32),store=createDerivAuthorizationStore({db:pool,keyId:'test',key:derivKey});
   function derivInstance(){
    const manager=createOAuthManager({clientId:'fake-client',origin,fetchImpl:async()=>json({access_token:'mock-broker-secret',token_type:'Bearer',expires_in:60})});
-   const links=createPersistentDerivLink({manager,store,fetchImpl:async()=>json({data:[{account_id:'DEMO-MOCK',account_type:'demo',currency:'USD',balance:100,status:'active'}]})});
+   const links=createPersistentDerivLink({manager,store,derivAppId:'shared-test-app',fetchImpl:async()=>json({data:[{account_id:'DEMO-MOCK',account_type:'demo',currency:'USD',balance:100,status:'active'}]})});
    return createSharedDerivRoutes({origin,sessions,manager,links});
   }
   const derivA=derivInstance(),derivB=derivInstance();
@@ -131,9 +131,9 @@ const {createSharedAccountServer}=require('../server/shared-account-server.cjs')
   apiBroker=new WebSocketServer({port:0,host:'127.0.0.1'});await once(apiBroker,'listening');
   apiBroker.on('connection',ws=>ws.on('message',raw=>{const message=JSON.parse(raw);apiBrokerMessages.push(message);if(message.ticks)ws.send(JSON.stringify({req_id:message.req_id,tick:{symbol:message.ticks,quote:100.01,pip_size:2}}));if(message.statement)ws.send(JSON.stringify({req_id:message.req_id,statement:{transactions:[{action_type:'buy',amount:-1,contract_id:42,transaction_id:84,transaction_time:1700000000,private_note:'not forwarded'}],private:'not forwarded'}}));}));
   const readOnlyTestStream={mode:'loopback-mock',connectUpstream:url=>{assert.equal(url,'wss://api.derivws.com/trading/v1/options/ws/demo?otp=mock-otp');return new WebSocket(`ws://127.0.0.1:${apiBroker.address().port}`);}};
-  const config={origin,db:pool,googleClientId:clientId,googleClientSecret:'mock-secret',derivClientId:'fake-client',transactionKey:apiKey,transactionKeyId:'api-test',authorizationKey:apiTokenKey,authorizationKeyId:'api-auth',googleFetch:fetchImpl,
+  const config={origin,db:pool,googleClientId:clientId,googleClientSecret:'mock-secret',derivClientId:'fake-client',derivAppId:'shared-test-app',transactionKey:apiKey,transactionKeyId:'api-test',authorizationKey:apiTokenKey,authorizationKeyId:'api-auth',googleFetch:fetchImpl,
    brokerFetch:async()=>json({access_token:'fake-api-broker-secret',token_type:'Bearer',expires_in:60}),
-   accountFetch:async url=>String(url).endsWith('/otp')?json({data:{url:'wss://api.derivws.com/trading/v1/options/ws/demo?otp=mock-otp'}}):json({data:[{account_id:'DEMO-API',account_type:'demo',currency:'USD',balance:100,status:'active'}]}),
+   accountFetch:async (url,options)=>{assert.equal(options.headers['Deriv-App-ID'],'shared-test-app');return String(url).endsWith('/otp')?json({data:{url:'wss://api.derivws.com/trading/v1/options/ws/demo?otp=mock-otp'}}):json({data:[{account_id:'DEMO-API',account_type:'demo',currency:'USD',balance:100,status:'active'}]});},
    readOnlyTestStream};
   const apiA=await createSharedAccountApi(config),apiB=await createSharedAccountApi({...config,readOnlyTestStream:undefined});
   async function apiCall(api,url,method='GET',headers={}){

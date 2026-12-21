@@ -25,9 +25,16 @@ function decodeText(data,maxBytes){
   }catch{return null;}
 }
 
-function createTradingUpgrade({origin,manager,accounts,connectUpstream,now=Date.now}={}){
+function createTradingUpgrade({origin,clientOrigins=[origin],manager,accounts,connectUpstream,now=Date.now}={}){
   let base;try{base=new URL(origin);}catch{throw Error('Invalid trading upgrade configuration');}
-  if(base.origin!==origin||(base.protocol!=='https:'&&!(base.protocol==='http:'&&['localhost','127.0.0.1'].includes(base.hostname)))||manager?.redirectUri!==`${origin}/auth/callback`||typeof manager?.getSession!=='function'||typeof accounts?.withAccountSocket!=='function'||typeof now!=='function')throw Error('Invalid trading upgrade configuration');
+  if(base.origin!==origin||!Array.isArray(clientOrigins)||(base.protocol!=='https:'&&!(base.protocol==='http:'&&['localhost','127.0.0.1'].includes(base.hostname)))||manager?.redirectUri!==`${origin}/auth/callback`||typeof manager?.getSession!=='function'||typeof accounts?.withAccountSocket!=='function'||typeof now!=='function')throw Error('Invalid trading upgrade configuration');
+  const allowedOrigins=new Set([origin]);
+  for(const value of clientOrigins){
+    let client;try{client=new URL(value);}catch{throw Error('Invalid trading client origin');}
+    if(client.origin!==value||client.username||client.password||client.pathname!=='/'||client.search||client.hash||(client.protocol!=='https:'&&!(client.protocol==='http:'&&['localhost','127.0.0.1'].includes(client.hostname))))throw Error('Invalid trading client origin');
+    allowedOrigins.add(value);
+  }
+  const safeFetchSite=value=>!value||value==='same-origin'||value==='same-site';
   const connect=connectUpstream||((url)=>new WebSocket(url,{maxPayload:256*1024,perMessageDeflate:false,followRedirects:false,handshakeTimeout:UPSTREAM_TIMEOUT_MS}));
   if(typeof connect!=='function')throw Error('Invalid upstream connector');
   const wss=new WebSocketServer({noServer:true,maxPayload:16*1024,perMessageDeflate:false,clientTracking:false});
@@ -36,7 +43,7 @@ function createTradingUpgrade({origin,manager,accounts,connectUpstream,now=Date.
   function accept(req,socket,head){
     let session,key;
     try{
-      if(req.method!=='GET'||req.url!=='/auth/trading'||req.headers.host!==base.host||req.headers.origin!==origin||req.headers['sec-websocket-protocol']||req.headers['transfer-encoding']||(req.headers['content-length']!==undefined&&req.headers['content-length']!=='0')||(req.headers['sec-fetch-site']&&req.headers['sec-fetch-site']!=='same-origin'))return reject(socket);
+      if(req.method!=='GET'||req.url!=='/auth/trading'||req.headers.host!==base.host||!allowedOrigins.has(req.headers.origin)||req.headers['sec-websocket-protocol']||req.headers['transfer-encoding']||(req.headers['content-length']!==undefined&&req.headers['content-length']!=='0')||!safeFetchSite(req.headers['sec-fetch-site']))return reject(socket);
       session=parseCookie(req.headers.cookie,SESSION_COOKIE);
       if(!session||!manager.getSession(session)||total>=MAX_TOTAL)return reject(socket);
       key=sessionKey(session);

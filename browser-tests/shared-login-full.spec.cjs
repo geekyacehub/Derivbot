@@ -62,7 +62,7 @@ test('isolated browser sign-in and per-device logout across shared instances',as
     // never allow a browser request to the real Deriv authorization endpoint.
     const writeHead=res.writeHead;
     res.writeHead=function(status,headers){
-     if(headers?.Location?.startsWith('https://auth.deriv.com/oauth2/auth?')){
+     if(headers?.Location?.startsWith('https://oauth.deriv.com/oauth2/authorize?')){
       const original=new URL(headers.Location),local=new URL('/mock-deriv',providerOrigin);local.search=original.search;headers={...headers,Location:local.href};
      }
      return writeHead.call(this,status,headers);
@@ -89,14 +89,14 @@ test('isolated browser sign-in and per-device logout across shared instances',as
   };
   const sharedKey=crypto.randomBytes(32),authKey=crypto.randomBytes(32);
   const brokerFetch=async(url,options)=>{
-   if(String(url)==='https://auth.deriv.com/oauth2/token'){
+   if(String(url)==='https://oauth.deriv.com/oauth2/token'){
     expect(new URLSearchParams(options.body).get('code_verifier')).toBeTruthy();
     return json({access_token:'fake-broker-secret',token_type:'Bearer',expires_in:60});
    }
    throw Error('Unexpected simulated broker request');
   };
   const accountFetch=async(url,options)=>{
-   expect(options.headers.Authorization).toBe('Bearer fake-broker-secret');
+   expect(options.headers.Authorization).toBe('Bearer fake-broker-secret');expect(options.headers['Deriv-App-ID']).toBe('shared-test-app');
    if(String(url).endsWith('/otp'))return json({data:{url:'wss://api.derivws.com/trading/v1/options/ws/demo?otp=fake-otp'}});
    expect(String(url)).toBe('https://api.derivws.com/trading/v1/options/accounts');
    return json({data:[{account_id:'DEMO-MOCK',account_type:'demo',currency:'USD',balance:100,status:'active'}]});
@@ -105,7 +105,7 @@ test('isolated browser sign-in and per-device logout across shared instances',as
   terminalRouter=createSameOriginTestRouter({origin,assets:terminalAssets,api:async()=>{throw Error('Unexpected route');},localTestProviderOrigin:providerOrigin});
   for(let i=0;i<2;i++){
    const config=await oidc.discovery(new URL(issuer),clientId,'fake-secret',undefined,{[oidc.customFetch]:mockFetch});
-   accountHandlers.push(createSharedAccountTestRuntime({origin,providerOrigin,config,db:pool,transactionKey:sharedKey,authorizationKey:authKey,derivClientId:'fake-client',brokerFetch,accountFetch,connectUpstream}));
+   accountHandlers.push(createSharedAccountTestRuntime({origin,providerOrigin,config,db:pool,transactionKey:sharedKey,authorizationKey:authKey,derivClientId:'fake-client',derivAppId:'shared-test-app',brokerFetch,accountFetch,connectUpstream}));
   }
   async function device(){
    const context=await browser.newContext({ignoreHTTPSErrors:true});

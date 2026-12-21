@@ -16,11 +16,12 @@ const {createAtomicDerivUnlink}=require('./atomic-deriv-unlink.cjs');
 const {createSharedDerivOAuth}=require('./shared-deriv-oauth.cjs');
 const {createSharedDerivOAuthRoutes}=require('./shared-deriv-oauth-routes.cjs');
 const {createPersistentDerivLink}=require('./persistent-deriv-link.cjs');
+const {validDerivAppId}=require('./deriv-accounts.cjs');
 const {createSharedReadOnlyBootstrap}=require('./shared-readonly-bootstrap.cjs');
 const {createSharedReadOnlyUpgrade}=require('./shared-readonly-upgrade.cjs');
-async function createSharedAccountApi({origin,db,googleClientId,googleClientSecret,derivClientId,transactionKey,transactionKeyId,authorizationKey,authorizationKeyId,googleFetch,brokerFetch=globalThis.fetch,accountFetch=globalThis.fetch,readOnlyTestStream}={}){
+async function createSharedAccountApi({origin,db,googleClientId,googleClientSecret,derivClientId,derivAppId,transactionKey,transactionKeyId,authorizationKey,authorizationKeyId,googleFetch,brokerFetch=globalThis.fetch,accountFetch=globalThis.fetch,readOnlyTestStream}={}){
  let base;try{base=new URL(origin);}catch{throw Error('Invalid shared account API configuration');}
- if(base.protocol!=='https:'||base.origin!==origin||base.username||base.password||typeof db?.query!=='function'||typeof db?.connect!=='function'||!Buffer.isBuffer(transactionKey)||transactionKey.length!==32||!Buffer.isBuffer(authorizationKey)||authorizationKey.length!==32||crypto.timingSafeEqual(transactionKey,authorizationKey)||typeof brokerFetch!=='function'||typeof accountFetch!=='function')throw Error('Invalid shared account API configuration');
+ if(base.protocol!=='https:'||base.origin!==origin||base.username||base.password||typeof db?.query!=='function'||typeof db?.connect!=='function'||!Buffer.isBuffer(transactionKey)||transactionKey.length!==32||!Buffer.isBuffer(authorizationKey)||authorizationKey.length!==32||crypto.timingSafeEqual(transactionKey,authorizationKey)||typeof brokerFetch!=='function'||typeof accountFetch!=='function'||!validDerivAppId(derivAppId))throw Error('Invalid shared account API configuration');
  if(readOnlyTestStream!==undefined&&(!readOnlyTestStream||readOnlyTestStream.mode!=='loopback-mock'||typeof readOnlyTestStream.connectUpstream!=='function'||Object.keys(readOnlyTestStream).sort().join(',')!=='connectUpstream,mode'))throw Error('Invalid shared account API configuration');
  const sessions=createDeviceSessions(db),attempts=createLoginAttempts(db);
  const transactions=createOidcTransactionStore({db,key:transactionKey,keyId:transactionKeyId});
@@ -31,7 +32,7 @@ async function createSharedAccountApi({origin,db,googleClientId,googleClientSecr
  const deriv=createSharedDerivOAuth({origin,clientId:derivClientId,linkAttempts,attempts,sessions,store,binder,fetchImpl:brokerFetch});
  // list() does not use this compatibility manager; it cannot access a token.
  const dummy={getSession:()=>null,withAccessToken:async()=>false,logout:()=>false};
- const links=createPersistentDerivLink({manager:dummy,store,fetchImpl:accountFetch});
+ const links=createPersistentDerivLink({manager:dummy,store,fetchImpl:accountFetch,derivAppId});
  const derivRoutes=createSharedDerivOAuthRoutes({origin,oauth:deriv,attempts:linkAttempts,sessions,links,unlinker});
  const google=await createSharedGoogleLogin({origin,clientId:googleClientId,clientSecret:googleClientSecret,db,transactions,attempts,fetchImpl:googleFetch});
  const loginRoutes=createSharedDeviceLoginRoutes({origin,login:google,sessions});
@@ -50,7 +51,7 @@ async function createSharedAccountApi({origin,db,googleClientId,googleClientSecr
  if(readOnlyTestStream){
   // Explicit injection point for synthetic loopback integration tests only.
   // Production and candidate startup do not construct or mount this stream.
-  const bootstrap=createSharedReadOnlyBootstrap({sessions,store,fetchImpl:accountFetch});
+  const bootstrap=createSharedReadOnlyBootstrap({sessions,store,fetchImpl:accountFetch,derivAppId});
   const stream=createSharedReadOnlyUpgrade({origin,sessions,bootstrap,connectUpstream:readOnlyTestStream.connectUpstream});
   Object.defineProperties(handle,{acceptUpgrade:{value:stream.accept},closeUpgrade:{value:stream.close}});
  }

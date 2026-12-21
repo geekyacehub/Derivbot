@@ -12,15 +12,17 @@ function locks(){
  return {request(name,options,callback){assert.equal(name,'dbx-account-buy-v1');if(busy && options.ifAvailable)return Promise.resolve(callback(null));return new Promise((resolve,reject)=>{if(busy)queue.push({callback,resolve,reject});else start(callback,resolve,reject)})}};
 }
 function harness(shared,lockManager){
- const elements=new Map(),sent=[];const el=id=>{if(!elements.has(id))elements.set(id,{value:'',textContent:'',innerHTML:'',checked:false,style:{},children:[],classList:{add(){},remove(){},toggle(){}},appendChild(n){this.children.push(n)}});return elements.get(id)};
+ const elements=new Map(),sent=[],windowListeners=new Map();const el=id=>{if(!elements.has(id))elements.set(id,{value:'',textContent:'',innerHTML:'',checked:false,style:{},children:[],classList:{add(){},remove(){},toggle(){}},appendChild(n){this.children.push(n)}});return elements.get(id)};
  const store={getItem:k=>shared.get(k)??null,setItem:(k,v)=>shared.set(k,String(v)),removeItem:k=>shared.delete(k)};
  const socket={readyState:1,send(msg){sent.push(JSON.parse(msg))}};
- const ctx=vm.createContext({console,URL,navigator:{locks:lockManager},localStorage:store,sessionStorage:{getItem(){return null},setItem(){},removeItem(){}},socket,document:{getElementById:el,createElement:()=>({}),addEventListener(){}},window:{confirm:()=>true},setTimeout(){},clearTimeout(){}});
+ const window={confirm:()=>true,addEventListener(type,fn){if(!windowListeners.has(type))windowListeners.set(type,[]);windowListeners.get(type).push(fn)}};
+ const ctx=vm.createContext({console,URL,navigator:{locks:lockManager},localStorage:store,sessionStorage:{getItem(){return null},setItem(){},removeItem(){}},socket,document:{getElementById:el,createElement:()=>({}),addEventListener(){}},window,setTimeout(){},clearTimeout(){}});
  vm.runInContext(source,ctx);const run=s=>vm.runInContext(s,ctx);
  for(const [id,v] of Object.entries({contractType:'DIGITEVEN',stake:'1',barrier:'5',duration:'5'}))el(id).value=v;
- run("S.connected=true; S.isDemo=true; S.feed='deriv'; S.ws=socket; S.accountId='VRTC1'; S.currency='USD'; S.balance=1000; S.balanceReceivedAt=Date.now(); S.activeMarkets=['R_75']; S.accountContracts=[]; S.uncertainOrder=null; S.risk={dailyLoss:20,maxStakePct:5,maxLossStreak:3,timer:0}");
+ run("S.connected=true; S.isDemo=true; S.feed='deriv'; S.ws=socket; S.accountId='VRTC1'; S.currency='USD'; S.balance=1000; S.balanceReceivedAt=Date.now(); S.activeMarkets=['R_75']; S.accountContracts=[]; S.uncertainOrder=null; S.risk={dailyLoss:20,maxStakePct:5,maxLossStreak:3,timer:0}; localStorage.setItem('dbx_risk',JSON.stringify(S.risk))");
  function quote(id){run('buyContract()');const q=sent.filter(x=>x.proposal).at(-1);assert.ok(q);ctx.req=q.req_id;ctx.quoteId=id;run("handleManualOrderMessage({req_id:req,proposal:{id:quoteId,ask_price:1,payout:1.9}},socket)");}
- return {run,ctx,el,sent,quote};
+ const fireStorage=event=>{for(const fn of windowListeners.get('storage')||[])fn(event)};
+ return {run,ctx,el,sent,quote,store,windowListeners,fireStorage};
 }
 (async()=>{
  {
@@ -149,5 +151,44 @@ function harness(shared,lockManager){
   a.run("handleAccountContractMessage({proposal_open_contract:{contract_id:123,is_sold:1,profit:0.5}},socket,true)");await new Promise(setImmediate);
   assert.equal(JSON.parse(shared.get('dbx_account_contracts'))[0].status,'SETTLED');assert.match(a.run('S.recoveryStatus'),/updated/);
  }
- console.log('Same-origin cross-tab order coordination checks passed');
+ // A saved Risk Manager update in another same-origin tab is adopted and stops this tab before another buy.
+ {
+  const shared=new Map(),manager=locks(),running=harness(shared,manager),editor=harness(shared,manager);
+  const previous=shared.get('dbx_risk'),next=JSON.stringify({dailyLoss:5,maxStakePct:1,maxLossStreak:2,timer:0});
+  running.run("S.auto={...S.auto,running:true,mode:'account',sessionId:'risk-session'}; S.manualOrder={kind:'auto',phase:'proposal',botSessionId:'risk-session'}");
+  editor.run("localStorage.setItem('dbx_risk',JSON.stringify({dailyLoss:5,maxStakePct:1,maxLossStreak:2,timer:0}))");
+  running.fireStorage({key:'dbx_risk',oldValue:previous,newValue:next,storageArea:running.store});
+  assert.equal(running.run('S.risk.maxStakePct'),1);assert.equal(running.el('riskMaxStakePct').value,'1');
+  assert.equal(running.run('S.auto.running'),false);assert.equal(running.run('S.manualOrder'),null);
+  assert.match(running.el('autoRunStatus').textContent,/Risk settings changed in another tab/);
+  assert.equal(running.sent.some(x=>x.buy),false);
+ }
+ {
+  // The pre-buy read catches a stored risk update even if its asynchronous storage event has not run yet.
+  const shared=new Map(),h=harness(shared,locks());
+  h.run("S.manualOrder={kind:'manual',phase:'locking',accountId:'VRTC1',currency:'USD',symbol:'R_75',type:'DIGITEVEN',stake:1,confirmedDemoMode:true}; globalThis.pendingOrder=S.manualOrder");
+  shared.set('dbx_risk',JSON.stringify({dailyLoss:5,maxStakePct:0.05,maxLossStreak:2,timer:0}));
+  h.run("submitCoordinatedBuy(pendingOrder,socket,{id:'stale-risk-quote'},1,Date.now())");
+  assert.equal(h.sent.some(x=>x.buy),false);assert.equal(h.run('S.manualOrder'),null);assert.equal(h.run('S.risk.maxStakePct'),0.05);
+ }
+ {
+  const shared=new Map(),h=harness(shared,locks());
+  h.run("S.manualOrder={kind:'manual',phase:'confirm',accountId:'VRTC1',currency:'USD'}; globalThis.liveTradeConfirmation={order:S.manualOrder}");
+  shared.set('dbx_risk','{invalid');
+  h.fireStorage({key:'dbx_risk',oldValue:shared.get('dbx_risk'),newValue:'{invalid',storageArea:h.store});
+  assert.equal(h.run('S.manualOrder'),null);assert.equal(h.run('liveTradeConfirmation'),null);
+  assert.equal(h.run('validRiskSettings(S.risk)'),false);assert.equal(h.el('riskMaxStakePct').value,'');
+  assert.match(h.el('riskStatus').textContent,/invalid or unavailable/);
+ }
+ {
+  // A denied localStorage getter must not escape the storage handler and leave automation armed.
+  const h=harness(new Map(),locks());
+  h.run("S.auto={...S.auto,running:true,mode:'account'}; S.manualOrder={kind:'manual',phase:'confirm',accountId:'VRTC1',currency:'USD'}; globalThis.liveTradeConfirmation={order:S.manualOrder}");
+  Object.defineProperty(h.ctx,'localStorage',{configurable:true,get(){throw new Error('blocked')}});
+  assert.doesNotThrow(()=>h.fireStorage({key:'dbx_risk',storageArea:{}}));
+  assert.equal(h.run('S.auto.running'),false);assert.equal(h.run('S.manualOrder'),null);
+  assert.equal(h.run('validRiskSettings(S.risk)'),false);
+  assert.match(h.el('riskStatus').textContent,/invalid or unavailable/);
+ }
+ console.log('Same-origin cross-tab order and risk coordination checks passed');
 })().catch(err=>{console.error(err);process.exitCode=1});

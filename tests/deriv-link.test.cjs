@@ -9,7 +9,7 @@ const {createDerivLink}=require('../server/deriv-link.cjs');
  let clock=100000,exchanges=0,requests=0,mode='ok',release;
  const manager=createOAuthManager({clientId:'test',origin:'https://example.test',now:()=>clock,fetchImpl:async()=>new Response(JSON.stringify({access_token:'mock-secret-'+(++exchanges),token_type:'Bearer',expires_in:3}))});
  const body=()=>new Response(JSON.stringify({data:[{account_id:'DEMO1',account_type:'demo',currency:'USD',balance:100,status:'active'}]}));
- const accounts=createDerivAccounts({manager,fetchImpl:async()=>{requests++;if(mode==='wait')return new Promise(r=>{release=r;});if(mode==='401')return new Response('{}',{status:401});return body();}});
+ const accounts=createDerivAccounts({manager,derivAppId:'test-deriv-app',fetchImpl:async(_url,options)=>{assert.equal(options.headers['Deriv-App-ID'],'test-deriv-app');requests++;if(mode==='wait')return new Promise(r=>{release=r;});if(mode==='401')return new Response('{}',{status:401});return body();}});
  const links=createDerivLink({manager,accounts}),user=crypto.randomUUID(),other=crypto.randomUUID();
  async function connect(){const tx=manager.begin();return manager.complete({handle:tx.handle,state:new URL(tx.authorizationUrl).searchParams.get('state'),code:'mock-code'});}
  assert.deepEqual(await links.list(user),{ok:false,error:'reauthorize'});

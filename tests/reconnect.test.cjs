@@ -19,6 +19,52 @@ function harness(){
 }
 (async()=>{
  {
+  // A REST 401 is not conclusive for legacy tokens: retain the legacy socket path.
+  const h=harness();h.ctx.fetch=async()=>({ok:false,status:401});h.run("S.token='rest-unauthorized-token'");
+  const baseline=h.sockets.length;await h.run('connectDeriv()');assert.equal(h.sockets.length,baseline+1);
+  const ws=h.sockets.at(-1);assert.equal(ws.url,'wss://ws.derivws.com/websockets/v3?app_id=1089');
+  const logs=h.el('connectLog').children.map(line=>line.textContent).join('\\n');
+  assert.match(logs,/HTTP 401/);assert.match(logs,/legacy WebSocket authorization for compatibility/);assert.match(logs,/endpoint 1 of 4/);
+  ws.open();assert.ok(ws.sent.some(message=>message.authorize==='rest-unauthorized-token'));
+  ws.message({req_id:3,authorize:{loginid:'VRTC1',account_type:'demo',is_virtual:1,balance:1000,currency:'USD'}});
+  assert.equal(h.run('S.connected'),true,'legacy authorization can still succeed after REST rejection');
+ }
+ {
+  // An explicit legacy authorization error is terminal; don't cycle hosts or misreport exhaustion.
+  const h=harness();h.ctx.fetch=async()=>({ok:false,status:401});h.run("S.token='invalid-token'");
+  const baseline=h.sockets.length;await h.run('connectDeriv()');const ws=h.sockets.at(-1);ws.open();
+  ws.message({req_id:3,error:{code:'InvalidToken',message:'rejected'}});
+  assert.equal(h.sockets.length,baseline+1,'a broker authorization rejection must not try other hosts');
+  assert.equal(h.run('S.connected'),false);assert.equal(h.run('_reconnectTimer'),null);
+  const logs=h.el('connectLog').children.map(line=>line.textContent).join('\\n');
+  assert.match(logs,/Legacy WebSocket authorization was rejected/);
+  assert.doesNotMatch(logs,/all 4 legacy WebSocket endpoints/,'report only the endpoint actually attempted');
+ }
+ {
+  // An initial failure traverses each legacy host once and stops; no retry loop is armed.
+  const h=harness();let requests=0;h.ctx.fetch=async()=>{requests++;return {ok:false,status:401};};h.run("S.token='legacy-token'");
+  const baseline=h.sockets.length;await h.run('connectDeriv()');
+  const endpoints=['ws.derivws.com','blue.derivws.com','frontend.derivws.com','ws.binaryws.com'];
+  for(let i=0;i<endpoints.length;i++){
+   assert.equal(h.sockets.length,baseline+i+1,`only endpoint ${i+1} should be active`);
+   const ws=h.sockets[baseline+i];assert.equal(ws.url,`wss://${endpoints[i]}/websockets/v3?app_id=1089`);
+   ws.close();
+   if(i<endpoints.length-1){
+    const fallbackTimer=[...h.timers].filter(([,timer])=>timer.ms===800).at(-1);
+    assert.ok(fallbackTimer,'one fallback delay is scheduled between endpoints');
+    h.timers.delete(fallbackTimer[0]);fallbackTimer[1].fn();await new Promise(setImmediate);
+   }
+  }
+  assert.equal(requests,1,'legacy hosts are failover endpoints, not repeated REST retries');
+  assert.equal(h.sockets.length,baseline+endpoints.length,'one bounded pass covers the configured legacy hosts');
+  assert.equal(h.run('S.connected'),false);
+  assert.equal(h.run('_reconnectTimer'),null,'manual/restore failure does not arm automatic reconnect');
+  assert.equal([...h.timers.values()].some(timer=>timer.ms===800),false,'all endpoint fallback timers have been consumed');
+  const logs=h.el('connectLog').children.map(line=>line.textContent).join('\\n');
+  for(let i=1;i<=endpoints.length;i++)assert.ok(logs.includes(`endpoint ${i} of ${endpoints.length}`),`log labels endpoint ${i}`);
+  assert.ok(logs.includes(`all ${endpoints.length} legacy WebSocket endpoints`),'final log makes bounded exhaustion explicit');
+ }
+ {
   const h=harness();h.run("S.activeMarkets=['R_75']; armDemoAutoStart(); S.manualOrder={phase:'buy',kind:'manual'}; S.uncertainOrder={accountId:'VRTC1',symbol:'R_75',type:'DIGITEVEN',currency:'USD',stake:1,createdAt:1}; saveAccountData('dbx_uncertain_order',S.uncertainOrder)");
   assert.ok(h.tab.has('dbx_demo_auto_once_v1'));h.sockets[0].close();
   assert.equal(h.run('S.connected'),false);assert.ok(h.run('S.uncertainOrder'));assert.equal(h.tab.has('dbx_demo_auto_once_v1'),false,'disconnect disarms pending auto-start');
