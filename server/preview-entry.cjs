@@ -18,10 +18,10 @@ function readConfig(env){
   if(!['127.0.0.1','0.0.0.0'].includes(host))throw Error('Invalid listen address');
   return {origin,clientId,port:Number(rawPort),host};
 }
-function createPreviewService(config){
-  const manager=createOAuthManager({clientId:config.clientId,origin:config.origin});
-  const accounts=createDerivAccounts({manager});
-  const server=createReadOnlyServer({origin:config.origin,manager,accounts,previewOnly:true});
+function createPreviewService(config,{fetchImpl=globalThis.fetch,connectUpstream}={}){
+  const manager=createOAuthManager({clientId:config.clientId,origin:config.origin,fetchImpl});
+  const accounts=createDerivAccounts({manager,fetchImpl,demoOnly:true});
+  const server=createReadOnlyServer({origin:config.origin,manager,accounts,connectUpstream,previewOnly:true});
   server.headersTimeout=15000;server.requestTimeout=15000;server.keepAliveTimeout=5000;server.maxHeadersCount=64;
   return server;
 }

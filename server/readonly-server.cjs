@@ -12,7 +12,7 @@ const {createRequestLimiter}=require('./request-limiter.cjs');
 function createReadOnlyServer({origin,manager,accounts,connectUpstream,assetsRoot=path.resolve(__dirname,'..'),previewOnly=false,tls}={}){
   if(typeof previewOnly!=='boolean')throw Error('Invalid preview configuration');
   const oauth=createOAuthRoutes({origin,manager,resultPath:'/oauth-preview'});
-  const upgrade=createReadOnlyUpgrade({origin,manager,accounts,connectUpstream});
+  const upgrade=createReadOnlyUpgrade({origin,manager,accounts,connectUpstream,demoOnly:previewOnly});
   const allowRequest=createRequestLimiter();
   const base=new URL(origin);
   const files={'/':'index.html','/index.html':'index.html','/app.js':'app.js','/style.css':'style.css'};

@@ -2,44 +2,56 @@
 
 ## Status and safety boundary
 
-The live `derivbot-pro-x` service remains the existing Render **Static Site**. The additional `derivbot-oauth-preview` Render web service is an isolated, read-only test of Deriv's current OAuth 2.0 flow. It serves `/oauth-preview`, not the trading terminal, and does not permit orders. Do not remove or repoint the current static site while testing this preview.
+The existing Render **Static Site** `derivbot-pro-x` must stay unchanged. The existing `derivbot-staging-check` Node web service can be repurposed for the isolated OAuth preview; do not create a duplicate service or sync a blueprint if that would create another one. Repurposing it stops the existing Google login smoke test there. It does not change the live static site.
 
-The static app currently uses the legacy implicit-token flow. A Deriv OAuth app created in the current Developer dashboard requires Authorization Code + PKCE: `https://auth.deriv.com/oauth2/auth`, `client_id`, `response_type=code`, a pre-registered redirect URI, a space-separated scope, state, and an S256 PKCE challenge. The callback code is exchanged on the server at `https://auth.deriv.com/oauth2/token`; do not perform that exchange in browser JavaScript or expose the resulting access token. See Deriv's [OAuth guide](https://developers.deriv.com/docs/intro/oauth/) and [authentication workflows](https://developers.deriv.com/docs/workflows/).
+The main site still uses the legacy implicit-token browser flow. The new preview uses Deriv Authorization Code + PKCE: `https://auth.deriv.com/oauth2/auth`, `client_id`, `response_type=code`, state, an S256 PKCE challenge, and the exact pre-registered callback. The server exchanges the code at `https://auth.deriv.com/oauth2/token`; browser code never receives the access token. See Deriv's [OAuth guide](https://developers.deriv.com/docs/intro/oauth/) and [authentication workflows](https://developers.deriv.com/docs/workflows/).
 
-This preview requests only `trade` (the documented scope for account listing and an authenticated WebSocket OTP). It holds OAuth tokens in bounded, expiring server memory, uses an HttpOnly session cookie, lists accounts, and supports a read-only stream. It is not the production trading integration. It does not replace the static app's token handling or enable OAuth trading in the main app.
+**The `trade` scope is not read-only.** Deriv requires it for the account list and WebSocket OTP used by this preview. The preview enforces the demo-only restriction in its server account adapter and WebSocket boundary, displays only demo accounts, and rejects order messages. Treat the OAuth token as trade-capable regardless; do not use a real account or place an order as a test.
 
-## Render setup
+## Reuse the existing Render service
 
-The second service is declared in `render.yaml`; the existing static service definition and its domain are retained. After the blueprint change is merged and synchronized in Render:
+Use `derivbot-staging-check` (the Node web service), not the production static service. Its branch is already `main`; keep it there. In **Settings → Build & Deploy**, configure:
 
-1. Create/confirm the new `derivbot-oauth-preview` **Web Service** from the blueprint. It uses `npm ci` and starts with `node server/preview-entry.cjs`.
-2. In that new service's Environment settings, set `OAUTH_PREVIEW_CLIENT_ID` to the Client ID shown for the `mybot_pro_x` OAuth app in Deriv Developer → Apps. Do not put a client secret, API token, or OAuth code in Git or chat. PKCE is used; this preview does not require a client secret.
-3. Add the custom domain `oauth-preview.derivbot.geekyacedigitalhub.com` to the new Render service if the blueprint does not attach it automatically. Render will show the DNS target. At your DNS provider, add the CNAME record Render specifies for `oauth-preview`; do not replace or delete records for the existing `derivbot.geekyacedigitalhub.com` static site. Wait for Render to report the domain and HTTPS certificate as active.
-4. The service requires `OAUTH_PREVIEW_ORIGIN=https://oauth-preview.derivbot.geekyacedigitalhub.com` and listens on `0.0.0.0`; these are declared in the blueprint. It also requires `OAUTH_PREVIEW_ENABLE=1`. The service rejects startup if these values are invalid.
+- Root Directory: blank (repository root)
+- Build Command: `npm ci`
+- Start Command: `node server/preview-entry.cjs`
+- Node version: 22 or newer
 
-Free Render instances may sleep when idle and restart, which clears their in-memory preview sessions. This is acceptable for the first OAuth smoke test but not a durable production session store.
+The code must first be merged into `main`. Do not deploy an older commit or the current working branch unless it contains the demo-only fix. Keep the production static service and its domain untouched. The Render blueprint still declares a separate preview service; do not sync it if you are reusing the existing staging service.
 
-## Deriv app settings
+In the staging service's **Environment** settings, set:
 
-In the same Deriv Developer app (`mybot_pro_x`):
+```text
+OAUTH_PREVIEW_ENABLE=1
+OAUTH_PREVIEW_ORIGIN=https://oauth-preview.derivbot.geekyacedigitalhub.com
+OAUTH_PREVIEW_CLIENT_ID=<the Client ID for the Deriv OAuth app>
+OAUTH_PREVIEW_LISTEN=0.0.0.0
+```
 
-1. Keep the **Trade** scope enabled. The preview requests `trade` only; it does not request `account_manage`, `application_read`, or `payment`.
-2. Add this exact Redirect URL to the app:
+Use the exact origin, with no trailing slash. Render supplies `PORT`. Remove the old Google-smoke-test variables only after accepting that the Google test will stop working on this service. Never reveal or paste their masked values.
 
-   `https://oauth-preview.derivbot.geekyacedigitalhub.com/auth/callback`
+Add `oauth-preview.derivbot.geekyacedigitalhub.com` under this **staging web service's Custom Domains**. Use the DNS target Render displays for that service and do not replace or delete the root-domain records used by the live static site. Wait until Render reports the preview hostname and its HTTPS certificate as active.
 
-3. Save the app. If Deriv asks to verify the new subdomain, follow its TXT-record instructions in DNS and wait until the domain is marked verified. Do not remove the already-working redirect URL for the main site.
+## Hosting checks — required before OAuth sign-in
+
+The application does not log OAuth codes or tokens, but the callback necessarily receives a short-lived `code` and `state` in its URL. A hosting proxy or dashboard may log that URL before the request reaches the app. Before signing in, confirm that the host's access logs, tracing, exception reporting, and proxy do **not** retain callback query strings, cookies, Authorization headers, response bodies, or OTP-bearing WebSocket URLs. Also confirm the service's public ingress and access controls are appropriate. These protections cannot be guaranteed by this repository. If the hosting setup cannot confirm them, do not use a real Deriv login on this service.
+
+The preview keeps sessions in memory; a restart clears them, and multiple instances are unsupported. It is a smoke-test service, not a production authentication deployment.
+
+## Deriv app callback
+
+In the Deriv OAuth app, keep the existing working redirect and add this exact callback URL:
+
+`https://oauth-preview.derivbot.geekyacedigitalhub.com/auth/callback`
+
+Do not use the root URL or `/index.html` for this backend callback. Do not add a client secret; this flow uses PKCE. Keep the Trade scope enabled for account listing and the feed bootstrap. The application layer, not the scope, enforces the preview's demo-only/no-order behavior.
 
 ## Test
 
-Once Render marks the preview service healthy and HTTPS active, open:
+Only after the fixed code is on `main`, the staging service is deployed, the custom domain and HTTPS are active, the exact callback is registered, and the hosting checks above pass, open:
 
 `https://oauth-preview.derivbot.geekyacedigitalhub.com/oauth-preview`
 
-Click its sign-in button. A successful test returns to the preview page, establishes a server-side session, and lists active demo/real accounts. For the first connection test, choose a **demo** account and verify the read-only market feed. The preview must not be used to place an order.
+Sign in and confirm that **only demo accounts** are shown. Connect a demo account to complete the read-only demo test of the market feed. Do not select a real account or place an order. If a real account appears, stop and report it before connecting.
 
-The authorization code appears briefly in the callback query and is consumed server-side; never share a full callback URL, query string, or fragment. The application does not log OAuth codes or access tokens. Before any production use, verify that Render or any ingress/access-log layer also does not retain callback query strings.
-
-## After a successful preview
-
-Only after the live preview callback and read-only demo test work should the OAuth session be integrated into the main terminal. That requires replacing the legacy browser-token path with a server-side authenticated account/socket path and separately reviewing trading safety, session expiry, restart behavior, and order reconciliation. Until that work is completed and tested, the original static trading site remains unchanged and its existing OAuth button is not compatible with this new Deriv OAuth app.
+The preview is separate from the live terminal; it does not migrate or repair the static site's existing OAuth button. Keep the static site intact until the new flow is independently tested and a separate migration plan is approved.
