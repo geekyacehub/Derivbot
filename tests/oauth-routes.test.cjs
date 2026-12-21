@@ -26,15 +26,19 @@ const {createOAuthRoutes}=require('../server/oauth-routes.cjs');
   const jsonStart=await request('/auth/start',{method:'POST',headers:{origin:'https://example.test',accept:'application/json'}});assert.equal(jsonStart.status,200);assert.ok(cookieValue(jsonStart,'__Host-deriv_oauth'));assert.equal(new URL((await jsonStart.json()).authorizationUrl).origin,'https://oauth.deriv.com');
   const a=await start();assert.equal(a.status,303);assert.equal(a.headers.get('cache-control'),'no-store');assert.equal(a.headers.get('referrer-policy'),'no-referrer');
   const aCookie=cookieValue(a,'__Host-deriv_oauth');assert.ok(aCookie);const rawCookie=a.headers.getSetCookie()[0];assert.match(rawCookie,/Secure/);assert.match(rawCookie,/HttpOnly/);assert.match(rawCookie,/SameSite=Lax/);assert.match(rawCookie,/Path=\//);assert.doesNotMatch(rawCookie,/Domain=/);
-  const location=new URL(a.headers.get('location'));assert.equal(location.hostname,'oauth.deriv.com');const state=location.searchParams.get('state');
+  const location=new URL(a.headers.get('location'));assert.equal(location.hostname,'oauth.deriv.com');
   let r=await request('/auth/callback?state=wrong&code=private-code',{headers:{cookie:aCookie}});assert.equal(r.status,303);assert.equal(r.headers.get('location'),'/auth/result?status=failed');assert.equal(exchanges,0);assert.doesNotMatch(await r.text(),/private-code/);
-  // Mismatched state never exchanges, and duplicate cookie/parameters are rejected.
-  r=await request('/auth/callback?state='+state+'&state='+state+'&code=x',{headers:{cookie:aCookie}});assert.equal(r.headers.get('location'),mainUiOrigin+'/?status=failed');
-  r=await request('/auth/callback?state='+state+'&code=x',{headers:{cookie:aCookie+'; '+aCookie}});assert.equal(r.headers.get('location'),mainUiOrigin+'/?status=failed');assert.equal(exchanges,0);
-  r=await request('/auth/callback?state='+state+'&code=private-code',{headers:{cookie:aCookie}});assert.equal(r.status,303);assert.equal(r.headers.get('location'),mainUiOrigin+'/?status=complete');assert.equal(exchanges,1);assert.doesNotMatch(JSON.stringify([...r.headers]),/DO_NOT_EXPOSE|private-code/);
+  // Invalid callback attempts cancel a known pending handle, so each follow-up
+  // malformed/success case begins a fresh transaction.
+  const duplicateParams=await start(),duplicateParamsCookie=cookieValue(duplicateParams,'__Host-deriv_oauth'),duplicateState=new URL(duplicateParams.headers.get('location')).searchParams.get('state');
+  r=await request('/auth/callback?state='+duplicateState+'&state='+duplicateState+'&code=x',{headers:{cookie:duplicateParamsCookie}});assert.equal(r.headers.get('location'),'/auth/result?status=failed');
+  const duplicateCookieStart=await start(),duplicateCookie=new URL(duplicateCookieStart.headers.get('location')).searchParams.get('state'),duplicateCookieValue=cookieValue(duplicateCookieStart,'__Host-deriv_oauth');
+  r=await request('/auth/callback?state='+duplicateCookie+'&code=x',{headers:{cookie:duplicateCookieValue+'; '+duplicateCookieValue}});assert.equal(r.headers.get('location'),mainUiOrigin+'/?status=failed');assert.equal(exchanges,0);
+  const valid=await start(),validCookie=cookieValue(valid,'__Host-deriv_oauth'),validState=new URL(valid.headers.get('location')).searchParams.get('state');
+  r=await request('/auth/callback?state='+validState+'&code=private-code',{headers:{cookie:validCookie}});assert.equal(r.status,303);assert.equal(r.headers.get('location'),'/auth/result?status=complete');assert.equal(exchanges,1);assert.doesNotMatch(JSON.stringify([...r.headers]),/DO_NOT_EXPOSE|private-code/);
   const session=cookieValue(r,'__Host-deriv_session');assert.ok(session);assert.match(r.headers.getSetCookie().find(x=>x.startsWith('__Host-deriv_session=')),/Secure; HttpOnly; SameSite=Lax/);
   const result=await request('/auth/result?status=complete',{headers:{cookie:session}});const body=await result.text();assert.match(body,/"authenticated":true/);assert.doesNotMatch(body,/DO_NOT_EXPOSE|private-code/);
-  r=await request('/auth/callback?state='+state+'&code=private-code',{headers:{cookie:aCookie}});assert.equal(r.headers.get('location'),mainUiOrigin+'/?status=failed');assert.equal(exchanges,1);
+  r=await request('/auth/callback?state='+validState+'&code=private-code',{headers:{cookie:validCookie}});assert.equal(r.headers.get('location'),mainUiOrigin+'/?status=failed');assert.equal(exchanges,1);
   r=await request('/auth/session',{headers:{cookie:session}});assert.deepEqual(await r.json(),{authenticated:true,expires:3700000});
   r=await request('/auth/logout',{method:'POST',headers:{origin:'https://evil.test',cookie:session}});assert.equal(r.status,403);assert.equal((await (await request('/auth/session',{headers:{cookie:session}})).json()).authenticated,true);
   r=await request('/auth/logout',{method:'POST',headers:{origin:'https://example.test',cookie:session}});assert.equal(r.status,200);assert.equal((await (await request('/auth/session',{headers:{cookie:session}})).json()).authenticated,false);

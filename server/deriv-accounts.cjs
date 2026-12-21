@@ -50,11 +50,11 @@ function createDerivAccounts({manager,fetchImpl=globalThis.fetch,demoOnly=false,
       const used=await manager.withAccessToken(session,async token=>{
         const headers={Authorization:`Bearer ${token}`,Accept:'application/json','Deriv-App-ID':derivAppId};
         const response=await fetchImpl(API+path,{method,headers,redirect:'error',signal:AbortSignal.timeout(12000)});
-        if(!manager.getSession(session)){outcome={ok:false,error:'session'};return;}
-        if(response.status===401){manager.logout(session);outcome={ok:false,error:'session'};return;}
+        if(!await manager.getSession(session)){outcome={ok:false,error:'session'};return;}
+        if(response.status===401){await manager.logout(session);outcome={ok:false,error:'session'};return;}
         if(!response.ok){outcome={ok:false,error:'unavailable'};return;}
         const json=await readJson(response);
-        outcome=manager.getSession(session)?{ok:true,data:json}:{ok:false,error:'session'};
+        outcome=await manager.getSession(session)?{ok:true,data:json}:{ok:false,error:'session'};
       });
       if(!used) return {ok:false,error:'session'};
       return outcome;
@@ -77,10 +77,10 @@ function createDerivAccounts({manager,fetchImpl=globalThis.fetch,demoOnly=false,
     if(!otp.ok)return otp;
     const url=otp.data?.data?.url;
     if(!validSocketUrl(url,mode))return {ok:false,error:'unavailable'};
-    if(!manager.getSession(session))return {ok:false,error:'session'};
+    if(!await manager.getSession(session))return {ok:false,error:'session'};
     try{
       const close = await callback(url,{...account});
-      if(!manager.getSession(session)){
+      if(!await manager.getSession(session)){
         if(typeof close==='function') {try{await close();}catch{ /* do not expose upstream details */ }}
         return {ok:false,error:'session'};
       }

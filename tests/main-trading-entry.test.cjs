@@ -2,12 +2,15 @@
 const assert=require('node:assert/strict');
 const http=require('node:http');
 const {readConfig,createMainTradingService}=require('../server/main-trading-entry.cjs');
+const {createMainOAuthManager}=require('../server/main-oauth-pg.cjs');
+const {createOAuthManager}=require('../server/oauth.cjs');
+const {FakeMainOAuthPool}=require('./support/fake-main-oauth-db.cjs');
 const BACKEND='https://oauth.derivbot.geekyacedigitalhub.com';
 const UI='https://derivbot.geekyacedigitalhub.com';
-const env={OAUTH_MAIN_ENABLE:'1',OAUTH_MAIN_ORIGIN:BACKEND,OAUTH_MAIN_UI_ORIGIN:UI,OAUTH_MAIN_RETURN_URL:UI+'/',OAUTH_MAIN_CLIENT_ID:'oauth-client-test',OAUTH_MAIN_DERIV_APP_ID:'98765',OAUTH_MAIN_LISTEN:'127.0.0.1'};
+const env={OAUTH_MAIN_ENABLE:'1',OAUTH_MAIN_ORIGIN:BACKEND,OAUTH_MAIN_UI_ORIGIN:UI,OAUTH_MAIN_RETURN_URL:UI+'/',OAUTH_MAIN_CLIENT_ID:'oauth-client-test',OAUTH_MAIN_DERIV_APP_ID:'98765',OAUTH_MAIN_DATABASE_URL:'postgresql://derivbot_main_oauth_runtime:synthetic-password@db.example:5432/main_oauth',OAUTH_MAIN_STORAGE_KEY:Buffer.alloc(32,17).toString('base64url'),OAUTH_MAIN_STORAGE_KEY_ID:'v1',OAUTH_MAIN_LISTEN:'127.0.0.1'};
 const config=readConfig(env);
 assert.deepEqual(config,{origin:BACKEND,uiOrigin:UI,returnUrl:UI+'/',clientId:'oauth-client-test',derivAppId:'98765',port:3000,host:'127.0.0.1',tradingEnabled:false});
-assert.equal(readConfig({...env,OAUTH_MAIN_TRADING_ENABLE:'1'}).tradingEnabled,true);
+assert.throws(()=>readConfig({...env,OAUTH_MAIN_TRADING_ENABLE:'1'}),/trading remains disabled/i);
 for(const change of [
  {OAUTH_MAIN_ENABLE:'0'},{OAUTH_MAIN_ORIGIN:'https://oauth-preview.derivbot.geekyacedigitalhub.com'},
  {OAUTH_MAIN_ORIGIN:'http://oauth.derivbot.geekyacedigitalhub.com'},
@@ -18,6 +21,9 @@ for(const change of [
  {OAUTH_MAIN_DERIV_APP_ID:'bad\r\nHeader: injected'},
  {OAUTH_MAIN_LISTEN:'0.0.0.0;evil'},
  {OAUTH_MAIN_TRADING_ENABLE:'true'},
+ {OAUTH_MAIN_DATABASE_URL:'postgresql://user:password@db.example/main?sslmode=disable'},
+ {OAUTH_MAIN_STORAGE_KEY:'short'},
+ {OAUTH_MAIN_STORAGE_KEY_ID:'bad id'},
  {PORT:'0'}
 ])assert.throws(()=>readConfig({...env,...change}));
 assert.throws(()=>createMainTradingService({...config,origin:'https://other.example'}));
@@ -49,13 +55,15 @@ assert.throws(()=>createMainTradingService({...config,origin:'https://other.exam
    }
    throw Error(`Unexpected upstream URL: ${target.origin}${target.pathname}`);
   },
-  connectUpstream:()=>{throw Error('No upstream connection should happen in these tests');},
   now:()=>100000
  };
- const server=createMainTradingService(config,dependencies);
- assert.equal(server.listenerCount('upgrade'),0,'trading WebSocket is disabled unless separately enabled');
- const explicitlyEnabled=createMainTradingService({...config,tradingEnabled:true},dependencies);
- assert.equal(explicitlyEnabled.listenerCount('upgrade'),1,'the trading upgrade requires an explicit opt-in');
+ const db=new FakeMainOAuthPool({}, {clock:dependencies.now});
+ const manager=()=>createMainOAuthManager({clientId:config.clientId,origin:config.origin,db,key:config.storage.key,keyId:config.storage.keyId,fetchImpl:dependencies.fetchImpl,now:dependencies.now});
+ const memoryManager=createOAuthManager({clientId:config.clientId,origin:config.origin,fetchImpl:dependencies.fetchImpl,now:dependencies.now});
+ assert.throws(()=>createMainTradingService(config,{...dependencies,manager:memoryManager}),/Invalid main OAuth service configuration/,'the main entry cannot be composed around process-local OAuth state');
+ const server=createMainTradingService(config,{...dependencies,manager:manager()});
+ assert.equal(server.listenerCount('upgrade'),0,'the main-site service never mounts candidate trading');
+ assert.throws(()=>createMainTradingService({...config,tradingEnabled:true},{...dependencies,manager:manager()}),/Invalid main OAuth service configuration/);
  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
  const port=server.address().port;
  const request=(path,options={})=>new Promise((resolve,reject)=>{

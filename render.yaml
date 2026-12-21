@@ -68,7 +68,7 @@ services:
       - key: OAUTH_MAIN_ENABLE
         sync: false
       - key: OAUTH_MAIN_TRADING_ENABLE
-        sync: false
+        value: "0"
       - key: OAUTH_MAIN_ORIGIN
         value: https://oauth.derivbot.geekyacedigitalhub.com
       - key: OAUTH_MAIN_UI_ORIGIN
@@ -79,5 +79,11 @@ services:
         sync: false
       - key: OAUTH_MAIN_DERIV_APP_ID
         sync: false
+      - key: OAUTH_MAIN_DATABASE_URL
+        sync: false
+      - key: OAUTH_MAIN_STORAGE_KEY
+        sync: false
+      - key: OAUTH_MAIN_STORAGE_KEY_ID
+        value: v1
       - key: OAUTH_MAIN_LISTEN
         value: 0.0.0.0

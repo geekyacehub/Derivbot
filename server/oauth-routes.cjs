@@ -65,17 +65,21 @@ function createOAuthRoutes({ manager, origin, now = Date.now, resultPath = '/aut
       res.writeHead(303, {Location:redirectLocation(target,success?'complete':'failed'), 'Set-Cookie':cookies, 'Cache-Control':'no-store', 'Referrer-Policy':'no-referrer', 'Content-Security-Policy':"default-src 'none'; frame-ancestors 'none'", 'X-Content-Type-Options':'nosniff'});
       res.end();
     };
-    const failedCallback = handle => {
+    const failedCallback = async handle => {
       const target=resolveReturnTarget(handle);
-      if(typeof handle==='string')returnTargets.delete(handle);
+      if(typeof handle==='string'){
+        try{await manager.cancel(handle);}catch{}
+        returnTargets.delete(handle);
+      }
       callbackRedirect(false,[clearCookie(PENDING_COOKIE)],target);
     };
+    let callbackSession=null;
     try {
       if (url.pathname === '/auth/start') {
         if (req.method !== 'POST' || url.search || !sameOriginPost(req)) {write(res,403,{error:'Request rejected.'}); return true;}
         const previous=parseCookie(req.headers.cookie,PENDING_COOKIE);
-        if(previous){manager.cancel(previous);returnTargets.delete(previous);}
-        const pending = manager.begin();
+        if(previous){await manager.cancel(previous);returnTargets.delete(previous);}
+        const pending = await manager.begin();
         let current;try { current = now(); } catch { throw Error('Invalid server clock'); }
         if(!Number.isSafeInteger(current)||current<0)throw Error('Invalid server clock');
         for(const [handle,record] of returnTargets)if(current>=record.expiresAt)returnTargets.delete(handle);
@@ -89,36 +93,42 @@ function createOAuthRoutes({ manager, origin, now = Date.now, resultPath = '/aut
       if (url.pathname === '/auth/callback') {
         const handle=parseCookie(req.headers.cookie,PENDING_COOKIE);
         const target=resolveReturnTarget(handle);
-        if (req.method !== 'GET') {failedCallback(handle);return true;}
+        if (req.method !== 'GET') {await failedCallback(handle);return true;}
         const states=url.searchParams.getAll('state'), codes=url.searchParams.getAll('code'), errors=url.searchParams.getAll('error');
-        if (!handle || states.length !== 1 || codes.length > 1 || errors.length > 1 || (codes.length === 1 && errors.length === 1) || (codes.length === 0 && errors.length === 0)) {failedCallback(handle);return true;}
+        if (!handle || states.length !== 1 || codes.length > 1 || errors.length > 1 || (codes.length === 1 && errors.length === 1) || (codes.length === 0 && errors.length === 0)) {await failedCallback(handle);return true;}
         const result=await manager.complete({handle,state:states[0],code:codes[0],error:errors[0]});
-        if (!result.ok) {failedCallback(handle);return true;}
+        if (!result.ok) {await failedCallback(handle);return true;}
+        callbackSession=result.session;
         const current=now(), maxAge=Math.floor((result.expires-current)/1000);
-        if (!Number.isFinite(current) || !Number.isFinite(maxAge) || maxAge < 1 || maxAge > 28800) {manager.logout(result.session);failedCallback(handle);return true;}
-        const oldSession=parseCookie(req.headers.cookie,SESSION_COOKIE); if(oldSession) manager.logout(oldSession);
+        if (!Number.isFinite(current) || !Number.isFinite(maxAge) || maxAge < 1 || maxAge > 28800) {await manager.logout(result.session);callbackSession=null;await failedCallback(handle);return true;}
+        const oldSession=parseCookie(req.headers.cookie,SESSION_COOKIE); if(oldSession) await manager.logout(oldSession);
         returnTargets.delete(handle);
         // This handler creates a server-side session; redirect to the whitelisted
         // UI origin that initiated the request. Never reflect a caller-supplied URL.
-        callbackRedirect(true,[clearCookie(PENDING_COOKIE),cookie(SESSION_COOKIE,result.session,maxAge)],target); return true;
+        callbackRedirect(true,[clearCookie(PENDING_COOKIE),cookie(SESSION_COOKIE,result.session,maxAge)],target);callbackSession=null; return true;
       }
       if (url.pathname === '/auth/result') {
         if (req.method !== 'GET' || url.searchParams.size !== 1 || !['complete','failed'].includes(url.searchParams.get('status'))) {write(res,400,{error:'Request rejected.'});return true;}
         const status=url.searchParams.get('status');
-        const session=status==='complete' && manager.getSession(parseCookie(req.headers.cookie,SESSION_COOKIE));
+        const session=status==='complete' ? await manager.getSession(parseCookie(req.headers.cookie,SESSION_COOKIE)) : null;
         write(res,200,session?{authenticated:true,message:'OAuth session created; account connection is not yet available.'}:{authenticated:false,message:'Login not completed.'}); return true;
       }
       if (url.pathname === '/auth/session') {
         if (req.method !== 'GET' || url.search) {write(res,405,{error:'Request rejected.'});return true;}
-        const id=parseCookie(req.headers.cookie,SESSION_COOKIE), session=manager.getSession(id);
+        const id=parseCookie(req.headers.cookie,SESSION_COOKIE), session=await manager.getSession(id);
         write(res,200,session?{authenticated:true,expires:session.expires}:{authenticated:false}); return true;
       }
       if (req.method !== 'POST' || url.search || !sameOriginPost(req)) {write(res,403,{error:'Request rejected.'});return true;}
-      const id=parseCookie(req.headers.cookie,SESSION_COOKIE);if(id) manager.logout(id);
+      const id=parseCookie(req.headers.cookie,SESSION_COOKIE);if(id) await manager.logout(id);
       const pending=parseCookie(req.headers.cookie,PENDING_COOKIE);
-      if(pending){manager.cancel(pending);returnTargets.delete(pending);}
+      if(pending){await manager.cancel(pending);returnTargets.delete(pending);}
       write(res,200,{authenticated:false},[clearCookie(SESSION_COOKIE),clearCookie(PENDING_COOKIE)]); return true;
-    } catch {if(url.pathname==='/auth/callback') failedCallback(parseCookie(req.headers.cookie,PENDING_COOKIE));else write(res,503,{error:'Authentication temporarily unavailable.'},[clearCookie(PENDING_COOKIE)]);return true;}
+    } catch {
+      if(callbackSession)try{await manager.logout(callbackSession);}catch{}
+      if(url.pathname==='/auth/callback') await failedCallback(parseCookie(req.headers.cookie,PENDING_COOKIE));
+      else write(res,503,{error:'Authentication temporarily unavailable.'},[clearCookie(PENDING_COOKIE)]);
+      return true;
+    }
   };
 }
 module.exports={createOAuthRoutes,parseCookie,SESSION_COOKIE};

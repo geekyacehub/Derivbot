@@ -6,11 +6,10 @@
 // server-side risk limits, broker reconciliation, ingress/log review, and an
 // independent security review are complete.
 const http=require('node:http');
-const {createOAuthManager}=require('./oauth.cjs');
 const {createOAuthRoutes,parseCookie,SESSION_COOKIE}=require('./oauth-routes.cjs');
 const {createDerivAccounts,validDerivAppId}=require('./deriv-accounts.cjs');
-const {createTradingUpgrade}=require('./trading-upgrade.cjs');
 const {createRequestLimiter}=require('./request-limiter.cjs');
+const {readMainOAuthStorageConfig,openMainOAuthDatabase,createMainOAuthManager}=require('./main-oauth-pg.cjs');
 
 const UI_ORIGIN_DEFAULT='https://derivbot.geekyacedigitalhub.com';
 function exactOrigin(value,{production=false}={}){
@@ -35,18 +34,21 @@ function readConfig(env){
   const host=env.OAUTH_MAIN_LISTEN||'127.0.0.1';
   if(!['127.0.0.1','0.0.0.0'].includes(host))throw Error('Invalid main OAuth listen address');
   const tradingFlag=env.OAUTH_MAIN_TRADING_ENABLE;
-  if(tradingFlag!==undefined&&!['0','1'].includes(tradingFlag))throw Error('Invalid main trading flag');
-  return {origin,uiOrigin,returnUrl,clientId,derivAppId,port:Number(rawPort),host,tradingEnabled:tradingFlag==='1'};
+  if(tradingFlag!==undefined&&tradingFlag!=='0')throw Error('Main OAuth trading remains disabled');
+  const storage=readMainOAuthStorageConfig(env);
+  const config={origin,uiOrigin,returnUrl,clientId,derivAppId,port:Number(rawPort),host,tradingEnabled:false};
+  Object.defineProperty(config,'storage',{value:storage,enumerable:false});
+  return config;
 }
-function createMainTradingService(config,{fetchImpl=globalThis.fetch,connectUpstream,now=Date.now}={}){
+function createMainTradingService(config,{fetchImpl=globalThis.fetch,now=Date.now,manager}={}){
   if(!config||!exactOrigin(config.origin,{production:true})||config.origin!=='https://oauth.derivbot.geekyacedigitalhub.com'||
     config.uiOrigin!==UI_ORIGIN_DEFAULT||config.returnUrl!==UI_ORIGIN_DEFAULT+'/'||
     typeof config.clientId!=='string'||!/^[A-Za-z0-9][A-Za-z0-9._-]{0,255}$/.test(config.clientId)||!validDerivAppId(config.derivAppId)||
-    (config.tradingEnabled!==undefined&&typeof config.tradingEnabled!=='boolean')||typeof fetchImpl!=='function'||typeof now!=='function')throw Error('Invalid main OAuth service configuration');
-  const manager=createOAuthManager({clientId:config.clientId,origin:config.origin,fetchImpl,now});
+    config.tradingEnabled!==false||typeof fetchImpl!=='function'||typeof now!=='function'||
+    !manager||manager.durable!==true||typeof manager.health!=='function'||manager.redirectUri!==config.origin+'/auth/callback'||
+    ['begin','complete','cancel','getSession','withAccessToken','logout'].some(method=>typeof manager[method]!=='function'))throw Error('Invalid main OAuth service configuration');
   const accounts=createDerivAccounts({manager,fetchImpl,derivAppId:config.derivAppId});
   const oauth=createOAuthRoutes({manager,origin:config.origin,resultPath:'/auth/result',clientOrigins:[config.uiOrigin],returnUrls:{[config.uiOrigin]:config.returnUrl},fallbackReturnUrl:config.returnUrl,now});
-  const trading=config.tradingEnabled===true?createTradingUpgrade({origin:config.origin,clientOrigins:[config.uiOrigin],manager,accounts,connectUpstream,now}):null;
   const allowRequest=createRequestLimiter({limits:{login:8,accounts:30}});
   const safeFetchSite=req=>!req.headers['sec-fetch-site']||['same-origin','same-site'].includes(req.headers['sec-fetch-site']);
   const headers={
@@ -64,6 +66,7 @@ function createMainTradingService(config,{fetchImpl=globalThis.fetch,connectUpst
         res.setHeader('Connection','close');send(res,413,{error:'Request body not accepted.'});return;
       }
       if(req.method==='GET'&&req.url==='/health'){
+        if(typeof manager.health==='function'&&!await manager.health()){send(res,503,{error:'Storage unavailable.'});return;}
         res.writeHead(200,{...headers,'Content-Length':'0'});res.end();return;
       }
       if(req.headers.host!==new URL(config.origin).host||typeof req.url!=='string'||req.url.length>8192||!req.url.startsWith('/')||req.url.startsWith('//')){send(res,403,{error:'Request rejected.'});return;}
@@ -86,10 +89,10 @@ function createMainTradingService(config,{fetchImpl=globalThis.fetch,connectUpst
       if(req.url==='/auth/accounts'){
         if(req.method!=='GET'||(requestOrigin&&requestOrigin!==config.uiOrigin)||!safeFetchSite(req)){send(res,403,{error:'Request rejected.'});return;}
         const session=parseCookie(req.headers.cookie,SESSION_COOKIE);
-        if(!session||!manager.getSession(session)){send(res,401,{error:'Authentication required.'});return;}
+        if(!session||!await manager.getSession(session)){send(res,401,{error:'Authentication required.'});return;}
         if(!allowRequest(req.socket.remoteAddress,'accounts')){send(res,429,{error:'Too many requests. Try again later.'});return;}
         const result=await accounts.list(session);
-        if(!manager.getSession(session)){send(res,401,{error:'Authentication required.'});return;}
+        if(!await manager.getSession(session)){send(res,401,{error:'Authentication required.'});return;}
         if(!result.ok){send(res,result.error==='session'?401:503,{error:result.error==='session'?'Authentication required.':'Accounts unavailable.'});return;}
         send(res,200,{accounts:result.accounts});return;
       }
@@ -100,17 +103,32 @@ function createMainTradingService(config,{fetchImpl=globalThis.fetch,connectUpst
   };
   const server=http.createServer({maxHeaderSize:8192},handler);
   server.on('checkContinue',(_req,res)=>{res.setHeader('Connection','close');send(res,417,{error:'Expectation not supported.'});});
-  if(trading)server.on('upgrade',trading.accept);
-  server.headersTimeout=15000;server.requestTimeout=15000;server.keepAliveTimeout=5000;server.maxHeadersCount=64;
+  server.headersTimeout=15000;server.requestTimeout=30000;server.keepAliveTimeout=5000;server.maxHeadersCount=64;
   return server;
 }
 if(require.main===module){
-  try{
-    const config=readConfig(process.env),server=createMainTradingService(config);
-    server.on('error',()=>{console.error('Main OAuth service could not start.');process.exitCode=1;});
-    server.listen(config.port,config.host,()=>console.log('Main OAuth service started.'));
-    const shutdown=()=>{server.close();server.closeIdleConnections();const timer=setTimeout(()=>process.exit(0),5000);timer.unref();};
-    process.once('SIGTERM',shutdown);process.once('SIGINT',shutdown);
-  }catch{console.error('Main OAuth configuration rejected.');process.exitCode=1;}
+  (async()=>{
+    let storage,server,pruneTimer;
+    try{
+      const config=readConfig(process.env);
+      storage=await openMainOAuthDatabase({storage:config.storage});
+      const manager=createMainOAuthManager({clientId:config.clientId,origin:config.origin,db:storage.pool,key:config.storage.key,keyId:config.storage.keyId});
+      await manager.prune();
+      server=createMainTradingService(config,{manager});
+      pruneTimer=setInterval(()=>{void manager.prune().catch(()=>{});},30*60*1000);pruneTimer.unref();
+      server.on('error',()=>{console.error('Main OAuth service could not start.');process.exitCode=1;void storage.close();});
+      server.listen(config.port,config.host,()=>console.log('Main OAuth service started with durable storage.'));
+      let closing=false;
+      const shutdown=()=>{
+        if(closing)return;closing=true;clearInterval(pruneTimer);
+        server.close(()=>{void storage.close();});server.closeIdleConnections();
+        const timer=setTimeout(()=>{void storage.close().finally(()=>process.exit(0));},5000);timer.unref();
+      };
+      process.once('SIGTERM',shutdown);process.once('SIGINT',shutdown);
+    }catch{
+      clearInterval(pruneTimer);await storage?.close();
+      console.error('Main OAuth configuration or durable storage rejected.');process.exitCode=1;
+    }
+  })();
 }
 module.exports={readConfig,createMainTradingService};
