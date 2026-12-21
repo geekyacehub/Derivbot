@@ -32,14 +32,14 @@ const storage=readMainOAuthStorageConfig(env);
  assert.deepEqual(storage.database.ssl,{rejectUnauthorized:true});
  assert.equal(JSON.stringify(storage),'"[main OAuth storage configuration redacted]"');
  assert.match(inspect(storage),/redacted/);assert.doesNotMatch(inspect(storage),/synthetic-password|OAUTH_MAIN_STORAGE_KEY/);
- for(const bad of [
-  {...env,OAUTH_MAIN_DATABASE_URL:'postgresql://user:password@db.example/test'},
-  {...env,OAUTH_MAIN_DATABASE_URL:'postgresql://derivbot_main_oauth_runtime:password@localhost/test'},
-  {...env,OAUTH_MAIN_DATABASE_URL:'postgresql://derivbot_main_oauth_runtime:password@127.2.3.4/test'},
-  {...env,OAUTH_MAIN_DATABASE_URL:env.OAUTH_MAIN_DATABASE_URL+'?sslmode=disable'},
-  {...env,OAUTH_MAIN_STORAGE_KEY:'short'},
-  {...env,OAUTH_MAIN_STORAGE_KEY_ID:'bad key'}
- ])assert.throws(()=>readMainOAuthStorageConfig(bad),/Invalid main OAuth storage configuration/);
+ for(const [bad,code] of [
+  [{...env,OAUTH_MAIN_DATABASE_URL:'postgresql://user:password@db.example/test'},'DATABASE_URL'],
+  [{...env,OAUTH_MAIN_DATABASE_URL:'postgresql://derivbot_main_oauth_runtime:password@localhost/test'},'DATABASE_URL'],
+  [{...env,OAUTH_MAIN_DATABASE_URL:'postgresql://derivbot_main_oauth_runtime:password@127.2.3.4/test'},'DATABASE_URL'],
+  [{...env,OAUTH_MAIN_DATABASE_URL:env.OAUTH_MAIN_DATABASE_URL+'?sslmode=disable'},'DATABASE_URL'],
+  [{...env,OAUTH_MAIN_STORAGE_KEY:'short'},'STORAGE_KEY'],
+  [{...env,OAUTH_MAIN_STORAGE_KEY_ID:'bad key'},'STORAGE_KEY_ID']
+ ])assert.throws(()=>readMainOAuthStorageConfig(bad),error=>error.message==='Invalid main OAuth storage configuration'&&error.code===`MAIN_OAUTH_CONFIG_${code}`);
 
  let latest;
  class TestPool extends FakeMainOAuthPool{
@@ -49,12 +49,15 @@ const storage=readMainOAuthStorageConfig(env);
  assert.equal(latest.config.connectionString,env.OAUTH_MAIN_DATABASE_URL);assert.equal(latest.config.ssl.rejectUnauthorized,true);
  assert.equal(latest.config.max,4);assert.equal(opened.healthy(),true);assert.equal(await opened.probe(),true);
  await Promise.all([opened.close(),opened.close()]);assert.equal(latest.ended,1);assert.equal(opened.healthy(),false);
+ const rejectedStorage=(promise,code)=>assert.rejects(promise,error=>error.message==='Main OAuth storage unavailable'&&error.code===`MAIN_OAUTH_STORAGE_${code}`);
  class InsecurePool extends FakeMainOAuthPool{constructor(config){super(config,{clock:()=>clock,ssl:false});latest=this;}}
- await assert.rejects(()=>openMainOAuthDatabase({storage,PoolClass:InsecurePool}),/Main OAuth storage unavailable/);assert.equal(latest.ended,1);
+ await rejectedStorage(openMainOAuthDatabase({storage,PoolClass:InsecurePool}),'TLS');assert.equal(latest.ended,1);
  class BadRolePool extends FakeMainOAuthPool{constructor(config){super(config,{clock:()=>clock,roleSafe:false});latest=this;}}
- await assert.rejects(()=>openMainOAuthDatabase({storage,PoolClass:BadRolePool}),/Main OAuth storage unavailable/);assert.equal(latest.ended,1);
+ await rejectedStorage(openMainOAuthDatabase({storage,PoolClass:BadRolePool}),'SCHEMA_ROLE_PRIVILEGES');assert.equal(latest.ended,1);
  class BadSchemaPool extends FakeMainOAuthPool{constructor(config){super(config,{clock:()=>clock,schemaReady:false});latest=this;}}
- await assert.rejects(()=>openMainOAuthDatabase({storage,PoolClass:BadSchemaPool}),/Main OAuth storage unavailable/);assert.equal(latest.ended,1);
+ await rejectedStorage(openMainOAuthDatabase({storage,PoolClass:BadSchemaPool}),'SCHEMA_ROLE_PRIVILEGES');assert.equal(latest.ended,1);
+ class BadConnectionPool extends FakeMainOAuthPool{constructor(config){super(config,{clock:()=>clock});latest=this;this.failNext(sql=>sql.includes('pg_stat_ssl'),Error('synthetic-password'));}}
+ await rejectedStorage(openMainOAuthDatabase({storage,PoolClass:BadConnectionPool}),'CONNECTION');assert.equal(latest.ended,1);
 
  const db=new FakeMainOAuthPool({}, {clock:()=>clock});
  const first=makeManager(db),afterRestart=makeManager(db);

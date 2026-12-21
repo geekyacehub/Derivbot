@@ -19,22 +19,27 @@ function exactOrigin(value,{production=false}={}){
       (production?url.protocol==='https:':url.protocol==='https:'||(url.protocol==='http:'&&['localhost','127.0.0.1'].includes(url.hostname)))?url:null;
   }catch{return null;}
 }
+function configError(field,message){const error=Error(message);error.code=`MAIN_OAUTH_CONFIG_${field}`;return error;}
 function readConfig(env){
-  if(!env||env.OAUTH_MAIN_ENABLE!=='1')throw Error('Main OAuth service is not enabled');
+  if(!env)throw configError('ENVIRONMENT','Main OAuth configuration is invalid');
+  if(env.OAUTH_MAIN_ENABLE!=='1')throw configError('ENABLE','Main OAuth service is not enabled');
   const origin=env.OAUTH_MAIN_ORIGIN,uiOrigin=env.OAUTH_MAIN_UI_ORIGIN||UI_ORIGIN_DEFAULT;
-  const backend=exactOrigin(origin,{production:true}),ui=exactOrigin(uiOrigin,{production:true});
+  const backend=exactOrigin(origin,{production:true});
+  if(!backend||backend.hostname!=='oauth.derivbot.geekyacedigitalhub.com')throw configError('ORIGIN','Invalid OAUTH_MAIN_ORIGIN');
+  const ui=exactOrigin(uiOrigin,{production:true});
+  if(!ui||ui.origin!==UI_ORIGIN_DEFAULT)throw configError('UI_ORIGIN','Invalid OAUTH_MAIN_UI_ORIGIN');
   const clientId=env.OAUTH_MAIN_CLIENT_ID,derivAppId=env.OAUTH_MAIN_DERIV_APP_ID;
-  if(!backend||!ui||backend.hostname!=='oauth.derivbot.geekyacedigitalhub.com'||ui.origin!==UI_ORIGIN_DEFAULT||
-    typeof clientId!=='string'||!/^[A-Za-z0-9][A-Za-z0-9._-]{0,255}$/.test(clientId)||!validDerivAppId(derivAppId))throw Error('Invalid main OAuth configuration');
+  if(typeof clientId!=='string'||!/^[A-Za-z0-9][A-Za-z0-9._-]{0,255}$/.test(clientId))throw configError('CLIENT_ID','Invalid OAUTH_MAIN_CLIENT_ID');
+  if(!validDerivAppId(derivAppId))throw configError('DERIV_APP_ID','Invalid OAUTH_MAIN_DERIV_APP_ID');
   const returnUrl=env.OAUTH_MAIN_RETURN_URL||uiOrigin+'/';
-  let returnTarget;try{returnTarget=new URL(returnUrl);}catch{throw Error('Invalid main OAuth return URL');}
-  if(returnTarget.href!==uiOrigin+'/'||returnTarget.origin!==uiOrigin||returnTarget.pathname!=='/'||returnTarget.search||returnTarget.hash||returnTarget.username||returnTarget.password)throw Error('Invalid main OAuth return URL');
+  let returnTarget;try{returnTarget=new URL(returnUrl);}catch{throw configError('RETURN_URL','Invalid main OAuth return URL');}
+  if(returnTarget.href!==uiOrigin+'/'||returnTarget.origin!==uiOrigin||returnTarget.pathname!=='/'||returnTarget.search||returnTarget.hash||returnTarget.username||returnTarget.password)throw configError('RETURN_URL','Invalid main OAuth return URL');
   const rawPort=env.PORT||'3000';
-  if(!/^[0-9]{1,5}$/.test(rawPort)||Number(rawPort)<1||Number(rawPort)>65535)throw Error('Invalid main OAuth port');
+  if(!/^[0-9]{1,5}$/.test(rawPort)||Number(rawPort)<1||Number(rawPort)>65535)throw configError('PORT','Invalid main OAuth port');
   const host=env.OAUTH_MAIN_LISTEN||'127.0.0.1';
-  if(!['127.0.0.1','0.0.0.0'].includes(host))throw Error('Invalid main OAuth listen address');
+  if(!['127.0.0.1','0.0.0.0'].includes(host))throw configError('LISTEN_ADDRESS','Invalid main OAuth listen address');
   const tradingFlag=env.OAUTH_MAIN_TRADING_ENABLE;
-  if(tradingFlag!==undefined&&tradingFlag!=='0')throw Error('Main OAuth trading remains disabled');
+  if(tradingFlag!==undefined&&tradingFlag!=='0')throw configError('TRADING_DISABLED','Main OAuth trading remains disabled');
   const storage=readMainOAuthStorageConfig(env);
   const config={origin,uiOrigin,returnUrl,clientId,derivAppId,port:Number(rawPort),host,tradingEnabled:false};
   Object.defineProperty(config,'storage',{value:storage,enumerable:false});
@@ -108,12 +113,38 @@ function createMainTradingService(config,{fetchImpl=globalThis.fetch,now=Date.no
 }
 if(require.main===module){
   (async()=>{
-    let storage,server,pruneTimer;
+    let storage,server,pruneTimer,failureStage='configuration validation';
+    const storageStages={
+      MAIN_OAUTH_STORAGE_POOL_SETUP:'database pool setup',
+      MAIN_OAUTH_STORAGE_CONNECTION:'database connection',
+      MAIN_OAUTH_STORAGE_TLS:'database TLS verification',
+      MAIN_OAUTH_STORAGE_SCHEMA_ROLE_PRIVILEGES:'database schema/runtime-role verification',
+      MAIN_OAUTH_STORAGE_POOL_HEALTH:'database health verification'
+    };
+    const configurationStages={
+      MAIN_OAUTH_CONFIG_ENVIRONMENT:'environment validation',
+      MAIN_OAUTH_CONFIG_ENABLE:'OAUTH_MAIN_ENABLE validation',
+      MAIN_OAUTH_CONFIG_ORIGIN:'OAUTH_MAIN_ORIGIN validation',
+      MAIN_OAUTH_CONFIG_UI_ORIGIN:'OAUTH_MAIN_UI_ORIGIN validation',
+      MAIN_OAUTH_CONFIG_CLIENT_ID:'OAUTH_MAIN_CLIENT_ID validation',
+      MAIN_OAUTH_CONFIG_DERIV_APP_ID:'OAUTH_MAIN_DERIV_APP_ID validation',
+      MAIN_OAUTH_CONFIG_RETURN_URL:'OAUTH_MAIN_RETURN_URL validation',
+      MAIN_OAUTH_CONFIG_PORT:'PORT validation',
+      MAIN_OAUTH_CONFIG_LISTEN_ADDRESS:'OAUTH_MAIN_LISTEN validation',
+      MAIN_OAUTH_CONFIG_TRADING_DISABLED:'OAUTH_MAIN_TRADING_ENABLE hard-disable check',
+      MAIN_OAUTH_CONFIG_DATABASE_URL:'OAUTH_MAIN_DATABASE_URL validation',
+      MAIN_OAUTH_CONFIG_STORAGE_KEY:'OAUTH_MAIN_STORAGE_KEY validation',
+      MAIN_OAUTH_CONFIG_STORAGE_KEY_ID:'OAUTH_MAIN_STORAGE_KEY_ID validation'
+    };
     try{
       const config=readConfig(process.env);
+      failureStage='durable database initialization';
       storage=await openMainOAuthDatabase({storage:config.storage});
+      failureStage='OAuth manager initialization';
       const manager=createMainOAuthManager({clientId:config.clientId,origin:config.origin,db:storage.pool,key:config.storage.key,keyId:config.storage.keyId});
+      failureStage='durable state cleanup';
       await manager.prune();
+      failureStage='service initialization';
       server=createMainTradingService(config,{manager});
       pruneTimer=setInterval(()=>{void manager.prune().catch(()=>{});},30*60*1000);pruneTimer.unref();
       server.on('error',()=>{console.error('Main OAuth service could not start.');process.exitCode=1;void storage.close();});
@@ -125,9 +156,10 @@ if(require.main===module){
         const timer=setTimeout(()=>{void storage.close().finally(()=>process.exit(0));},5000);timer.unref();
       };
       process.once('SIGTERM',shutdown);process.once('SIGINT',shutdown);
-    }catch{
+    }catch(error){
       clearInterval(pruneTimer);await storage?.close();
-      console.error('Main OAuth configuration or durable storage rejected.');process.exitCode=1;
+      const safeStage=storageStages[error?.code]||configurationStages[error?.code]||failureStage;
+      console.error(`Main OAuth startup failed during ${safeStage}.`);process.exitCode=1;
     }
   })();
 }

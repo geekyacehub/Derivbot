@@ -26,16 +26,17 @@ const digest=value=>crypto.createHash('sha256').update(value,'ascii').digest();
 const challenge=value=>crypto.createHash('sha256').update(value,'ascii').digest('base64url');
 
 function readMainOAuthStorageConfig(env){
- const invalid=()=>{throw Error('Invalid main OAuth storage configuration');};
- if(!env||typeof env!=='object')return invalid();
+ const invalid=field=>{const error=Error('Invalid main OAuth storage configuration');error.code=`MAIN_OAUTH_CONFIG_${field}`;throw error;};
+ if(!env||typeof env!=='object')return invalid('ENVIRONMENT');
  const databaseUrl=env.OAUTH_MAIN_DATABASE_URL,keyText=env.OAUTH_MAIN_STORAGE_KEY,keyId=env.OAUTH_MAIN_STORAGE_KEY_ID;
- let database;try{database=new URL(databaseUrl);}catch{return invalid();}
+ let database;try{database=new URL(databaseUrl);}catch{return invalid('DATABASE_URL');}
  const host=database.hostname.toLowerCase(),ip=host.replace(/^\[|\]$/g,'');
  const loopback=host==='localhost'||host.endsWith('.localhost')||(isIP(ip)===4&&ip.split('.')[0]==='127')||ip==='::1'||ip.toLowerCase().startsWith('::ffff:127.');
- if(!['postgres:','postgresql:'].includes(database.protocol)||!database.hostname||database.username!=='derivbot_main_oauth_runtime'||!database.password||!database.pathname||database.pathname==='/'||database.search||database.hash||loopback)return invalid();
- if(typeof keyText!=='string'||!/^[A-Za-z0-9_-]{43}$/.test(keyText)||typeof keyId!=='string'||!KEY_ID.test(keyId))return invalid();
+ if(!['postgres:','postgresql:'].includes(database.protocol)||!database.hostname||database.username!=='derivbot_main_oauth_runtime'||!database.password||!database.pathname||database.pathname==='/'||database.search||database.hash||loopback)return invalid('DATABASE_URL');
+ if(typeof keyText!=='string'||!/^[A-Za-z0-9_-]{43}$/.test(keyText))return invalid('STORAGE_KEY');
+ if(typeof keyId!=='string'||!KEY_ID.test(keyId))return invalid('STORAGE_KEY_ID');
  const key=Buffer.from(keyText,'base64url');
- if(key.length!==32||key.toString('base64url')!==keyText)return invalid();
+ if(key.length!==32||key.toString('base64url')!==keyText)return invalid('STORAGE_KEY');
  const storage={};
  Object.defineProperties(storage,{
   database:{value:Object.freeze({connectionString:databaseUrl,ssl:Object.freeze({rejectUnauthorized:true})})},
@@ -48,7 +49,7 @@ function readMainOAuthStorageConfig(env){
 }
 
 async function openMainOAuthDatabase({storage,PoolClass=Pool}={}){
- let pool,failed=false,closing;
+ let pool,failed=false,closing,failureCode='POOL_SETUP';
  const close=()=>{
   failed=true;
   if(!closing)closing=Promise.resolve().then(()=>pool?.end()).catch(()=>{});
@@ -59,9 +60,13 @@ async function openMainOAuthDatabase({storage,PoolClass=Pool}={}){
   pool=new PoolClass({...storage.database,max:4,connectionTimeoutMillis:5000,idleTimeoutMillis:10000,statement_timeout:10000,query_timeout:8000});
   if(typeof pool?.query!=='function'||typeof pool?.connect!=='function'||typeof pool?.end!=='function'||typeof pool?.on!=='function')throw Error('Invalid pool');
   pool.on('error',()=>{void close();});
+  failureCode='CONNECTION';
   const tls=await pool.query('SELECT ssl FROM pg_catalog.pg_stat_ssl WHERE pid=pg_catalog.pg_backend_pid()');
+  failureCode='TLS';
   if(failed||tls.rows.length!==1||tls.rows[0].ssl!==true)throw Error('TLS unavailable');
+  failureCode='SCHEMA_ROLE_PRIVILEGES';
   await checkMainOAuthStorage(pool);
+  failureCode='POOL_HEALTH';
   if(failed)throw Error('Storage unavailable');
   async function probe(){
    if(failed)return false;
@@ -70,7 +75,9 @@ async function openMainOAuthDatabase({storage,PoolClass=Pool}={}){
   return Object.freeze({pool,healthy:()=>!failed,probe,close});
  }catch{
   await close();
-  throw Error('Main OAuth storage unavailable');
+  const error=Error('Main OAuth storage unavailable');
+  error.code=`MAIN_OAUTH_STORAGE_${failureCode}`;
+  throw error;
  }
 }
 

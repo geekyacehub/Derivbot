@@ -10,22 +10,24 @@ const UI='https://derivbot.geekyacedigitalhub.com';
 const env={OAUTH_MAIN_ENABLE:'1',OAUTH_MAIN_ORIGIN:BACKEND,OAUTH_MAIN_UI_ORIGIN:UI,OAUTH_MAIN_RETURN_URL:UI+'/',OAUTH_MAIN_CLIENT_ID:'oauth-client-test',OAUTH_MAIN_DERIV_APP_ID:'98765',OAUTH_MAIN_DATABASE_URL:'postgresql://derivbot_main_oauth_runtime:synthetic-password@db.example:5432/main_oauth',OAUTH_MAIN_STORAGE_KEY:Buffer.alloc(32,17).toString('base64url'),OAUTH_MAIN_STORAGE_KEY_ID:'v1',OAUTH_MAIN_LISTEN:'127.0.0.1'};
 const config=readConfig(env);
 assert.deepEqual(config,{origin:BACKEND,uiOrigin:UI,returnUrl:UI+'/',clientId:'oauth-client-test',derivAppId:'98765',port:3000,host:'127.0.0.1',tradingEnabled:false});
-assert.throws(()=>readConfig({...env,OAUTH_MAIN_TRADING_ENABLE:'1'}),/trading remains disabled/i);
-for(const change of [
- {OAUTH_MAIN_ENABLE:'0'},{OAUTH_MAIN_ORIGIN:'https://oauth-preview.derivbot.geekyacedigitalhub.com'},
- {OAUTH_MAIN_ORIGIN:'http://oauth.derivbot.geekyacedigitalhub.com'},
- {OAUTH_MAIN_UI_ORIGIN:'https://other.example'},
- {OAUTH_MAIN_RETURN_URL:UI+'/path'},
- {OAUTH_MAIN_CLIENT_ID:'bad id'},
- {OAUTH_MAIN_DERIV_APP_ID:''},
- {OAUTH_MAIN_DERIV_APP_ID:'bad\r\nHeader: injected'},
- {OAUTH_MAIN_LISTEN:'0.0.0.0;evil'},
- {OAUTH_MAIN_TRADING_ENABLE:'true'},
- {OAUTH_MAIN_DATABASE_URL:'postgresql://user:password@db.example/main?sslmode=disable'},
- {OAUTH_MAIN_STORAGE_KEY:'short'},
- {OAUTH_MAIN_STORAGE_KEY_ID:'bad id'},
- {PORT:'0'}
-])assert.throws(()=>readConfig({...env,...change}));
+assert.throws(()=>readConfig({...env,OAUTH_MAIN_TRADING_ENABLE:'1'}),error=>error.message==='Main OAuth trading remains disabled'&&error.code==='MAIN_OAUTH_CONFIG_TRADING_DISABLED');
+assert.throws(()=>readConfig({...env,OAUTH_MAIN_ENABLE:'0'}),error=>error.code==='MAIN_OAUTH_CONFIG_ENABLE');
+for(const [change,code] of [
+ [{OAUTH_MAIN_ENABLE:'0'},'ENABLE'],
+ [{OAUTH_MAIN_ORIGIN:'https://oauth-preview.derivbot.geekyacedigitalhub.com'},'ORIGIN'],
+ [{OAUTH_MAIN_ORIGIN:'http://oauth.derivbot.geekyacedigitalhub.com'},'ORIGIN'],
+ [{OAUTH_MAIN_UI_ORIGIN:'https://other.example'},'UI_ORIGIN'],
+ [{OAUTH_MAIN_RETURN_URL:UI+'/path'},'RETURN_URL'],
+ [{OAUTH_MAIN_CLIENT_ID:'bad id'},'CLIENT_ID'],
+ [{OAUTH_MAIN_DERIV_APP_ID:''},'DERIV_APP_ID'],
+ [{OAUTH_MAIN_DERIV_APP_ID:'bad\r\nHeader: injected'},'DERIV_APP_ID'],
+ [{OAUTH_MAIN_LISTEN:'0.0.0.0;evil'},'LISTEN_ADDRESS'],
+ [{OAUTH_MAIN_TRADING_ENABLE:'true'},'TRADING_DISABLED'],
+ [{OAUTH_MAIN_DATABASE_URL:'postgresql://user:password@db.example/main?sslmode=disable'},'DATABASE_URL'],
+ [{OAUTH_MAIN_STORAGE_KEY:'short'},'STORAGE_KEY'],
+ [{OAUTH_MAIN_STORAGE_KEY_ID:'bad id'},'STORAGE_KEY_ID'],
+ [{PORT:'0'},'PORT']
+])assert.throws(()=>readConfig({...env,...change}),error=>error.code===`MAIN_OAUTH_CONFIG_${code}`);
 assert.throws(()=>createMainTradingService({...config,origin:'https://other.example'}));
 
 (async()=>{
