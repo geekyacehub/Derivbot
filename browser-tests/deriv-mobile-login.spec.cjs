@@ -12,6 +12,7 @@ test('phone viewport shows a same-tab Deriv sign-in that returns to this app',as
   '/':'index.html',
   '/index.html':'index.html',
   '/app.js':'app.js',
+  '/oauth-return-bootstrap.js':'oauth-return-bootstrap.js',
   '/style.css':'style.css'
  };
  const localRequests=[];
@@ -36,7 +37,7 @@ test('phone viewport shows a same-tab Deriv sign-in that returns to this app',as
    const observed={url:request.url(),method:request.method(),referer:headers.referer||null,authorization:headers.authorization||null};
    if(url.origin!==origin)externalRequests.push(observed);
    if(url.origin===origin)return route.continue();
-   if(url.origin==='https://app.deriv.com'&&url.pathname==='/oauth2/authorize')return route.fulfill({status:200,headers:{'Content-Type':'text/html; charset=utf-8'},body:'<!doctype html><title>Mock Deriv OAuth</title>'});
+   if(url.origin==='https://oauth.deriv.com'&&url.pathname==='/oauth2/authorize')return route.fulfill({status:200,headers:{'Content-Type':'text/html; charset=utf-8'},body:'<!doctype html><title>Mock Deriv OAuth</title>'});
    if(url.origin==='https://api.derivws.com'&&url.pathname==='/trading/v1/options/accounts'){
     apiRequests.push(observed);
     const corsHeaders={'Access-Control-Allow-Origin':origin,'Access-Control-Allow-Methods':'GET, POST, OPTIONS','Access-Control-Allow-Headers':'Authorization, Content-Type, Deriv-App-ID','Content-Type':'application/json'};
@@ -52,36 +53,42 @@ test('phone viewport shows a same-tab Deriv sign-in that returns to this app',as
   await expect(topSignIn).toBeVisible();
   await expect(topSignIn).toHaveText('Sign in with Deriv');
   await topSignIn.click();
-  await expect(page).toHaveURL(/https:\/\/app\.deriv\.com\/oauth2\/authorize/);
+  await expect(page).toHaveURL(url=>url.origin==='https://oauth.deriv.com'&&url.pathname==='/oauth2/authorize');
   const directAuth=new URL(page.url());
   expect(directAuth.searchParams.get('app_id')).toBe('1089');
   expect(directAuth.searchParams.get('redirect_uri')).toBe(origin+'/');
   expect(directAuth.searchParams.get('scope')).toBe('trade,accounts_read');
-  const providerRequest=externalRequests.find(request=>new URL(request.url).origin==='https://app.deriv.com');
+  const providerRequest=externalRequests.find(request=>new URL(request.url).origin==='https://oauth.deriv.com');
   expect(providerRequest).toBeDefined();
   expect(providerRequest.referer).toBeNull();
   await page.goto(origin+'/');
   await page.locator('.hamburger').click();
   await page.locator('#mainNav').getByRole('button',{name:'Connect Deriv'}).click();
-  const signIn=page.getByRole('link',{name:'Sign in with Deriv'});
+  const signIn=page.locator('#oauthLink');
   await expect(signIn).toBeVisible();
-  expect(await signIn.getAttribute('target')).toBeNull();
-  const auth=new URL(await signIn.getAttribute('href'));
-  expect(auth.origin).toBe('https://app.deriv.com');
+  await expect(page.getByText(/does not sync bot settings or resume a bot from another device/)).toBeVisible();
+  await signIn.click();
+  await expect(page).toHaveURL(url=>url.origin==='https://oauth.deriv.com'&&url.pathname==='/oauth2/authorize');
+  const auth=new URL(page.url());
+  expect(auth.origin).toBe('https://oauth.deriv.com');
   expect(auth.pathname).toBe('/oauth2/authorize');
   expect(auth.searchParams.get('app_id')).toBe('1089');
   expect(auth.searchParams.get('redirect_uri')).toBe(origin+'/');
+  expect(auth.searchParams.get('response_type')).toBe('token');
   expect(auth.searchParams.get('scope')).toBe('trade,accounts_read');
-  await expect(page.getByText(/does not sync bot settings or resume a bot from another device/)).toBeVisible();
+  expect(auth.searchParams.get('state')).toMatch(/^[a-f0-9]{64}$/);
   expect(context.pages()).toHaveLength(1);
 
   const callbackToken='synthetic-callback-token-sentinel';
-  await page.evaluate(()=>localStorage.setItem('dbx_appid','rest-only-test'));
+  await page.goto(origin+'/');
+  const expectedState='0123456789abcdef'.repeat(4);
+  await page.evaluate(({appId,state})=>{localStorage.setItem('dbx_appid',appId);sessionStorage.setItem('dbx_oauth_state',state);},{appId:'rest-only-test',state:expectedState});
   const callbackUrl=new URL(origin+'/');
   callbackUrl.searchParams.set('token1',callbackToken);
   callbackUrl.searchParams.set('acct1','VRTC1');
   callbackUrl.searchParams.set('cur1','USD');
   callbackUrl.searchParams.set('token2','synthetic-second-token');
+  callbackUrl.searchParams.set('state',expectedState);
   callbackUrl.searchParams.set('keep','ok');
   const callbackResponse=await page.goto(callbackUrl.href);
   expect(callbackResponse.status()).toBe(200);

@@ -4,7 +4,7 @@ const {test,expect}=require('@playwright/test');
 const fs=require('node:fs');
 const path=require('node:path');
 const root=path.resolve(__dirname,'..');
-const assets={'/':['index.html','text/html'],'/app.js':['app.js','text/javascript'],'/style.css':['style.css','text/css']};
+const assets={'/':['index.html','text/html'],'/app.js':['app.js','text/javascript'],'/oauth-return-bootstrap.js':['oauth-return-bootstrap.js','text/javascript'],'/style.css':['style.css','text/css']};
 
 test('Connect Deriv phone layout and laptop-width header stay usable',async({page})=>{
  await page.setViewportSize({width:320,height:720});
@@ -42,7 +42,7 @@ test('Connect Deriv phone layout and laptop-width header stay usable',async({pag
  await expect(page.getByLabel('Deriv App ID')).toBeVisible();
  await expect(page.getByLabel(/Deriv API Token/)).toBeVisible();
  await expect(page.getByRole('checkbox',{name:/Reconnect after refresh or connection loss/})).toBeVisible();
- await expect(page.getByRole('link',{name:'Sign in with Deriv'})).toHaveAttribute('href',/https:\/\/app\.deriv\.com\/oauth2\/authorize/);
+ await expect(page.locator('#oauthLink')).toHaveAttribute('type','button');
  expect(await page.evaluate(()=>window.testMessages)).toEqual([]);
 
  await page.setViewportSize({width:1366,height:900});
