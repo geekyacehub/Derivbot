@@ -24,12 +24,15 @@ test('phone viewport shows the backend callback and never launches browser-token
  const externalRequests=[];
  try{
   await context.route('**/*',route=>{
-   if(new URL(route.request().url()).origin===origin)return route.continue();
-   externalRequests.push(route.request().url());return route.abort();
+   const url=new URL(route.request().url());
+   if(url.origin===origin)return route.continue();
+   if(['fonts.googleapis.com','fonts.gstatic.com'].includes(url.hostname))return route.fulfill({status:200,contentType:'text/css',body:''});
+   externalRequests.push(url.href);return route.abort();
   });
   const page=await context.newPage();await page.goto(origin+'/');
+  await page.getByRole('button',{name:'Open navigation menu'}).click();
   await page.locator('#mainNav [data-view="connect"]').click();
-  const signIn=page.getByRole('button',{name:'Sign in with Deriv'});
+  const signIn=page.locator('#oauthLink');
   await expect(signIn).toBeVisible();
   await expect(page.locator('#mainOAuthConsent')).not.toBeChecked();
   await expect(page.locator('#derivOAuthRedirectUri')).toHaveText('https://oauth.derivbot.geekyacedigitalhub.com/auth/callback');

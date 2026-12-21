@@ -23,6 +23,13 @@
   const startButton=$('oauthLink'),consent=$('mainOAuthConsent'),status=$('mainOAuthStatus'),retryButton=$('mainOAuthRetry');
   const accountPanel=$('mainOAuthAccountPanel'),accountSelect=$('mainOAuthAccount'),terminalStatus=$('mainOAuthTerminalStatus'),signOutButton=$('mainOAuthLogout');
   if([startButton,consent,status,retryButton,accountPanel,accountSelect,terminalStatus,signOutButton].some(value=>!value))return;
+  // The OAuth callback returns to the site root. Open the connection view so
+  // the session result is visible instead of leaving it on the dashboard.
+  if(returned){
+    const openConnectionView=()=>{try{window.showView?.('connect');}catch{}};
+    if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',openConnectionView,{once:true});
+    else openConnectionView();
+  }
 
   const ACCOUNT=/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
   const CURRENCY=/^[A-Z0-9]{2,12}$/;

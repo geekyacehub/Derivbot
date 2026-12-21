@@ -98,6 +98,7 @@ test('main-site OAuth uses its own backend and never sends a browser-held token 
  await page.goto(MAIN+'/');
  await expect(page.locator('#mainOAuthStatus')).toContainText('Not signed in');
  expect(requests.map(request=>request.path)).toEqual(['/auth/session']);
+ await page.locator('#mainNav [data-view="connect"]').click();
  await page.locator('#mainOAuthConsent').check();
  await page.locator('#oauthLink').click();
  await expect(page).toHaveURL(MAIN+'/');
