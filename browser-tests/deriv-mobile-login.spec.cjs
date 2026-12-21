@@ -66,6 +66,7 @@ test('phone viewport shows a same-tab Deriv sign-in that returns to this app',as
   await page.locator('#mainNav').getByRole('button',{name:'Connect Deriv'}).click();
   const signIn=page.locator('#oauthLink');
   await expect(signIn).toBeVisible();
+  await expect(page.getByText(/does not sync bot settings or resume a bot from another device/)).toBeVisible();
   await signIn.click();
   await expect(page).toHaveURL(url=>url.origin==='https://oauth.deriv.com'&&url.pathname==='/oauth2/authorize');
   const auth=new URL(page.url());
@@ -76,7 +77,6 @@ test('phone viewport shows a same-tab Deriv sign-in that returns to this app',as
   expect(auth.searchParams.get('response_type')).toBe('token');
   expect(auth.searchParams.get('scope')).toBe('trade,accounts_read');
   expect(auth.searchParams.get('state')).toMatch(/^[a-f0-9]{64}$/);
-  await expect(page.getByText(/does not sync bot settings or resume a bot from another device/)).toBeVisible();
   expect(context.pages()).toHaveLength(1);
 
   const callbackToken='synthetic-callback-token-sentinel';
