@@ -18,6 +18,10 @@ async function fakeFor(mode='ok'){
   if(mode==='nullable-required-column'&&sql.includes('format_type(a.atttypid'))result.rows[0].attnotnull=false;
   if(mode==='missing-constraint'&&sql.includes('co.conname'))result.rows.pop();
   if(mode==='unvalidated-constraint'&&sql.includes('co.conname'))result.rows[0].convalidated=false;
+  if(mode==='not-null-constraints'&&sql.includes('co.conname')){
+   result.rows.push({relname:'oauth_pending',conname:'oauth_pending_handle_hash_not_null',contype:'n',convalidated:true});
+   if(sql.includes("co.contype <> 'n'"))result.rows=result.rows.filter(row=>row.contype!=='n');
+  }
   if(mode==='public-access'&&sql.includes('AS exposed'))result.rows[0].exposed=true;
   return result;
  };
@@ -25,6 +29,7 @@ async function fakeFor(mode='ok'){
 }
 (async()=>{
  assert.equal(await checkMainOAuthStorage(await fakeFor()),true);
+ assert.equal(await checkMainOAuthStorage(await fakeFor('not-null-constraints')),true,'PostgreSQL NOT NULL catalog entries are already covered by column checks');
  const stages={
   'bad-role':'RUNTIME_ROLE','unsafe-role':'RUNTIME_ROLE','session-user':'RUNTIME_ROLE',
   'missing-table':'TABLES','schema-create':'SCHEMA_PRIVILEGES',

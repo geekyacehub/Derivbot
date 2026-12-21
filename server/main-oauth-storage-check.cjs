@@ -67,10 +67,12 @@ async function checkMainOAuthStorage(db){
   }
 
   failureStage='CONSTRAINTS';
+  // Newer PostgreSQL versions may expose NOT NULL declarations in pg_constraint;
+  // those are already checked through pg_attribute.attnotnull above.
   const actualConstraints=await db.query(`SELECT c.relname,co.conname,co.contype,co.convalidated
    FROM pg_catalog.pg_constraint co JOIN pg_catalog.pg_class c ON c.oid=co.conrelid
    JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
-   WHERE n.nspname='main_oauth' AND c.relname=ANY($1::text[])`,[tables]);
+   WHERE n.nspname='main_oauth' AND c.relname=ANY($1::text[]) AND co.contype <> 'n'`,[tables]);
   const expectedConstraintCount=Object.values(constraints).reduce((sum,table)=>sum+Object.keys(table).length,0),seenConstraints=new Set();
   if(actualConstraints.rows.length!==expectedConstraintCount)throw Error('Constraint mismatch');
   for(const row of actualConstraints.rows){
