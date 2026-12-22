@@ -102,7 +102,7 @@ function pnlClass(value){ return Number(value)>=0?'value-positive':'value-negati
 // it never evaluates arbitrary source text.
 const CSP_ACTION_DATA_KEYS=new Set(['sym']);
 const CSP_ACTION_NAMES=new Set([
-  'acknowledgeUncertainOrder','addBlock','aiPredict','allowOneDollarStake','approveLiveTradeConfirmation','armDemoAutoStart','autoTraderMarketChanged','backtestBot','buyContract','calcPosition','cancelLiveTradeConfirmation','cancelReadOnlyQuoteComparison','changeChartType','changeTF','checkContractAvailability','clearAutoBrokerEvents','copySessionReport','fitAutoSettingsToAccount','clearAutoLog','clearBuilder','clearDigitRecorder','clearJournal','clearManualQuoteHistory','clearPredictionLog','clearQuoteMonitor','connectDeriv','deleteWorkspaceBot','disarmDemoAutoStart','disconnectDeriv','editWorkspaceBot','enterDemoMode','exportAllAutoContractHistory','exportAllDerivTradeHistory','exportAutoSessionContracts','exportBotSettings','exportCurrentAutoContractHistory','exportDigitRecorder','exportDigitWorkspace','exportJournal','exportLocalAutoHistory','exportQuoteMonitor','exportTradeStatementPage','fetchPortfolio','fetchStatement','importBotSettings','installBot','invalidatePairQuote','listLocalAutoSessions','loadAllDerivTradeHistory','loadTradeHistoryDate','loginWithToken','moveTradeHistoryResults','pageStatement','prepareBotWorkspace','prepareObservedBarrier','prepareObservedQuote','probeRejectedDemoQuote','refreshAccountBalance','refreshSavedBots','refreshTrackedContracts','removeBlock','renderAutoVisualScanner','renderBotObservedConditions','renderBotWorkspace','renderBuilder','renderDigitWorkspace','renderLocalAutoHistory','renderSignals','renderWatchlist','requestManualQuotePreview','requestPairQuotes','resetAutoStats','retryMarketDiscovery','runBacktest','runBot','runBuilderBot','saveBuilderBot','saveRisk','saveWorkspaceBot','scanSignals','selectSymbol','showView','startDigitRecorder','startQuoteMonitor','startReadOnlyQuoteComparison','startDerivOAuth','stopAllDerivTradeHistory','stopDigitRecorder','stopQuoteMonitor','switchAccountMode','toggleAlerts','toggleAutoTrader','toggleCourse','topConnectAction','updateProposal','updateTabReconnect'
+  'acknowledgeUncertainOrder','addBlock','aiPredict','allowOneDollarStake','approveLiveTradeConfirmation','armDemoAutoStart','autoTraderMarketChanged','backtestBot','buyContract','calcPosition','cancelLiveTradeConfirmation','cancelReadOnlyQuoteComparison','changeChartType','changeTF','checkContractAvailability','clearAutoBrokerEvents','clearMarketSearch','copySessionReport','fitAutoSettingsToAccount','clearAutoLog','clearBuilder','clearDigitRecorder','clearJournal','clearManualQuoteHistory','clearPredictionLog','clearQuoteMonitor','connectDeriv','deleteWorkspaceBot','disarmDemoAutoStart','disconnectDeriv','editWorkspaceBot','enterDemoMode','exportAllAutoContractHistory','exportAllDerivTradeHistory','exportAutoSessionContracts','exportBotSettings','exportCurrentAutoContractHistory','exportDigitRecorder','exportDigitWorkspace','exportJournal','exportLocalAutoHistory','exportQuoteMonitor','exportTradeStatementPage','fetchPortfolio','fetchStatement','importBotSettings','installBot','invalidatePairQuote','listLocalAutoSessions','loadAllDerivTradeHistory','loadTradeHistoryDate','loginWithToken','moveTradeHistoryResults','pageStatement','prepareBotWorkspace','prepareObservedBarrier','prepareObservedQuote','probeRejectedDemoQuote','refreshAccountBalance','refreshSavedBots','refreshTrackedContracts','removeBlock','renderAutoVisualScanner','renderBotObservedConditions','renderBotWorkspace','renderBuilder','renderDigitWorkspace','renderLocalAutoHistory','renderSignals','renderWatchlist','requestManualQuotePreview','requestPairQuotes','resetAutoStats','retryMarketDiscovery','runBacktest','runBot','runBuilderBot','saveBuilderBot','saveRisk','saveWorkspaceBot','scanSignals','selectSymbol','showView','startDigitRecorder','startQuoteMonitor','startReadOnlyQuoteComparison','startDerivOAuth','stopAllDerivTradeHistory','stopDigitRecorder','stopQuoteMonitor','switchAccountMode','toggleAlerts','toggleAutoTrader','toggleCourse','topConnectAction','updateProposal','updateTabReconnect'
 ]);
 function splitCspActionParts(source,separator){
   const parts=[];let start=0,quote='',escaped=false,depth=0;
@@ -2561,10 +2561,10 @@ function renderSignals(){
     <div class="signal-description">⚡ ${s.signal}</div><div class="edge-bar"><i class="${percentClass(s.win)}"></i></div>
     <div class="muted small">Observed frequency · ${signalSample(s)}</div>
     <button class="btn btn-red btn-sm btn-block signal-quote-button" data-csp-click="prepareObservedQuote('${s.sym}','${s.signal}')">Prepare 1-tick quote →</button>
-    <button class="btn btn-ghost btn-sm btn-block" data-csp-click="selectSymbol('${s.sym}');showView('digits')">View analysis</button></div>`).join('')||'<p class="muted">No recent markets with enough verified observations.</p>';
+    <button class="btn btn-ghost btn-sm btn-block" data-csp-click="selectSymbol('${s.sym}');showView('digits')">View analysis</button></div>`).join('')||emptyStateMarkup({compact:true,icon:'⌁',title:'No market has enough verified observations yet',hint:'Signals appear once a market has 50 recent ticks with known precision.'});
   $('signalTable').innerHTML=`<tr><th>Symbol</th><th>Signal</th><th>Observed frequency</th><th>Sample</th><th></th></tr>`+
     shown.map(s=>`<tr><td>${s.name}</td><td><b>${s.signal}</b></td><td><span class="pill-win">${s.win.toFixed(1)}%</span></td><td>${signalSample(s)}</td><td><button class="btn btn-ghost btn-sm" data-csp-click="prepareObservedQuote('${s.sym}','${s.signal}')">Prepare quote</button> <button class="btn btn-ghost btn-sm" data-csp-click="selectSymbol('${s.sym}');showView('digits')">Analyse</button></td></tr>`).join('');
-  $('dashSignals').innerHTML=sigs.slice(0,5).map(s=>`<div class="ou-row"><span>${s.name} — <b>${s.signal}</b></span><span class="pill-win">${s.win.toFixed(1)}% · ${signalSample(s)}</span></div>`).join('')||'<p class="muted small">Waiting for enough live ticks.</p>';
+  $('dashSignals').innerHTML=sigs.slice(0,5).map(s=>`<div class="ou-row"><span>${s.name} — <b>${s.signal}</b></span><span class="pill-win">${s.win.toFixed(1)}% · ${signalSample(s)}</span></div>`).join('')||emptyStateMarkup({compact:true,icon:'⌁',title:'Waiting for enough live ticks',hint:'A signal needs 50 observed ticks in this tab before it appears here.'});
   $('scanInfo').textContent=`${sigs.length} recent markets with enough ticks · ${new Date().toLocaleTimeString()}`;
 }
 function scanSignals(manual){ renderSignals(); if(manual) toast('Updated observed frequencies for markets with enough ticks.'); }
@@ -3864,7 +3864,7 @@ function newDemoScanMetrics(){return {evaluations:0,offerings:0,unavailable:0,of
 function renderDemoScanMetrics(){
   const out=$('autoScanMetrics'); if(!out) return;
   const m=S.auto.mode==='account' && S.auto.sessionId?S.auto.scanMetrics:null;
-  if(!m){out.innerHTML='<p class="scan-caption">No account session yet.</p>';return;}
+  if(!m){out.innerHTML=emptyStateMarkup({compact:true,icon:'◇',title:'No account session yet',hint:'Start the auto-trader to count strategy checks, quote requests and trades in this tab.'});return;}
   const fields=[['evaluations','Strategy checks'],['offerings','Contract checks'],['unavailable','Contract unavailable'],['offeringsChanged','Signal changed before quote'],['requests','Quote requests'],['below','Below minimum'],['meets','Met profit minimum'],['rechecks','Pre-buy rechecks'],['changed','Condition changed']];
   out.innerHTML=fields.map(([key,label])=>`<div><strong>${Number.isSafeInteger(m[key]) && m[key]>=0?m[key].toLocaleString():'—'}</strong><span>${label}</span></div>`).join('');
   // "Below minimum: 12" says nothing about how far off the quotes were, which is
@@ -5607,12 +5607,27 @@ function formatTenTickChange(ticks){
 }
 // The typed search text is read back from the box, so a tick-driven or
 // view-switch re-render cannot silently show unfiltered markets under a filter.
+// One shape for "nothing here yet", so an empty panel explains itself
+// instead of collapsing to blank space. Markup only; no data is implied.
+function emptyStateMarkup({icon='⌁',title='',hint='',action='',compact=false}={}){
+  const hintHtml=hint?`<span>${htmlEscape(String(hint))}</span>`:'';
+  return `<div class="empty-state${compact?' compact':''}">`+
+    `<div class="empty-icon" aria-hidden="true">${htmlEscape(String(icon))}</div>`+
+    `<b>${htmlEscape(String(title))}</b>${hintHtml}${action||''}</div>`;
+}
+function clearMarketSearch(){ const box=$('marketSearch'); if(box) box.value=''; renderWatchlist(''); }
 function marketSearchFilter(){ const el=$('marketSearch'); return el && typeof el.value==='string' ? el.value : ''; }
 function renderWatchlist(filter=null){
   const grid=$('watchlistGrid'); if(!grid) return;
   const query=filter===null?marketSearchFilter():filter;
   const visible=REAL_DATA_ONLY && S.feed==='deriv' && Array.isArray(S.activeMarkets)?SYMBOLS.filter(s=>S.activeMarkets.includes(s.sym)):SYMBOLS;
   const list=visible.filter(s=>!query||s.name.toLowerCase().includes(query.toLowerCase())||s.sym.toLowerCase().includes(query.toLowerCase()));
+  if(!list.length){
+    grid.innerHTML=visible.length
+      ? emptyStateMarkup({icon:'⌁',title:'No markets match that search',hint:`Nothing in the current list contains “${query}”. Clear the search to see every market.`,action:`<button class="btn btn-outline btn-sm" type="button" data-csp-click="clearMarketSearch()">Clear search</button>`})
+      : emptyStateMarkup({title:'No markets are available yet',hint:'Connect to Deriv to load the markets this account can see.',action:`<button class="btn btn-outline btn-sm" type="button" data-csp-click="showView('connect')">Open Connect <span aria-hidden="true">↗</span></button>`});
+    return;
+  }
   grid.innerHTML=list.map(s=>{
     const ticks=S.ticks[s.sym]||[]; const last=ticks[ticks.length-1]; if(last==null) return REAL_DATA_ONLY && S.feed==='deriv' && S.activeMarkets?.includes(s.sym) ? `<button class="sym-card" data-csp-click="selectSymbol('${s.sym}')"><div class="name">${htmlEscape(s.name)}</div><div class="muted">Select to load ticks</div></button>` : `<div class="sym-card"><div class="name">${htmlEscape(s.name)}</div><div class="muted">Waiting for tick</div></div>`;
     return `<button class="sym-card ${S.selected===s.sym?'sel':''}" data-csp-click="selectSymbol('${s.sym}')"><div class="market-card-header"><span class="name">${htmlEscape(s.name)}</span><span class="sym">${htmlEscape(s.sym)}</span></div><div class="price">${displayMarketPrice(last,s.sym)}</div><div class="chg">${formatTenTickChange(ticks)}${REAL_DATA_ONLY && !marketHasRecentTick(s.sym)?' · stale':''} · Digit ${REAL_DATA_ONLY && S.feed==='deriv' && S.precisionKnown[s.sym]===undefined?'unavailable':lastDigit(last,s.sym)}</div><canvas data-spark="${s.sym}" height="36"></canvas></button>`;
@@ -5622,6 +5637,10 @@ function renderWatchlist(filter=null){
 function renderSnapshot(){
   const grid=$('snapshotGrid'); if(!grid) return;
   const visible=REAL_DATA_ONLY && S.feed==='deriv' && Array.isArray(S.activeMarkets)?SYMBOLS.filter(s=>S.activeMarkets.includes(s.sym)):SYMBOLS;
+  if(!visible.length){
+    grid.innerHTML=emptyStateMarkup({title:'No markets to show yet',hint:'Connect to Deriv to see the markets this account can trade.',action:`<button class="btn btn-outline btn-sm" type="button" data-csp-click="showView('connect')">Connect account <span aria-hidden="true">↗</span></button>`});
+    return;
+  }
   grid.innerHTML=visible.slice(0,8).map(s=>{
     const ticks=S.ticks[s.sym]||[]; const last=ticks[ticks.length-1]; if(last==null) return REAL_DATA_ONLY && S.feed==='deriv' && S.activeMarkets?.includes(s.sym) ? `<button class="sym-card" data-csp-click="selectSymbol('${s.sym}');showView('markets')"><div class="name">${htmlEscape(s.name)}</div><div class="muted">Select to load ticks</div></button>` : `<div class="sym-card"><div class="name">${htmlEscape(s.name)}</div><div class="muted">Waiting for tick</div></div>`;
     return `<button class="sym-card ${S.selected===s.sym?'sel':''}" data-csp-click="selectSymbol('${s.sym}');showView('markets')"><div class="name">${s.name}</div><div class="price">${displayMarketPrice(last,s.sym)}</div><div class="chg">${formatTenTickChange(ticks)}${REAL_DATA_ONLY && !marketHasRecentTick(s.sym)?' · stale':''}</div></button>`;

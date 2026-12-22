@@ -1743,3 +1743,28 @@ for(const kind of ['new','legacy']){
  assert.match(h.el('heroChartSummary').textContent,/latest 100\.04/);
  h.run("S.ticks.R_75=[]; updateHeroChartAccessibleText()");assert.match(h.el('heroChartSummary').textContent,/No observed ticks yet/);
 }
+// A market search with no matches, a connection with no visible markets and the
+// pre-session Auto-Trader panel all explain themselves instead of rendering blank.
+{
+ const h=harness(); h.el('watchlistGrid').querySelectorAll=()=>[];
+ h.run("renderWatchlist('zzzz-no-such-market')");
+ assert.match(h.el('watchlistGrid').innerHTML,/class="empty-state"/);
+ assert.match(h.el('watchlistGrid').innerHTML,/No markets match that search/);
+ assert.match(h.el('watchlistGrid').innerHTML,/zzzz-no-such-market/);
+ assert.match(h.el('watchlistGrid').innerHTML,/data-csp-click="clearMarketSearch\(\)"/);
+ h.el('marketSearch').value='zzzz-no-such-market';
+ h.run('clearMarketSearch()');
+ assert.equal(h.el('marketSearch').value,'','clear search empties the box');
+ assert.match(h.el('watchlistGrid').innerHTML,/sym-card/,'the full list returns after clearing');
+ assert.match(h.run("emptyStateMarkup({title:'<img src=x onerror=alert(1)>'})"),/&lt;img src=x onerror=alert\(1\)&gt;/,'empty-state text is escaped');
+ h.run("openNewDerivWS('wss://api.derivws.com/ws?otp=demo',{account_id:'VRTC1',account_type:'demo',currency:'USD',balance:1000})");
+ const ws=h.sockets[0]; ws.open(); const req=ws.sent.find(x=>x.active_symbols).req_id;
+ ws.message({req_id:req,active_symbols:[]});
+ h.run('renderWatchlist(); renderSnapshot()');
+ assert.match(h.el('watchlistGrid').innerHTML,/No markets are available yet/);
+ assert.match(h.el('snapshotGrid').innerHTML,/No markets to show yet/);
+ assert.equal(/sym-card/.test(h.el('watchlistGrid').innerHTML),false,'no market cards are invented');
+ h.run('renderDemoScanMetrics()');
+ assert.match(h.el('autoScanMetrics').innerHTML,/No account session yet/);
+ assert.match(h.el('autoScanMetrics').innerHTML,/class="empty-state compact"/);
+}
