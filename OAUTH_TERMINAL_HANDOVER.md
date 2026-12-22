@@ -19,6 +19,15 @@ Observed on 2026-12-21 with a Deriv **Demo** account:
 - Market discovery over the terminal socket (86 markets) and the server limits panel (`0.00 of 5.00` gross buy exposure used).
 - The one-time ticket request required `OAUTH_MAIN_DERIV_APP_ID`; the account list works without it. Treat that variable as required.
 
+## Reloading the page
+
+A reload closes the terminal socket, but the backend session cookie survives. The last account you connected is remembered **for that tab only** (`sessionStorage`), so after a reload the page reopens that same account automatically and says so ("Reconnected to the Demo account …"). No sign-in and no click are needed.
+
+- Closing the tab, using **Disconnect**, or signing out forgets it, so the next page load stays disconnected. A different tab never opens a connection on its own.
+- Only the account identity is stored — no token, no socket URL, no balance.
+- Reopening a connection places no order and starts no bot. Manual orders still require their confirmation, and the Auto-Trader still needs its own start.
+- If the account is no longer listed, or the session expired while the tab was closed, the page clears the memory and asks you to connect or sign in again rather than retrying in a loop.
+
 ## Not verified
 
 - **Any live order**: quote, purchase, settlement and the ledger's exposure accounting have only mock coverage.

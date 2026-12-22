@@ -34,6 +34,11 @@
 
   const ACCOUNT=/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
   const CURRENCY=/^[A-Z0-9]{2,12}$/;
+  // A reload closes the terminal socket but keeps the server session cookie, so
+  // the page reopens the same account instead of asking for a new connection.
+  // Remembered per tab (sessionStorage): closing the tab forgets it, and an
+  // explicit disconnect clears it. Only the account identity is stored.
+  const RESTORE_KEY='dbx_oauth_last_account';
   let state='unknown',busy=false,connectBusy=false,revision=0,accounts=[];
   const api=(path,options={})=>{
     const {timeoutMs=API_TIMEOUT_MS,...fetchOptions}=options;
@@ -65,6 +70,23 @@
   function consentChanged(){
     if(status.textContent===CONSENT_REQUIRED_MESSAGE)status.textContent=statusForCurrentState();
     controls();
+  }
+  function readRestore(){
+    try{
+      if(typeof sessionStorage==='undefined')return null;
+      const raw=sessionStorage.getItem(RESTORE_KEY);
+      if(!raw)return null;
+      const value=JSON.parse(raw);
+      if(!value||typeof value!=='object'||Array.isArray(value))return null;
+      return typeof value.accountId==='string'&&ACCOUNT.test(value.accountId)&&['demo','real'].includes(value.mode)&&typeof value.currency==='string'&&CURRENCY.test(value.currency)
+        ?{accountId:value.accountId,mode:value.mode,currency:value.currency}:null;
+    }catch{return null;}
+  }
+  function writeRestore(account){
+    try{if(typeof sessionStorage!=='undefined')sessionStorage.setItem(RESTORE_KEY,JSON.stringify({accountId:account.accountId,mode:account.mode,currency:account.currency}));}catch{}
+  }
+  function clearRestore(){
+    try{if(typeof sessionStorage!=='undefined')sessionStorage.removeItem(RESTORE_KEY);}catch{}
   }
   function clearAccounts(){
     accounts=[];accountSelect.replaceChildren();accountPanel.hidden=true;
@@ -105,6 +127,7 @@
     terminalStatus.textContent=`Connecting to the selected ${account.mode==='demo'?'Demo':'Real'} account. Waiting for the server to verify the broker connection…`;
     try{
       const connected=await window.connectDerivOAuth({...account});
+      if(connected===true)writeRestore(account);
       if(connected!==true&&window.__DERIV_OAUTH_TERMINAL_CONNECTED!==true&&state==='signed-in')terminalStatus.textContent='The selected account did not connect. No broker account details were accepted; check the terminal log and try again.';
       return connected===true;
     }catch{
@@ -112,7 +135,26 @@
       return false;
     }finally{connectBusy=false;controls();}
   }
+  let restoreAttempted=false;
+  async function restorePreviousAccount(){
+    if(restoreAttempted)return;
+    restoreAttempted=true;
+    const stored=readRestore();
+    if(!stored||state!=='signed-in'||connectBusy||busy||window.__DERIV_OAUTH_TERMINAL_CONNECTED===true||window.__DERIV_OAUTH_TERMINAL_CONNECTING===true)return;
+    const account=accounts.find(row=>row.accountId===stored.accountId&&row.mode===stored.mode);
+    if(!account){clearRestore();return;}
+    accountSelect.value=account.accountId;
+    const label=account.mode==='demo'?'Demo':'Real';
+    terminalStatus.textContent=`Reopening your previous ${label} connection (${account.accountId}) after the page reload…`;
+    controls();
+    const connected=await connectSelected();
+    if(state!=='signed-in')return;
+    if(connected===true)terminalStatus.textContent=`Reconnected to the ${label} account ${account.accountId}; the server verified the broker connection. Disconnect when you want the next reload to stay disconnected.`;
+    else{terminalStatus.textContent='Your previous account could not be reopened. Select an account and use Connect selected account, or sign in again if the session expired.';controls();}
+  }
   function disconnectTerminal(){
+    // An explicit disconnect must survive a reload.
+    clearRestore();
     if(window.__DERIV_OAUTH_TERMINAL_CONNECTED!==true)return false;
     try{window.disconnectDeriv?.({preserveToken:true});return true;}catch{return false;}
   }
@@ -142,6 +184,7 @@
       if(attempt!==revision)return;
       showAccounts(result.accounts);
       status.textContent='Signed in with Deriv. OAuth credentials remain on the server.';controls();
+      void restorePreviousAccount();
     }catch{
       if(attempt!==revision)return;
       state='unknown';clearAccounts();
@@ -193,6 +236,7 @@
   }
   async function signOut(){
     if(busy||state==='signed-out')return false;
+    clearRestore();
     if(window.__DERIV_OAUTH_TERMINAL_CONNECTED===true||window.__DERIV_OAUTH_TERMINAL_CONNECTING===true)try{window.disconnectDeriv?.({preserveToken:true});}catch{}
     connectBusy=false;
     busy=true;++revision;clearAccounts();controls();status.textContent='Signing out of the secure Deriv session…';

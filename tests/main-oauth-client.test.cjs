@@ -17,7 +17,7 @@ class Element{
  replaceChildren(...children){this.children=children;this.value='';}
  appendChild(child){this.children.push(child);if(child.selected)this.value=child.value;return child;}
 }
-function harness(initialUrl,{authenticated=false,accounts=[{accountId:'DEMO1',mode:'demo',currency:'USD',balance:100}],sessionOk=true,accountStatus=200,startPayload=null,logoutOk=true,staging=false}={}){
+function harness(initialUrl,{authenticated=false,accounts=[{accountId:'DEMO1',mode:'demo',currency:'USD',balance:100}],sessionOk=true,accountStatus=200,startPayload=null,logoutOk=true,staging=false,storedAccount=null,connectResult=true,connectThrows=false}={}){
  let current=new URL(initialUrl),authenticatedNow=authenticated,sessionAvailable=sessionOk;
  const elements=new Map();
  for(const id of ['oauthLink','mainOAuthConsent','mainOAuthStatus','mainOAuthRetry','mainOAuthAccountPanel','mainOAuthAccount','mainOAuthTerminalStatus','mainOAuthConnect','mainOAuthDisconnect','mainOAuthLogout'])elements.set(id,new Element(id));
@@ -44,14 +44,25 @@ function harness(initialUrl,{authenticated=false,accounts=[{accountId:'DEMO1',mo
   getElementById(id){return elements.get(id)||null;},createElement(tag){return new Element(tag);},
   addEventListener(type,listener){(documentListeners[type]??=[]).push(listener);}
  };
+ const sessionMap=new Map();
+ if(storedAccount!==null)sessionMap.set('dbx_oauth_last_account',typeof storedAccount==='string'?storedAccount:JSON.stringify(storedAccount));
+ const sessionStorage={getItem:key=>sessionMap.has(key)?sessionMap.get(key):null,setItem:(key,value)=>sessionMap.set(key,String(value)),removeItem:key=>sessionMap.delete(key)};
+ const connects=[],disconnects=[];
  const window={__DERIV_OAUTH_STAGING_MODE:staging,showView(value){window.lastView=value;}};
+ window.connectDerivOAuth=async account=>{
+  connects.push({...account});
+  if(connectThrows)throw Error('connect failed');
+  if(connectResult)window.__DERIV_OAUTH_TERMINAL_CONNECTED=true;
+  return connectResult;
+ };
+ window.disconnectDeriv=()=>{disconnects.push(true);window.__DERIV_OAUTH_TERMINAL_CONNECTED=false;return true;};
  function TestAbortSignal(){}
  TestAbortSignal.timeout=milliseconds=>({timeoutMs:milliseconds});
- const context={window,location,history,document,fetch,AbortSignal:TestAbortSignal,URL,URLSearchParams,console,Number,Array,Object,RegExp,JSON,Error,Promise};
+ const context={window,location,history,document,fetch,sessionStorage,AbortSignal:TestAbortSignal,URL,URLSearchParams,console,Number,Array,Object,RegExp,JSON,Error,Promise};
  vm.runInNewContext(source,context,{filename:'main-oauth-client.js'});
  const fire=async(element,type,event={})=>{for(const listener of element.listeners[type]||[])await listener(event);};
  const settle=()=>new Promise(resolve=>setImmediate(resolve));
- return {elements,window,location,calls,navigations,fire,settle,setAuthenticated(value){authenticatedNow=value;},setSessionAvailable(value){sessionAvailable=value;}};
+ return {elements,window,location,calls,navigations,connects,disconnects,sessionMap,fire,settle,setAuthenticated(value){authenticatedNow=value;},setSessionAvailable(value){sessionAvailable=value;}};
 }
 (async()=>{
  const wrongOrigin=harness('http://127.0.0.1/');
@@ -117,6 +128,57 @@ function harness(initialUrl,{authenticated=false,accounts=[{accountId:'DEMO1',mo
  await failedStart.window.__DERIV_MAIN_OAUTH.start();
  assert.equal(failedStart.navigations.length,0,'reject a non-Deriv authorization URL');
  assert.ok(failedStart.calls.some(call=>call.path==='/auth/logout'),'clear a malformed pending transaction');
+ // A reload closes the socket but keeps the session. The last account is
+// reopened once per tab, so the user is not asked to connect again, and an
+// explicit disconnect or sign-out keeps the next load disconnected.
+ {
+  const reopened=harness(MAIN+'/',{authenticated:true,storedAccount:{accountId:'DEMO1',mode:'demo',currency:'USD'}});
+  await reopened.settle();
+  assert.deepEqual(reopened.connects,[{accountId:'DEMO1',mode:'demo',currency:'USD',balance:100}],'the remembered account is reopened without a click');
+  assert.match(reopened.elements.get('mainOAuthTerminalStatus').textContent,/Reconnected to the Demo account DEMO1/);
+  assert.equal(reopened.sessionMap.get('dbx_oauth_last_account'),JSON.stringify({accountId:'DEMO1',mode:'demo',currency:'USD'}),'the reopened account stays remembered');
+  assert.equal(reopened.calls.some(call=>call.path==='/auth/start'),false,'reopening never starts a new sign-in');
+
+  const real=harness(MAIN+'/',{authenticated:true,accounts:[{accountId:'CR1',mode:'real',currency:'USD',balance:50}],storedAccount:{accountId:'CR1',mode:'real',currency:'USD'}});
+  await real.settle();
+  assert.deepEqual(real.connects.map(call=>call.accountId),['CR1'],'a remembered Real account reopens too');
+  assert.match(real.elements.get('mainOAuthTerminalStatus').textContent,/Reconnected to the Real account CR1/);
+
+  const gone=harness(MAIN+'/',{authenticated:true,accounts:[{accountId:'OTHER',mode:'demo',currency:'USD',balance:10}],storedAccount:{accountId:'DEMO1',mode:'demo',currency:'USD'}});
+  await gone.settle();
+  assert.deepEqual(gone.connects,[],'an account that is no longer authorized is not reopened');
+  assert.equal(gone.sessionMap.has('dbx_oauth_last_account'),false,'a stale memory is cleared');
+
+  const modeChanged=harness(MAIN+'/',{authenticated:true,accounts:[{accountId:'DEMO1',mode:'real',currency:'USD',balance:10}],storedAccount:{accountId:'DEMO1',mode:'demo',currency:'USD'}});
+  await modeChanged.settle();
+  assert.deepEqual(modeChanged.connects,[],'a mode change on the same account ID is not treated as the same account');
+
+  const failedReopen=harness(MAIN+'/',{authenticated:true,storedAccount:{accountId:'DEMO1',mode:'demo',currency:'USD'},connectResult:false});
+  await failedReopen.settle();
+  assert.match(failedReopen.elements.get('mainOAuthTerminalStatus').textContent,/could not be reopened/,'a failed reopen explains itself without retrying in a loop');
+  assert.equal(failedReopen.connects.length,1);
+
+  const hostileMemory=harness(MAIN+'/',{authenticated:true,storedAccount:'{"accountId":"<img src=x>","mode":"demo","currency":"USD"}'});
+  await hostileMemory.settle();
+  assert.deepEqual(hostileMemory.connects,[],'malformed remembered data is ignored');
+
+  const disconnected=harness(MAIN+'/',{authenticated:true,storedAccount:{accountId:'DEMO1',mode:'demo',currency:'USD'}});
+  await disconnected.settle();
+  disconnected.window.__DERIV_OAUTH_TERMINAL_CONNECTED=true;
+  await disconnected.fire(disconnected.elements.get('mainOAuthDisconnect'),'click');
+  assert.deepEqual(disconnected.disconnects,[true]);
+  assert.equal(disconnected.sessionMap.has('dbx_oauth_last_account'),false,'an explicit disconnect stops the next reload from reopening the account');
+
+  const signedOut=harness(MAIN+'/',{authenticated:true,storedAccount:{accountId:'DEMO1',mode:'demo',currency:'USD'}});
+  await signedOut.settle();
+  await signedOut.window.__DERIV_MAIN_OAUTH.signOut();
+  assert.equal(signedOut.sessionMap.has('dbx_oauth_last_account'),false,'signing out forgets the remembered account');
+
+  const notSignedIn=harness(MAIN+'/',{authenticated:false,storedAccount:{accountId:'DEMO1',mode:'demo',currency:'USD'}});
+  await notSignedIn.settle();
+  assert.deepEqual(notSignedIn.connects,[],'a signed-out page never opens a terminal');
+ }
+
  const badAccounts=harness(MAIN+'/',{authenticated:true,accounts:[{accountId:'<img>',mode:'real',currency:'USD',balance:1}]});await badAccounts.settle();
  assert.match(badAccounts.elements.get('mainOAuthStatus').textContent,/could not verify this session/);
  assert.equal(badAccounts.elements.get('mainOAuthAccountPanel').hidden,true,'invalid account data must not be rendered');
