@@ -1,7 +1,7 @@
 'use strict';
 const assert=require('node:assert/strict');
 const crypto=require('node:crypto');
-const {createDerivOrderStore}=require('../server/deriv-order-store.cjs');
+const {createDerivOrderStore,MAX_ORDER_STAKE,DAILY_LOSS_CAP}=require('../server/deriv-order-store.cjs');
 let connects=0;
 const store=createDerivOrderStore({db:{query:async()=>({rows:[]}),connect:async()=>{connects++;throw Error('DB should not be used for invalid input');}}});
 const base=()=>({
@@ -10,6 +10,10 @@ const base=()=>({
  askPrice:0.5,quoteExpiresAtMs:Date.now()+30_000
 });
 (async()=>{
+ // The published caps are what the client prints, so pin them here: 1.00 per
+ // routed order and 10.00 gross buy exposure per UTC day.
+ assert.equal(MAX_ORDER_STAKE,'1');
+ assert.equal(DAILY_LOSS_CAP,'10');
  assert.throws(()=>createDerivOrderStore({db:{query:async()=>({rows:[]})}}),/Transaction-capable/);
  const valid=base();
  const bad=[

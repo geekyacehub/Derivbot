@@ -16,7 +16,7 @@ Observed on 2026-12-21 with a Deriv **Demo** account:
 
 - OAuth sign-in, `/auth/session` and the account list.
 - Terminal connect through `/auth/trading`: the server revalidated the account, received a correlated broker `balance`, and the page adopted the account with the real balance.
-- Market discovery over the terminal socket (86 markets) and the server limits panel (`0.00 of 5.00` gross buy exposure used).
+- Market discovery over the terminal socket (86 markets) and the server limits panel (`0.00 of 5.00` gross buy exposure used; the daily cap was 5.00 at the time and is 10.00 now).
 - The one-time ticket request required `OAUTH_MAIN_DERIV_APP_ID`; the account list works without it. Treat that variable as required.
 
 Observed on 2026-12-22 with the same **Demo** account, one complete order cycle through the server-gated terminal:
@@ -48,7 +48,7 @@ Anything deliberate cancels it: **Disconnect**, switching Demo/Real, signing out
 ## Not verified
 
 - A **Real** order. A Real account (`ROT92136506`, `USD 5.29`) connected on 2026-12-22 and was left connected; no Real order was placed.
-- Failure paths against the live broker: a rejected purchase, a lost acknowledgment (which leaves the order blocking by design), and a refusal at the 5.00 daily cap.
+- Failure paths against the live broker: a rejected purchase, a lost acknowledgment (which leaves the order blocking by design), and a refusal at the 10.00 daily cap.
 - Multi-instance behaviour, provider log policy and load.
 
 ## Deploy checklist (in order)
@@ -79,20 +79,20 @@ Closed-socket reasons: `session` (the OAuth session ended), `socket` (the browse
 
 ## Known limitations
 
-- Caps are **1.00 account-currency per routed order** and **5.00 gross buy price per UTC day**, for orders routed through this service only. They are not net P/L and cannot see activity placed on Deriv or another device.
-- The caps are fixed amounts, so on a small balance they are a large share of the account. Where one routed order is 5% or more of the last received balance, or the daily cap is 50% or more, the limits panel, the manual confirmation and the Auto-Trader start dialog add a `Small-balance warning` stating both percentages (for example, 1.00 and 5.00 against a 5.29 balance are about 18.9% and 94.5%). The caps themselves are unchanged; the warning only makes their size visible.
+- Caps are **1.00 account-currency per routed order** and **10.00 gross buy price per UTC day**, for orders routed through this service only. They are not net P/L and cannot see activity placed on Deriv or another device.
+- The caps are fixed amounts, so on a small balance they are a large share of the account. Where one routed order is 5% or more of the last received balance, or the daily cap is 50% or more, the limits panel, the manual confirmation and the Auto-Trader start dialog add a `Small-balance warning` stating both percentages (for example, 1.00 and 10.00 against a 5.29 balance are about 18.9% and 189%, the second of which the note describes as more than the balance itself). The caps themselves are unchanged; the warning only makes their size visible.
 - The Auto-Trader reads today's remaining budget before it starts and before each quote: it refuses to start when the budget cannot cover the chosen stake, and stops with that explanation when the budget runs out mid-session, instead of ending on a server rejection.
 - An ambiguous purchase (e.g. a lost buy acknowledgment) stays blocking. There is no automatic release; `server/README.md` documents the manual, confirmed SQL release. Reconnecting does not clear it.
 - One terminal socket per OAuth session; the page disconnects before switching accounts.
 - The Render instance is free tier: the first request after idle can take 50 s, which may exceed the client's 30 s connect timeout. Retry once before treating it as a failure.
 - Real-account automation risks real funds and remains experimental.
 
-## Demo order smoke test (the remaining unknown)
+## Order smoke test (Real, still unverified)
 
 1. Connect the Demo account and keep it connected.
 2. R-75, DIGITEVEN, stake 1, duration 5 ticks; request the quote.
 3. The confirmation states the server limit and today's remaining exposure; confirm.
-4. Expect the order to be accepted, `USD 1 of USD 5` gross exposure to be used, settlement to release the blocking order, and the same contract to appear in Deriv's own history.
+4. Expect the order to be accepted, `USD 1 of USD 10` gross exposure to be used, settlement to release the blocking order, and the same contract to appear in Deriv's own history.
 5. Report the terminal log lines if any phase fails; a `RequestRejected` or `RiskLimitExceeded` frame names the refused phase.
 
 ## Where the code lives
@@ -102,7 +102,7 @@ Closed-socket reasons: `session` (the OAuth session ended), `socket` (the browse
 - `server/main-trading-entry.cjs` — service composition, HTTP routes, startup checks.
 - `server/trading-upgrade.cjs` — `/auth/trading` gate, account verification, failure reporting.
 - `server/trading-bridge.cjs` — request allowlist, quote/buy protocol, settlement.
-- `server/deriv-order-store.cjs` — durable order ledger and the 1.00/5.00 gate.
+- `server/deriv-order-store.cjs` — durable order ledger and the 1.00/10.00 gate.
 - `server/deriv-accounts.cjs` — account list, one-time ticket, socket URL validation.
 - `server/sql/main-oauth-storage.sql`, `server/sql/002-main-oauth-trading-orders.sql` — schema.
 - `scripts/check-main-oauth.cjs` — read-only deployment check.

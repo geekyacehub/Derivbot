@@ -3,7 +3,7 @@
 // Durable OAuth trading-order ledger and conservative server-side risk gate.
 // Each buy is persisted as `submitting` before it is sent. Uncertain results
 // remain blocking. Risk is measured conservatively as gross buy price at risk:
-// $1.00 account-currency units maximum per order and $5.00 total per UTC day.
+// $1.00 account-currency units maximum per order and $10.00 total per UTC day.
 // This is an upper bound for trades routed through this service, not account
 // P/L from activity on Deriv or another device outside this service.
 const crypto=require('node:crypto');
@@ -19,7 +19,7 @@ const BARRIER_CONTRACTS=new Set(['DIGITOVER','DIGITUNDER','DIGITMATCH','DIGITDIF
 const ALLOWED_INPUT=new Set(['accountId','mode','idempotencyKey','currency','symbol','contractType','duration','barrier','requestedAmount','proposalId','askPrice','quoteExpiresAtMs']);
 const SCALE=100_000_000n;
 const MAX_ORDER_STAKE=SCALE;
-const DAILY_LOSS_CAP=5n*SCALE;
+const DAILY_LOSS_CAP=10n*SCALE;
 const BLOCKING_STATES="'prepared','submitting','uncertain','open'";
 const sha256=value=>crypto.createHash('sha256').update(value).digest();
 
@@ -93,7 +93,7 @@ function createDerivOrderStore({db,schema='main_oauth'}={}){
   }
   function snapshot(currency,spent){
     const remaining=DAILY_LOSS_CAP>spent?DAILY_LOSS_CAP-spent:0n;
-    return {currency,maxOrderStake:'1',dailyLossCap:'5',dailyUsed:amountText(spent),dailyRemaining:amountText(remaining),unit:'account-currency gross stake at risk'};
+    return {currency,maxOrderStake:'1',dailyLossCap:'10',dailyUsed:amountText(spent),dailyRemaining:amountText(remaining),unit:'account-currency gross stake at risk'};
   }
   async function prepare(input){
     const {normalized:intent,fingerprint,keyHash,stake,atRisk}=normalizeIntent(input),orderId=crypto.randomUUID();

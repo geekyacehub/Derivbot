@@ -4,7 +4,7 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
 const MAIN='https://derivbot.geekyacedigitalhub.com';
 const TERMINAL='wss://oauth.derivbot.geekyacedigitalhub.com/auth/trading';
-const RISK={currency:'USD',maxOrderStake:'1',dailyLossCap:'5',dailyUsed:'0',dailyRemaining:'5',unit:'account-currency gross stake at risk'};
+const RISK={currency:'USD',maxOrderStake:'1',dailyLossCap:'10',dailyUsed:'0',dailyRemaining:'10',unit:'account-currency gross stake at risk'};
 function harness(origin=MAIN){
  const elements=new Map(),local=new Map(),tab=new Map(),timers=new Map(),sockets=[],statuses=[];let seq=0;
  const canvasContext={setTransform(){},clearRect(){},beginPath(){},moveTo(){},lineTo(){},stroke(){},closePath(){},fill(){},arc(){},fillText(){},measureText(){return {width:10};}};
@@ -63,9 +63,9 @@ const ready=(overrides={})=>({type:'ready',account:{accountId:'DEMO1',mode:'demo
   assert.equal(h.run("S.token"),'');
   assert.equal(h.run('window.__DERIV_OAUTH_TERMINAL_CONNECTED'),true);
   assert.equal(h.run('JSON.stringify(S.oauthAccount)'),JSON.stringify(selection));
-  assert.equal(h.run('S.oauthRisk.dailyRemaining'),'5');
+  assert.equal(h.run('S.oauthRisk.dailyRemaining'),'10','the fixture cap is adopted unchanged');
   assert.match(h.el('oauthTradingLimits').textContent,/at most USD 1 per order/);
-  assert.match(h.el('oauthTradingLimits').textContent,/5 gross buy exposure/);
+  assert.match(h.el('oauthTradingLimits').textContent,/of 10 gross buy exposure/);
   assert.match(h.statuses.at(-1),/Connected to Demo account DEMO1/);
   // The Auto-Trader panel must not claim browser-only enforcement once the
   // verified terminal is routing orders through the server ledger.
@@ -76,7 +76,8 @@ const ready=(overrides={})=>({type:'ready',account:{accountId:'DEMO1',mode:'demo
   assert.match(h.el('oauthTradingLimits').textContent,/18\.9%/);
   h.run('S.balance=9847.37; renderOAuthTradingStatus()');
   assert.doesNotMatch(h.el('oauthTradingLimits').textContent,/Small-balance warning/,'a large balance needs no warning');
-  assert.match(h.el('autoSessionScope').textContent,/5\.00 per UTC day/);
+  assert.match(h.el('autoSessionScope').textContent,/10\.00 per UTC day/,'the panel prints the cap the server reported');
+  assert.match(h.el('autoSessionScope').textContent,/1\.00 and routed gross buy exposure at 10\.00/,'the per-order cap is unchanged');
   assert.doesNotMatch(h.el('autoSessionScope').textContent,/directly from this browser/);
   assert.equal(h.local.get('dbx_isdemo'),'1');
   const serialized=JSON.stringify(h.last.sent)+JSON.stringify(h.statuses);
@@ -125,7 +126,7 @@ const ready=(overrides={})=>({type:'ready',account:{accountId:'DEMO1',mode:'demo
   h.last.message({type:'risk',risk:{...RISK,dailyUsed:'1.5',dailyRemaining:'3.5'},activeOrder:{state:'open',contractId:'4242'}});
   assert.equal(h.run('S.oauthRisk.dailyUsed'),'1.5');
   assert.equal(h.run('S.oauthBlockingOrder.state'),'open');
-  assert.match(h.el('oauthTradingLimits').textContent,/1\.5 of 5/);
+  assert.match(h.el('oauthTradingLimits').textContent,/1\.5 of 10/);
   assert.match(h.el('oauthTradingLimits').textContent,/unresolved order is blocking/);
   h.last.message({type:'risk',risk:{...RISK,dailyUsed:'2',dailyRemaining:'3'},activeOrder:null});
   assert.equal(h.run('S.oauthBlockingOrder'),null);
