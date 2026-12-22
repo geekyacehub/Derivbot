@@ -826,6 +826,13 @@ function oauthLimitNote(){
   const risk=S.oauthRisk;
   return `\nServer-enforced limit: max ${risk.currency} ${risk.maxOrderStake} per order; ${risk.currency} ${risk.dailyUsed} of ${risk.currency} ${risk.dailyLossCap} gross buy exposure used today (UTC), ${risk.currency} ${risk.dailyRemaining} remaining. Orders placed outside this service are not counted.`;
 }
+// The caps live on the server. Print whatever the server last reported so the
+// page cannot drift from the enforced numbers, with the current values as the
+// fallback used before any session exists.
+function oauthCapCopy(){
+  const risk=validOAuthRisk(S.oauthRisk)?S.oauthRisk:null;
+  return {order:risk?fmtAccountAmount(risk.maxOrderStake):'1.00', day:risk?fmtAccountAmount(risk.dailyLossCap):'10.00'};
+}
 // How many more routed orders today's server budget covers at a given stake.
 // The budget is gross buy exposure per UTC day, so it caps the number of orders,
 // not their outcome; it resets when the UTC day changes.
@@ -854,13 +861,14 @@ function oauthBudgetNote(stake){
 function renderAutoSessionScope(){
   const el=$('autoSessionScope'); if(!el) return;
   const oauth=S.connected && S.connectionMethod==='oauth';
+  const caps=oauthCapCopy();
   el.textContent=oauth
-    ? "Connected Demo and Real sessions send Deriv quote and buy requests through the server-verified terminal. The server caps every routed order at 1.00 and routed gross buy exposure at 5.00 per UTC day in a durable ledger, and refuses an order it cannot record. Starting the bot explicitly authorizes automatic buys for that session; Real mode can lose actual funds. Those caps cover orders routed through this service only: they are not net profit or loss, they cannot see trades placed elsewhere on the account, and there is no account-wide limit. Verify orders and open contracts in Deriv."
+    ? `Connected Demo and Real sessions send Deriv quote and buy requests through the server-verified terminal. The server caps every routed order at ${caps.order} and routed gross buy exposure at ${caps.day} per UTC day in a durable ledger, and refuses an order it cannot record. Starting the bot explicitly authorizes automatic buys for that session; Real mode can lose actual funds. Those caps cover orders routed through this service only: they are not net profit or loss, they cannot see trades placed elsewhere on the account, and there is no account-wide limit. Verify orders and open contracts in Deriv.`
     : "Connected Demo and Real sessions send Deriv quote and buy requests directly from this browser. Starting the bot explicitly authorizes automatic buys for that session; Real mode can lose actual funds. Risk checks and same-origin coordination, where available, are browser-local—not server-enforced or account-wide. Verify orders and open contracts in Deriv.";
 }
 // The server's caps are fixed amounts, so on a small balance they are a large
 // share of the account. Say it in the same sentence as the caps instead of
-// leaving the user to work out that 5.00 nearly empties a 5.29 account.
+// leaving the user to work out that the daily cap dwarfs a small account.
 function smallBalanceExposureNote(){
   if(!S.connected || S.connectionMethod!=='oauth' || !validOAuthRisk(S.oauthRisk)) return '';
   const balance=Number(S.balance), risk=S.oauthRisk;
@@ -868,13 +876,16 @@ function smallBalanceExposureNote(){
   if(!Number.isFinite(balance) || balance<=0 || !Number.isFinite(order) || !Number.isFinite(day) || order<=0 || day<=0) return '';
   const orderShare=order/balance*100, dayShare=day/balance*100;
   if(orderShare<5 && dayShare<50) return '';
-  return ` Small-balance warning: at the last received ${risk.currency} ${fmtAccountAmount(balance)} balance, one routed order of ${risk.currency} ${risk.maxOrderStake} is about ${fmtPercent(orderShare)}%, and a full day at the ${risk.currency} ${risk.dailyLossCap} cap is about ${fmtPercent(dayShare)}% of the account.`;
+  // A daily cap larger than the balance can only be reached if earlier trades pay
+  // out, so say that instead of implying the whole cap is spendable now.
+  const dayText=dayShare>100?`about ${fmtPercent(dayShare)}% of the account, more than the balance itself`:`about ${fmtPercent(dayShare)}% of the account`;
+  return ` Small-balance warning: at the last received ${risk.currency} ${fmtAccountAmount(balance)} balance, one routed order of ${risk.currency} ${risk.maxOrderStake} is about ${fmtPercent(orderShare)}%, and a full day at the ${risk.currency} ${risk.dailyLossCap} cap is ${dayText}.`;
 }
 function renderOAuthTradingStatus(){
   renderAutoSessionScope();
   const el=$('oauthTradingLimits'); if(!el) return;
   if(!S.connected || S.connectionMethod!=='oauth'){
-    el.textContent='Each OAuth order is limited to 1.00 account-currency units and 5.00 gross buy exposure per UTC day. The server reports usage only after it verifies a connected account.';
+    const caps=oauthCapCopy(); el.textContent=`Each OAuth order is limited to ${caps.order} account-currency units and ${caps.day} gross buy exposure per UTC day. The server reports usage only after it verifies a connected account.`;
     return;
   }
   const risk=S.oauthRisk;
@@ -1918,7 +1929,8 @@ function updateConnUI(){
   renderBalanceLabel();
   renderOAuthTradingStatus();
   if($('sideLoginBtn')) $('sideLoginBtn').hidden = S.connected;
-  $('connSub').textContent = S.connected ? (S.connectionMethod==='oauth'?'Trading through the server-verified Deriv account. Each order is limited to 1.00 and gross exposure to 5.00 per UTC day.':'Trading through your Deriv account via official API.') : 'Connect a Deriv account to receive market data and trade.';
+  const capCopy=oauthCapCopy();
+  $('connSub').textContent = S.connected ? (S.connectionMethod==='oauth'?`Trading through the server-verified Deriv account. Each order is limited to ${capCopy.order} and gross exposure to ${capCopy.day} per UTC day.`:'Trading through your Deriv account via official API.') : 'Connect a Deriv account to receive market data and trade.';
   $('topConnectBtn').textContent = S.connected ? '✓ Connected' : 'Sign in with Deriv';
   $('tradeModeBadge').textContent = S.connected ? (S.isDemo?'DEMO ACCOUNT':'REAL ACCOUNT') : (REAL_DATA_ONLY?'DISCONNECTED':'DEMO / MOCK');
   if($('buyBtn')) $('buyBtn').textContent=S.connected?'REQUEST DERIV QUOTE':(REAL_DATA_ONLY?'CONNECT TO REQUEST QUOTE':'BUY SIMULATED CONTRACT');
@@ -3096,7 +3108,7 @@ function handleManualOrderMessage(d, ws){
     if(order.kind==='auto') recordAutoBrokerError(order,d.error);
     // The OAuth terminal's server-side risk gate rejects before any purchase is
     // forwarded; label that separately from a broker-side order error.
-    if(d.error?.code==='RiskLimitExceeded') return failManualOrder('The server risk limit rejected this order; no purchase was sent. Each OAuth order is capped at 1.00 account-currency units and routed gross exposure at 5.00 per UTC day. Check the limits shown in Connect.',true);
+    if(d.error?.code==='RiskLimitExceeded'){ const caps=oauthCapCopy(); return failManualOrder(`The server risk limit rejected this order; no purchase was sent. Each OAuth order is capped at ${caps.order} account-currency units and routed gross exposure at ${caps.day} per UTC day. Check the limits shown in Connect.`,true); }
     if(S.connectionMethod==='oauth' && d.error?.code==='RequestRejected'){
       const detail=order.phase==='buy'?'The terminal rejected the purchase request. Check Deriv for this order before trying again.':'The terminal rejected this request before any purchase was sent. Check the market, duration and any unresolved order shown in Connect.';
       return failManualOrder(detail,order.phase!=='buy');

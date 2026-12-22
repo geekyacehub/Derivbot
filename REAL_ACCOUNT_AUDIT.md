@@ -1,6 +1,6 @@
 # Real-account readiness review
 
-> **Status since this audit (2026-12-22).** The OAuth terminal path now provides server-side enforcement of 1.00 per order and 5.00 gross buy exposure per UTC day for orders routed through it, and a Demo account connection is verified end to end. The funded-account conclusions below are unchanged: the caps are gross exposure for routed orders only, they cannot see activity elsewhere on the account, an unresolved purchase blocks further buys until reconciled, and no Real-account order has been verified. Current state: `AUDIT.md` (audit addendum) and `OAUTH_TERMINAL_HANDOVER.md`.
+> **Status since this audit (2026-12-22).** The OAuth terminal path now provides server-side enforcement of 1.00 per order and 10.00 gross buy exposure per UTC day for orders routed through it, and a Demo account connection is verified end to end. The funded-account conclusions below are unchanged: the caps are gross exposure for routed orders only, they cannot see activity elsewhere on the account, an unresolved purchase blocks further buys until reconciled, and no Real-account order has been verified. Current state: `AUDIT.md` (audit addendum) and `OAUTH_TERMINAL_HANDOVER.md`.
 
 ## Conclusion
 

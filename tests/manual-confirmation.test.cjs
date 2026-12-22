@@ -95,6 +95,10 @@ console.log('Manual confirmation reentrancy and freshness checks passed');
  assert.match(note,/enough for 1 more order at USD 1\.00/);
  assert.match(note,/00:00 UTC/);
  assert.equal(h.run("oauthBudgetOrders(2).orders"),0,'a 2.00 stake no longer fits');
+ // A daily cap above the balance is not spendable at once; the note says so.
+ h.run(`S.balance=5.29; S.connectionMethod='oauth'; S.oauthRisk={...S.oauthRisk,dailyLossCap:'10',dailyUsed:'0',dailyRemaining:'10'}; renderOAuthTradingStatus()`);
+ assert.match(h.el('oauthTradingLimits').textContent,/about 189% of the account, more than the balance itself/);
+ assert.match(h.el('oauthTradingLimits').textContent,/one routed order of USD 1 is about 18\.9%/);
  // Spent budget: refuse to start, and do not show a consent dialog for it.
  for(const [id,v] of Object.entries({autoStake:'1',autoMaxTrades:'3',autoTP:'2',autoSL:'2',autoConf:'60',autoMinProfit:'0.09',autoSymbol:'R_75',autoStrategy:'over_under',autoRecovery:'none'}))h.el(id).value=v;
  h.run(`S.balance=20; S.ticks.R_75=Array(50).fill(100); S.tickTimes.R_75=Date.now(); S.precisionKnown.R_75=2; S.oauthRisk={...S.oauthRisk,dailyUsed:'5.00',dailyRemaining:'0.00'};`);

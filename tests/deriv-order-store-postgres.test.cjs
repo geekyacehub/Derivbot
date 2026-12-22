@@ -64,17 +64,17 @@ function intent(overrides={}){
   assert.deepEqual(await secondStore.markAccepted({...next.order,contractId:'123456789'}),{ok:false,error:'contract-conflict'});
   assert.equal((await firstStore.status(next.order)).state,'submitting','a reused contract ID leaves the order blocking');
 
-  // Gross buy cost is conservatively counted against the $5 UTC-day loss
+  // Gross buy cost is conservatively counted against the $10 UTC-day loss
   // budget. Profitable outcomes do not increase the budget and settlement
   // cannot clear the already-used exposure from the purchase day.
-  for(let i=0;i<5;i++){
+  for(let i=0;i<10;i++){
    const daily=await firstStore.prepare(intent({accountId:'CR_DAILY',requestedAmount:1,askPrice:1}));assert.equal(daily.ok,true);
    const dailySubmitting=await firstStore.markSubmitting(daily.order);assert.equal(dailySubmitting.ok,true);assert.equal(dailySubmitting.order.state,'submitting');
    const acceptedDaily=await firstStore.markAccepted({...daily.order,contractId:String(700000000+i)});assert.equal(acceptedDaily.ok,true);
    assert.equal((await firstStore.markSettled({...daily.order,contractId:String(700000000+i)})).ok,true);
   }
   const dailyStatus=await firstStore.riskStatus({accountId:'CR_DAILY',mode:'real',currency:'USD'});
-  assert.deepEqual(dailyStatus,{currency:'USD',maxOrderStake:'1',dailyLossCap:'5',dailyUsed:'5',dailyRemaining:'0',unit:'account-currency gross stake at risk'});
+  assert.deepEqual(dailyStatus,{currency:'USD',maxOrderStake:'1',dailyLossCap:'10',dailyUsed:'10',dailyRemaining:'0',unit:'account-currency gross stake at risk'});
   const overDaily=await secondStore.prepare(intent({accountId:'CR_DAILY',requestedAmount:1,askPrice:0.01}));
   assert.equal(overDaily.ok,false);assert.equal(overDaily.error,'daily-loss-limit');assert.equal(overDaily.risk.dailyRemaining,'0');
 
@@ -106,7 +106,7 @@ function intent(overrides={}){
    await pool.query("UPDATE deriv_order_intent SET created_at=created_at-interval '3 days', settled_at=settled_at-interval '3 days', updated_at=updated_at-interval '3 days' WHERE order_id=$1",[oldSettled.order.orderId]);
    let status=await firstStore.riskStatus({accountId:'CR_DAY',mode:'real',currency:'USD'});
    assert.equal(status.dailyUsed,'0','an order settled on an earlier UTC day no longer consumes today\'s budget');
-   assert.equal(status.dailyRemaining,'5');
+   assert.equal(status.dailyRemaining,'10');
 
    const oldOpen=await firstStore.prepare(intent({accountId:'CR_DAY_OPEN',askPrice:1}));
    assert.equal(oldOpen.ok,true);

@@ -2,7 +2,7 @@
 
 // Server-side OAuth trading protocol gate. OAuth access tokens and the OTP URL
 // never leave the backend. Every buy is checked against the durable account
-// ledger and $1/order, $5/UTC-day gross-at-risk limits before it is forwarded.
+// ledger and $1/order, $10/UTC-day gross-at-risk limits before it is forwarded.
 // The gross cap is deliberately stricter than net P/L and covers only orders
 // routed through this service; independent account activity is not observable.
 const crypto=require('node:crypto');
