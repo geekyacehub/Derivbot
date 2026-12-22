@@ -222,6 +222,57 @@ console.log('Manual confirmation reentrancy and freshness checks passed');
  assert.match(h.el('autoRunStatus').textContent,/above the server's USD 1\.00 per-order limit/);
  assert.doesNotMatch(h.el('autoRunStatus').textContent,/daily exposure budget/,'the reason is the per-order cap, not the daily budget');
 }
+// One confirmed action turns the shipped defaults into a configuration this
+// account can actually trade, and lists every change first.
+{
+ const risk={currency:'USD',maxOrderStake:'1',dailyLossCap:'10',dailyUsed:'6.00',dailyRemaining:'4.00',unit:'account-currency gross stake at risk'};
+ const h=harness(false);
+ for(const [id,v] of Object.entries({autoStake:'1',autoMinProfit:'0.90',autoConf:'70',autoRecovery:'martingale',autoMaxTrades:'15',autoTP:'10',autoSL:'2'}))h.el(id).value=v;
+ h.run(`S.connected=true; S.accountId='ROT92136506'; S.currency='USD'; S.balance=5.29; S.connectionMethod='oauth'; S.oauthRisk=${JSON.stringify(risk)}; S.risk={dailyLoss:20,maxStakePct:5,maxLossStreak:3,timer:0};`);
+ const fit=h.run('autoFitSettings()');
+ assert.equal(fit.proposed.stake,1);assert.equal(fit.proposed.minProfit,0.5);
+ assert.equal(fit.proposed.conf,60,'the filter drops below the payout limit');
+ assert.equal(fit.proposed.recovery,'none','recovery has no room under the per-order cap');
+ assert.equal(fit.proposed.maxTrades,4,"today's remaining budget sets the trade count");
+ assert.equal(fit.proposed.tp,0.53);assert.equal(fit.proposed.sl,1.06);
+ let prompt='';h.ctx.window.confirm=text=>{prompt=text;return false};
+ h.run('fitAutoSettingsToAccount()');
+ assert.match(prompt,/FIT BOT SETTINGS TO ROT92136506 \(REAL\)\?/);
+ assert.match(prompt,/server limit USD 1\.00 per order, USD 4\.00 of USD 10\.00 left today/);
+ assert.match(prompt,/Score filter: 70% → 60%/);
+ assert.match(prompt,/Recovery: martingale → none/);
+ assert.match(prompt,/Max trades: 15 → 4 \(today's server budget covers 4\)/);
+ assert.match(prompt,/maximum stake is below USD 1\.00 at this balance/);
+ assert.doesNotMatch(prompt,/• Stake: /,'an unchanged stake is not listed');
+ assert.equal(h.el('autoConf').value,'70','declining writes nothing');
+ assert.equal(h.el('autoRecovery').value,'martingale');
+ assert.equal(h.sent.length,0,'a settings dialog sends nothing');
+ h.ctx.window.confirm=()=>true;
+ h.run('fitAutoSettingsToAccount()');
+ assert.equal(h.el('autoStake').value,'1');assert.equal(h.el('autoMinProfit').value,'0.5');
+ assert.equal(h.el('autoConf').value,'60');assert.equal(h.el('autoRecovery').value,'none');
+ assert.equal(h.el('autoMaxTrades').value,'4');assert.equal(h.el('autoTP').value,'0.53');assert.equal(h.el('autoSL').value,'1.06');
+ assert.equal(h.sent.length,0,'applying settings sends nothing');
+}
+// Fitting refuses politely when it cannot help, and does nothing when the
+// settings already fit.
+{
+ const h=harness(false);
+ h.run("S.connected=false; S.accountId='';");
+ assert.match(h.run('autoFitSettings().error'),/Connect an account first/);
+ h.run("S.connected=true; S.accountId='ROT1'; S.currency='USD'; S.balance=0.40;");
+ assert.match(h.run('autoFitSettings().error'),/below USD 1\.00/);
+ h.run("S.balance=5.29; S.currency='EUR';");
+ assert.match(h.run('autoFitSettings().error'),/USD account/);
+ h.run("S.currency='USD'; S.auto.running=true;");
+ assert.match(h.run('autoFitSettings().error'),/Stop the Auto-Trader/);
+ h.run("S.auto.running=false; S.risk={dailyLoss:20,maxStakePct:100,maxLossStreak:3,timer:0};");
+ for(const [id,v] of Object.entries({autoStake:'1',autoMinProfit:'0.5',autoConf:'60',autoRecovery:'none',autoMaxTrades:'10',autoTP:'0.53',autoSL:'1.06'}))h.el(id).value=v;
+ let prompts=0;h.ctx.window.confirm=()=>{prompts++;return true};
+ h.run('fitAutoSettingsToAccount()');
+ assert.equal(prompts,0,'nothing to change means no dialog');
+ assert.equal(h.el('toast').textContent,'These bot settings already fit this account.');
+}
 // Staging mode blocks every legacy account-order entry point before requests.
 {
  const h=harness();h.run("window.__DERIV_OAUTH_STAGING_MODE=true; buyContract()");
