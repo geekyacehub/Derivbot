@@ -1,5 +1,36 @@
 # Safety audit — 2026-11-26
 
+## Audit addendum — 2026-12-22
+
+A full pass over the repository (client, server, tests, CI, deployment config) found no correctness or security defect in the OAuth order path, and produced the fixes below. Read this section as the current state wherever it contradicts the original text; the original findings are kept for traceability.
+
+### Statements superseded by this addendum
+
+- "The current static service has no independent account-level enforcement" (finding 4): the OAuth backend now enforces **1.00 per order and 5.00 gross buy price per UTC day** for every order it routes, in a durable ledger, before the buy is sent. Orders placed on Deriv or on another device are still not counted, and the limits remain gross buy exposure rather than net P/L.
+- "The trading upgrade remains off by default … complete an independently reviewed account-bound adapter, server risk limits and durable order recovery before enabling it" (findings 3 and 5, phase 3): the upgrade is enabled and deployed at `oauth.derivbot.geekyacedigitalhub.com`. A Demo account has connected and the broker balance was verified server-side. The order lifecycle, a Real account, and recovery after a lost acknowledgment remain unverified — see `OAUTH_TERMINAL_HANDOVER.md`.
+- "this workspace's current UI changes are not in that deployment" (finding 3): the deployed backend serves the current session, account-list, trading-upgrade and order-ledger code.
+
+### Fixed in this pass
+
+1. **The Markets search box was never read.** The code looked up `$('.search')` while `$` is `getElementById`, so the filter was always empty: switching views or re-rendering showed every market underneath a filter the user could still see. The input now has `id="marketSearch"`, and `renderWatchlist()` reads the box when called without an argument.
+2. **The Auto-Trader start dialog omitted the server limits.** It is the last consent before a session can buy without further prompts, yet only the manual dialog stated the 1.00/5.00 caps. Both now print the same sentence.
+3. **`OAUTH_MAIN_DERIV_APP_ID` is enforced at startup.** The account list answers without the header, but the one-time ticket call returns 401 without it, so a deployment missing it could sign in and list accounts yet never connect a terminal — exactly the failure observed live. The service now refuses to start instead, and the stale "optional" comments in `deriv-accounts.cjs` and `main-trading-entry.cjs` record the evidence.
+4. **CI did not syntax-check 22 files** (`order-ledger.cjs`, `worker-lease.cjs`, `shared-account-*.cjs`, `device-*.cjs` and others), because the check was a hand-maintained list. It is now a loop over every shipped and server script.
+5. **The connection log grew without bound**, so a multi-hour session could accumulate thousands of DOM nodes. It now keeps the newest 200 lines.
+6. **Market cards escaped only some of their text.** The populated branch interpolated `s.name`/`s.sym` unescaped while neighbouring branches used `htmlEscape`; all branches now escape.
+
+### Verified in this pass
+
+- No SQL is built from request data: every query in the order ledger is parameterised, and the only interpolations are internal constants (`schema`, table name, blocking-state list).
+- Contract, currency, amount, proposal, contract-id, quote-window, symbol and barrier inputs are all validated with anchored patterns before use; amounts are compared as scaled integers, not floats.
+- Cross-origin access is allowlisted to the one UI origin with credentials; cookies are `Secure; HttpOnly; SameSite=Lax`; strict `script-src 'self'` and `script-src-attr 'none'` CSP with delegated `data-csp-*` actions; no `eval`, `new Function`, `innerHTML` of broker text, or token in browser storage on the OAuth path.
+- Client and server agree on the limits: local pre-checks refuse an order the server has already ruled out, and the server re-checks at the send boundary regardless.
+- Every element id referenced by `app.js` exists in `index.html`; no duplicate ids or duplicate function declarations; no undefined function calls reachable in the client code.
+
+### Still unverified
+
+The same gap as before: no live order has been placed, so quote → buy → settlement → ledger accounting, a Real account, and recovery from an ambiguous purchase are covered only by mocks. No independent security review has been performed, and the audit environment had no browser, so the current client was exercised through the DOM harness and CI's Playwright job rather than by hand.
+
 This is a source review, not a certification or a complete production security assessment. No real-account trading was tested. **Do not use this app to make trading decisions or operate funded accounts.**
 
 ## Production real-data policy

@@ -1,8 +1,10 @@
 'use strict';
 
 // Server-only Deriv account discovery and socket bootstrap. Not an HTTP route or
-// a WebSocket proxy. Deriv's auth guide says OAuth Bearer requests omit
-// Deriv-App-ID; PAT-based adapters may supply it explicitly. Never return/log a token or OTP URL.
+// a WebSocket proxy. Live observation: the account list answers without a
+// Deriv-App-ID header, but the one-time ticket request returns 401 until one is
+// sent, so the main service supplies it and requires it at startup. Never
+// return/log a token or OTP URL.
 const API='https://api.derivws.com';
 const MAX_RESPONSE=128*1024;
 const ACCOUNT_ID=/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
@@ -79,8 +81,9 @@ function createDerivAccounts({manager,fetchImpl=globalThis.fetch,demoOnly=false,
     try{
       const used=await manager.withAccessToken(session,async token=>{
         const headers={Authorization:`Bearer ${token}`,Accept:'application/json'};
-        // Deriv-App-ID is optional for OAuth Bearer requests; only attach it
-        // when a caller explicitly supplies one (for PAT-compatible adapters).
+        // Sent only when the composition supplies one. The main trading service
+        // always does: without it the ticket request is rejected and no terminal
+        // can connect, even though the account list still succeeds.
         if(derivAppId!==undefined)headers['Deriv-App-ID']=derivAppId;
         const response=await fetchImpl(API+path,{method,headers,redirect:'error',signal:AbortSignal.timeout(12000)});
         if(!await manager.getSession(session)){outcome={ok:false,error:'session'};return;}

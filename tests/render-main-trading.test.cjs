@@ -15,7 +15,7 @@ assert.match(service,/key: OAUTH_MAIN_ORIGIN\s+value: https:\/\/oauth\.derivbot\
 assert.match(service,/key: OAUTH_MAIN_UI_ORIGIN\s+value: https:\/\/derivbot\.geekyacedigitalhub\.com/);
 assert.match(service,/key: OAUTH_MAIN_RETURN_URL\s+value: https:\/\/derivbot\.geekyacedigitalhub\.com\//);
 assert.match(service,/key: OAUTH_MAIN_CLIENT_ID\s+sync: false/,'keep the OAuth client ID in host configuration');
-assert.match(service,/key: OAUTH_MAIN_DERIV_APP_ID\s+sync: false/,'the optional Deriv-App-ID header stays in host configuration');
+assert.match(service,/key: OAUTH_MAIN_DERIV_APP_ID\s+sync: false/,'the required Deriv-App-ID header stays in host configuration');
 assert.doesNotMatch(service,/key: OAUTH_MAIN_DERIV_APP_ID\s+value:/,'the app ID must never be committed to the blueprint');
 assert.match(service,/key: OAUTH_MAIN_DATABASE_URL\s+sync: false/,'keep the durable database URL in host secrets');
 assert.match(service,/key: OAUTH_MAIN_STORAGE_KEY\s+sync: false/,'keep the application encryption key in host secrets');

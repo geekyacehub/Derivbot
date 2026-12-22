@@ -37,13 +37,14 @@ function readConfig(env){
   if(!/^[0-9]{1,5}$/.test(rawPort)||Number(rawPort)<1||Number(rawPort)>65535)throw configError('PORT','Invalid main OAuth port');
   const host=env.OAUTH_MAIN_LISTEN||'127.0.0.1';
   if(!['127.0.0.1','0.0.0.0'].includes(host))throw configError('LISTEN_ADDRESS','Invalid main OAuth listen address');
-  // Optional and unset by default: Deriv's OAuth guide does not require the
-  // app-id header, but the documented REST schema lists it. An operator can
-  // enable it without a code change if Deriv rejects the account/OTP call.
+  // Required. Deriv's account list answers without the app-id header, but the
+  // one-time ticket call returned 401 until it was sent, so a deployment without
+  // it signs in and lists accounts yet can never connect a terminal. Refusing to
+  // start is the honest failure: nothing about the terminal would work.
   const derivAppId=env.OAUTH_MAIN_DERIV_APP_ID;
-  if(derivAppId!==undefined&&!validDerivAppId(derivAppId))throw configError('DERIV_APP_ID','Invalid OAUTH_MAIN_DERIV_APP_ID');
+  if(typeof derivAppId!=='string'||!validDerivAppId(derivAppId))throw configError('DERIV_APP_ID','Invalid OAUTH_MAIN_DERIV_APP_ID');
   const storage=readMainOAuthStorageConfig(env);
-  const config={origin,uiOrigin,returnUrl,clientId,port:Number(rawPort),host,tradingEnabled:true,...(derivAppId!==undefined?{derivAppId}:{})};
+  const config={origin,uiOrigin,returnUrl,clientId,port:Number(rawPort),host,tradingEnabled:true,derivAppId};
   Object.defineProperty(config,'storage',{value:storage,enumerable:false});
   return config;
 }

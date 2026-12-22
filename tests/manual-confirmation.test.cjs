@@ -29,6 +29,26 @@ for(const id of [null,{},'  ']){
  const h=harness(),reply=h.propose(id);reply();assert.equal(h.sent.filter(x=>x.buy).length,0);assert.equal(h.run('S.manualOrder'),null);
 }
 console.log('Manual confirmation reentrancy and freshness checks passed');
+// The Auto-Trader start confirmation states the same server limits, because it
+// is the last consent before a session can buy without further prompts.
+{
+ const oauthRisk='{currency:\'USD\',maxOrderStake:\'1\',dailyLossCap:\'5\',dailyUsed:\'4.25\',dailyRemaining:\'0.75\',unit:\'account-currency gross stake at risk\'}';
+ const h=harness();
+ for(const [id,v] of Object.entries({autoStake:'1',autoMaxTrades:'3',autoTP:'2',autoSL:'2',autoConf:'60',autoMinProfit:'0.09',autoSymbol:'R_75',autoStrategy:'over_under',autoRecovery:'none'}))h.el(id).value=v;
+ h.run(`Date.now=()=>100000; S.connectionMethod='oauth'; S.oauthRisk=${oauthRisk}; S.ticks.R_75=Array(50).fill(100); S.tickTimes.R_75=Date.now(); S.precisionKnown.R_75=2;`);
+ let prompt='';h.ctx.window.confirm=text=>{prompt=text;return false};
+ h.run('startAutoTrader()');
+ assert.match(prompt,/Server-enforced limit: max USD 1 per order/,'the Auto-Trader start dialog shows the server per-order limit');
+ assert.match(prompt,/USD 4\.25 of USD 5 gross buy exposure used today \(UTC\), USD 0\.75 remaining/);
+ assert.match(prompt,/Orders placed outside this service are not counted/);
+ assert.equal(h.sent.some(x=>x.buy||x.proposal),false,'declining the start dialog sends no order');
+ const legacy=harness();
+ for(const [id,v] of Object.entries({autoStake:'1',autoMaxTrades:'3',autoTP:'2',autoSL:'2',autoConf:'60',autoMinProfit:'0.09',autoSymbol:'R_75',autoStrategy:'over_under',autoRecovery:'none'}))legacy.el(id).value=v;
+ legacy.run("Date.now=()=>100000; S.ticks.R_75=Array(50).fill(100); S.tickTimes.R_75=Date.now(); S.precisionKnown.R_75=2;");
+ let legacyPrompt='';legacy.ctx.window.confirm=text=>{legacyPrompt=text;return false};
+ legacy.run('startAutoTrader()');
+ assert.doesNotMatch(legacyPrompt,/Server-enforced limit/,'a legacy token connection keeps its existing wording');
+}
 // Staging mode blocks every legacy account-order entry point before requests.
 {
  const h=harness();h.run("window.__DERIV_OAUTH_STAGING_MODE=true; buyContract()");

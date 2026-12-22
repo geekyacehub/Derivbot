@@ -7,22 +7,23 @@ const {createOAuthManager}=require('../server/oauth.cjs');
 const {FakeMainOAuthPool}=require('./support/fake-main-oauth-db.cjs');
 const BACKEND='https://oauth.derivbot.geekyacedigitalhub.com';
 const UI='https://derivbot.geekyacedigitalhub.com';
-const env={OAUTH_MAIN_ENABLE:'1',OAUTH_MAIN_ORIGIN:BACKEND,OAUTH_MAIN_UI_ORIGIN:UI,OAUTH_MAIN_RETURN_URL:UI+'/',OAUTH_MAIN_CLIENT_ID:'oauth-client-test',OAUTH_MAIN_DATABASE_URL:'postgresql://derivbot_main_oauth_runtime:synthetic-password@db.example:5432/main_oauth',OAUTH_MAIN_STORAGE_KEY:Buffer.alloc(32,17).toString('base64url'),OAUTH_MAIN_STORAGE_KEY_ID:'v1',OAUTH_MAIN_LISTEN:'127.0.0.1'};
+const env={OAUTH_MAIN_ENABLE:'1',OAUTH_MAIN_ORIGIN:BACKEND,OAUTH_MAIN_UI_ORIGIN:UI,OAUTH_MAIN_RETURN_URL:UI+'/',OAUTH_MAIN_CLIENT_ID:'oauth-client-test',OAUTH_MAIN_DATABASE_URL:'postgresql://derivbot_main_oauth_runtime:synthetic-password@db.example:5432/main_oauth',OAUTH_MAIN_STORAGE_KEY:Buffer.alloc(32,17).toString('base64url'),OAUTH_MAIN_STORAGE_KEY_ID:'v1',OAUTH_MAIN_LISTEN:'127.0.0.1',OAUTH_MAIN_DERIV_APP_ID:'3537r7fsf72xi3NPXfIaH'};
 const config=readConfig(env);
-assert.deepEqual(config,{origin:BACKEND,uiOrigin:UI,returnUrl:UI+'/',clientId:'oauth-client-test',port:3000,host:'127.0.0.1',tradingEnabled:true});
+assert.deepEqual(config,{origin:BACKEND,uiOrigin:UI,returnUrl:UI+'/',clientId:'oauth-client-test',port:3000,host:'127.0.0.1',tradingEnabled:true,derivAppId:'3537r7fsf72xi3NPXfIaH'});
 const neonConfig=readConfig({...env,OAUTH_MAIN_DATABASE_URL:env.OAUTH_MAIN_DATABASE_URL+'?sslmode=require&channel_binding=require'});
 assert.equal(neonConfig.storage.database.connectionString,env.OAUTH_MAIN_DATABASE_URL);
 assert.deepEqual(neonConfig.storage.database.ssl,{rejectUnauthorized:true});
 assert.equal(readConfig({...env,OAUTH_MAIN_TRADING_ENABLE:'0'}).tradingEnabled,true,'no environment flag can disable Demo or Real OAuth terminal support');
 assert.equal(readConfig({...env,OAUTH_MAIN_TRADING_ENABLE:'1'}).tradingEnabled,true);
 assert.throws(()=>readConfig({...env,OAUTH_MAIN_ENABLE:'0'}),error=>error.code==='MAIN_OAUTH_CONFIG_ENABLE');
-// The app-id header stays off unless an operator explicitly enables it.
-assert.equal(readConfig(env).derivAppId,undefined);
-assert.equal(accountServiceOptions(config).derivAppId,undefined);
+// The app-id header is required by the terminal: the account list answers
+// without it, but the one-time ticket call was rejected until it was sent.
+assert.equal(readConfig(env).derivAppId,'3537r7fsf72xi3NPXfIaH');
+assert.equal(accountServiceOptions(config).derivAppId,'3537r7fsf72xi3NPXfIaH');
 assert.deepEqual(accountServiceOptions({derivAppId:'3537r7fsf72xi3NPXfIaH'}),{derivAppId:'3537r7fsf72xi3NPXfIaH'});
 assert.deepEqual(accountServiceOptions(null),{});
-assert.equal(readConfig({...env,OAUTH_MAIN_DERIV_APP_ID:'3537r7fsf72xi3NPXfIaH'}).derivAppId,'3537r7fsf72xi3NPXfIaH');
-assert.equal(accountServiceOptions({derivAppId:'3537r7fsf72xi3NPXfIaH'}).derivAppId,'3537r7fsf72xi3NPXfIaH');
+const withoutAppId={...env};delete withoutAppId.OAUTH_MAIN_DERIV_APP_ID;
+assert.throws(()=>readConfig(withoutAppId),error=>error.code==='MAIN_OAUTH_CONFIG_DERIV_APP_ID','a deployment that cannot complete the ticket call must not start');
 for(const [change,code] of [
  [{OAUTH_MAIN_ENABLE:'0'},'ENABLE'],
  [{OAUTH_MAIN_ORIGIN:'https://oauth-preview.derivbot.geekyacedigitalhub.com'},'ORIGIN'],
@@ -59,7 +60,7 @@ assert.throws(()=>createMainTradingService({...config,origin:'https://other.exam
     accountRequests++;
     assert.equal(options.method,'GET');
     assert.equal(options.headers.Authorization,'Bearer MOCK_SERVER_ONLY_ACCESS_TOKEN');
-    assert.equal(options.headers['Deriv-App-ID'],undefined,'OAuth Bearer requests do not need Deriv-App-ID');
+    assert.equal(options.headers['Deriv-App-ID'],'3537r7fsf72xi3NPXfIaH','the terminal requires the app-id header on Deriv calls');
     const body=accountResponseStatus===403?'PRIVATE_PROVIDER_BODY':JSON.stringify(invalidAccountBalance?{data:[
      {account_id:'DEMO1',account_type:'demo',status:'active',currency:'USD',balance:'not-a-number'}
     ]}:{data:[
