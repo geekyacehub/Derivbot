@@ -47,7 +47,7 @@ Anything deliberate cancels it: **Disconnect**, switching Demo/Real, signing out
 
 ## Not verified
 
-- A **Real** account connect or order.
+- A **Real** order. A Real account (`ROT92136506`, `USD 5.29`) connected on 2026-12-22 and was left connected; no Real order was placed.
 - Failure paths against the live broker: a rejected purchase, a lost acknowledgment (which leaves the order blocking by design), and a refusal at the 5.00 daily cap.
 - Multi-instance behaviour, provider log policy and load.
 
@@ -80,6 +80,7 @@ Closed-socket reasons: `session` (the OAuth session ended), `socket` (the browse
 ## Known limitations
 
 - Caps are **1.00 account-currency per routed order** and **5.00 gross buy price per UTC day**, for orders routed through this service only. They are not net P/L and cannot see activity placed on Deriv or another device.
+- The caps are fixed amounts, so on a small balance they are a large share of the account. Where one routed order is 5% or more of the last received balance, or the daily cap is 50% or more, the limits panel, the manual confirmation and the Auto-Trader start dialog add a `Small-balance warning` stating both percentages (for example, 1.00 and 5.00 against a 5.29 balance are about 18.9% and 94.5%). The caps themselves are unchanged; the warning only makes their size visible.
 - An ambiguous purchase (e.g. a lost buy acknowledgment) stays blocking. There is no automatic release; `server/README.md` documents the manual, confirmed SQL release. Reconnecting does not clear it.
 - One terminal socket per OAuth session; the page disconnects before switching accounts.
 - The Render instance is free tier: the first request after idle can take 50 s, which may exceed the client's 30 s connect timeout. Retry once before treating it as a failure.

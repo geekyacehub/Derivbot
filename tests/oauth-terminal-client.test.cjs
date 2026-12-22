@@ -70,6 +70,12 @@ const ready=(overrides={})=>({type:'ready',account:{accountId:'DEMO1',mode:'demo
   // The Auto-Trader panel must not claim browser-only enforcement once the
   // verified terminal is routing orders through the server ledger.
   assert.match(h.el('autoSessionScope').textContent,/through the server-verified terminal/);
+  // The limits panel relates the fixed caps to the account it is trading.
+  h.run('S.balance=5.29; renderOAuthTradingStatus()');
+  assert.match(h.el('oauthTradingLimits').textContent,/Small-balance warning/);
+  assert.match(h.el('oauthTradingLimits').textContent,/18\.9%/);
+  h.run('S.balance=9847.37; renderOAuthTradingStatus()');
+  assert.doesNotMatch(h.el('oauthTradingLimits').textContent,/Small-balance warning/,'a large balance needs no warning');
   assert.match(h.el('autoSessionScope').textContent,/5\.00 per UTC day/);
   assert.doesNotMatch(h.el('autoSessionScope').textContent,/directly from this browser/);
   assert.equal(h.local.get('dbx_isdemo'),'1');
