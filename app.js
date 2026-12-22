@@ -102,7 +102,7 @@ function pnlClass(value){ return Number(value)>=0?'value-positive':'value-negati
 // it never evaluates arbitrary source text.
 const CSP_ACTION_DATA_KEYS=new Set(['sym']);
 const CSP_ACTION_NAMES=new Set([
-  'acknowledgeUncertainOrder','addBlock','aiPredict','allowOneDollarStake','approveLiveTradeConfirmation','armDemoAutoStart','autoTraderMarketChanged','backtestBot','buyContract','calcPosition','cancelLiveTradeConfirmation','cancelReadOnlyQuoteComparison','changeChartType','changeTF','checkContractAvailability','clearAutoBrokerEvents','copySessionReport','clearAutoLog','clearBuilder','clearDigitRecorder','clearJournal','clearManualQuoteHistory','clearPredictionLog','clearQuoteMonitor','connectDeriv','deleteWorkspaceBot','disarmDemoAutoStart','disconnectDeriv','editWorkspaceBot','enterDemoMode','exportAllAutoContractHistory','exportAllDerivTradeHistory','exportAutoSessionContracts','exportBotSettings','exportCurrentAutoContractHistory','exportDigitRecorder','exportDigitWorkspace','exportJournal','exportLocalAutoHistory','exportQuoteMonitor','exportTradeStatementPage','fetchPortfolio','fetchStatement','importBotSettings','installBot','invalidatePairQuote','listLocalAutoSessions','loadAllDerivTradeHistory','loadTradeHistoryDate','loginWithToken','moveTradeHistoryResults','pageStatement','prepareBotWorkspace','prepareObservedBarrier','prepareObservedQuote','probeRejectedDemoQuote','refreshAccountBalance','refreshSavedBots','refreshTrackedContracts','removeBlock','renderAutoVisualScanner','renderBotObservedConditions','renderBotWorkspace','renderBuilder','renderDigitWorkspace','renderLocalAutoHistory','renderSignals','renderWatchlist','requestManualQuotePreview','requestPairQuotes','resetAutoStats','retryMarketDiscovery','runBacktest','runBot','runBuilderBot','saveBuilderBot','saveRisk','saveWorkspaceBot','scanSignals','selectSymbol','showView','startDigitRecorder','startQuoteMonitor','startReadOnlyQuoteComparison','startDerivOAuth','stopAllDerivTradeHistory','stopDigitRecorder','stopQuoteMonitor','switchAccountMode','toggleAlerts','toggleAutoTrader','toggleCourse','topConnectAction','updateProposal','updateTabReconnect'
+  'acknowledgeUncertainOrder','addBlock','aiPredict','allowOneDollarStake','approveLiveTradeConfirmation','armDemoAutoStart','autoTraderMarketChanged','backtestBot','buyContract','calcPosition','cancelLiveTradeConfirmation','cancelReadOnlyQuoteComparison','changeChartType','changeTF','checkContractAvailability','clearAutoBrokerEvents','copySessionReport','fitAutoSettingsToAccount','clearAutoLog','clearBuilder','clearDigitRecorder','clearJournal','clearManualQuoteHistory','clearPredictionLog','clearQuoteMonitor','connectDeriv','deleteWorkspaceBot','disarmDemoAutoStart','disconnectDeriv','editWorkspaceBot','enterDemoMode','exportAllAutoContractHistory','exportAllDerivTradeHistory','exportAutoSessionContracts','exportBotSettings','exportCurrentAutoContractHistory','exportDigitRecorder','exportDigitWorkspace','exportJournal','exportLocalAutoHistory','exportQuoteMonitor','exportTradeStatementPage','fetchPortfolio','fetchStatement','importBotSettings','installBot','invalidatePairQuote','listLocalAutoSessions','loadAllDerivTradeHistory','loadTradeHistoryDate','loginWithToken','moveTradeHistoryResults','pageStatement','prepareBotWorkspace','prepareObservedBarrier','prepareObservedQuote','probeRejectedDemoQuote','refreshAccountBalance','refreshSavedBots','refreshTrackedContracts','removeBlock','renderAutoVisualScanner','renderBotObservedConditions','renderBotWorkspace','renderBuilder','renderDigitWorkspace','renderLocalAutoHistory','renderSignals','renderWatchlist','requestManualQuotePreview','requestPairQuotes','resetAutoStats','retryMarketDiscovery','runBacktest','runBot','runBuilderBot','saveBuilderBot','saveRisk','saveWorkspaceBot','scanSignals','selectSymbol','showView','startDigitRecorder','startQuoteMonitor','startReadOnlyQuoteComparison','startDerivOAuth','stopAllDerivTradeHistory','stopDigitRecorder','stopQuoteMonitor','switchAccountMode','toggleAlerts','toggleAutoTrader','toggleCourse','topConnectAction','updateProposal','updateTabReconnect'
 ]);
 function splitCspActionParts(source,separator){
   const parts=[];let start=0,quote='',escaped=false,depth=0;
@@ -3698,6 +3698,67 @@ function copySessionReport(){
     }
   }catch(e){ /* fall through to the visible report */ }
   fallback();
+}
+// A coherent starting configuration for the connected account, offered as one
+// explicit choice: the shipped defaults (70% filter, recovery, a take profit
+// larger than a small balance) cannot work at a 1.00 stake on a small account.
+// Nothing is written until the user confirms, and the numbers are shown first.
+function autoFitSettings(){
+  if(S.auto.running) return {error:'Stop the Auto-Trader before changing its settings.'};
+  if(!S.connected || !S.accountId) return {error:'Connect an account first.'};
+  if(!Number.isFinite(S.balance) || S.balance<DEMO_MIN_USD_STAKE) return {error:'The last received balance is below USD 1.00, so no USD 1.00 stake is possible.'};
+  if(S.currency!=='USD') return {error:'The Auto-Trader requires a USD account.'};
+  const risk=validOAuthRisk(S.oauthRisk)?S.oauthRisk:null;
+  const perOrder=risk?Number(risk.maxOrderStake):Infinity;
+  if(Number.isFinite(perOrder) && perOrder<DEMO_MIN_USD_STAKE) return {error:'The server allows less than USD 1.00 per order, so no bot stake is possible.'};
+  const stake=DEMO_MIN_USD_STAKE;
+  const minimum=S.isDemo?DEMO_MIN_USD_WIN_PROFIT:REAL_MIN_USD_WIN_PROFIT;
+  if(S.balance<stake) return {error:'The last received balance is below USD 1.00.'};
+  // Keep the score filter inside what a quote can pay at this stake and floor.
+  const highestUsefulRate=100*stake/(stake+minimum)*0.98;
+  const conf=Math.max(50,Math.min(90,Math.floor(highestUsefulRate)-5));
+  const budget=oauthBudgetOrders(stake);
+  const maxTrades=Math.max(1,Math.min(20,budget&&Number.isFinite(budget.orders)&&budget.orders>0?budget.orders:10));
+  const round2=value=>Math.round(value*100)/100;
+  const tp=Math.max(0.1,round2(S.balance*0.1));
+  const sl=Math.min(round2(S.balance),Math.max(stake,round2(S.balance*0.2)));
+  const current={stake:Number($('autoStake')?.value),minProfit:Number($('autoMinProfit')?.value),conf:Number($('autoConf')?.value),recovery:$('autoRecovery')?.value,maxTrades:Number($('autoMaxTrades')?.value),tp:Number($('autoTP')?.value),sl:Number($('autoSL')?.value)};
+  const proposed={stake,minProfit:minimum,conf,recovery:'none',maxTrades,tp,sl};
+  return {proposed,current,risk,budget};
+}
+function fitAutoSettingsToAccount(){
+  const fit=autoFitSettings();
+  if(fit.error) return toast(fit.error);
+  const {proposed:p,current:c,risk,budget}=fit;
+  const percentLimit=S.risk.maxStakePct;
+  const needsPercent=Number.isFinite(percentLimit) && S.balance*percentLimit/100<DEMO_MIN_USD_STAKE;
+  // List only what actually changes, so the dialog is a short, checkable list.
+  const changes=[];
+  const note=(label,from,to,why)=>{ if(String(from)!==String(to)) changes.push(`• ${label}: ${from} → ${to}${why?' ('+why+')':''}`); };
+  note('Stake',fmtAccountAmount(c.stake),fmtAccountAmount(p.stake),'the server allows 1.00 per order');
+  note('Minimum quoted profit',fmtAccountAmount(c.minProfit),fmtAccountAmount(p.minProfit),'the floor for this account type');
+  note('Score filter',`${fmtPercent(c.conf)}%`,`${fmtPercent(p.conf)}%`,'a higher win rate cannot pay this minimum');
+  note('Recovery',c.recovery||'none',p.recovery,'the per-order limit leaves no room to escalate');
+  note('Max trades',Number.isFinite(c.maxTrades)?c.maxTrades:'—',p.maxTrades,budget&&budget.orders>0?`today's server budget covers ${budget.orders}`:'');
+  note('Take profit',fmtAccountAmount(c.tp),fmtAccountAmount(p.tp),'about 10% of the balance');
+  note('Maximum session loss',fmtAccountAmount(c.sl),fmtAccountAmount(p.sl),'about 20% of the balance, never below one stake');
+  if(!changes.length && !needsPercent) return toast('These bot settings already fit this account.');
+  const lines=[
+    `FIT BOT SETTINGS TO ${S.accountId} (${S.isDemo?'DEMO':'REAL'})?`,
+    `Last received balance: USD ${fmtAccountAmount(S.balance)}${budget?` · server limit ${budget.risk.currency} ${fmtAccountAmount(budget.risk.maxOrderStake)} per order, ${budget.risk.currency} ${fmtAccountAmount(budget.risk.dailyRemaining)} of ${budget.risk.currency} ${fmtAccountAmount(budget.risk.dailyLossCap)} left today`:''}.`,
+    '',
+    changes.length?changes.join('\n'):'No bot setting needs to change.',
+    '',
+    needsPercent?`Your ${fmtPercent(percentLimit)}% maximum stake is below USD 1.00 at this balance, so the bot will still refuse to start until you press "Set risk limit for $1 stake".`:'',
+    'Starting values, not a recommendation or a forecast; losses are possible. No trade is placed and no server limit changes. The bot still needs its own start confirmation.'
+  ].filter(line=>line!=='');
+  if(!window.confirm(lines.join('\n'))) return toast('Bot settings unchanged.');
+  const written={stake:p.stake,minProfit:p.minProfit,conf:p.conf,recovery:p.recovery,maxTrades:p.maxTrades,tp:p.tp,sl:p.sl};
+  const fields={stake:'autoStake',minProfit:'autoMinProfit',conf:'autoConf',recovery:'autoRecovery',maxTrades:'autoMaxTrades',tp:'autoTP',sl:'autoSL'};
+  for(const [key,id] of Object.entries(fields)){ const el=$(id); if(el) el.value=String(written[key]); }
+  try{ renderAutoVisualScanner(); }catch(e){ /* Visual refresh only. */ }
+  toast('Bot settings fitted to this account. Review them, then start the bot.');
+  renderSessionReport();
 }
 function setAutoRunStatus(message){ if($('autoRunStatus')) $('autoRunStatus').textContent=message; }
 function autoStartError(message){ setAutoRunStatus('Not started: '+message); toast(message); }
