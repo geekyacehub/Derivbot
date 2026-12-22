@@ -45,7 +45,8 @@ assert.match(mainOAuthClient,/oauth\.derivbot\.geekyacedigitalhub\.com/,'product
 assert.match(mainOAuthClient,/params\.get\('response_type'\)==='code'/,'production client validates the backend Authorization Code response');
 assert.match(mainOAuthClient,/credentials:'include'/,'production browser requests include the backend-only session cookie');
 assert.match(mainOAuthClient,/window\.__DERIV_OAUTH_STAGING_MODE===true/,'production client stays separate from the demo preview mode');
-assert.match(mainOAuthClient,/The trading terminal is not connected yet/,'do not claim OAuth alone connected the existing trading terminal');
+assert.match(mainOAuthClient,/window\.connectDerivOAuth/,'the production client delegates the verified terminal connection to the app adapter');
+assert.match(mainOAuthClient,/no terminal connection or terminal balance is reported until the server verifies the selected account/,'do not claim a connection before server verification');
 assert.doesNotMatch(mainOAuthClient,/new WebSocket|buy\s*:/,'the auth-only main client must not open a trading socket or place orders');
 const oauthClient=fs.readFileSync('dist/oauth-main-client.js','utf8');
 assert.match(oauthClient,/location\.origin!==UI_ORIGIN\|\|location\.pathname!=='\/'/,'staging client must run only on the main-site root');

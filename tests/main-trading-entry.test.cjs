@@ -9,11 +9,12 @@ const BACKEND='https://oauth.derivbot.geekyacedigitalhub.com';
 const UI='https://derivbot.geekyacedigitalhub.com';
 const env={OAUTH_MAIN_ENABLE:'1',OAUTH_MAIN_ORIGIN:BACKEND,OAUTH_MAIN_UI_ORIGIN:UI,OAUTH_MAIN_RETURN_URL:UI+'/',OAUTH_MAIN_CLIENT_ID:'oauth-client-test',OAUTH_MAIN_DATABASE_URL:'postgresql://derivbot_main_oauth_runtime:synthetic-password@db.example:5432/main_oauth',OAUTH_MAIN_STORAGE_KEY:Buffer.alloc(32,17).toString('base64url'),OAUTH_MAIN_STORAGE_KEY_ID:'v1',OAUTH_MAIN_LISTEN:'127.0.0.1'};
 const config=readConfig(env);
-assert.deepEqual(config,{origin:BACKEND,uiOrigin:UI,returnUrl:UI+'/',clientId:'oauth-client-test',port:3000,host:'127.0.0.1',tradingEnabled:false});
+assert.deepEqual(config,{origin:BACKEND,uiOrigin:UI,returnUrl:UI+'/',clientId:'oauth-client-test',port:3000,host:'127.0.0.1',tradingEnabled:true});
 const neonConfig=readConfig({...env,OAUTH_MAIN_DATABASE_URL:env.OAUTH_MAIN_DATABASE_URL+'?sslmode=require&channel_binding=require'});
 assert.equal(neonConfig.storage.database.connectionString,env.OAUTH_MAIN_DATABASE_URL);
 assert.deepEqual(neonConfig.storage.database.ssl,{rejectUnauthorized:true});
-assert.throws(()=>readConfig({...env,OAUTH_MAIN_TRADING_ENABLE:'1'}),error=>error.message==='Main OAuth trading remains disabled'&&error.code==='MAIN_OAUTH_CONFIG_TRADING_DISABLED');
+assert.equal(readConfig({...env,OAUTH_MAIN_TRADING_ENABLE:'0'}).tradingEnabled,true,'no environment flag can disable Demo or Real OAuth terminal support');
+assert.equal(readConfig({...env,OAUTH_MAIN_TRADING_ENABLE:'1'}).tradingEnabled,true);
 assert.throws(()=>readConfig({...env,OAUTH_MAIN_ENABLE:'0'}),error=>error.code==='MAIN_OAUTH_CONFIG_ENABLE');
 for(const [change,code] of [
  [{OAUTH_MAIN_ENABLE:'0'},'ENABLE'],
@@ -23,7 +24,6 @@ for(const [change,code] of [
  [{OAUTH_MAIN_RETURN_URL:UI+'/path'},'RETURN_URL'],
  [{OAUTH_MAIN_CLIENT_ID:'bad id'},'CLIENT_ID'],
  [{OAUTH_MAIN_LISTEN:'0.0.0.0;evil'},'LISTEN_ADDRESS'],
- [{OAUTH_MAIN_TRADING_ENABLE:'true'},'TRADING_DISABLED'],
  [{OAUTH_MAIN_DATABASE_URL:'postgresql://derivbot_main_oauth_runtime:password@db.example/main?sslmode=disable'},'DATABASE_URL_OPTIONS'],
  [{OAUTH_MAIN_STORAGE_KEY:'short'},'STORAGE_KEY'],
  [{OAUTH_MAIN_STORAGE_KEY_ID:'bad id'},'STORAGE_KEY_ID'],
@@ -67,9 +67,9 @@ assert.throws(()=>createMainTradingService({...config,origin:'https://other.exam
  const manager=()=>createMainOAuthManager({clientId:config.clientId,origin:config.origin,db,key:config.storage.key,keyId:config.storage.keyId,fetchImpl:dependencies.fetchImpl,now:dependencies.now});
  const memoryManager=createOAuthManager({clientId:config.clientId,origin:config.origin,fetchImpl:dependencies.fetchImpl,now:dependencies.now});
  assert.throws(()=>createMainTradingService(config,{...dependencies,manager:memoryManager}),/Invalid main OAuth service configuration/,'the main entry cannot be composed around process-local OAuth state');
- const server=createMainTradingService(config,{...dependencies,manager:manager()});
- assert.equal(server.listenerCount('upgrade'),0,'the main-site service never mounts candidate trading');
- assert.throws(()=>createMainTradingService({...config,tradingEnabled:true},{...dependencies,manager:manager()}),/Invalid main OAuth service configuration/);
+ const server=createMainTradingService(config,{...dependencies,manager:manager(),orderDb:db});
+ assert.equal(server.listenerCount('upgrade'),1,'the main-site service mounts the OAuth terminal WebSocket for both account modes');
+ assert.throws(()=>createMainTradingService({...config,tradingEnabled:false},{...dependencies,manager:manager(),orderDb:db}),/Invalid main OAuth service configuration/);
  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
  const port=server.address().port;
  const request=(path,options={})=>new Promise((resolve,reject)=>{

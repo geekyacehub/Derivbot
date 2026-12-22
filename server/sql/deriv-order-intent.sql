@@ -1,31 +1,45 @@
--- Candidate OAuth trading-order ledger; isolated tests only, not a production migration.
--- It records no OAuth token, OTP URL, or raw idempotency key. Submitting/uncertain
--- rows remain blocking; no reconciliation or release operation is defined here.
+-- Isolated PostgreSQL test migration for OAuth trading order intents.
+-- The production migration is 002-main-oauth-trading-orders.sql.
 CREATE TABLE deriv_order_intent (
-  order_id uuid PRIMARY KEY,
-  account_id text COLLATE "C" NOT NULL CHECK (account_id ~ '^[A-Z0-9][A-Z0-9_-]{0,63}$'),
-  mode text NOT NULL CHECK (mode IN ('demo','real')),
-  state text NOT NULL CHECK (state IN ('prepared','submitting','uncertain','open','settled','cancelled')),
-  idempotency_key_hash bytea NOT NULL CHECK (octet_length(idempotency_key_hash)=32),
-  request_fingerprint bytea NOT NULL CHECK (octet_length(request_fingerprint)=32),
-  currency text COLLATE "C" NOT NULL CHECK (currency ~ '^[A-Z0-9]{2,12}$'),
-  symbol text COLLATE "C" NOT NULL CHECK (symbol ~ '^[A-Za-z0-9_.-]{1,64}$'),
-  contract_type text NOT NULL CHECK (contract_type IN ('DIGITOVER','DIGITUNDER','DIGITEVEN','DIGITODD','DIGITMATCH','DIGITDIFF','CALL','PUT')),
-  duration integer NOT NULL CHECK (duration BETWEEN 1 AND 1000),
-  barrier smallint CHECK (barrier BETWEEN 0 AND 9),
-  requested_amount numeric NOT NULL CHECK (requested_amount > 0 AND requested_amount <= 1000000),
-  proposal_id text COLLATE "C" NOT NULL CHECK (length(proposal_id) BETWEEN 1 AND 256 AND proposal_id ~ '^[!-~]+$'),
-  ask_price numeric NOT NULL CHECK (ask_price > 0 AND ask_price <= requested_amount),
-  quote_expires_ms bigint NOT NULL CHECK (quote_expires_ms > 0),
-  contract_id text COLLATE "C" CHECK (contract_id ~ '^[1-9][0-9]{0,19}$'),
-  created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
-  updated_at timestamptz NOT NULL DEFAULT clock_timestamp(),
-  CHECK ((contract_type IN ('DIGITOVER','DIGITUNDER','DIGITMATCH','DIGITDIFF')) = (barrier IS NOT NULL)),
-  CHECK ((state IN ('open','settled')) = (contract_id IS NOT NULL))
+  order_id uuid NOT NULL,
+  account_id text COLLATE "C" NOT NULL,
+  mode text NOT NULL,
+  state text NOT NULL,
+  idempotency_key_hash bytea NOT NULL,
+  request_fingerprint bytea NOT NULL,
+  currency text COLLATE "C" NOT NULL,
+  symbol text COLLATE "C" NOT NULL,
+  contract_type text NOT NULL,
+  duration integer NOT NULL,
+  barrier smallint,
+  requested_amount numeric NOT NULL,
+  proposal_id text COLLATE "C" NOT NULL,
+  ask_price numeric NOT NULL,
+  quote_expires_ms bigint NOT NULL,
+  contract_id text COLLATE "C",
+  created_at timestamptz NOT NULL DEFAULT pg_catalog.clock_timestamp(),
+  updated_at timestamptz NOT NULL DEFAULT pg_catalog.clock_timestamp(),
+  settled_at timestamptz,
+  CONSTRAINT deriv_order_intent_pkey PRIMARY KEY (order_id),
+  CONSTRAINT deriv_order_account_id_valid CHECK (account_id ~ '^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$'),
+  CONSTRAINT deriv_order_mode_valid CHECK (mode IN ('demo','real')),
+  CONSTRAINT deriv_order_state_valid CHECK (state IN ('prepared','submitting','uncertain','open','settled','cancelled')),
+  CONSTRAINT deriv_order_idempotency_hash_length CHECK (octet_length(idempotency_key_hash)=32),
+  CONSTRAINT deriv_order_fingerprint_length CHECK (octet_length(request_fingerprint)=32),
+  CONSTRAINT deriv_order_currency_valid CHECK (currency ~ '^[A-Z0-9]{2,12}$'),
+  CONSTRAINT deriv_order_symbol_valid CHECK (symbol ~ '^[A-Za-z0-9_.-]{1,64}$'),
+  CONSTRAINT deriv_order_contract_valid CHECK (contract_type IN ('DIGITOVER','DIGITUNDER','DIGITEVEN','DIGITODD','DIGITMATCH','DIGITDIFF','CALL','PUT')),
+  CONSTRAINT deriv_order_duration_valid CHECK (duration BETWEEN 1 AND 1000),
+  CONSTRAINT deriv_order_barrier_valid CHECK (barrier IS NULL OR barrier BETWEEN 0 AND 9),
+  CONSTRAINT deriv_order_requested_amount_valid CHECK (requested_amount > 0 AND requested_amount <= 1),
+  CONSTRAINT deriv_order_proposal_valid CHECK (length(proposal_id) BETWEEN 1 AND 256 AND proposal_id ~ '^[!-~]+$'),
+  CONSTRAINT deriv_order_ask_price_valid CHECK (ask_price > 0 AND ask_price <= requested_amount AND ask_price <= 1),
+  CONSTRAINT deriv_order_quote_expiry_valid CHECK (quote_expires_ms > 0),
+  CONSTRAINT deriv_order_contract_id_valid CHECK (contract_id IS NULL OR contract_id ~ '^[1-9][0-9]{0,19}$'),
+  CONSTRAINT deriv_order_barrier_matches_contract CHECK ((contract_type IN ('DIGITOVER','DIGITUNDER','DIGITMATCH','DIGITDIFF')) = (barrier IS NOT NULL)),
+  CONSTRAINT deriv_order_contract_state_matches CHECK ((state IN ('open','settled')) = (contract_id IS NOT NULL)),
+  CONSTRAINT deriv_order_settlement_state_matches CHECK ((state='settled') = (settled_at IS NOT NULL))
 );
-
--- A single account cannot have two unresolved orders, even across server
--- processes or browser sessions. 'submitting' and 'uncertain' deliberately block.
 CREATE UNIQUE INDEX deriv_order_one_blocking_per_account
   ON deriv_order_intent (account_id)
   WHERE state IN ('prepared','submitting','uncertain','open');

@@ -54,8 +54,8 @@ services:
         sync: false
       - key: OAUTH_PREVIEW_LISTEN
         value: 0.0.0.0
-  # Main-site OAuth/sign-in candidate. Keep its trading upgrade disabled until
-  # the production adapter and independent security/logging review are complete.
+  # Main-site OAuth terminal service. Demo and Real account connections use
+  # the same server-side trading adapter and durable account risk ledger.
   - type: web
     name: derivbot-main-oauth
     runtime: node
@@ -67,8 +67,6 @@ services:
     envVars:
       - key: OAUTH_MAIN_ENABLE
         sync: false
-      - key: OAUTH_MAIN_TRADING_ENABLE
-        value: "0"
       - key: OAUTH_MAIN_ORIGIN
         value: https://oauth.derivbot.geekyacedigitalhub.com
       - key: OAUTH_MAIN_UI_ORIGIN

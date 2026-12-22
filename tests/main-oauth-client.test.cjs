@@ -12,7 +12,7 @@ function authorizationUrl(){
  return url.href;
 }
 class Element{
- constructor(id){this.id=id;this.hidden=id==='mainOAuthAccountPanel'||id==='mainOAuthLogout'||id==='mainOAuthRetry';this.disabled=false;this.checked=false;this.value='';this.textContent='';this.listeners={};this.children=[];this.selected=false;}
+ constructor(id){this.id=id;this.hidden=id==='mainOAuthAccountPanel'||id==='mainOAuthLogout'||id==='mainOAuthRetry'||id==='mainOAuthDisconnect';this.disabled=false;this.checked=false;this.value='';this.textContent='';this.listeners={};this.children=[];this.selected=false;}
  addEventListener(type,listener){(this.listeners[type]??=[]).push(listener);}
  replaceChildren(...children){this.children=children;this.value='';}
  appendChild(child){this.children.push(child);if(child.selected)this.value=child.value;return child;}
@@ -20,7 +20,7 @@ class Element{
 function harness(initialUrl,{authenticated=false,accounts=[{accountId:'DEMO1',mode:'demo',currency:'USD',balance:100}],sessionOk=true,accountStatus=200,startPayload=null,logoutOk=true,staging=false}={}){
  let current=new URL(initialUrl),authenticatedNow=authenticated,sessionAvailable=sessionOk;
  const elements=new Map();
- for(const id of ['oauthLink','mainOAuthConsent','mainOAuthStatus','mainOAuthRetry','mainOAuthAccountPanel','mainOAuthAccount','mainOAuthTerminalStatus','mainOAuthLogout'])elements.set(id,new Element(id));
+ for(const id of ['oauthLink','mainOAuthConsent','mainOAuthStatus','mainOAuthRetry','mainOAuthAccountPanel','mainOAuthAccount','mainOAuthTerminalStatus','mainOAuthConnect','mainOAuthDisconnect','mainOAuthLogout'])elements.set(id,new Element(id));
  const documentListeners={},calls=[],navigations=[];
  const location={
   get href(){return current.href;},get origin(){return current.origin;},get pathname(){return current.pathname;},get search(){return current.search;},get hash(){return current.hash;},
@@ -100,7 +100,8 @@ function harness(initialUrl,{authenticated=false,accounts=[{accountId:'DEMO1',mo
  assert.deepEqual(select.children.map(option=>option.value),['','DEMO1']);
  assert.match(select.children[1].textContent,/Demo · DEMO1 · USD · /);
  assert.match(select.children[1].textContent,/100(?:\.00)?/,'show the authorized account balance in the account list');
- assert.match(returned.elements.get('mainOAuthTerminalStatus').textContent,/trading terminal is not connected yet/);
+ assert.match(returned.elements.get('mainOAuthTerminalStatus').textContent,/Select a Demo or Real account/);
+ assert.equal(returned.elements.get('mainOAuthConnect').disabled,true,'an account must be explicitly selected before the terminal can connect');
  assert.equal(returned.elements.get('mainOAuthLogout').hidden,false);
  assert.ok(returned.calls.every(call=>call.options.credentials==='include'));
  assert.equal(returned.calls.some(call=>JSON.stringify(call.options).toLowerCase().includes('token')),false);

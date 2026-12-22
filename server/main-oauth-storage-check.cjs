@@ -1,17 +1,32 @@
 'use strict';
 
-// Read-only startup guard for the main OAuth store. The database migration must
-// be applied by an administrator; the OAuth runtime must use its dedicated,
-// non-owner role and only the required table-level DML permissions.
-const tables=['oauth_pending','oauth_session'];
+// Read-only startup guard for the main OAuth and trading ledgers. The database
+// migrations must be applied by an administrator; the runtime is a non-owner
+// with only table-level DML permissions and no schema/index management rights.
+const tables=['oauth_pending','oauth_session','deriv_order_intent'];
 const columns={
  oauth_pending:{handle_hash:['bytea',true],state_hash:['bytea',true],status:['text',true],key_id:['text',true],created_ms:['bigint',true],expires_ms:['bigint',true],nonce:['bytea',false],ciphertext:['bytea',false],auth_tag:['bytea',false]},
- oauth_session:{session_hash:['bytea',true],key_id:['text',true],created_ms:['bigint',true],expires_ms:['bigint',true],nonce:['bytea',true],ciphertext:['bytea',true],auth_tag:['bytea',true]}
+ oauth_session:{session_hash:['bytea',true],key_id:['text',true],created_ms:['bigint',true],expires_ms:['bigint',true],nonce:['bytea',true],ciphertext:['bytea',true],auth_tag:['bytea',true]},
+ deriv_order_intent:{
+  order_id:['uuid',true],account_id:['text',true],mode:['text',true],state:['text',true],idempotency_key_hash:['bytea',true],request_fingerprint:['bytea',true],
+  currency:['text',true],symbol:['text',true],contract_type:['text',true],duration:['integer',true],barrier:['smallint',false],requested_amount:['numeric',true],
+  proposal_id:['text',true],ask_price:['numeric',true],quote_expires_ms:['bigint',true],contract_id:['text',false],created_at:['timestamp with time zone',true],
+  updated_at:['timestamp with time zone',true],settled_at:['timestamp with time zone',false]
+ }
 };
 const constraints={
  oauth_pending:{oauth_pending_pkey:'p',oauth_pending_handle_hash_length:'c',oauth_pending_state_hash_length:'c',oauth_pending_status_valid:'c',oauth_pending_key_id_valid:'c',oauth_pending_created_valid:'c',oauth_pending_expiry_valid:'c',oauth_pending_payload_valid:'c'},
- oauth_session:{oauth_session_pkey:'p',oauth_session_hash_length:'c',oauth_session_key_id_valid:'c',oauth_session_created_valid:'c',oauth_session_expiry_valid:'c',oauth_session_nonce_length:'c',oauth_session_ciphertext_length:'c',oauth_session_auth_tag_length:'c'}
+ oauth_session:{oauth_session_pkey:'p',oauth_session_hash_length:'c',oauth_session_key_id_valid:'c',oauth_session_created_valid:'c',oauth_session_expiry_valid:'c',oauth_session_nonce_length:'c',oauth_session_ciphertext_length:'c',oauth_session_auth_tag_length:'c'},
+ deriv_order_intent:{
+  deriv_order_intent_pkey:'p',deriv_order_account_id_valid:'c',deriv_order_mode_valid:'c',deriv_order_state_valid:'c',deriv_order_idempotency_hash_length:'c',deriv_order_fingerprint_length:'c',
+  deriv_order_currency_valid:'c',deriv_order_symbol_valid:'c',deriv_order_contract_valid:'c',deriv_order_duration_valid:'c',deriv_order_barrier_valid:'c',deriv_order_requested_amount_valid:'c',
+  deriv_order_proposal_valid:'c',deriv_order_ask_price_valid:'c',deriv_order_quote_expiry_valid:'c',deriv_order_contract_id_valid:'c',deriv_order_barrier_matches_contract:'c',
+  deriv_order_contract_state_matches:'c',deriv_order_settlement_state_matches:'c'
+ }
 };
+const requiredIndexes=new Set([
+ 'deriv_order_one_blocking_per_account','deriv_order_idempotency_per_account','deriv_order_proposal_per_account','deriv_order_contract_per_account'
+]);
 async function checkMainOAuthStorage(db){
  let failureStage='RUNTIME_ROLE';
  try{
@@ -67,8 +82,8 @@ async function checkMainOAuthStorage(db){
   }
 
   failureStage='CONSTRAINTS';
-  // Newer PostgreSQL versions may expose NOT NULL declarations in pg_constraint;
-  // those are already checked through pg_attribute.attnotnull above.
+  // PostgreSQL may expose NOT NULL declarations in pg_constraint; these are
+  // already checked through pg_attribute.attnotnull above.
   const actualConstraints=await db.query(`SELECT c.relname,co.conname,co.contype,co.convalidated
    FROM pg_catalog.pg_constraint co JOIN pg_catalog.pg_class c ON c.oid=co.conrelid
    JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
@@ -80,6 +95,22 @@ async function checkMainOAuthStorage(db){
    if(!expected||seenConstraints.has(name)||row.contype!==expected||row.convalidated!==true)throw Error('Constraint mismatch');
    seenConstraints.add(name);
   }
+
+  failureStage='TRADING_INDEXES';
+  const actualIndexes=await db.query(`SELECT ci.relname,ix.indisunique,ix.indisvalid,(ix.indpred IS NOT NULL) AS partial,pg_catalog.pg_get_indexdef(ix.indexrelid) AS definition,
+    COALESCE(pg_catalog.pg_get_expr(ix.indpred,ix.indrelid),'') AS predicate
+   FROM pg_catalog.pg_index ix JOIN pg_catalog.pg_class ti ON ti.oid=ix.indrelid
+   JOIN pg_catalog.pg_class ci ON ci.oid=ix.indexrelid JOIN pg_catalog.pg_namespace n ON n.oid=ti.relnamespace
+   WHERE n.nspname='main_oauth' AND ti.relname='deriv_order_intent'`);
+  const indexes=new Map(actualIndexes.rows.map(row=>[row.relname,row]));
+  if(indexes.size!==5||[...indexes.keys()].some(name=>!requiredIndexes.has(name)&&name!=='deriv_order_account_history'))throw Error('Trading indexes missing or unexpected');
+  const blocking=indexes.get('deriv_order_one_blocking_per_account');
+  if(!blocking||blocking.indisunique!==true||blocking.indisvalid!==true||blocking.partial!==true||!blocking.definition.includes('(account_id)')||!['prepared','submitting','uncertain','open'].every(state=>blocking.predicate.includes(state))||blocking.predicate.includes('cancelled'))throw Error('Account order lock unavailable');
+  for(const [name,columnsText] of [['deriv_order_idempotency_per_account','(account_id, idempotency_key_hash)'],['deriv_order_proposal_per_account','(account_id, proposal_id)']]){
+   const row=indexes.get(name);if(!row||row.indisunique!==true||row.indisvalid!==true||row.partial!==false||!row.definition.includes(columnsText))throw Error('Trading idempotency index unavailable');
+  }
+  const contractIndex=indexes.get('deriv_order_contract_per_account');
+  if(!contractIndex||contractIndex.indisunique!==true||contractIndex.indisvalid!==true||contractIndex.partial!==true||!contractIndex.definition.includes('(account_id, contract_id)')||!contractIndex.predicate.includes('contract_id IS NOT NULL'))throw Error('Trading contract index unavailable');
 
   failureStage='PUBLIC_ACCESS';
   const publicAccess=await db.query(`SELECT
