@@ -1,6 +1,7 @@
 'use strict';
 // Main-site Authorization Code + PKCE client. OAuth tokens and the verifier
-// remain on the separate backend; this UI does not open the trading WebSocket.
+// remain server-side; selected Demo and Real accounts connect through the
+// same-origin-protected trading WebSocket.
 (()=>{
   const MAIN_ORIGIN='https://derivbot.geekyacedigitalhub.com';
   const API_ORIGIN='https://oauth.derivbot.geekyacedigitalhub.com';
@@ -21,8 +22,8 @@
 
   const $=id=>document.getElementById(id);
   const startButton=$('oauthLink'),consent=$('mainOAuthConsent'),status=$('mainOAuthStatus'),retryButton=$('mainOAuthRetry');
-  const accountPanel=$('mainOAuthAccountPanel'),accountSelect=$('mainOAuthAccount'),terminalStatus=$('mainOAuthTerminalStatus'),signOutButton=$('mainOAuthLogout');
-  if([startButton,consent,status,retryButton,accountPanel,accountSelect,terminalStatus,signOutButton].some(value=>!value))return;
+  const accountPanel=$('mainOAuthAccountPanel'),accountSelect=$('mainOAuthAccount'),terminalStatus=$('mainOAuthTerminalStatus'),connectButton=$('mainOAuthConnect'),disconnectButton=$('mainOAuthDisconnect'),signOutButton=$('mainOAuthLogout');
+  if([startButton,consent,status,retryButton,accountPanel,accountSelect,terminalStatus,connectButton,disconnectButton,signOutButton].some(value=>!value))return;
   // The OAuth callback returns to the site root. Open the connection view so
   // the session result is visible instead of leaving it on the dashboard.
   if(returned){
@@ -33,7 +34,7 @@
 
   const ACCOUNT=/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
   const CURRENCY=/^[A-Z0-9]{2,12}$/;
-  let state='unknown',busy=false,revision=0,accounts=[];
+  let state='unknown',busy=false,connectBusy=false,revision=0,accounts=[];
   const api=(path,options={})=>{
     const {timeoutMs=API_TIMEOUT_MS,...fetchOptions}=options;
     const request={cache:'no-store',credentials:'include',redirect:'error',referrerPolicy:'no-referrer',...fetchOptions};
@@ -45,7 +46,11 @@
     startButton.textContent=state==='signed-in'?'OAuth session active':'Sign in with Deriv';
     consent.disabled=busy||state==='signed-in';
     accountPanel.hidden=state!=='signed-in';
-    accountSelect.disabled=busy||state!=='signed-in'||!accounts.length;
+    accountSelect.disabled=busy||connectBusy||state!=='signed-in'||!accounts.length;
+    connectButton.disabled=busy||connectBusy||state!=='signed-in'||!accounts.some(row=>row.accountId===accountSelect.value);
+    connectButton.textContent=connectBusy?'Connecting securely…':'Connect selected account';
+    disconnectButton.hidden=window.__DERIV_OAUTH_TERMINAL_CONNECTED!==true;
+    disconnectButton.disabled=busy;
     signOutButton.hidden=state==='signed-out';
     signOutButton.disabled=busy||state==='signed-out';
     retryButton.hidden=state!=='unknown';
@@ -54,7 +59,7 @@
   function statusForCurrentState(){
     if(state==='checking')return 'Checking the secure Deriv session. Keep this tab open while the service responds.';
     if(state==='signed-out')return SIGNED_OUT_MESSAGE;
-    if(state==='signed-in')return 'Signed in with Deriv. OAuth credentials remain on the server.';
+    if(state==='signed-in')return 'Signed in with Deriv. Choose either an active Demo or Real account to connect.';
     return SESSION_UNAVAILABLE_MESSAGE;
   }
   function consentChanged(){
@@ -80,14 +85,40 @@
     const placeholder=document.createElement('option');placeholder.value='';placeholder.textContent='Select an account';placeholder.disabled=true;placeholder.selected=true;accountSelect.appendChild(placeholder);
     for(const row of accounts){
       const option=document.createElement('option');option.value=row.accountId;
-      option.textContent=`${row.mode==='demo'?'Demo':'Real'} · ${row.accountId} · ${row.currency} · ${formatBalance(row.balance,row.currency)}`;
+      option.textContent=`${row.mode==='demo'?'Demo':'Real'} · ${row.accountId} · ${row.currency} · ${formatBalance(row.balance,row.currency)} (account list)`;
       accountSelect.appendChild(option);
     }
     if(accounts.some(row=>row.accountId===previous))accountSelect.value=previous;
     accountPanel.hidden=false;
     terminalStatus.textContent=accounts.length
-      ?'The server verified this OAuth session and listed your accounts. The trading terminal is not connected yet; its secure trading adapter remains disabled.'
-      :'No active Deriv accounts were returned. The trading terminal is not connected.';
+      ?'Amounts in the list come from Deriv\'s account API. Select a Demo or Real account, then connect it: no terminal connection or terminal balance is reported until the server verifies the selected account with Deriv.'
+      :'No active Deriv accounts were returned. Select a different account or verify account status with Deriv.';
+  }
+  async function connectSelected(){
+    if(connectBusy||busy||state!=='signed-in')return false;
+    const account=accounts.find(row=>row.accountId===accountSelect.value);
+    if(!account){terminalStatus.textContent='Select an active Demo or Real account first.';return false;}
+    if(typeof window.connectDerivOAuth!=='function'){
+      terminalStatus.textContent='The OAuth terminal adapter is unavailable. Refresh the page before connecting.';return false;
+    }
+    connectBusy=true;controls();
+    terminalStatus.textContent=`Connecting to the selected ${account.mode==='demo'?'Demo':'Real'} account. Waiting for the server to verify the broker connection…`;
+    try{
+      const connected=await window.connectDerivOAuth({...account});
+      if(connected!==true&&window.__DERIV_OAUTH_TERMINAL_CONNECTED!==true&&state==='signed-in')terminalStatus.textContent='The selected account did not connect. No broker account details were accepted; check the terminal log and try again.';
+      return connected===true;
+    }catch{
+      if(state==='signed-in')terminalStatus.textContent='The selected account did not connect. No broker account details were accepted; check the terminal log and try again.';
+      return false;
+    }finally{connectBusy=false;controls();}
+  }
+  function disconnectTerminal(){
+    if(window.__DERIV_OAUTH_TERMINAL_CONNECTED!==true)return false;
+    try{window.disconnectDeriv?.({preserveToken:true});return true;}catch{return false;}
+  }
+  function setTerminalStatus(value){
+    if(typeof value==='string'&&value.length<=500)terminalStatus.textContent=value;
+    controls();
   }
   async function loadSession(){
     const attempt=++revision;state='checking';busy=false;controls();
@@ -140,7 +171,7 @@
       return false;
     }
     if(state==='signed-in'){
-      status.textContent='You are signed in, but the main trading terminal is not connected yet.';return false;
+      status.textContent='Your secure session is active. Select either a Demo or Real account and connect it to the terminal.';return false;
     }
     if(!consent.checked){
       status.textContent=CONSENT_REQUIRED_MESSAGE;
@@ -162,6 +193,8 @@
   }
   async function signOut(){
     if(busy||state==='signed-out')return false;
+    if(window.__DERIV_OAUTH_TERMINAL_CONNECTED===true||window.__DERIV_OAUTH_TERMINAL_CONNECTING===true)try{window.disconnectDeriv?.({preserveToken:true});}catch{}
+    connectBusy=false;
     busy=true;++revision;clearAccounts();controls();status.textContent='Signing out of the secure Deriv session…';
     try{
       const response=await api('/auth/logout',{method:'POST',headers:{Accept:'application/json'}});
@@ -173,8 +206,14 @@
   }
 
   consent.addEventListener('change',consentChanged);
+  accountSelect.addEventListener('change',()=>{
+    if(window.__DERIV_OAUTH_TERMINAL_CONNECTED!==true&&accounts.some(row=>row.accountId===accountSelect.value))terminalStatus.textContent=`${accountSelect.selectedOptions?.[0]?.textContent||'Account selected'}. Connect this account to the terminal to verify the broker session.`;
+    controls();
+  });
+  connectButton.addEventListener('click',()=>{void connectSelected();});
+  disconnectButton.addEventListener('click',disconnectTerminal);
   retryButton.addEventListener('click',()=>{void loadSession();});
   signOutButton.addEventListener('click',()=>{void signOut();});
-  window.__DERIV_MAIN_OAUTH={start,refresh:loadSession,signOut};
+  window.__DERIV_MAIN_OAUTH={start,refresh:loadSession,signOut,connectSelected,setTerminalStatus};
   controls();void loadSession();
 })();

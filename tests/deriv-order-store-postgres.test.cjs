@@ -8,7 +8,7 @@ const {createDerivOrderStore}=require('../server/deriv-order-store.cjs');
 const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 const key=()=>crypto.randomBytes(32).toString('base64url');
 function intent(overrides={}){
- return {accountId:'CR_STORE_A',mode:'real',idempotencyKey:key(),currency:'USD',symbol:'R_75',contractType:'DIGITOVER',duration:1,barrier:'5',requestedAmount:2,proposalId:'quote_'+crypto.randomBytes(8).toString('hex'),askPrice:1.5,quoteExpiresAtMs:Date.now()+30_000,...overrides};
+ return {accountId:'CR_STORE_A',mode:'real',idempotencyKey:key(),currency:'USD',symbol:'R_75',contractType:'DIGITOVER',duration:1,barrier:'5',requestedAmount:1,proposalId:'quote_'+crypto.randomBytes(8).toString('hex'),askPrice:0.5,quoteExpiresAtMs:Date.now()+30_000,...overrides};
 }
 (async()=>{
  if(!process.env.ORDER_LEDGER_TEST_DATABASE_URL){console.log('PostgreSQL Deriv order store test skipped: no dedicated test DB configured');return;}
@@ -18,7 +18,7 @@ function intent(overrides={}){
   await admin.query(`CREATE SCHEMA ${schema}`);
   pool=new Pool({connectionString:process.env.ORDER_LEDGER_TEST_DATABASE_URL,max:12,options:`-c search_path=${schema}`});
   await pool.query(fs.readFileSync('server/sql/deriv-order-intent.sql','utf8'));
-  const firstStore=createDerivOrderStore({db:pool}),secondStore=createDerivOrderStore({db:pool});
+  const firstStore=createDerivOrderStore({db:pool,schema}),secondStore=createDerivOrderStore({db:pool,schema});
 
   const maximumProposal=await firstStore.prepare(intent({accountId:'CR_MAX_PROPOSAL',proposalId:'x'.repeat(256)}));
   assert.equal(maximumProposal.ok,true,'the printable 256-character proposal ID limit is accepted by PostgreSQL');
@@ -32,7 +32,7 @@ function intent(overrides={}){
 
   // Same idempotency key and terms returns the same row; changed terms conflict.
   const replay=await secondStore.prepare(winnerInput);assert.equal(replay.ok,true);assert.equal(replay.replayed,true);assert.equal(replay.order.orderId,winner.orderId);
-  const altered=await secondStore.prepare({...winnerInput,requestedAmount:3});assert.deepEqual(altered,{ok:false,error:'idempotency-conflict'});
+  const altered=await secondStore.prepare({...winnerInput,requestedAmount:0.9});assert.deepEqual(altered,{ok:false,error:'idempotency-conflict'});
   const stored=(await pool.query('SELECT idempotency_key_hash,request_fingerprint,state FROM deriv_order_intent WHERE order_id=$1',[winner.orderId])).rows[0];
   assert.equal(stored.idempotency_key_hash.length,32);assert.equal(stored.request_fingerprint.length,32);assert.equal(stored.state,'prepared');
   assert.equal(stored.idempotency_key_hash.toString('base64url'),crypto.createHash('sha256').update(winnerInput.idempotencyKey).digest('base64url'),'only a digest of the intent key is persisted');
@@ -63,6 +63,20 @@ function intent(overrides={}){
   const duplicateContract=await firstStore.markSubmitting(next.order);assert.equal(duplicateContract.ok,true);
   assert.deepEqual(await secondStore.markAccepted({...next.order,contractId:'123456789'}),{ok:false,error:'contract-conflict'});
   assert.equal((await firstStore.status(next.order)).state,'submitting','a reused contract ID leaves the order blocking');
+
+  // Gross buy cost is conservatively counted against the $5 UTC-day loss
+  // budget. Profitable outcomes do not increase the budget and settlement
+  // cannot clear the already-used exposure from the purchase day.
+  for(let i=0;i<5;i++){
+   const daily=await firstStore.prepare(intent({accountId:'CR_DAILY',requestedAmount:1,askPrice:1}));assert.equal(daily.ok,true);
+   const dailySubmitting=await firstStore.markSubmitting(daily.order);assert.equal(dailySubmitting.ok,true);assert.equal(dailySubmitting.order.state,'submitting');
+   const acceptedDaily=await firstStore.markAccepted({...daily.order,contractId:String(700000000+i)});assert.equal(acceptedDaily.ok,true);
+   assert.equal((await firstStore.markSettled({...daily.order,contractId:String(700000000+i)})).ok,true);
+  }
+  const dailyStatus=await firstStore.riskStatus({accountId:'CR_DAILY',mode:'real',currency:'USD'});
+  assert.deepEqual(dailyStatus,{currency:'USD',maxOrderStake:'1',dailyLossCap:'5',dailyUsed:'5',dailyRemaining:'0',unit:'account-currency gross stake at risk'});
+  const overDaily=await secondStore.prepare(intent({accountId:'CR_DAILY',requestedAmount:1,askPrice:0.01}));
+  assert.equal(overDaily.ok,false);assert.equal(overDaily.error,'daily-loss-limit');assert.equal(overDaily.risk.dailyRemaining,'0');
 
   // Definitely pre-send intents may be cancelled; post-send ambiguity has no
   // automatic release operation and therefore blocks further orders.

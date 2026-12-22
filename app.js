@@ -73,7 +73,7 @@ function readJournal(){
 }
 const savedAccountState=readAccountState();
 const S = {
-  connected:false, ws:null, token:'', appId:'1089', balance:10000, currency:'USD', isDemo:true, accountName:'Demo',
+  connected:false, ws:null, token:'', connectionMethod:'', oauthAccount:null, oauthRisk:null, oauthBlockingOrder:null, appId:'1089', balance:10000, currency:'USD', isDemo:true, accountName:'Demo',
   selected:'R_75', tf:60, chartType:'candles',
   ticks:{}, tickCounts:{}, tickTimes:{}, tickEpochs:{}, tickEpochPresent:{}, precisionKnown:{}, activeMarkets:null, marketRequest:null, tickRequests:{}, tickSubscriptions:new Map(), tickCorrelationWarned:false, tickDiagnostics:null, candles:{}, history:{}, feed:'simulation', feedGeneration:0, simulationState:null, // per symbol arrays
   openContracts:[], journal: readJournal(),
@@ -762,12 +762,222 @@ function startDerivOAuth(){
   showView('connect');
   return toast('Secure Deriv sign-in is unavailable. Refresh the page and try again.');
 }
+/* ---- OAuth terminal connection ------------------------------------------
+   The backend performs account discovery, OTP bootstrap, broker balance
+   verification and risk accounting. This page receives only the verified
+   account summary, so no OAuth token or one-time socket URL reaches it. */
+const OAUTH_TERMINAL_ORIGIN='https://oauth.derivbot.geekyacedigitalhub.com';
+const OAUTH_TERMINAL_SOCKET='wss://oauth.derivbot.geekyacedigitalhub.com/auth/trading';
+const OAUTH_TERMINAL_PAGE_ORIGIN='https://derivbot.geekyacedigitalhub.com';
+const OAUTH_TERMINAL_ACCOUNT_ID=/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
+const OAUTH_TERMINAL_CURRENCY_CODE=/^[A-Z0-9]{2,12}$/;
+const OAUTH_TERMINAL_AMOUNT=/^(?:0|[1-9][0-9]{0,8})(?:\.[0-9]{1,8})?$/;
+const OAUTH_TERMINAL_CONTRACT_ID=/^[1-9][0-9]{0,19}$/;
+const OAUTH_BLOCKING_ORDER_STATES=new Set(['prepared','submitting','uncertain','open']);
+const OAUTH_TERMINAL_TIMEOUT_MS=30000;
+function oauthTerminalAvailable(){
+  try{ return typeof location==='object' && !!location && location.origin===OAUTH_TERMINAL_PAGE_ORIGIN && window.__DERIV_OAUTH_STAGING_MODE!==true; }
+  catch(e){ return false; }
+}
+function oauthTerminalStatus(text){
+  try{ const api=window.__DERIV_MAIN_OAUTH; if(api && typeof api.setTerminalStatus==='function') api.setTerminalStatus(String(text).slice(0,480)); }catch(e){}
+}
+function clearOAuthTerminalState(){
+  S.connectionMethod=''; S.oauthAccount=null; S.oauthRisk=null; S.oauthBlockingOrder=null;
+  try{ window.__DERIV_OAUTH_TERMINAL_CONNECTED=false; window.__DERIV_OAUTH_TERMINAL_CONNECTING=false; }catch(e){}
+}
+// Only fixed, validated fields are accepted; broker text is never displayed.
+function validOAuthRisk(risk){
+  return !!risk && typeof risk==='object' && !Array.isArray(risk) &&
+    typeof risk.currency==='string' && OAUTH_TERMINAL_CURRENCY_CODE.test(risk.currency) &&
+    [risk.maxOrderStake,risk.dailyLossCap,risk.dailyUsed,risk.dailyRemaining].every(value=>typeof value==='string' && OAUTH_TERMINAL_AMOUNT.test(value)) &&
+    typeof risk.unit==='string' && risk.unit.length>0 && risk.unit.length<=80;
+}
+function validOAuthActiveOrder(order){
+  if(order===null||order===undefined) return true;
+  if(typeof order!=='object' || Array.isArray(order) || !OAUTH_BLOCKING_ORDER_STATES.has(order.state)) return false;
+  return order.contractId===null || order.contractId===undefined || (typeof order.contractId==='string' && OAUTH_TERMINAL_CONTRACT_ID.test(order.contractId));
+}
+// Pre-flight copy for the server's OAuth limits. The server remains
+// authoritative; this only stops an order that is already certain to be
+// rejected, before a purchase request is written or sent.
+function oauthLimitMessage(amount){
+  if(S.connectionMethod!=='oauth' || !validOAuthRisk(S.oauthRisk)) return '';
+  const value=Number(amount), risk=S.oauthRisk;
+  const max=Number(risk.maxOrderStake), remaining=Number(risk.dailyRemaining);
+  if(!Number.isFinite(value) || value<=0 || !Number.isFinite(max) || !Number.isFinite(remaining)) return '';
+  const tolerance=amountTolerance(value,max,remaining);
+  if(value>max+tolerance) return `This order's ${risk.currency} ${fmtApproxAmount(value)} is above the server's ${risk.currency} ${risk.maxOrderStake} per-order limit; no purchase was sent.`;
+  if(value>remaining+tolerance) return `This order's ${risk.currency} ${fmtApproxAmount(value)} is above the ${risk.currency} ${risk.dailyRemaining} of gross buy exposure the server allows today (UTC); no purchase was sent.`;
+  return '';
+}
+function renderOAuthTradingStatus(){
+  const el=$('oauthTradingLimits'); if(!el) return;
+  if(!S.connected || S.connectionMethod!=='oauth'){
+    el.textContent='Each OAuth order is limited to 1.00 account-currency units and 5.00 gross buy exposure per UTC day. The server reports usage only after it verifies a connected account.';
+    return;
+  }
+  const risk=S.oauthRisk;
+  if(!validOAuthRisk(risk)){
+    el.textContent='Server-enforced order limits are unavailable for this connection; the server may reject purchases.';
+    return;
+  }
+  const blocking=S.oauthBlockingOrder?' An unresolved order is blocking new purchases; check Deriv and reconnect after it is settled.':'';
+  el.textContent=`Server-enforced limits for ${S.accountId}: at most ${risk.currency} ${risk.maxOrderStake} per order; ${risk.currency} ${risk.dailyUsed} of ${risk.dailyLossCap} gross buy exposure used today (UTC); ${risk.currency} ${risk.dailyRemaining} remaining. Only orders routed through this service are counted.${blocking}`;
+}
+function applyOAuthTerminalStatus(message){
+  if(!message || typeof message!=='object' || Array.isArray(message)) return false;
+  if(!validOAuthRisk(message.risk) || message.risk.currency!==S.currency) return false;
+  if(message.activeOrder!==undefined && !validOAuthActiveOrder(message.activeOrder)) return false;
+  S.oauthRisk=message.risk;
+  if(message.activeOrder!==undefined) S.oauthBlockingOrder=message.activeOrder||null;
+  renderOAuthTradingStatus();
+  return true;
+}
+function handleOAuthTerminalMessage(d,ws){
+  if(ws!==S.ws || !d || typeof d!=='object' || Array.isArray(d)) return;
+  if(d.type==='ready' || d.type==='risk'){ applyOAuthTerminalStatus(d); return; }
+  const clockHandled=handleBrokerClockMessage(d,ws);
+  const marketHandled=handleMarketDiscovery(d,ws);
+  const availabilityHandled=handleContractAvailability(d,ws);
+  const autoOfferingsHandled=handleAutoOfferingsMessage(d,ws);
+  const rejectedProbeHandled=handleRejectedQuoteProbe(d,ws);
+  const quoteComparisonHandled=handleReadOnlyQuoteComparison(d,ws);
+  const portfolioHandled=handlePortfolioMessage(d,ws);
+  const statementHandled=handleStatementMessage(d,ws);
+  const monitorHandled=handleQuoteMonitorMessage(d,ws);
+  const pairHandled=handlePairQuoteMessage(d,ws);
+  const previewHandled=handleManualQuotePreviewMessage(d,ws);
+  const recoveryHandled=handleRecoveryMessage(d,ws);
+  const balanceHandled=handleBalanceMessage(d,ws);
+  if(d.tick) handleTickMessage(d,ws);
+  // An error correlated with our own pending order is already explained by the
+  // order handler; do not add a second, less specific message.
+  const orderError=!!(d.error && S.manualOrder && d.req_id===S.manualOrder.req);
+  handleManualOrderMessage(d,ws);
+  if(!recoveryHandled) handleAccountContractMessage(d,ws);
+  if(d.error && !orderError && !clockHandled && !autoOfferingsHandled && !rejectedProbeHandled && !quoteComparisonHandled && !availabilityHandled && !marketHandled && !portfolioHandled && !statementHandled && !monitorHandled && !pairHandled && !previewHandled && !recoveryHandled && !balanceHandled){ logConn('Deriv error: '+safeBrokerErrorCode(d.error)+'. Check Deriv.'); toast('Deriv error: '+safeBrokerErrorCode(d.error)+'.'); }
+}
+function acceptOAuthTerminalReady(message,selection){
+  const account=message?.account;
+  if(!account || typeof account!=='object' || Array.isArray(account)) return null;
+  const {accountId,mode,currency,balance}=account;
+  if(accountId!==selection.accountId || mode!==selection.mode) return null;
+  if(typeof currency!=='string' || !OAUTH_TERMINAL_CURRENCY_CODE.test(currency) || currency!==selection.currency) return null;
+  if(typeof balance!=='number' || !Number.isFinite(balance) || balance<0) return null;
+  if(!validOAuthRisk(message.risk) || message.risk.currency!==currency) return null;
+  if(!validOAuthActiveOrder(message.activeOrder)) return null;
+  return {accountId,mode,currency,balance,risk:message.risk,activeOrder:message.activeOrder||null};
+}
+function activateOAuthTerminal(ws,ready){
+  // Activate the live feed first so the saved simulation snapshot keeps the
+  // simulated balance, exactly as the legacy connection path does.
+  activateLiveFeed(ws);
+  S.connected=true;
+  S.balance=ready.balance; S.balanceReceivedAt=Date.now();
+  S.currency=ready.currency; S.isDemo=ready.mode==='demo';
+  S.accountId=ready.accountId; S.accountName=ready.accountId;
+  S.connectionMethod='oauth'; S.token='';
+  S.oauthAccount={accountId:ready.accountId,mode:ready.mode,currency:ready.currency};
+  S.oauthRisk=ready.risk; S.oauthBlockingOrder=ready.activeOrder;
+  verifiedRealConnection=ready.mode==='real'?{ws,accountId:ready.accountId,currency:ready.currency}:null;
+  try{localStorage.setItem('dbx_isdemo',S.isDemo?'1':'0');}catch(e){}
+  clearBalanceRequest(); clearTimeout(_connTimer);
+  setConnecting(false);
+  try{ window.__DERIV_OAUTH_TERMINAL_CONNECTED=true; window.__DERIV_OAUTH_TERMINAL_CONNECTING=false; }catch(e){}
+  updateConnUI(); resumeAccountTracking(ws); renderOAuthTradingStatus();
+  logConn(`✅ OAuth ${ready.mode==='demo'?'demo':'real'} account ${ready.accountId} verified by the server. Balance: ${ready.currency} ${fmtAccountAmount(ready.balance)}.`);
+  toast(`Connected to Deriv — ${ready.currency} ${fmtAccountAmount(ready.balance)}${ready.mode==='demo'?' (Demo)':' (Real)'}`);
+  oauthTerminalStatus(`Connected to ${ready.mode==='demo'?'Demo':'Real'} account ${ready.accountId} (${ready.currency} ${fmtAccountAmount(ready.balance)}). Manual orders and Auto-Trader use this verified connection; the server enforces its limits.`);
+}
+// Resolves true only after the server has verified the selected account and
+// returned its broker balance. Any mismatch closes the socket without adopting
+// account data.
+function connectDerivOAuth(selection){
+  return new Promise(resolve=>{
+    if(!oauthTerminalAvailable()){ oauthTerminalStatus('Secure Deriv sign-in is unavailable on this page.'); return resolve(false); }
+    const s=selection && typeof selection==='object' ? selection : null;
+    if(!s || typeof s.accountId!=='string' || !OAUTH_TERMINAL_ACCOUNT_ID.test(s.accountId) || !['demo','real'].includes(s.mode) || typeof s.currency!=='string' || !OAUTH_TERMINAL_CURRENCY_CODE.test(s.currency)){
+      oauthTerminalStatus('Select an active Demo or Real account before connecting.'); return resolve(false);
+    }
+    if(S.connected && S.connectionMethod==='oauth' && S.oauthAccount?.accountId===s.accountId && S.oauthAccount?.mode===s.mode && S.ws?.readyState===1){
+      oauthTerminalStatus(`Already connected to ${s.accountId}.`); return resolve(true);
+    }
+    if(S.openContracts.length){ oauthTerminalStatus('Wait for simulated contracts to settle before connecting.'); return resolve(false); }
+    if(_connecting){ oauthTerminalStatus('A terminal connection attempt is already in progress.'); return resolve(false); }
+    if(S.connected || S.ws) disconnectDeriv({preserveToken:true});
+    if(S.auto.running) stopAutoTrader('Account connection changed.');
+    const generation=++_connectionGeneration;
+    let settled=false, ws;
+    const settle=value=>{ if(settled) return false; settled=true; clearTimeout(timer); clearTimeout(_connTimer); setConnecting(false); try{window.__DERIV_OAUTH_TERMINAL_CONNECTING=false;}catch(e){} resolve(value===true); return true; };
+    const abandon=(reason,mismatch=false)=>{
+      if(settled) return;
+      const wasOAuth=S.connectionMethod==='oauth';
+      if(mismatch || wasOAuth){ S.connectionMethod=''; }
+      try{ ws&&ws.close(); }catch(e){}
+      if(S.ws===ws) S.ws=null;
+      if(mismatch){
+        try{ window.__DERIV_OAUTH_TERMINAL_CONNECTED=false; }catch(e){}
+        S.accountId=''; S.connected=false;
+      }
+      settle(false);
+      logConn(reason); toast(reason); oauthTerminalStatus(reason);
+    };
+    const timer=setTimeout(()=>abandon('The secure terminal connection timed out. No account details were accepted.'),OAUTH_TERMINAL_TIMEOUT_MS);
+    try{ ws=new WebSocket(OAUTH_TERMINAL_SOCKET); }
+    catch(e){ abandon('A secure terminal connection could not be opened in this browser. No account details were accepted.'); return; }
+    if(!ws || typeof ws.send!=='function'){ abandon('A secure terminal connection could not be opened in this browser. No account details were accepted.'); return; }
+    S.ws=ws; setConnecting(true);
+    try{ window.__DERIV_OAUTH_TERMINAL_CONNECTING=true; window.__DERIV_OAUTH_TERMINAL_CONNECTED=false; }catch(e){}
+    _connTimer=setTimeout(()=>{ if(!settled && S.ws===ws && ws.readyState!==1){ abandon('The secure terminal connection did not open. No account details were accepted.'); } },15000);
+    ws.onopen=()=>{
+      if(generation!==_connectionGeneration || S.ws!==ws) return;
+      clearTimeout(_connTimer);
+      try{ ws.send(JSON.stringify({accountId:s.accountId,mode:s.mode})); }
+      catch(e){ abandon('The secure terminal selection could not be sent. No account details were accepted.'); }
+    };
+    ws.onmessage=event=>{
+      if(generation!==_connectionGeneration || S.ws!==ws) return;
+      let d; try{ d=JSON.parse(event.data); }catch(e){ return; }
+      if(d && typeof d==='object' && !Array.isArray(d) && d.type==='ready'){
+        if(settled) return;
+        const ready=acceptOAuthTerminalReady(d,s);
+        if(!ready){ abandon('The server did not confirm the selected Demo or Real account. No account details were accepted.',true); return; }
+        settle(true);
+        activateOAuthTerminal(ws,ready);
+        return;
+      }
+      if(d && typeof d==='object' && !Array.isArray(d) && d.type==='risk'){ applyOAuthTerminalStatus(d); return; }
+      if(!S.connected || S.connectionMethod!=='oauth') return;
+      handleOAuthTerminalMessage(d,ws);
+    };
+    ws.onclose=ev=>{
+      if(generation!==_connectionGeneration){ if(!settled) settle(false); return; }
+      const pending=!settled;
+      if(S.ws!==ws){ if(pending) settle(false); return; }
+      clearTimeout(_connTimer);
+      const wasOAuth=S.connectionMethod==='oauth';
+      S.ws=null;
+      if(pending){ abandon('The secure terminal connection closed before the account was verified. No account was connected.',true); return; }
+      if(S.auto.running && S.auto.mode==='account') stopAutoTrader('Deriv connection closed.');
+      stopQuoteMonitor('Connection closed; observation incomplete.');
+      failManualOrder('Connection closed; check your Deriv account before placing another order.');
+      S.connected=false; S.accountId=''; clearBalanceRequest(); S.balanceReceivedAt=null; clearRecoveryRequests(); invalidatePortfolio();
+      if(wasOAuth) clearOAuthTerminalState();
+      restoreSimulationFeed(); updateConnUI(); renderAccountTracking();
+      logConn(`Secure terminal closed (code ${Number.isInteger(ev?.code)?ev.code:'unknown'}).`);
+      oauthTerminalStatus('The secure terminal connection closed. Reconnect the selected account to trade.');
+    };
+    ws.onerror=()=>{ if(generation===_connectionGeneration) logConn('Secure terminal connection error.'); };
+  });
+}
 function derivURL(ep){ return `${ep||DERIV_ENDPOINTS[0]}?app_id=${encodeURIComponent(S.appId||'1089')}`; }
 // Optional reconnect survives reload in this tab, not an explicit disconnect.
 // Session storage is readable by scripts/extensions with access to this origin.
 const SESSION_TOKEN_KEY='dbx_tab_connection';
 function clearTabConnection(){ try{sessionStorage.removeItem(SESSION_TOKEN_KEY); return true;}catch(e){return false;} }
 function saveTabConnection(){
+  if(S.connectionMethod==='oauth'){clearTabConnection();return;}
   if(!$('rememberTab') || !$('rememberTab').checked){ clearTabConnection(); return; }
   if(!S.connected || !S.token) return;
   try{ sessionStorage.setItem(SESSION_TOKEN_KEY,JSON.stringify({token:S.token,isDemo:S.isDemo})); }
@@ -1001,15 +1211,26 @@ function tryConnect(token){
   };
   ws.onerror=()=>{ logConn('WebSocket error — check app_id / network.'); };
 }
-function disconnectDeriv(options={}){ verifiedRealConnection=null; cancelReconnect(); stopQuoteMonitor('Disconnected; observation incomplete.'); const autoCleared=disarmDemoAutoStart(false); let storageCleared=true; ++_connectionGeneration; setConnecting(false); if(_restAbort){_restAbort.abort(); _restAbort=null;} clearTimeout(_connTimer); if(S.auto.running) stopAutoTrader('Account disconnected.'); const ws=S.ws; S.ws=null; try{ws&&ws.close();}catch(e){} failManualOrder('Disconnected; verify any pending order in Deriv.'); S.connected=false; S.accountId=''; clearBalanceRequest(); S.balanceReceivedAt=null; clearRecoveryRequests(); invalidatePortfolio(); if(!options.preserveToken){ storageCleared=clearTabConnection(); if($('rememberTab')) $('rememberTab').checked=false; S.token=''; if($('tokenInput')) $('tokenInput').value=''; if($('gateTokenInput')) $('gateTokenInput').value=''; try{localStorage.removeItem('dbx_token');}catch(e){} } restoreSimulationFeed(); updateConnUI(); renderAccountTracking(); logConn('Disconnected.'); toast(storageCleared && autoCleared?'Disconnected from Deriv':'Disconnected; could not clear tab storage. Close the tab or clear site data.'); }
+function disconnectDeriv(options={}){ const wasOAuth=S.connectionMethod==='oauth'||!!S.oauthAccount; verifiedRealConnection=null; cancelReconnect(); stopQuoteMonitor('Disconnected; observation incomplete.'); const autoCleared=disarmDemoAutoStart(false); let storageCleared=true; ++_connectionGeneration; setConnecting(false); if(_restAbort){_restAbort.abort(); _restAbort=null;} clearTimeout(_connTimer); if(S.auto.running) stopAutoTrader('Account disconnected.'); const ws=S.ws; S.ws=null; try{ws&&ws.close();}catch(e){} failManualOrder('Disconnected; verify any pending order in Deriv.'); S.connected=false; S.accountId=''; clearBalanceRequest(); S.balanceReceivedAt=null; clearRecoveryRequests(); invalidatePortfolio(); if(!options.preserveToken){ storageCleared=clearTabConnection(); if($('rememberTab')) $('rememberTab').checked=false; S.token=''; if($('tokenInput')) $('tokenInput').value=''; if($('gateTokenInput')) $('gateTokenInput').value=''; try{localStorage.removeItem('dbx_token');}catch(e){} } try{window.__DERIV_OAUTH_TERMINAL_CONNECTING=false;}catch(e){}
+  if(wasOAuth) clearOAuthTerminalState(); restoreSimulationFeed(); updateConnUI(); renderAccountTracking(); renderOAuthTradingStatus(); logConn('Disconnected.'); if(wasOAuth) oauthTerminalStatus('Disconnected from the trading terminal. The secure Deriv session is still active; reconnect an account to trade.'); toast(storageCleared && autoCleared?'Disconnected from Deriv':'Disconnected; could not clear tab storage. Close the tab or clear site data.'); }
 function switchAccountMode(mode){
   cancelReconnect();
+  const wasOAuth=S.connectionMethod==='oauth';
   if(S.connected || S.ws || _connecting) disconnectDeriv({preserveToken:true});
   if(S.isDemo!==(mode==='demo')) clearTabConnection();
   S.isDemo=(mode==='demo');
   try{localStorage.setItem('dbx_isdemo', S.isDemo?'1':'0');}catch(e){toast('Account mode will not be saved in this browser.');}
   if($('btnDemoAcc')) $('btnDemoAcc').className='btn '+(S.isDemo?'btn-outline':'btn-ghost')+' btn-sm';
   if($('btnRealAcc')) $('btnRealAcc').className='btn '+(!S.isDemo?'btn-red':'btn-ghost')+' btn-sm';
+  if(wasOAuth){
+    // A server-verified OAuth socket is bound to one account and mode. Connecting
+    // another account always starts from the verified account list.
+    showView('connect');
+    updateConnUI();
+    toast(`Choose an active ${mode==='demo'?'Demo':'Real'} account and connect it to the terminal.`);
+    oauthTerminalStatus(`Select an active ${mode==='demo'?'Demo':'Real'} account, then use Connect selected account.`);
+    return;
+  }
   if(S.token){
     connectDeriv();
   }else if(mode==='real'){
@@ -1590,8 +1811,9 @@ function updateConnUI(){
   $('connLabel').textContent = S.connected ? `Connected · ${S.accountName}` : (REAL_DATA_ONLY?'Disconnected':'Demo Mode');
   $('connBadge').textContent = S.connected ? (S.isDemo?'DEMO':'REAL') : (REAL_DATA_ONLY?'OFFLINE':'DEMO');
   renderBalanceLabel();
+  renderOAuthTradingStatus();
   if($('sideLoginBtn')) $('sideLoginBtn').hidden = S.connected;
-  $('connSub').textContent = S.connected ? 'Trading through your Deriv account via official API.' : 'Connect a Deriv account to receive market data and trade.';
+  $('connSub').textContent = S.connected ? (S.connectionMethod==='oauth'?'Trading through the server-verified Deriv account. Each order is limited to 1.00 and gross exposure to 5.00 per UTC day.':'Trading through your Deriv account via official API.') : 'Connect a Deriv account to receive market data and trade.';
   $('topConnectBtn').textContent = S.connected ? '✓ Connected' : 'Sign in with Deriv';
   $('tradeModeBadge').textContent = S.connected ? (S.isDemo?'DEMO ACCOUNT':'REAL ACCOUNT') : (REAL_DATA_ONLY?'DISCONNECTED':'DEMO / MOCK');
   if($('buyBtn')) $('buyBtn').textContent=S.connected?'REQUEST DERIV QUOTE':(REAL_DATA_ONLY?'CONNECT TO REQUEST QUOTE':'BUY SIMULATED CONTRACT');
@@ -2613,6 +2835,8 @@ function submitCoordinatedBuy(order,ws,quote,ask,quoteReceivedAt){
   if(!S.connected || S.ws!==ws || ws.readyState!==1 || order.accountId!==S.accountId || order.currency!==S.currency || S.uncertainOrder) return failManualOrder('Connection or account changed; no purchase sent.');
   if(REAL_DATA_ONLY && (!Array.isArray(S.activeMarkets) || !S.activeMarkets.includes(order.symbol))) return failManualOrder('Market is no longer available; no purchase sent.');
   if(REAL_DATA_ONLY && !balanceIsRecent()) return failManualOrder('Balance is stale; no purchase sent. Refresh it and request a new quote.');
+  const serverLimit=oauthLimitMessage(ask);
+  if(serverLimit) return failManualOrder(serverLimit);
   if(order.kind==='auto'){
     checkAutoTimer();
     if(S.manualOrder!==order) return;
@@ -2659,6 +2883,8 @@ function submitCoordinatedBuy(order,ws,quote,ask,quoteReceivedAt){
     const cap=Number(S.risk && S.risk.maxStakePct);
     if(S.isDemo!==order.confirmedDemoMode || !timestampWithin(quoteReceivedAt,30000) || !Number.isFinite(S.balance) || ask>S.balance || !Number.isFinite(cap) || cap<=0 || cap>100 || ask>S.balance*cap/100) return cancelBeforeSend('Quote, account or stake limit changed before buy; no purchase sent.');
   }
+  const limitChanged=oauthLimitMessage(ask);
+  if(limitChanged) return cancelBeforeSend(limitChanged);
   if(!persistedRiskSettingsMatch()) return cancelBeforeSend('Risk settings changed or could not be verified before buy; no purchase sent.');
   if(S.manualOrder!==order || S.uncertainOrder!==marker || !S.connected || S.ws!==ws || ws.readyState!==1 || S.accountId!==order.accountId || S.currency!==order.currency || (REAL_DATA_ONLY && (!balanceIsRecent() || !S.activeMarkets?.includes(order.symbol)))) return cancelBeforeSend('Connection, balance or market changed before buy; no purchase sent.');
   try { ws.send(JSON.stringify({buy:quote.id, price:ask, req_id:order.req})); }
@@ -2763,6 +2989,13 @@ function handleManualOrderMessage(d, ws){
   if(d.error && d.req_id===order.req){
     const code=safeBrokerErrorCode(d.error);
     if(order.kind==='auto') recordAutoBrokerError(order,d.error);
+    // The OAuth terminal's server-side risk gate rejects before any purchase is
+    // forwarded; label that separately from a broker-side order error.
+    if(d.error?.code==='RiskLimitExceeded') return failManualOrder('The server risk limit rejected this order; no purchase was sent. Each OAuth order is capped at 1.00 account-currency units and routed gross exposure at 5.00 per UTC day. Check the limits shown in Connect.',true);
+    if(S.connectionMethod==='oauth' && d.error?.code==='RequestRejected'){
+      const detail=order.phase==='buy'?'The terminal rejected the purchase request. Check Deriv for this order before trying again.':'The terminal rejected this request before any purchase was sent. Check the market, duration and any unresolved order shown in Connect.';
+      return failManualOrder(detail,order.phase!=='buy');
+    }
     let durationRejected=false;
     try{durationRejected=order.kind==='auto' && order.phase==='proposal' && d.error?.code==='TradingDurationNotAllowed' && proposalEchoMatches(d,order) && rememberRejectedDuration(order,ws);}catch(e){ /* Always stop even if diagnostics fail. */ }
     if(order.kind==='auto' && order.phase==='proposal') {try{rememberRejectedDemoQuote(order,ws);}catch(e){ /* Diagnostics must not affect order safety. */ }}
@@ -4409,7 +4642,11 @@ function renderRisk(){
     return;
   }
   if(REAL_DATA_ONLY && !S.connected){ $('riskStatus').textContent='Connect to Deriv to use account trading. Limits are local and not account-wide.'; $('riskStats').textContent='No account statistics available.'; return; }
-  if(S.connected){ $('riskStatus').textContent='Manual orders check maximum stake %. A confirmed Real bot may use exactly $1 above that percentage; other bot limits still apply. Account-wide loss and other devices are not tracked.'; $('riskStats').textContent='Simulator statistics are unavailable while connected.'; return; }
+  if(S.connected){
+    const server=S.connectionMethod==='oauth'&&validOAuthRisk(S.oauthRisk)?` The server also enforces ${S.oauthRisk.currency} ${S.oauthRisk.maxOrderStake} per order and ${S.oauthRisk.currency} ${S.oauthRisk.dailyLossCap} gross buy exposure per UTC day for orders routed through this service (${S.oauthRisk.currency} ${S.oauthRisk.dailyRemaining} remaining). Those server limits do not track net profit, losses or trades placed elsewhere.`:'';
+    $('riskStatus').textContent='Manual orders check maximum stake %. A confirmed Real bot may use exactly $1 above that percentage; other bot limits still apply. Account-wide loss and other devices are not tracked.'+server;
+    $('riskStats').textContent='Simulator statistics are unavailable while connected.'; return;
+  }
   const day=currentSimulationDay();
   const exposure=S.openContracts.reduce((sum,c)=>sum+(Number.isFinite(c.stake)?c.stake:0),0);
   const remaining=Math.max(0,S.risk.dailyLoss+Math.min(0,day.pnl)-exposure);

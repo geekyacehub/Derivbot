@@ -22,6 +22,8 @@ async function fakeFor(mode='ok'){
    result.rows.push({relname:'oauth_pending',conname:'oauth_pending_handle_hash_not_null',contype:'n',convalidated:true});
    if(sql.includes("co.contype <> 'n'"))result.rows=result.rows.filter(row=>row.contype!=='n');
   }
+  if(mode==='missing-trading-index'&&sql.includes('pg_get_indexdef'))result.rows.pop();
+  if(mode==='invalid-order-lock'&&sql.includes('pg_get_indexdef'))result.rows.find(row=>row.relname==='deriv_order_one_blocking_per_account').indisvalid=false;
   if(mode==='public-access'&&sql.includes('AS exposed'))result.rows[0].exposed=true;
   return result;
  };
@@ -30,12 +32,17 @@ async function fakeFor(mode='ok'){
 (async()=>{
  assert.equal(await checkMainOAuthStorage(await fakeFor()),true);
  assert.equal(await checkMainOAuthStorage(await fakeFor('not-null-constraints')),true,'PostgreSQL NOT NULL catalog entries are already covered by column checks');
+ const indexPool=await fakeFor(),indexQuery=indexPool.query.bind(indexPool);
+ let tradedIndexSql='';
+ indexPool.query=async(sql,args)=>{ if(String(sql).includes('pg_get_indexdef'))tradedIndexSql=String(sql); return indexQuery(sql,args); };
+ assert.equal(await checkMainOAuthStorage(indexPool),true);
+ assert.match(tradedIndexSql,/AND NOT ix\.indisprimary/,'the primary-key index is excluded from the expected trading index set');
  const stages={
   'bad-role':'RUNTIME_ROLE','unsafe-role':'RUNTIME_ROLE','session-user':'RUNTIME_ROLE',
   'missing-table':'TABLES','schema-create':'SCHEMA_PRIVILEGES',
   'extra-table-privilege':'TABLE_PRIVILEGES','missing-table-privilege':'TABLE_PRIVILEGES',
   'wrong-column-type':'COLUMNS','nullable-required-column':'COLUMNS','query-error':'COLUMNS',
-  'missing-constraint':'CONSTRAINTS','unvalidated-constraint':'CONSTRAINTS','public-access':'PUBLIC_ACCESS'
+  'missing-constraint':'CONSTRAINTS','unvalidated-constraint':'CONSTRAINTS','missing-trading-index':'TRADING_INDEXES','invalid-order-lock':'TRADING_INDEXES','public-access':'PUBLIC_ACCESS'
  };
  for(const [mode,stage] of Object.entries(stages)){
   const db=await fakeFor(mode);

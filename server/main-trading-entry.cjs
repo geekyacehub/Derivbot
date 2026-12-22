@@ -1,15 +1,15 @@
 'use strict';
 
-// Candidate main-site OAuth/API service. It is deliberately separate from the
-// demo-only preview service and is not deployed or enabled by this repository.
-// Do not expose it for real accounts until the trading frontend adapter,
-// server-side risk limits, broker reconciliation, ingress/log review, and an
-// independent security review are complete.
+// Main-site OAuth/API service. Demo and Real account sessions use the same
+// server-side terminal adapter, durable order ledger, and risk limits. The
+// service never receives a browser-held OAuth token or exposes an OTP URL.
 const http=require('node:http');
 const {createOAuthRoutes,parseCookie,SESSION_COOKIE}=require('./oauth-routes.cjs');
 const {createDerivAccounts}=require('./deriv-accounts.cjs');
 const {createRequestLimiter}=require('./request-limiter.cjs');
 const {readMainOAuthStorageConfig,openMainOAuthDatabase,createMainOAuthManager}=require('./main-oauth-pg.cjs');
+const {createDerivOrderStore}=require('./deriv-order-store.cjs');
+const {createTradingUpgrade}=require('./trading-upgrade.cjs');
 
 const UI_ORIGIN_DEFAULT='https://derivbot.geekyacedigitalhub.com';
 function exactOrigin(value,{production=false}={}){
@@ -37,18 +37,16 @@ function readConfig(env){
   if(!/^[0-9]{1,5}$/.test(rawPort)||Number(rawPort)<1||Number(rawPort)>65535)throw configError('PORT','Invalid main OAuth port');
   const host=env.OAUTH_MAIN_LISTEN||'127.0.0.1';
   if(!['127.0.0.1','0.0.0.0'].includes(host))throw configError('LISTEN_ADDRESS','Invalid main OAuth listen address');
-  const tradingFlag=env.OAUTH_MAIN_TRADING_ENABLE;
-  if(tradingFlag!==undefined&&tradingFlag!=='0')throw configError('TRADING_DISABLED','Main OAuth trading remains disabled');
   const storage=readMainOAuthStorageConfig(env);
-  const config={origin,uiOrigin,returnUrl,clientId,port:Number(rawPort),host,tradingEnabled:false};
+  const config={origin,uiOrigin,returnUrl,clientId,port:Number(rawPort),host,tradingEnabled:true};
   Object.defineProperty(config,'storage',{value:storage,enumerable:false});
   return config;
 }
-function createMainTradingService(config,{fetchImpl=globalThis.fetch,now=Date.now,manager}={}){
+function createMainTradingService(config,{fetchImpl=globalThis.fetch,now=Date.now,manager,orderDb}={}){
   if(!config||!exactOrigin(config.origin,{production:true})||config.origin!=='https://oauth.derivbot.geekyacedigitalhub.com'||
     config.uiOrigin!==UI_ORIGIN_DEFAULT||config.returnUrl!==UI_ORIGIN_DEFAULT+'/'||
     typeof config.clientId!=='string'||!/^[A-Za-z0-9][A-Za-z0-9._-]{0,255}$/.test(config.clientId)||
-    config.tradingEnabled!==false||typeof fetchImpl!=='function'||typeof now!=='function'||
+    config.tradingEnabled!==true||typeof fetchImpl!=='function'||typeof now!=='function'||!orderDb||typeof orderDb.query!=='function'||typeof orderDb.connect!=='function'||
     !manager||manager.durable!==true||typeof manager.health!=='function'||manager.redirectUri!==config.origin+'/auth/callback'||
     ['begin','complete','cancel','getSession','withAccessToken','logout'].some(method=>typeof manager[method]!=='function'))throw Error('Invalid main OAuth service configuration');
   const accounts=createDerivAccounts({manager,fetchImpl,onDiagnostic:({kind,status,field})=>{
@@ -56,6 +54,8 @@ function createMainTradingService(config,{fetchImpl=globalThis.fetch,now=Date.no
     const fieldText=typeof field==='string'?` (field ${field})`:'';
     console.error(`Main OAuth Deriv account request failed: ${kind}${fieldText}${statusText}.`);
   }});
+  const orderStore=createDerivOrderStore({db:orderDb});
+  const trading=createTradingUpgrade({origin:config.origin,clientOrigins:[config.uiOrigin],manager,accounts,orderStore,now});
   const oauth=createOAuthRoutes({manager,origin:config.origin,resultPath:'/auth/result',clientOrigins:[config.uiOrigin],returnUrls:{[config.uiOrigin]:config.returnUrl},fallbackReturnUrl:config.returnUrl,now});
   const allowRequest=createRequestLimiter({limits:{login:8,accounts:30}});
   const safeFetchSite=req=>!req.headers['sec-fetch-site']||['same-origin','same-site'].includes(req.headers['sec-fetch-site']);
@@ -110,6 +110,7 @@ function createMainTradingService(config,{fetchImpl=globalThis.fetch,now=Date.no
     }
   };
   const server=http.createServer({maxHeaderSize:8192},handler);
+  server.on('upgrade',(req,socket,head)=>{void trading.accept(req,socket,head);});
   server.on('checkContinue',(_req,res)=>{res.setHeader('Connection','close');send(res,417,{error:'Expectation not supported.'});});
   server.headersTimeout=15000;server.requestTimeout=30000;server.keepAliveTimeout=5000;server.maxHeadersCount=64;
   return server;
@@ -128,6 +129,7 @@ if(require.main===module){
       MAIN_OAUTH_STORAGE_SCHEMA_TABLE_PRIVILEGES:'OAuth storage table privilege verification',
       MAIN_OAUTH_STORAGE_SCHEMA_COLUMNS:'OAuth storage column verification',
       MAIN_OAUTH_STORAGE_SCHEMA_CONSTRAINTS:'OAuth storage constraint verification',
+      MAIN_OAUTH_STORAGE_SCHEMA_TRADING_INDEXES:'trading order safety index verification',
       MAIN_OAUTH_STORAGE_SCHEMA_PUBLIC_ACCESS:'OAuth storage public-access verification',
       MAIN_OAUTH_STORAGE_POOL_HEALTH:'database health verification'
     };
@@ -140,7 +142,6 @@ if(require.main===module){
       MAIN_OAUTH_CONFIG_RETURN_URL:'OAUTH_MAIN_RETURN_URL validation',
       MAIN_OAUTH_CONFIG_PORT:'PORT validation',
       MAIN_OAUTH_CONFIG_LISTEN_ADDRESS:'OAUTH_MAIN_LISTEN validation',
-      MAIN_OAUTH_CONFIG_TRADING_DISABLED:'OAUTH_MAIN_TRADING_ENABLE hard-disable check',
       MAIN_OAUTH_CONFIG_DATABASE_URL:'OAUTH_MAIN_DATABASE_URL validation',
       MAIN_OAUTH_CONFIG_DATABASE_URL_FORMAT:'OAUTH_MAIN_DATABASE_URL format validation',
       MAIN_OAUTH_CONFIG_DATABASE_URL_SCHEME:'OAUTH_MAIN_DATABASE_URL scheme validation',
@@ -162,7 +163,7 @@ if(require.main===module){
       failureStage='durable state cleanup';
       await manager.prune();
       failureStage='service initialization';
-      server=createMainTradingService(config,{manager});
+      server=createMainTradingService(config,{manager,orderDb:storage.pool});
       pruneTimer=setInterval(()=>{void manager.prune().catch(()=>{});},30*60*1000);pruneTimer.unref();
       server.on('error',()=>{console.error('Main OAuth service could not start.');process.exitCode=1;void storage.close();});
       server.listen(config.port,config.host,()=>console.log('Main OAuth service started with durable storage.'));

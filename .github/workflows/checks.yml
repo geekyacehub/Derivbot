@@ -36,6 +36,8 @@ jobs:
       - run: node --check server/worker-review-journal.cjs
       - run: node --check server/fenced-order-ledger.cjs
       - run: node --check server/deriv-order-store.cjs
+      - run: node --check server/trading-bridge.cjs
+      - run: node --check server/trading-upgrade.cjs
       - run: node --check server/oidc-login.cjs
       - run: node --check server/oidc-transaction-store.cjs
       - run: node --check server/deriv-link-attempt.cjs

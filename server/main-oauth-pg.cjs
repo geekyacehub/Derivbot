@@ -94,7 +94,7 @@ async function openMainOAuthDatabase({storage,PoolClass=Pool}={}){
  }catch(cause){
   await close();
   const error=Error('Main OAuth storage unavailable');
-  const schemaCode=/^MAIN_OAUTH_STORAGE_SCHEMA_(?:RUNTIME_ROLE|TABLES|SCHEMA_PRIVILEGES|TABLE_PRIVILEGES|COLUMNS|CONSTRAINTS|PUBLIC_ACCESS)$/.test(cause?.code)?cause.code:null;
+  const schemaCode=/^MAIN_OAUTH_STORAGE_SCHEMA_(?:RUNTIME_ROLE|TABLES|SCHEMA_PRIVILEGES|TABLE_PRIVILEGES|COLUMNS|CONSTRAINTS|TRADING_INDEXES|PUBLIC_ACCESS)$/.test(cause?.code)?cause.code:null;
   error.code=schemaCode||`MAIN_OAUTH_STORAGE_${failureCode}`;
   throw error;
  }
