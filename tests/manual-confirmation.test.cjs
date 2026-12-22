@@ -141,6 +141,37 @@ console.log('Manual confirmation reentrancy and freshness checks passed');
  assert.match(prompt,/A quote below the minimum pauses that exact contract for 30 seconds, up to 120 seconds after repeats/,'the consent states the short pause after a low quote');
  assert.equal(h.sent.some(x=>x.buy||x.proposal),false);
 }
+// A score filter above what a payout can reach would skip every quote; the
+// consent dialog says so with the user's own numbers.
+{
+ const h=harness(true);
+ for(const c of [{stake:1,minProfit:0.5,conf:70},{stake:1,minProfit:0.5,conf:85}]){
+  assert.match(h.run(`autoPayoutFeasibilityNote(${JSON.stringify(c)},'USD')`),/Score filter vs profit floor/,JSON.stringify(c));
+ }
+ const note=h.run("autoPayoutFeasibilityNote({stake:1,minProfit:0.5,conf:70},'USD')");
+ assert.match(note,/only accepts contracts observed winning at least 70% of the time/);
+ assert.match(note,/50% of the USD 1\.00 stake/);
+ assert.match(note,/above about 65% win rate the payout usually cannot reach it/);
+ assert.match(note,/not a forecast/);
+ for(const c of [{stake:1,minProfit:0.5,conf:60},{stake:1,minProfit:0.5,conf:65},{stake:1,minProfit:0.09,conf:70},{stake:2,minProfit:0.5,conf:70},{stake:1,minProfit:0,conf:90}]){
+  assert.equal(h.run(`autoPayoutFeasibilityNote(${JSON.stringify(c)},'USD')`),'','no warning for '+JSON.stringify(c));
+ }
+ // The real dialog prints it for a 70% filter and stays silent at 60%.
+ const warn=harness(true);
+ for(const [id,v] of Object.entries({autoStake:'1',autoMaxTrades:'3',autoTP:'2',autoSL:'2',autoConf:'70',autoMinProfit:'0.5',autoSymbol:'R_75',autoStrategy:'over_under',autoRecovery:'none'}))warn.el(id).value=v;
+ warn.run(`S.balance=20; S.ticks.R_75=Array(50).fill(100); S.tickTimes.R_75=Date.now(); S.precisionKnown.R_75=2;`);
+ let prompt='';warn.ctx.window.confirm=text=>{prompt=text;return false};
+ warn.run('startAutoTrader()');
+ assert.match(prompt,/Score filter vs profit floor/,'a 70% filter with a 0.50 floor is stated before consent');
+ assert.equal(warn.sent.some(x=>x.buy||x.proposal),false,'declining still sends nothing');
+ const quiet=harness(true);
+ for(const [id,v] of Object.entries({autoStake:'1',autoMaxTrades:'3',autoTP:'2',autoSL:'2',autoConf:'60',autoMinProfit:'0.5',autoSymbol:'R_75',autoStrategy:'over_under',autoRecovery:'none'}))quiet.el(id).value=v;
+ quiet.run(`S.balance=20; S.ticks.R_75=Array(50).fill(100); S.tickTimes.R_75=Date.now(); S.precisionKnown.R_75=2;`);
+ let quietPrompt='';quiet.ctx.window.confirm=text=>{quietPrompt=text;return false};
+ quiet.run('startAutoTrader()');
+ assert.doesNotMatch(quietPrompt,/Score filter vs profit floor/,'a reachable filter needs no warning');
+ assert.match(quietPrompt,/START AUTOMATED DERIV/);
+}
 // Staging mode blocks every legacy account-order entry point before requests.
 {
  const h=harness();h.run("window.__DERIV_OAUTH_STAGING_MODE=true; buyContract()");
