@@ -3756,9 +3756,59 @@ function fitAutoSettingsToAccount(){
   const written={stake:p.stake,minProfit:p.minProfit,conf:p.conf,recovery:p.recovery,maxTrades:p.maxTrades,tp:p.tp,sl:p.sl};
   const fields={stake:'autoStake',minProfit:'autoMinProfit',conf:'autoConf',recovery:'autoRecovery',maxTrades:'autoMaxTrades',tp:'autoTP',sl:'autoSL'};
   for(const [key,id] of Object.entries(fields)){ const el=$(id); if(el) el.value=String(written[key]); }
+  saveAutoSettings();
   try{ renderAutoVisualScanner(); }catch(e){ /* Visual refresh only. */ }
   toast('Bot settings fitted to this account. Review them, then start the bot.');
   renderSessionReport();
+}
+// The Auto-Trader settings lived only in the form, so a reload put the shipped
+// defaults back — a 70% score filter that cannot pay the Real minimum, a 2.00
+// stop loss on a small balance, martingale recovery under a 1.00 per-order cap.
+// Remember what this browser last used and restore it on load. Restoring is not
+// starting: it never connects, arms or buys.
+const AUTO_SETTINGS_KEY='dbx_auto_settings';
+const AUTO_SETTINGS_FIELDS={stake:'autoStake',minProfit:'autoMinProfit',conf:'autoConf',recovery:'autoRecovery',maxTrades:'autoMaxTrades',tp:'autoTP',sl:'autoSL'};
+const AUTO_RECOVERY_MODES=['none','dalembert','ai','martingale','fibonacci','oscar','paroli'];
+function autoSettingsValid(v){
+  if(!v || typeof v!=='object' || Array.isArray(v)) return false;
+  const within=(x,min,max)=>typeof x==='number' && Number.isFinite(x) && x>=min && x<=max;
+  if(!within(v.stake,1,1000000) || !within(v.minProfit,0.05,1000000) || !within(v.tp,0.01,1000000) || !within(v.sl,0.01,1000000)) return false;
+  if(!Number.isInteger(v.conf) || v.conf<0 || v.conf>100) return false;
+  if(!Number.isInteger(v.maxTrades) || v.maxTrades<1 || v.maxTrades>10000) return false;
+  return AUTO_RECOVERY_MODES.includes(v.recovery);
+}
+function readSavedAutoSettings(){
+  let raw=null; try{ raw=localStorage.getItem(AUTO_SETTINGS_KEY); }catch(e){ return null; }
+  if(!raw || raw.length>2000) return null;
+  let data; try{ data=JSON.parse(raw); }catch(e){ return null; }
+  if(!data || data.version!==1 || !autoSettingsValid(data.values)) return null;
+  return {values:data.values,savedAt:Number.isFinite(data.savedAt)?data.savedAt:null,accountId:typeof data.accountId==='string' && /^[A-Za-z0-9]{2,20}$/.test(data.accountId)?data.accountId:null};
+}
+function autoSettingsFromForm(){
+  return {stake:Number($('autoStake')?.value),minProfit:Number($('autoMinProfit')?.value),conf:Number($('autoConf')?.value),recovery:String($('autoRecovery')?.value||''),maxTrades:Number($('autoMaxTrades')?.value),tp:Number($('autoTP')?.value),sl:Number($('autoSL')?.value)};
+}
+function saveAutoSettings(){
+  const values=autoSettingsFromForm();
+  if(!autoSettingsValid(values)) return false;
+  try{ localStorage.setItem(AUTO_SETTINGS_KEY,JSON.stringify({version:1,savedAt:Date.now(),accountId:S.accountId||null,values})); }
+  catch(e){ renderAutoSettingsSaved(true); return false; }
+  renderAutoSettingsSaved();
+  return true;
+}
+function renderAutoSettingsSaved(storageFailed=false){
+  const el=$('autoSettingsSaved'); if(!el) return;
+  if(storageFailed){ el.textContent='This browser would not save the bot settings, so a reload returns to the defaults. Write them down before starting.'; return; }
+  const saved=readSavedAutoSettings();
+  el.textContent=saved
+    ?`Kept in this browser${saved.accountId?` from ${saved.accountId}`:''}${saved.savedAt?` on ${new Date(saved.savedAt).toLocaleString()}`:''} and restored after a reload. Restoring never connects, arms or buys; the start confirmation still applies every check.`
+    :'These settings are kept in this browser and restored after a reload. Restoring never connects, arms or buys.';
+}
+function restoreAutoSettings(){
+  const saved=readSavedAutoSettings();
+  if(saved){ for(const [key,id] of Object.entries(AUTO_SETTINGS_FIELDS)){ const el=$(id); if(el) el.value=String(saved.values[key]); } }
+  renderAutoSettingsSaved();
+  try{ renderAutoVisualScanner(); }catch(e){ /* Visual refresh only. */ }
+  return !!saved;
 }
 function setAutoRunStatus(message){ if($('autoRunStatus')) $('autoRunStatus').textContent=message; }
 function autoStartError(message){ setAutoRunStatus('Not started: '+message); toast(message); }
@@ -3815,6 +3865,7 @@ function startAutoTraderAttempt(permit,revision){
   // Freeze every trading control before consent; later UI edits apply only to a new session.
   const c={scanTrade:!!$('autoScanTrade')?.checked,strategy:$('autoStrategy').value,symbol:$('autoSymbol').value,stake:Number($('autoStake').value),maxTrades:Number($('autoMaxTrades').value),tp:Number($('autoTP').value),sl:Number($('autoSL').value),conf:Number($('autoConf').value),minProfit:Number($('autoMinProfit').value),recovery:$('autoRecovery').value,quoteSearch:!!$('autoQuoteSearch').checked,guard:!!$('autoGuard').checked,blocks:[...S.builderBlocks]};
   if(c.strategy==='custom' && c.blocks.includes('martingale')) c.recovery='martingale';
+  saveAutoSettings();
   if(c.strategy==='unified' && permit===DEMO_AUTO_PERMIT) c.blocks=[];
   if(c.strategy==='unified' && c.blocks.length && !validHandoffBlocks(c.blocks)) return autoStartError('Custom flow is incomplete. Complete it or clear the builder before starting.');
   if(c.strategy==='unified' && c.blocks.some(k=>k==='martingale' || k==='stop')) return autoStartError('Unified custom signals cannot include recovery or stop blocks; use session recovery and risk settings instead.');
@@ -5616,6 +5667,7 @@ function init(){
   $('btBot').innerHTML=Object.entries(STRATEGIES).filter(([k])=>k!=='unified').map(([k,v])=>`<option value="${k}">${v}</option>`).join('');
   // Risk limits fail closed when persisted data is damaged or invalid.
   applyRiskSettingsToForm(S.risk);
+  restoreAutoSettings();
   S.bots=normalizeBots(S.bots);
   renderAccountTracking(); renderFeatures(); renderBots(); renderBuilder(); renderFollowers(); renderCourses(); renderJournal(); renderAutoStats(); renderOpenContracts(); updateConnUI(); updateProposal(); updateHeroChartAccessibleText(); renderTicker(); renderSnapshot(); renderSession(); renderSignals(); renderAI(); renderRisk();
   addAlert('Connect to Deriv for market data and account trading.');
@@ -5630,6 +5682,9 @@ function init(){
   // Leaving or reloading the page must not leave a recovery timer running: the
   // reloading page reopens the account through its own path instead.
   window.addEventListener('pagehide',()=>{ cancelOAuthReconnect(); });
+  // Remember bot setting edits, so a reload does not silently bring the
+  // shipped defaults back over values the user had already reviewed.
+  document.addEventListener('change',(e)=>{ if(e?.target?.id && Object.values(AUTO_SETTINGS_FIELDS).includes(e.target.id)) saveAutoSettings(); });
   // Keyboard shortcuts (1-9 switch views)
   const shortcutViews=['dashboard','markets','digits','signals','trade','bots','autotrader','ai','connect'];
   document.addEventListener('keydown',(e)=>{

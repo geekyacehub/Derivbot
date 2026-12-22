@@ -222,6 +222,63 @@ console.log('Manual confirmation reentrancy and freshness checks passed');
  assert.match(h.el('autoRunStatus').textContent,/above the server's USD 1\.00 per-order limit/);
  assert.doesNotMatch(h.el('autoRunStatus').textContent,/daily exposure budget/,'the reason is the per-order cap, not the daily budget');
 }
+// Bot settings survive a reload: the account reopens by itself, and the values
+// the user reviewed must come back with it instead of the shipped defaults.
+{
+ const reviewed={autoStake:'1',autoMinProfit:'0.5',autoConf:'55',autoRecovery:'none',autoMaxTrades:'4',autoTP:'0.53',autoSL:'1.06'};
+ const h=harness(false);
+ for(const [id,v] of Object.entries(reviewed))h.el(id).value=v;
+ assert.equal(h.run('saveAutoSettings()'),true);
+ const saved=JSON.parse(h.store.get('dbx_auto_settings'));
+ assert.equal(saved.version,1);assert.equal(saved.values.conf,55);assert.equal(saved.values.recovery,'none');
+ assert.equal(saved.accountId,'CR1');
+ assert.match(h.el('autoSettingsSaved').textContent,/Kept in this browser from CR1/);
+ // A reload: the form returns to the shipped defaults, then the boot restore runs.
+ for(const [id,v] of Object.entries({autoStake:'1',autoMinProfit:'0.5',autoConf:'70',autoRecovery:'martingale',autoMaxTrades:'15',autoTP:'10',autoSL:'2'}))h.el(id).value=v;
+ const keysBefore=new Set(h.store.keys());
+ assert.equal(h.run('restoreAutoSettings()'),true,'a saved set is restored');
+ assert.equal(h.el('autoConf').value,'55');assert.equal(h.el('autoRecovery').value,'none');
+ assert.equal(h.el('autoMaxTrades').value,'4');assert.equal(h.el('autoTP').value,'0.53');assert.equal(h.el('autoSL').value,'1.06');
+ assert.equal(h.run('S.auto.running'),false,'restoring never starts a session');
+ assert.equal(h.run('readDemoAutoStart()'),null,'restoring never arms an automatic start');
+ assert.equal(h.sent.length,0,'restoring sends nothing');
+ assert.deepEqual([...h.store.keys()].sort(),[...keysBefore].sort(),'restoring writes nothing else');
+ // An edit is remembered without waiting for a start.
+ h.el('autoConf').value='45';h.run('saveAutoSettings()');
+ assert.equal(JSON.parse(h.store.get('dbx_auto_settings')).values.conf,45);
+ // Values the form would not accept are never saved over a good entry.
+ const good=h.store.get('dbx_auto_settings');
+ for(const bad of [{autoConf:'150'},{autoRecovery:'nonsense'},{autoStake:'0'},{autoMaxTrades:'0'},{autoTP:'-1'},{autoMinProfit:'NaN'}]){
+   for(const [id,v] of Object.entries(reviewed))h.el(id).value=v;
+   for(const [id,v] of Object.entries(bad))h.el(id).value=v;
+   assert.equal(h.run('saveAutoSettings()'),false,JSON.stringify(bad));
+   assert.equal(h.store.get('dbx_auto_settings'),good,JSON.stringify(bad));
+ }
+}
+// Damaged or foreign storage is ignored and leaves the form alone.
+for(const raw of ['not json','{}','{"version":2,"values":{}}','{"version":1,"values":{"stake":1}}','{"version":1,"values":{"stake":1,"minProfit":0.5,"conf":101,"recovery":"none","maxTrades":4,"tp":0.53,"sl":1.06}}','{"version":1,"values":{"stake":1,"minProfit":0.5,"conf":55,"recovery":"kelly","maxTrades":4,"tp":0.53,"sl":1.06}}']){
+ const h=harness(false);
+ for(const [id,v] of Object.entries({autoStake:'1',autoMinProfit:'0.5',autoConf:'70',autoRecovery:'martingale',autoMaxTrades:'15',autoTP:'10',autoSL:'2'}))h.el(id).value=v;
+ h.store.set('dbx_auto_settings',raw);
+ assert.equal(h.run('readSavedAutoSettings()'),null,raw);
+ assert.equal(h.run('restoreAutoSettings()'),false,raw);
+ assert.equal(h.el('autoConf').value,'70','a damaged set never rewrites the form');
+ assert.match(h.el('autoSettingsSaved').textContent,/restored after a reload/);
+}
+// A start attempt records the values it used, even when the dialog is declined.
+{
+ const h=harness(false);
+ for(const [id,v] of Object.entries({autoStake:'1',autoMinProfit:'0.5',autoConf:'55',autoRecovery:'none',autoMaxTrades:'4',autoTP:'0.53',autoSL:'1.06',autoSymbol:'R_75',autoStrategy:'over_under'}))h.el(id).value=v;
+ // The saved risk settings must still match, or the start is refused before
+ // the bot settings are read; keep the harness defaults here.
+ h.run("Date.now=()=>100000; S.balance=5.29; S.ticks.R_75=Array(50).fill(100); S.tickTimes.R_75=Date.now(); S.precisionKnown.R_75=2;");
+ h.ctx.window.confirm=()=>false;
+ h.run('startAutoTrader()');
+ const saved=JSON.parse(h.store.get('dbx_auto_settings'));
+ assert.equal(saved.values.conf,55,'the reviewed filter survives a declined dialog');
+ assert.equal(saved.values.maxTrades,4);
+ assert.equal(h.run('S.auto.running'),false);
+}
 // One confirmed action turns the shipped defaults into a configuration this
 // account can actually trade, and lists every change first.
 {
