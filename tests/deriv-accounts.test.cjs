@@ -47,7 +47,14 @@ function setup(){
  }
  const inactive=setup(), inactiveService=createDerivAccounts({manager:inactive.manager,fetchImpl:async()=>response({data:[{...demo,status:'inactive'},real]}),derivAppId:inactive.derivAppId});assert.equal((await inactiveService.list('session-a')).accounts.length,1);
  for(const bad of ['ws://api.derivws.com/trading/v1/options/ws/demo?otp=x','wss://evil.test/trading/v1/options/ws/demo?otp=x','wss://api.derivws.com.evil.test/trading/v1/options/ws/demo?otp=x','wss://user:pass@api.derivws.com/trading/v1/options/ws/demo?otp=x','wss://api.derivws.com/trading/v1/options/ws/real?otp=x','wss://api.derivws.com/trading/v1/options/ws/demo?otp=x&otp=y','wss://api.derivws.com/trading/v1/options/ws/demo?otp=x&to=evil','wss://api.derivws.com/trading/v1/options/ws/demo?otp=x#fragment']){
-  const x=setup();let called=false;const service=createDerivAccounts({manager:x.manager,fetchImpl:async(url)=>url.endsWith('/otp')?response({data:{url:bad}}):response({data:[demo]}),derivAppId:x.derivAppId});assert.deepEqual(await service.withAccountSocket('session-a',{accountId:'DEMO1',mode:'demo'},()=>{called=true}),{ok:false,error:'unavailable'});assert.equal(called,false);
+  const x=setup();let called=false;const service=createDerivAccounts({manager:x.manager,fetchImpl:async(url)=>url.endsWith('/otp')?response({data:{url:bad}}):response({data:[demo]}),derivAppId:x.derivAppId});assert.deepEqual(await service.withAccountSocket('session-a',{accountId:'DEMO1',mode:'demo'},()=>{called=true}),{ok:false,error:'socket-url'});assert.equal(called,false);
+ }
+ // A rejected one-time ticket is reported separately from an unexpected URL so
+ // an operator can tell an authorization problem from a parsing problem.
+ {
+  const x=setup();let called=false;const diagnostics=[];const service=createDerivAccounts({manager:x.manager,onDiagnostic:event=>diagnostics.push(event),fetchImpl:async(url)=>url.endsWith('/otp')?response({error:'SECRET'},403):response({data:[demo]}),derivAppId:x.derivAppId});
+  assert.deepEqual(await service.withAccountSocket('session-a',{accountId:'DEMO1',mode:'demo'},()=>{called=true}),{ok:false,error:'otp'});
+  assert.equal(called,false);assert.deepEqual(diagnostics,[{kind:'upstream-http',status:403}]);
  }
  {
   const x=setup();const service=createDerivAccounts({manager:x.manager,fetchImpl:async()=>response({error:'SECRET'},401),derivAppId:x.derivAppId});assert.deepEqual(await service.list('session-a'),{ok:false,error:'session'});assert.equal(x.sessions.has('session-a'),false);assert.equal(x.sessions.has('session-b'),true);

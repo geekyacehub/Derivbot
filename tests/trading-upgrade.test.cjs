@@ -94,7 +94,8 @@ for(const rejected of [43,'43','042',' 42','42.0','',null,undefined,{},[]])asser
  });
  // ws does not expose the HTTP upgrade request on WebSocketServer connections;
  // map the approved OTP URL to its selected account in the connector closure.
- const upgrade=createTradingUpgrade({origin,clientOrigins:[clientOrigin],manager,accounts,orderStore,connectUpstream:url=>{
+ const reports=[];
+ const upgrade=createTradingUpgrade({origin,clientOrigins:[clientOrigin],manager,accounts,orderStore,report:value=>reports.push(value),connectUpstream:url=>{
   const selectedAccountId=url.includes('/real?')?'REAL1':'DEMO1';
   assert.ok(['DEMO1','REAL1'].includes(selectedAccountId));
   return new WebSocket(`ws://127.0.0.1:${upstreamServer.address().port}/${selectedAccountId==='REAL1'?'real':'demo'}`,{perMessageDeflate:false});
@@ -139,12 +140,14 @@ for(const rejected of [43,'43','042',' 42','42.0','',null,undefined,{},[]])asser
   assert.equal(otpRequests,0,'malformed, binary or mismatched selection never reaches OTP bootstrap');assert.equal(upstreamConnections,0);
 
   const ws=await opened();
+  const reportsBeforeReady=reports.length;
   const ready=await select(ws,'DEMO1','demo');
   assert.deepEqual(ready,{type:'ready',account:{accountId:'DEMO1',mode:'demo',currency:'USD',balance:99.5},risk:riskStatus('USD',0),activeOrder:null});
   assert.doesNotMatch(JSON.stringify(ready),/private|otp|token/);
   assert.equal(accountRequests,3,'account listing and OTP are revalidated server-side');
   assert.equal(otpRequests,1);assert.equal(upstreamConnections,1);
   assert.equal(brokerMessages.length,1);assert.equal(brokerMessages[0].balance,1,'ready follows a correlated broker balance response');
+  assert.equal(reports.length,reportsBeforeReady,'a healthy connection reports no failure');
 
   // One active trading socket per OAuth session is enforced.
   await rejected('/auth/trading',{});
@@ -195,6 +198,8 @@ for(const rejected of [43,'43','042',' 42','42.0','',null,undefined,{},[]])asser
   await mismatchClose;
   assert.equal(mismatched.readyState,WebSocket.CLOSED);
   assert.equal(brokerMessages.filter(message=>message.buy).length,1);
+  assert.deepEqual(reports.at(-1),{stage:'verify',tag:'unavailable'},'the operator log names the failed stage without account data');
+  assert.doesNotMatch(JSON.stringify(reports),/otp|token|DEMO1|REAL1|private/i);
 
   // A balance response that omits the account identity cannot produce readiness.
   wrongBrokerAccount=false;omitBalanceIdentity=true;
@@ -203,6 +208,7 @@ for(const rejected of [43,'43','042',' 42','42.0','',null,undefined,{},[]])asser
   await anonymousClose;
   assert.equal(anonymous.readyState,WebSocket.CLOSED);
   assert.equal(brokerMessages.filter(message=>message.buy).length,1,'no order is sent without a verified account identity');
+  assert.deepEqual(reports.at(-1),{stage:'verify',tag:'unavailable'});
  }finally{
   for(const client of clients)if(client.readyState!==WebSocket.CLOSED)client.terminate();
   await new Promise(resolve=>httpServer.close(resolve));
@@ -212,7 +218,8 @@ for(const rejected of [43,'43','042',' 42','42.0','',null,undefined,{},[]])asser
  // A failed account/socket bootstrap must not escape an event handler or retain
  // the per-session slot after the browser transport closes.
  active=true;
- const failingUpgrade=createTradingUpgrade({origin,clientOrigins:[clientOrigin],manager,accounts:{withAccountSocket(){throw Error('private service failure');}},orderStore});
+ const failingReports=[];
+const failingUpgrade=createTradingUpgrade({origin,clientOrigins:[clientOrigin],manager,accounts:{withAccountSocket(){throw Error('private service failure');}},orderStore,report:value=>failingReports.push(value)});
  const failingServer=http.createServer((_req,res)=>{res.writeHead(404);res.end();});
  failingServer.on('upgrade',(req,socket,head)=>{void failingUpgrade.accept(req,socket,head);});
  await new Promise(resolve=>failingServer.listen(0,'127.0.0.1',resolve));
@@ -221,6 +228,8 @@ for(const rejected of [43,'43','042',' 42','42.0','',null,undefined,{},[]])asser
    const ws=new WebSocket(`ws://127.0.0.1:${failingServer.address().port}/auth/trading`,options());
    await once(ws,'open');const closed=once(ws,'close');ws.send(JSON.stringify({accountId:'DEMO1',mode:'demo'}));await closed;
   }
+  assert.deepEqual(failingReports,[{stage:'bootstrap',tag:'unavailable'},{stage:'bootstrap',tag:'unavailable'},{stage:'bootstrap',tag:'unavailable'}],'each failed bootstrap is reported once with a fixed stage');
+  assert.doesNotMatch(JSON.stringify(failingReports),/private/i);
  }finally{await new Promise(resolve=>failingServer.close(resolve));}
  console.log('OAuth-session Demo/Real trading WebSocket upgrade checks passed (mock sockets only)');
 })().catch(error=>{console.error(error);process.exitCode=1});
