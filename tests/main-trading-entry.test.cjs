@@ -7,9 +7,9 @@ const {createOAuthManager}=require('../server/oauth.cjs');
 const {FakeMainOAuthPool}=require('./support/fake-main-oauth-db.cjs');
 const BACKEND='https://oauth.derivbot.geekyacedigitalhub.com';
 const UI='https://derivbot.geekyacedigitalhub.com';
-const env={OAUTH_MAIN_ENABLE:'1',OAUTH_MAIN_ORIGIN:BACKEND,OAUTH_MAIN_UI_ORIGIN:UI,OAUTH_MAIN_RETURN_URL:UI+'/',OAUTH_MAIN_CLIENT_ID:'oauth-client-test',OAUTH_MAIN_DERIV_APP_ID:'98765',OAUTH_MAIN_DATABASE_URL:'postgresql://derivbot_main_oauth_runtime:synthetic-password@db.example:5432/main_oauth',OAUTH_MAIN_STORAGE_KEY:Buffer.alloc(32,17).toString('base64url'),OAUTH_MAIN_STORAGE_KEY_ID:'v1',OAUTH_MAIN_LISTEN:'127.0.0.1'};
+const env={OAUTH_MAIN_ENABLE:'1',OAUTH_MAIN_ORIGIN:BACKEND,OAUTH_MAIN_UI_ORIGIN:UI,OAUTH_MAIN_RETURN_URL:UI+'/',OAUTH_MAIN_CLIENT_ID:'oauth-client-test',OAUTH_MAIN_DATABASE_URL:'postgresql://derivbot_main_oauth_runtime:synthetic-password@db.example:5432/main_oauth',OAUTH_MAIN_STORAGE_KEY:Buffer.alloc(32,17).toString('base64url'),OAUTH_MAIN_STORAGE_KEY_ID:'v1',OAUTH_MAIN_LISTEN:'127.0.0.1'};
 const config=readConfig(env);
-assert.deepEqual(config,{origin:BACKEND,uiOrigin:UI,returnUrl:UI+'/',clientId:'oauth-client-test',derivAppId:'98765',port:3000,host:'127.0.0.1',tradingEnabled:false});
+assert.deepEqual(config,{origin:BACKEND,uiOrigin:UI,returnUrl:UI+'/',clientId:'oauth-client-test',port:3000,host:'127.0.0.1',tradingEnabled:false});
 const neonConfig=readConfig({...env,OAUTH_MAIN_DATABASE_URL:env.OAUTH_MAIN_DATABASE_URL+'?sslmode=require&channel_binding=require'});
 assert.equal(neonConfig.storage.database.connectionString,env.OAUTH_MAIN_DATABASE_URL);
 assert.deepEqual(neonConfig.storage.database.ssl,{rejectUnauthorized:true});
@@ -22,8 +22,6 @@ for(const [change,code] of [
  [{OAUTH_MAIN_UI_ORIGIN:'https://other.example'},'UI_ORIGIN'],
  [{OAUTH_MAIN_RETURN_URL:UI+'/path'},'RETURN_URL'],
  [{OAUTH_MAIN_CLIENT_ID:'bad id'},'CLIENT_ID'],
- [{OAUTH_MAIN_DERIV_APP_ID:''},'DERIV_APP_ID'],
- [{OAUTH_MAIN_DERIV_APP_ID:'bad\r\nHeader: injected'},'DERIV_APP_ID'],
  [{OAUTH_MAIN_LISTEN:'0.0.0.0;evil'},'LISTEN_ADDRESS'],
  [{OAUTH_MAIN_TRADING_ENABLE:'true'},'TRADING_DISABLED'],
  [{OAUTH_MAIN_DATABASE_URL:'postgresql://derivbot_main_oauth_runtime:password@db.example/main?sslmode=disable'},'DATABASE_URL_OPTIONS'],
@@ -34,7 +32,7 @@ for(const [change,code] of [
 assert.throws(()=>createMainTradingService({...config,origin:'https://other.example'}));
 
 (async()=>{
- let tokenRequests=0,accountRequests=0;
+ let tokenRequests=0,accountRequests=0,accountResponseStatus=200;
  const dependencies={
   fetchImpl:async(url,options={})=>{
    const target=new URL(url);
@@ -52,11 +50,12 @@ assert.throws(()=>createMainTradingService({...config,origin:'https://other.exam
     accountRequests++;
     assert.equal(options.method,'GET');
     assert.equal(options.headers.Authorization,'Bearer MOCK_SERVER_ONLY_ACCESS_TOKEN');
-    assert.equal(options.headers['Deriv-App-ID'],'98765');
-    return new Response(JSON.stringify({data:[
+    assert.equal(options.headers['Deriv-App-ID'],undefined,'OAuth Bearer requests do not need Deriv-App-ID');
+    const body=accountResponseStatus===200?JSON.stringify({data:[
      {account_id:'DEMO1',account_type:'demo',status:'active',currency:'USD',balance:100,is_virtual:1},
      {account_id:'REAL1',account_type:'real',status:'active',currency:'EUR',balance:250,is_virtual:0}
-    ]}),{status:200,headers:{'Content-Type':'application/json'}});
+    ]}):'PRIVATE_PROVIDER_BODY';
+    return new Response(body,{status:accountResponseStatus,headers:{'Content-Type':'application/json'}});
    }
    throw Error(`Unexpected upstream URL: ${target.origin}${target.pathname}`);
   },
@@ -116,6 +115,17 @@ assert.throws(()=>createMainTradingService({...config,origin:'https://other.exam
   assert.deepEqual(await listed.json(),{accounts:[{accountId:'DEMO1',mode:'demo',currency:'USD',balance:100},{accountId:'REAL1',mode:'real',currency:'EUR',balance:250}]});
   assert.doesNotMatch(await listed.text(),/MOCK_SERVER_ONLY_ACCESS_TOKEN/);assert.equal(accountRequests,1);
   assert.equal(tokenRequests,1,'OAuth token exchange occurs only in the server-side callback');
+  const originalConsoleError=console.error,diagnosticMessages=[];
+  try{
+   console.error=(...values)=>diagnosticMessages.push(values.join(' '));
+   accountResponseStatus=403;
+   const failedAccounts=await request('/auth/accounts',{headers:{Origin:UI,'Sec-Fetch-Site':'same-site',Cookie:sessionCookie}});
+   assert.equal(failedAccounts.status,503);
+   assert.deepEqual(await failedAccounts.json(),{error:'Accounts unavailable.'});
+  }finally{accountResponseStatus=200;console.error=originalConsoleError;}
+  assert.deepEqual(diagnosticMessages,['Main OAuth Deriv account request failed: upstream-http (upstream HTTP 403).']);
+  assert.doesNotMatch(diagnosticMessages.join(' '),/PRIVATE_PROVIDER_BODY|MOCK_SERVER_ONLY_ACCESS_TOKEN|DEMO1/);
+  assert.equal(accountRequests,2);
   const preflight=await request('/auth/accounts',{method:'OPTIONS',headers:{Origin:UI,'Access-Control-Request-Method':'GET','Access-Control-Request-Headers':'accept'}});
   assert.equal(preflight.status,204);assert.equal(preflight.headers.get('access-control-allow-origin'),UI);assert.equal(preflight.headers.get('access-control-allow-credentials'),'true');
   const badPreflight=await request('/auth/accounts',{method:'OPTIONS',headers:{Origin:'https://evil.example','Access-Control-Request-Method':'GET'}});assert.equal(badPreflight.status,403);
@@ -124,7 +134,7 @@ assert.throws(()=>createMainTradingService({...config,origin:'https://other.exam
   const clearedCookies=[].concat(logout.headers.get('set-cookie')||[]).join(';');assert.match(clearedCookies,/__Host-deriv_session=;/);assert.match(clearedCookies,/__Host-deriv_oauth=;/);
   const signedOut=await request('/auth/session',{headers:{Origin:UI,'Sec-Fetch-Site':'same-site',Cookie:sessionCookie}});
   assert.equal(signedOut.status,200);assert.deepEqual(await signedOut.json(),{authenticated:false});
-  assert.equal(accountRequests,1,'logout never starts a trading or account socket');
+  assert.equal(accountRequests,2,'logout never starts a trading or account socket');
   console.log('Main-site OAuth client/backend contract, CORS, HttpOnly cookie lifecycle, and mocked account-list checks passed');
  }finally{await new Promise(resolve=>server.close(resolve));}
 })().catch(error=>{console.error(error);process.exitCode=1;});

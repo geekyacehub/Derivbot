@@ -20,8 +20,15 @@ function setup(){
  const demoOnly=createDerivAccounts({manager:t.manager,fetchImpl:t.fetchImpl,demoOnly:true,derivAppId:t.derivAppId});assert.deepEqual(await demoOnly.list('session-a'),{ok:true,accounts:[{accountId:'DEMO1',mode:'demo',currency:'USD',balance:100}]});
  const beforeRealSelection=t.requests.length;assert.deepEqual(await demoOnly.withAccountSocket('session-a',{accountId:'REAL1',mode:'real'},()=>{}),{ok:false,error:'selection'});assert.equal(t.requests.length,beforeRealSelection,'demo-only helper must reject real mode before an API or OTP call');
  assert.throws(()=>createDerivAccounts({manager:t.manager,fetchImpl:t.fetchImpl,demoOnly:'yes',derivAppId:t.derivAppId}));
- assert.throws(()=>createDerivAccounts({manager:t.manager,fetchImpl:t.fetchImpl}));
+ assert.doesNotThrow(()=>createDerivAccounts({manager:t.manager,fetchImpl:t.fetchImpl}),'OAuth Bearer use may omit Deriv-App-ID');
  assert.throws(()=>createDerivAccounts({manager:t.manager,fetchImpl:t.fetchImpl,derivAppId:'bad\r\nHeader: injected'}));
+ {
+  const x=setup(),diagnostics=[];
+  const service=createDerivAccounts({manager:x.manager,fetchImpl:async(_url,options)=>{assert.equal(options.headers['Deriv-App-ID'],undefined);return response({error:'PRIVATE_PROVIDER_BODY'},403);},onDiagnostic:event=>diagnostics.push(event)});
+  assert.deepEqual(await service.list('session-a'),{ok:false,error:'unavailable'});
+  assert.deepEqual(diagnostics,[{kind:'upstream-http',status:403}]);
+  assert.doesNotMatch(JSON.stringify(diagnostics),/PRIVATE_PROVIDER_BODY|private-token/);
+ }
  for(const accountId of ['../evil','REAL1/otp','REAL1?x=y','',null]){const n=t.requests.length;assert.deepEqual(await t.service.withAccountSocket('session-a',{accountId,mode:'real'},()=>{}),{ok:false,error:'selection'});assert.equal(t.requests.length,n);}
  assert.deepEqual(await t.service.list('missing'),{ok:false,error:'session'});
  for(const rows of [[{...demo,account_type:'unknown'}],[{...demo,account_type:'demo',is_virtual:0}],[demo,demo],[{...demo,status:'unknown'}],[{...demo,balance:'100'}],[{...demo,currency:'<img>'}],Array(101).fill(demo)]){

@@ -7,7 +7,7 @@
 // independent security review are complete.
 const http=require('node:http');
 const {createOAuthRoutes,parseCookie,SESSION_COOKIE}=require('./oauth-routes.cjs');
-const {createDerivAccounts,validDerivAppId}=require('./deriv-accounts.cjs');
+const {createDerivAccounts}=require('./deriv-accounts.cjs');
 const {createRequestLimiter}=require('./request-limiter.cjs');
 const {readMainOAuthStorageConfig,openMainOAuthDatabase,createMainOAuthManager}=require('./main-oauth-pg.cjs');
 
@@ -28,9 +28,8 @@ function readConfig(env){
   if(!backend||backend.hostname!=='oauth.derivbot.geekyacedigitalhub.com')throw configError('ORIGIN','Invalid OAUTH_MAIN_ORIGIN');
   const ui=exactOrigin(uiOrigin,{production:true});
   if(!ui||ui.origin!==UI_ORIGIN_DEFAULT)throw configError('UI_ORIGIN','Invalid OAUTH_MAIN_UI_ORIGIN');
-  const clientId=env.OAUTH_MAIN_CLIENT_ID,derivAppId=env.OAUTH_MAIN_DERIV_APP_ID;
+  const clientId=env.OAUTH_MAIN_CLIENT_ID;
   if(typeof clientId!=='string'||!/^[A-Za-z0-9][A-Za-z0-9._-]{0,255}$/.test(clientId))throw configError('CLIENT_ID','Invalid OAUTH_MAIN_CLIENT_ID');
-  if(!validDerivAppId(derivAppId))throw configError('DERIV_APP_ID','Invalid OAUTH_MAIN_DERIV_APP_ID');
   const returnUrl=env.OAUTH_MAIN_RETURN_URL||uiOrigin+'/';
   let returnTarget;try{returnTarget=new URL(returnUrl);}catch{throw configError('RETURN_URL','Invalid main OAuth return URL');}
   if(returnTarget.href!==uiOrigin+'/'||returnTarget.origin!==uiOrigin||returnTarget.pathname!=='/'||returnTarget.search||returnTarget.hash||returnTarget.username||returnTarget.password)throw configError('RETURN_URL','Invalid main OAuth return URL');
@@ -41,18 +40,21 @@ function readConfig(env){
   const tradingFlag=env.OAUTH_MAIN_TRADING_ENABLE;
   if(tradingFlag!==undefined&&tradingFlag!=='0')throw configError('TRADING_DISABLED','Main OAuth trading remains disabled');
   const storage=readMainOAuthStorageConfig(env);
-  const config={origin,uiOrigin,returnUrl,clientId,derivAppId,port:Number(rawPort),host,tradingEnabled:false};
+  const config={origin,uiOrigin,returnUrl,clientId,port:Number(rawPort),host,tradingEnabled:false};
   Object.defineProperty(config,'storage',{value:storage,enumerable:false});
   return config;
 }
 function createMainTradingService(config,{fetchImpl=globalThis.fetch,now=Date.now,manager}={}){
   if(!config||!exactOrigin(config.origin,{production:true})||config.origin!=='https://oauth.derivbot.geekyacedigitalhub.com'||
     config.uiOrigin!==UI_ORIGIN_DEFAULT||config.returnUrl!==UI_ORIGIN_DEFAULT+'/'||
-    typeof config.clientId!=='string'||!/^[A-Za-z0-9][A-Za-z0-9._-]{0,255}$/.test(config.clientId)||!validDerivAppId(config.derivAppId)||
+    typeof config.clientId!=='string'||!/^[A-Za-z0-9][A-Za-z0-9._-]{0,255}$/.test(config.clientId)||
     config.tradingEnabled!==false||typeof fetchImpl!=='function'||typeof now!=='function'||
     !manager||manager.durable!==true||typeof manager.health!=='function'||manager.redirectUri!==config.origin+'/auth/callback'||
     ['begin','complete','cancel','getSession','withAccessToken','logout'].some(method=>typeof manager[method]!=='function'))throw Error('Invalid main OAuth service configuration');
-  const accounts=createDerivAccounts({manager,fetchImpl,derivAppId:config.derivAppId});
+  const accounts=createDerivAccounts({manager,fetchImpl,onDiagnostic:({kind,status})=>{
+    const statusText=Number.isInteger(status)?` (upstream HTTP ${status})`:'';
+    console.error(`Main OAuth Deriv account request failed: ${kind}${statusText}.`);
+  }});
   const oauth=createOAuthRoutes({manager,origin:config.origin,resultPath:'/auth/result',clientOrigins:[config.uiOrigin],returnUrls:{[config.uiOrigin]:config.returnUrl},fallbackReturnUrl:config.returnUrl,now});
   const allowRequest=createRequestLimiter({limits:{login:8,accounts:30}});
   const safeFetchSite=req=>!req.headers['sec-fetch-site']||['same-origin','same-site'].includes(req.headers['sec-fetch-site']);
@@ -134,7 +136,6 @@ if(require.main===module){
       MAIN_OAUTH_CONFIG_ORIGIN:'OAUTH_MAIN_ORIGIN validation',
       MAIN_OAUTH_CONFIG_UI_ORIGIN:'OAUTH_MAIN_UI_ORIGIN validation',
       MAIN_OAUTH_CONFIG_CLIENT_ID:'OAUTH_MAIN_CLIENT_ID validation',
-      MAIN_OAUTH_CONFIG_DERIV_APP_ID:'OAUTH_MAIN_DERIV_APP_ID validation',
       MAIN_OAUTH_CONFIG_RETURN_URL:'OAUTH_MAIN_RETURN_URL validation',
       MAIN_OAUTH_CONFIG_PORT:'PORT validation',
       MAIN_OAUTH_CONFIG_LISTEN_ADDRESS:'OAUTH_MAIN_LISTEN validation',
