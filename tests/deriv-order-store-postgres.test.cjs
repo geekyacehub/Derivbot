@@ -106,7 +106,7 @@ function intent(overrides={}){
    await pool.query("UPDATE deriv_order_intent SET created_at=created_at-interval '3 days', settled_at=settled_at-interval '3 days', updated_at=updated_at-interval '3 days' WHERE order_id=$1",[oldSettled.order.orderId]);
    let status=await firstStore.riskStatus({accountId:'CR_DAY',mode:'real',currency:'USD'});
    assert.equal(status.dailyUsed,'0','an order settled on an earlier UTC day no longer consumes today\'s budget');
-   assert.equal(status.dailyRemaining,'5');
+   assert.equal(status.dailyRemaining,'10');
 
    const oldOpen=await firstStore.prepare(intent({accountId:'CR_DAY_OPEN',askPrice:1}));
    assert.equal(oldOpen.ok,true);
