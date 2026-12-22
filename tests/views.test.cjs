@@ -16,7 +16,7 @@ function makeElement(id){
     removeChild(node){const index=this.children.indexOf(node);if(index>=0)this.children.splice(index,1)},
     querySelectorAll(){return[]},querySelector(){return null},
     addEventListener(){},removeEventListener(){},focus(){},
-    getAttribute(){return null},setAttribute(){},remove(){},click(){},
+    attributes:{},getAttribute(name){return this.attributes[name]??null},setAttribute(name,value){this.attributes[name]=String(value)},removeAttribute(name){delete this.attributes[name]},remove(){},click(){},
     getBoundingClientRect(){return{width:600,height:300,top:0,left:0}},
     getContext(){return new Proxy({},{get:(target,key)=>key==='measureText'?()=>({width:10}):key==='createLinearGradient'||key==='createRadialGradient'?()=>({addColorStop(){}}):()=>{}})},
     width:600,height:300
@@ -54,6 +54,10 @@ for(const view of allowed){
   const active=viewElements.filter(element=>element.classList.contains('active'));
   assert.deepEqual(active.map(element=>element.id),[`view-${view}`],`opening '${view}' must leave exactly that view active`);
   assert.equal(el('viewTitle').textContent,run(`VIEW_META['${view}']?.[0]||'${view}'`),`'${view}' must show its title`);
+  const current=navElements.filter(element=>element.getAttribute('aria-current')==='page');
+  assert.deepEqual(current.map(element=>element.dataset.view),[view],`only '${view}' is marked as the current section`);
+  assert.equal(el('viewAnnouncer').textContent,`${el('viewTitle').textContent} view. ${el('viewSub').textContent}`,`the live region names '${view}' with its description`);
+  assert.ok(document.title.startsWith(el('viewTitle').textContent+' · '),`the tab title names '${view}'`);
   assert.doesNotThrow(()=>run(`showView('${view}')`),`reopening '${view}' must be harmless`);
 }
 
@@ -62,10 +66,13 @@ for(const view of refused){
   run(`showView('${view}')`);
   assert.match(el('toast').textContent,/unavailable until it uses verified data/,"a refused view explains why instead of opening");
   assert.equal(viewElements.filter(element=>element.classList.contains('active')).length,1,'a refused view leaves the previous view in place');
+  const marked=navElements.filter(element=>element.getAttribute('aria-current')==='page');
+  assert.equal(marked.length,1,'a refused view does not steal the current-section marker');
+  assert.notEqual(marked[0].dataset.view,view,'the refusal is not announced as a view change');
 }
 
 // Every literal showView('…') target in app.js is a known view, so no button
 // can navigate to a screen that does not exist.
 const targets=[...new Set([...src.matchAll(/showView\('([a-z-]+)'\)/g)].map(match=>match[1]))].sort();
 for(const target of targets)assert.ok(navViews.includes(target),`showView('${target}') has no matching view element`);
-console.log('View navigation, gating and title checks passed');
+console.log('View navigation, gating, current-section and title checks passed');
