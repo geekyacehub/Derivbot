@@ -200,5 +200,78 @@ const ready=(overrides={})=>({type:'ready',account:{accountId:'DEMO1',mode:'demo
   assert.equal(h.run('window.__DERIV_OAUTH_TERMINAL_CONNECTED'),false);
   assert.equal(h.run('S.connected'),false);
  }
+ // 10. An established connection that drops without the user asking reopens by
+ //     itself, at most three times, and never places an order.
+ const settle=async()=>{for(let i=0;i<6;i++)await new Promise(resolve=>setImmediate(resolve));};
+ const drain=async(h,limit)=>{for(const [id,timer] of [...h.timers]){if(timer.ms<=limit){h.timers.delete(id);timer.fn();}}await settle();};
+ {
+  const h=harness();
+  const pending=h.ctx.connectDerivOAuth(selection);
+  h.last.open();h.last.message(ready());assert.equal(await pending,true);
+  const proposals=h.sockets.flatMap(socket=>socket.sent).filter(message=>message.proposal||message.buy);
+  h.last.fail();await settle();
+  assert.equal(h.run('S.connected'),false,'a dropped socket is not treated as connected');
+  assert.match(h.statuses.at(-1),/Reconnecting to Demo account DEMO1 automatically — attempt 1 of 3/);
+  await drain(h,2000);
+  assert.equal(h.sockets.length,2,'the first attempt opens a fresh socket without a click');
+  h.last.open();h.last.message(ready());await settle();
+  assert.equal(h.run('S.connected'),true);
+  assert.equal(h.run("S.accountId"),'DEMO1','the same account is restored');
+  assert.match(h.statuses.at(-1),/Reconnected automatically to Demo account DEMO1/);
+  assert.equal(h.run('S.auto.running'),false,'recovery never restarts a bot session');
+  assert.deepEqual(h.sockets.flatMap(socket=>socket.sent).filter(message=>message.proposal||message.buy),proposals,'recovery places no order');
+ }
+ {
+  // Three failures end the recovery with an instruction instead of a loop.
+  const h=harness();
+  const pending=h.ctx.connectDerivOAuth(selection);
+  h.last.open();h.last.message(ready());assert.equal(await pending,true);
+  h.last.fail();await settle();
+  for(const [delay,attempt] of [[2000,1],[5000,2],[10000,3]]){
+   await drain(h,delay);
+   assert.match(h.statuses.at(-1),new RegExp(`attempt ${attempt} of 3`),`attempt ${attempt} announces itself`);
+   h.last.fail();await settle();
+  }
+  assert.equal(h.sockets.length,4,'exactly three recovery attempts follow the original socket');
+  assert.match(h.statuses.at(-1),/could not be restored automatically after 3 attempts/);
+  assert.match(h.statuses.at(-1),/sign in again/);
+  const afterGiveUp=h.sockets.length;
+  await drain(h,60_000);
+  assert.equal(h.sockets.length,afterGiveUp,'no further attempt is scheduled once recovery gives up');
+ }
+ {
+  // A deliberate disconnect cancels a pending recovery.
+  const h=harness();
+  const pending=h.ctx.connectDerivOAuth(selection);
+  h.last.open();h.last.message(ready());assert.equal(await pending,true);
+  h.last.fail();await settle();
+  h.run("disconnectDeriv({preserveToken:true})");
+  await drain(h,2000);
+  assert.equal(h.sockets.length,1,'a user disconnect is not undone by the recovery timer');
+ }
+ {
+  // A deliberate reconnect cancels the pending recovery instead of racing it.
+  const h=harness();
+  const pending=h.ctx.connectDerivOAuth(selection);
+  h.last.open();h.last.message(ready());assert.equal(await pending,true);
+  h.last.fail();await settle();
+  const manual=h.ctx.connectDerivOAuth(selection);
+  h.last.open();h.last.message(ready());assert.equal(await manual,true);
+  await drain(h,2000);
+  assert.equal(h.sockets.length,2,'the manual connection is the only new socket');
+  assert.equal(h.run('S.connected'),true);
+ }
+ {
+  // A Real account recovers the same way, and switching away stops recovery.
+  const realSelection={accountId:'CR1',mode:'real',currency:'USD'};
+  const h=harness();
+  const pending=h.ctx.connectDerivOAuth(realSelection);
+  h.last.open();h.last.message(ready({account:{accountId:'CR1',mode:'real',currency:'USD'}}));assert.equal(await pending,true);
+  h.last.fail();await settle();
+  assert.match(h.statuses.at(-1),/Reconnecting to Real account CR1 automatically/);
+  h.run("switchAccountMode('demo')");
+  await drain(h,2000);
+  assert.equal(h.sockets.length,1,'switching account mode cancels the pending recovery');
+ }
  console.log('OAuth terminal browser adapter checks passed (mock socket only)');
 })().catch(error=>{console.error(error);process.exitCode=1});

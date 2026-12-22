@@ -28,6 +28,14 @@ A reload closes the terminal socket, but the backend session cookie survives. Th
 - Reopening a connection places no order and starts no bot. Manual orders still require their confirmation, and the Auto-Trader still needs its own start.
 - If the account is no longer listed, or the session expired while the tab was closed, the page clears the memory and asks you to connect or sign in again rather than retrying in a loop.
 
+## If the connection drops
+
+An established connection that closes without your asking (a network change, the laptop sleeping, a backend deploy) is reopened automatically for the same account: up to three attempts at 2 s, 5 s and 10 s, with each step in the connection log. If all three fail, the page says so and asks you to connect again — or to sign in again if the session expired.
+
+Recovery only reopens the connection. It never restarts a bot session and never places an order, so a dropped Auto-Trader stays stopped until you start it again. Wording to watch for in the log: `Reconnecting to Demo account … automatically — attempt 2 of 3…` and `Reconnected automatically to Demo account …`.
+
+Anything deliberate cancels it: **Disconnect**, switching Demo/Real, signing out, a fresh connect, or leaving the page.
+
 ## Not verified
 
 - **Any live order**: quote, purchase, settlement and the ledger's exposure accounting have only mock coverage.
