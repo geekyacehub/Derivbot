@@ -138,6 +138,7 @@ console.log('Manual confirmation reentrancy and freshness checks passed');
  let prompt='';h.ctx.window.confirm=text=>{prompt=text;return false};
  h.run('startAutoTrader()');
  assert.match(prompt,/Minimum quoted profit USD 0\.50 is 50% of the USD 1\.00 stake/,'the consent states the minimum as a share of the stake');
+ assert.match(prompt,/A quote below the minimum pauses that exact contract for 30 seconds, up to 120 seconds after repeats/,'the consent states the short pause after a low quote');
  assert.equal(h.sent.some(x=>x.buy||x.proposal),false);
 }
 // Staging mode blocks every legacy account-order entry point before requests.
