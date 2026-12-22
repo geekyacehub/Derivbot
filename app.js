@@ -3790,14 +3790,23 @@ function autoSettingsFromForm(){
 function saveAutoSettings(){
   const values=autoSettingsFromForm();
   if(!autoSettingsValid(values)) return false;
-  try{ localStorage.setItem(AUTO_SETTINGS_KEY,JSON.stringify({version:1,savedAt:Date.now(),accountId:S.accountId||null,values})); }
-  catch(e){ renderAutoSettingsSaved(true); return false; }
-  renderAutoSettingsSaved();
-  return true;
+  let saved=false;
+  try{ localStorage.setItem(AUTO_SETTINGS_KEY,JSON.stringify({version:1,savedAt:Date.now(),accountId:S.accountId||null,values})); saved=true; }
+  catch(e){ saved=false; }
+  // Only the tooltip changes here: this runs on a blur or a settings edit, and
+  // rewriting a paragraph above the controls would move them under the pointer
+  // between a press and a release, so a click could be lost.
+  markAutoSettingsSaved(saved);
+  return saved;
 }
-function renderAutoSettingsSaved(storageFailed=false){
+function markAutoSettingsSaved(saved){
   const el=$('autoSettingsSaved'); if(!el) return;
-  if(storageFailed){ el.textContent='This browser would not save the bot settings, so a reload returns to the defaults. Write them down before starting.'; return; }
+  el.title=saved?'Saved in this browser just now; nothing is stored on the server.':'This browser would not store the settings, so a reload returns to the defaults.';
+}
+// Written once at load, before any interaction, so its length cannot shift the
+// controls while they are being clicked.
+function renderAutoSettingsSaved(){
+  const el=$('autoSettingsSaved'); if(!el) return;
   const saved=readSavedAutoSettings();
   el.textContent=saved
     ?`Kept in this browser${saved.accountId?` from ${saved.accountId}`:''}${saved.savedAt?` on ${new Date(saved.savedAt).toLocaleString()}`:''} and restored after a reload. Restoring never connects, arms or buys; the start confirmation still applies every check.`

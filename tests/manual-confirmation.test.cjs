@@ -232,11 +232,21 @@ console.log('Manual confirmation reentrancy and freshness checks passed');
  const saved=JSON.parse(h.store.get('dbx_auto_settings'));
  assert.equal(saved.version,1);assert.equal(saved.values.conf,55);assert.equal(saved.values.recovery,'none');
  assert.equal(saved.accountId,'CR1');
- assert.match(h.el('autoSettingsSaved').textContent,/Kept in this browser from CR1/);
+ // The visible note is written only at load: rewriting a paragraph above the
+ // controls on an edit would shift them between a press and a release.
+ assert.equal(h.el('autoSettingsSaved').textContent,'');
+ assert.match(h.el('autoSettingsSaved').title,/Saved in this browser just now/);
+ // A browser that refuses storage says so instead of pretending it saved.
+ const setItem=h.ctx.localStorage.setItem;
+ h.ctx.localStorage.setItem=()=>{throw new Error('quota');};
+ assert.equal(h.run('saveAutoSettings()'),false);
+ assert.match(h.el('autoSettingsSaved').title,/would not store the settings/);
+ h.ctx.localStorage.setItem=setItem;
  // A reload: the form returns to the shipped defaults, then the boot restore runs.
  for(const [id,v] of Object.entries({autoStake:'1',autoMinProfit:'0.5',autoConf:'70',autoRecovery:'martingale',autoMaxTrades:'15',autoTP:'10',autoSL:'2'}))h.el(id).value=v;
  const keysBefore=new Set(h.store.keys());
  assert.equal(h.run('restoreAutoSettings()'),true,'a saved set is restored');
+ assert.match(h.el('autoSettingsSaved').textContent,/Kept in this browser from CR1/,'the note names the account it was saved for');
  assert.equal(h.el('autoConf').value,'55');assert.equal(h.el('autoRecovery').value,'none');
  assert.equal(h.el('autoMaxTrades').value,'4');assert.equal(h.el('autoTP').value,'0.53');assert.equal(h.el('autoSL').value,'1.06');
  assert.equal(h.run('S.auto.running'),false,'restoring never starts a session');
