@@ -38,6 +38,7 @@ jobs:
       - run: node --check server/deriv-order-store.cjs
       - run: node --check server/trading-bridge.cjs
       - run: node --check server/trading-upgrade.cjs
+      - run: node --check scripts/check-main-oauth.cjs
       - run: node --check server/oidc-login.cjs
       - run: node --check server/oidc-transaction-store.cjs
       - run: node --check server/deriv-link-attempt.cjs
