@@ -1,7 +1,7 @@
 'use strict';
 const assert=require('node:assert/strict');
 const http=require('node:http');
-const {readConfig,createMainTradingService}=require('../server/main-trading-entry.cjs');
+const {readConfig,createMainTradingService,accountServiceOptions}=require('../server/main-trading-entry.cjs');
 const {createMainOAuthManager}=require('../server/main-oauth-pg.cjs');
 const {createOAuthManager}=require('../server/oauth.cjs');
 const {FakeMainOAuthPool}=require('./support/fake-main-oauth-db.cjs');
@@ -16,6 +16,13 @@ assert.deepEqual(neonConfig.storage.database.ssl,{rejectUnauthorized:true});
 assert.equal(readConfig({...env,OAUTH_MAIN_TRADING_ENABLE:'0'}).tradingEnabled,true,'no environment flag can disable Demo or Real OAuth terminal support');
 assert.equal(readConfig({...env,OAUTH_MAIN_TRADING_ENABLE:'1'}).tradingEnabled,true);
 assert.throws(()=>readConfig({...env,OAUTH_MAIN_ENABLE:'0'}),error=>error.code==='MAIN_OAUTH_CONFIG_ENABLE');
+// The app-id header stays off unless an operator explicitly enables it.
+assert.equal(readConfig(env).derivAppId,undefined);
+assert.equal(accountServiceOptions(config).derivAppId,undefined);
+assert.deepEqual(accountServiceOptions({derivAppId:'3537r7fsf72xi3NPXfIaH'}),{derivAppId:'3537r7fsf72xi3NPXfIaH'});
+assert.deepEqual(accountServiceOptions(null),{});
+assert.equal(readConfig({...env,OAUTH_MAIN_DERIV_APP_ID:'3537r7fsf72xi3NPXfIaH'}).derivAppId,'3537r7fsf72xi3NPXfIaH');
+assert.equal(accountServiceOptions({derivAppId:'3537r7fsf72xi3NPXfIaH'}).derivAppId,'3537r7fsf72xi3NPXfIaH');
 for(const [change,code] of [
  [{OAUTH_MAIN_ENABLE:'0'},'ENABLE'],
  [{OAUTH_MAIN_ORIGIN:'https://oauth-preview.derivbot.geekyacedigitalhub.com'},'ORIGIN'],
@@ -27,6 +34,8 @@ for(const [change,code] of [
  [{OAUTH_MAIN_DATABASE_URL:'postgresql://derivbot_main_oauth_runtime:password@db.example/main?sslmode=disable'},'DATABASE_URL_OPTIONS'],
  [{OAUTH_MAIN_STORAGE_KEY:'short'},'STORAGE_KEY'],
  [{OAUTH_MAIN_STORAGE_KEY_ID:'bad id'},'STORAGE_KEY_ID'],
+ [{OAUTH_MAIN_DERIV_APP_ID:'bad app id'},'DERIV_APP_ID'],
+ [{OAUTH_MAIN_DERIV_APP_ID:''},'DERIV_APP_ID'],
  [{PORT:'0'},'PORT']
 ])assert.throws(()=>readConfig({...env,...change}),error=>error.code===`MAIN_OAUTH_CONFIG_${code}`);
 assert.throws(()=>createMainTradingService({...config,origin:'https://other.example'}));

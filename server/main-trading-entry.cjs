@@ -5,7 +5,7 @@
 // service never receives a browser-held OAuth token or exposes an OTP URL.
 const http=require('node:http');
 const {createOAuthRoutes,parseCookie,SESSION_COOKIE}=require('./oauth-routes.cjs');
-const {createDerivAccounts}=require('./deriv-accounts.cjs');
+const {createDerivAccounts,validDerivAppId}=require('./deriv-accounts.cjs');
 const {createRequestLimiter}=require('./request-limiter.cjs');
 const {readMainOAuthStorageConfig,openMainOAuthDatabase,createMainOAuthManager}=require('./main-oauth-pg.cjs');
 const {createDerivOrderStore}=require('./deriv-order-store.cjs');
@@ -37,10 +37,19 @@ function readConfig(env){
   if(!/^[0-9]{1,5}$/.test(rawPort)||Number(rawPort)<1||Number(rawPort)>65535)throw configError('PORT','Invalid main OAuth port');
   const host=env.OAUTH_MAIN_LISTEN||'127.0.0.1';
   if(!['127.0.0.1','0.0.0.0'].includes(host))throw configError('LISTEN_ADDRESS','Invalid main OAuth listen address');
+  // Optional and unset by default: Deriv's OAuth guide does not require the
+  // app-id header, but the documented REST schema lists it. An operator can
+  // enable it without a code change if Deriv rejects the account/OTP call.
+  const derivAppId=env.OAUTH_MAIN_DERIV_APP_ID;
+  if(derivAppId!==undefined&&!validDerivAppId(derivAppId))throw configError('DERIV_APP_ID','Invalid OAUTH_MAIN_DERIV_APP_ID');
   const storage=readMainOAuthStorageConfig(env);
-  const config={origin,uiOrigin,returnUrl,clientId,port:Number(rawPort),host,tradingEnabled:true};
+  const config={origin,uiOrigin,returnUrl,clientId,port:Number(rawPort),host,tradingEnabled:true,...(derivAppId!==undefined?{derivAppId}:{})};
   Object.defineProperty(config,'storage',{value:storage,enumerable:false});
   return config;
+}
+// Kept separate so the optional header wiring is unit-testable without a server.
+function accountServiceOptions(config){
+  return config&&typeof config.derivAppId==='string'?{derivAppId:config.derivAppId}:{};
 }
 function createMainTradingService(config,{fetchImpl=globalThis.fetch,now=Date.now,manager,orderDb}={}){
   if(!config||!exactOrigin(config.origin,{production:true})||config.origin!=='https://oauth.derivbot.geekyacedigitalhub.com'||
@@ -49,7 +58,7 @@ function createMainTradingService(config,{fetchImpl=globalThis.fetch,now=Date.no
     config.tradingEnabled!==true||typeof fetchImpl!=='function'||typeof now!=='function'||!orderDb||typeof orderDb.query!=='function'||typeof orderDb.connect!=='function'||
     !manager||manager.durable!==true||typeof manager.health!=='function'||manager.redirectUri!==config.origin+'/auth/callback'||
     ['begin','complete','cancel','getSession','withAccessToken','logout'].some(method=>typeof manager[method]!=='function'))throw Error('Invalid main OAuth service configuration');
-  const accounts=createDerivAccounts({manager,fetchImpl,onDiagnostic:({kind,status,field})=>{
+  const accounts=createDerivAccounts({manager,fetchImpl,...accountServiceOptions(config),onDiagnostic:({kind,status,field})=>{
     const statusText=Number.isInteger(status)?` (upstream HTTP ${status})`:'';
     const fieldText=typeof field==='string'?` (field ${field})`:'';
     console.error(`Main OAuth Deriv account request failed: ${kind}${fieldText}${statusText}.`);
@@ -183,4 +192,4 @@ if(require.main===module){
     }
   })();
 }
-module.exports={readConfig,createMainTradingService};
+module.exports={readConfig,createMainTradingService,accountServiceOptions};
