@@ -218,7 +218,9 @@ for(const rejected of [43,'43','042',' 42','42.0','',null,undefined,{},[]])asser
  // A failed account/socket bootstrap must not escape an event handler or retain
  // the per-session slot after the browser transport closes.
  active=true;
- const failingReports=[];
+ assert.throws(()=>createTradingUpgrade({origin,clientOrigins:[clientOrigin],manager,accounts,orderStore,reportClose:'not-a-function'}),/Invalid trading close reporter/);
+assert.throws(()=>createTradingUpgrade({origin,clientOrigins:[clientOrigin],manager,accounts,orderStore,report:'not-a-function'}),/Invalid trading failure reporter/);
+const failingReports=[];
 const failingUpgrade=createTradingUpgrade({origin,clientOrigins:[clientOrigin],manager,accounts:{withAccountSocket(){throw Error('private service failure');}},orderStore,report:value=>failingReports.push(value)});
  const failingServer=http.createServer((_req,res)=>{res.writeHead(404);res.end();});
  failingServer.on('upgrade',(req,socket,head)=>{void failingUpgrade.accept(req,socket,head);});

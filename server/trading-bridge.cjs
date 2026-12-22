@@ -105,7 +105,11 @@ function isFinalContract(message){
   return ['won','lost','sold','expired'].includes(contract.status)||['won','lost','sold','expired'].includes(contract.contract_status);
 }
 
-function createTradingBridge({browser,upstream,session,manager,accountId,mode,currency,orderStore,activeOrder=null,now=Date.now,interval=setInterval,clear=clearInterval}={}){
+// Fixed close reasons only: an operator can tell a rate limit from a session
+// end without any frame, account data or broker text reaching the log.
+const CLOSE_REASONS=new Set(['session','client-rate','client-frame','buy-rate','clock','protocol','broker-frame','broker-protocol','upstream-send','browser-send','ledger','socket','unknown']);
+
+function createTradingBridge({browser,upstream,session,manager,accountId,mode,currency,orderStore,activeOrder=null,now=Date.now,interval=setInterval,clear=clearInterval,reportClose}={}){
   const methods=['prepare','markSubmitting','cancelBeforeSend','markUncertain','markAccepted','markSettled','blocking','riskStatus'];
   if(!browser||!upstream||!manager||typeof manager.getSession!=='function'||typeof session!=='string'||!ACCOUNT.test(accountId)||!['demo','real'].includes(mode)||typeof now!=='function'||typeof interval!=='function'||typeof clear!=='function'||browser.readyState!==1||upstream.readyState!==1||typeof currency!=='string'||!CURRENCY.test(currency)||!orderStore||methods.some(method=>typeof orderStore[method]!=='function'))throw Error('Trading bridge unavailable');
   let closed=false,count=0,buyCount=0,windowStart=now(),lastTime=windowStart,timer;
@@ -120,8 +124,10 @@ function createTradingBridge({browser,upstream,session,manager,accountId,mode,cu
     sessionCheckPromise=Promise.resolve().then(()=>manager.getSession(session)).then(value=>{sessionCached=!!value;return sessionCached;},()=>{sessionCached=false;return false;}).finally(()=>{sessionCheckPromise=null;});
     return sessionCheckPromise;
   };
-  const close=()=>{
+  let closeReason='';
+  const close=(reason)=>{
     if(closed)return;
+    if(typeof reason==='string'&&CLOSE_REASONS.has(reason))closeReason=reason;
     closed=true;
     if(timer!==undefined)clear(timer);
     for(const record of pendingBuys.values()){
@@ -130,12 +136,13 @@ function createTradingBridge({browser,upstream,session,manager,accountId,mode,cu
     }
     quotes.clear();pendingProposals.clear();pendingBuys.clear();
     for(const socket of [browser,upstream])try{if(typeof socket.terminate==='function')socket.terminate();else socket.close(1000,'Connection closed');}catch{}
+    if(closeReason&&typeof reportClose==='function')try{reportClose(closeReason);}catch{}
   };
   const socketsReady=()=>!closed&&browser.readyState===1&&upstream.readyState===1&&(browser.bufferedAmount||0)<=MAX_BUFFER&&(upstream.bufferedAmount||0)<=MAX_BUFFER;
   const reject=(reqId,code='RequestRejected')=>{
     try{browser.send(JSON.stringify({error:{code},...(Number.isSafeInteger(reqId)&&reqId>0?{req_id:reqId}:{})}));}catch{close();}
   };
-  const fail=()=>{close();return false;};
+  const fail=()=>{close('ledger');return false;};
   // The durable ledger, not this process, decides whether a purchase may start.
   let blockingSnapshot=activeOrder?{state:activeOrder.state,contractId:activeOrder.contractId??null}:null;
   const lastBlocking=()=>blockingSnapshot;
@@ -189,7 +196,7 @@ function createTradingBridge({browser,upstream,session,manager,accountId,mode,cu
     if(!quote||pendingBuys.has(message.req_id)){reject(message.req_id);return;}
     // The user-selected account identity and currency come only from the
     // server-side account revalidation and OTP bootstrap, never this frame.
-    if(!await sessionAlive(true)){close();return;}
+    if(!await sessionAlive(true)){close('session');return;}
     const prepared=await orderStore.prepare({
       accountId,mode,idempotencyKey:crypto.randomBytes(32).toString('base64url'),currency,
       symbol:quote.symbol,contractType:quote.contractType,duration:quote.duration,barrier:quote.barrier,
@@ -203,7 +210,7 @@ function createTradingBridge({browser,upstream,session,manager,accountId,mode,cu
     if(prepared.replayed){reject(message.req_id);return;}
     if(!socketsReady()||!await sessionAlive()){
       await orderStore.cancelBeforeSend(prepared.order).catch(()=>{});
-      close();return;
+      close('session');return;
     }
     const submitting=await orderStore.markSubmitting(prepared.order);
     if(!submitting?.ok){
@@ -215,25 +222,25 @@ function createTradingBridge({browser,upstream,session,manager,accountId,mode,cu
     }
     if(!socketsReady()||!await sessionAlive(true)){
       await orderStore.markUncertain(submitting.order).catch(()=>{});
-      close();return;
+      close('session');return;
     }
     const record={reqId:message.req_id,order:submitting.order,quote,timeout:null};
     record.timeout=setTimeout(()=>{void markUncertain(record).finally(close);},BUY_ACK_TIMEOUT_MS);
     if(record.timeout&&typeof record.timeout.unref==='function')record.timeout.unref();
     pendingBuys.set(record.reqId,record);
-    try{sendUpstream(message);}catch{await markUncertain(record);close();return;}
+    try{sendUpstream(message);}catch{await markUncertain(record);close('upstream-send');return;}
     await pushStatus();
   }
   async function handleClient(data,isBinary){
-    if(!socketsReady()||!sessionCached){close();return;}
-    const time=currentTime();if(time===null){close();return;}
+    if(!socketsReady()||!sessionCached){close('session');return;}
+    const time=currentTime();if(time===null){close('clock');return;}
     prunePending(time);
-    if(++count>MAX_MESSAGES_PER_MINUTE){close();return;}
+    if(++count>MAX_MESSAGES_PER_MINUTE){close('client-rate');return;}
     const raw=isBinary?null:(typeof data==='string'?Buffer.byteLength(data)<=MAX_CLIENT?data:null:Buffer.isBuffer(data)&&data.length<=MAX_CLIENT?data.toString('utf8'):null);
-    if(raw===null){close();return;}
+    if(raw===null){close('client-frame');return;}
     let message;try{message=JSON.parse(raw);}catch{reject();return;}
     const hasBuy=message&&typeof message==='object'&&!Array.isArray(message)&&Object.hasOwn(message,'buy');
-    if(hasBuy&&++buyCount>MAX_BUYS_PER_MINUTE){close();return;}
+    if(hasBuy&&++buyCount>MAX_BUYS_PER_MINUTE){close('buy-rate');return;}
     const quote=hasBuy&&quoteId(message.buy)?quotes.get(String(message.buy)):null;
     if(!validRequest(message,{currency,quotes,now:time})){reject(message?.req_id);return;}
     if(Object.hasOwn(message,'proposal')){
@@ -244,20 +251,20 @@ function createTradingBridge({browser,upstream,session,manager,accountId,mode,cu
     if(hasBuy){
       if(!quote||quote.askPrice!==message.price){reject(message.req_id);return;}
       if(quote.amount>1||quote.askPrice>1){reject(message.req_id,'RiskLimitExceeded');return;}
-      try{await buy(message,quote);}catch{reject(message.req_id);close();}
+      try{await buy(message,quote);}catch{reject(message.req_id);close('protocol');}
       return;
     }
     try{sendUpstream(message);}catch{close();}
   }
   async function handleBroker(data,isBinary){
-    if(!socketsReady()||!sessionCached){close();return;}
+    if(!socketsReady()||!sessionCached){close('session');return;}
     const raw=isBinary?null:(typeof data==='string'?Buffer.byteLength(data)<=MAX_BROKER?data:null:Buffer.isBuffer(data)&&data.length<=MAX_BROKER?data.toString('utf8'):null);
-    if(raw===null){close();return;}
-    let message;try{message=JSON.parse(raw);}catch{close();return;}
-    if(!message||typeof message!=='object'||Array.isArray(message)||containsSensitive(message)){close();return;}
+    if(raw===null){close('broker-frame');return;}
+    let message;try{message=JSON.parse(raw);}catch{close('broker-frame');return;}
+    if(!message||typeof message!=='object'||Array.isArray(message)||containsSensitive(message)){close('broker-protocol');return;}
     // Never relay an upstream authorize envelope to the browser.
     if(message.authorize||message.msg_type==='authorize')return;
-    const time=currentTime();if(time===null){close();return;}
+    const time=currentTime();if(time===null){close('clock');return;}
     const reqId=message.req_id;
     if(message.proposal!==undefined){
       if(!int(reqId,1,Number.MAX_SAFE_INTEGER))return;
@@ -267,16 +274,16 @@ function createTradingBridge({browser,upstream,session,manager,accountId,mode,cu
       if(!proposalEchoMatches(message,request,reqId)||!rememberQuote(message,request,time)){reject(reqId);return;}
     }
     const pending=Number.isSafeInteger(reqId)?pendingBuys.get(reqId):null;
-    if(message.buy&&!pending){close();return;}
+    if(message.buy&&!pending){close('broker-protocol');return;}
     if(pending&&message.buy){
       const id=contractId(message.buy.contract_id);
-      if(!id){await markUncertain(pending);close();return;}
+      if(!id){await markUncertain(pending);close('broker-protocol');return;}
       clearTimeout(pending.timeout);
       const accepted=await orderStore.markAccepted({accountId,orderId:pending.order.orderId,contractId:id}).catch(()=>null);
-      if(!accepted?.ok){pendingBuys.delete(pending.reqId);close();return;}
+      if(!accepted?.ok){pendingBuys.delete(pending.reqId);close('ledger');return;}
       pendingBuys.delete(pending.reqId);
       contractOrders.set(id,{order:accepted.order,contractId:id});
-      try{sendUpstream({proposal_open_contract:1,contract_id:Number(id),subscribe:1});}catch{close();return;}
+      try{sendUpstream({proposal_open_contract:1,contract_id:Number(id),subscribe:1});}catch{close('upstream-send');return;}
       if(!await pushStatus())return;
     }else if(pending&&message.error){await markUncertain(pending);}
     const p=message.proposal_open_contract;
@@ -284,7 +291,7 @@ function createTradingBridge({browser,upstream,session,manager,accountId,mode,cu
     const tracked=pId?contractOrders.get(pId):null;
     if(tracked&&isFinalContract(message)){
       const settled=await orderStore.markSettled({accountId,orderId:tracked.order.orderId,contractId:pId}).catch(()=>null);
-      if(!settled?.ok){close();return;}
+      if(!settled?.ok){close('ledger');return;}
       contractOrders.delete(pId);
       if(!await pushStatus())return;
     }
@@ -294,12 +301,12 @@ function createTradingBridge({browser,upstream,session,manager,accountId,mode,cu
 
   browser.on('message',(data,isBinary)=>{clientQueue=clientQueue.then(()=>handleClient(data,isBinary)).catch(close);});
   upstream.on('message',(data,isBinary)=>{upstreamQueue=upstreamQueue.then(()=>handleBroker(data,isBinary)).catch(close);});
-  for(const socket of [browser,upstream]){socket.on('close',close);socket.on('error',close);}
+  for(const socket of [browser,upstream]){socket.on('close',()=>close('socket'));socket.on('error',()=>close('socket'));}
   timer=interval(()=>{
-    if(!socketsReady()){close();return;}
-    let result;try{result=manager.getSession(session);}catch{sessionCached=false;close();return;}
-    if(result&&typeof result.then==='function')void Promise.resolve(result).then(active=>{sessionCached=!!active;if(!sessionCached)close();}).catch(()=>{sessionCached=false;close();});
-    else{sessionCached=!!result;if(!sessionCached)close();}
+    if(!socketsReady()){close('session');return;}
+    let result;try{result=manager.getSession(session);}catch{sessionCached=false;close('session');return;}
+    if(result&&typeof result.then==='function')void Promise.resolve(result).then(active=>{sessionCached=!!active;if(!sessionCached)close('session');}).catch(()=>{sessionCached=false;close('session');});
+    else{sessionCached=!!result;if(!sessionCached)close('session');}
   },1000);
   if(timer&&typeof timer.unref==='function')timer.unref();
   if(activeOrder&&activeOrder.state==='open'&&contractId(activeOrder.contractId))contractOrders.set(String(activeOrder.contractId),{order:activeOrder,contractId:String(activeOrder.contractId)});
@@ -307,7 +314,7 @@ function createTradingBridge({browser,upstream,session,manager,accountId,mode,cu
     if(ready||closed)return;
     ready=true;
     if(activeOrder&&activeOrder.state==='open'&&contractId(activeOrder.contractId)){
-      try{sendUpstream({proposal_open_contract:1,contract_id:Number(activeOrder.contractId),subscribe:1});}catch{close();}
+      try{sendUpstream({proposal_open_contract:1,contract_id:Number(activeOrder.contractId),subscribe:1});}catch{close('upstream-send');}
     }
   };
   return {close,startReconciliation,sendRisk};

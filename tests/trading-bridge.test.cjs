@@ -40,9 +40,9 @@ function fakeOrderStore({used=0}={}){
 function harness({dailyUsed=0}={}){
  const browser=new Socket(),upstream=new Socket();let live=true,now=100_000,scheduled,cleared=false;
  const manager={getSession:id=>live&&id==='session'?{expires:now+60_000}:null};
- const orderStore=fakeOrderStore({used:dailyUsed});
- const bridge=createTradingBridge({browser,upstream,session:'session',manager,accountId:'VRTC123',mode:'demo',currency:'USD',orderStore,now:()=>now,interval:fn=>{scheduled=fn;return 4},clear:()=>{cleared=true;}});
- return {browser,upstream,bridge,orderStore,revoke:()=>{live=false;},advance:n=>{now+=n;},tick:()=>scheduled(),get cleared(){return cleared;}};
+ const orderStore=fakeOrderStore({used:dailyUsed}),closes=[];
+ const bridge=createTradingBridge({browser,upstream,session:'session',manager,accountId:'VRTC123',mode:'demo',currency:'USD',orderStore,now:()=>now,interval:fn=>{scheduled=fn;return 4},clear:()=>{cleared=true;},reportClose:reason=>closes.push(reason)});
+ return {browser,upstream,bridge,orderStore,closes,revoke:()=>{live=false;},advance:n=>{now+=n;},tick:()=>scheduled(),get cleared(){return cleared;}};
 }
 const proposal=(req_id,amount=1)=>({proposal:1,amount,basis:'stake',contract_type:'DIGITOVER',currency:'USD',duration:1,duration_unit:'t',underlying_symbol:'R_75',barrier:'5',req_id});
 const quote=(req_id,id,ask_price,date_expiry)=>({req_id,proposal:{id,ask_price,payout:2,date_expiry}});
@@ -148,6 +148,24 @@ assert.equal(containsSensitive({tick:{symbol:'R_75',quote:123.45}}),false);
   assert.equal(status.risk.dailyUsed,'0','a cancelled reservation no longer counts as used exposure');
   assert.equal(status.activeOrder,null);
   h.bridge.close();
+ }
+
+ // A closed socket reports one fixed reason, so an operator can tell a rate
+ // limit from a session end or a peer disconnect.
+ {
+  const h=harness();h.revoke();h.tick();await flush();
+  assert.deepEqual(h.closes,['session']);
+  assert.equal(h.browser.closed,true);
+ }
+ {
+  const h=harness();
+  for(let i=0;i<301;i++)h.browser.message({ping:1});
+  await flush();
+  assert.deepEqual(h.closes,['client-rate'],'a client that exceeds the per-minute cap closes with a rate reason');
+ }
+ {
+  const h=harness();h.upstream.terminate();await flush();
+  assert.deepEqual(h.closes,['socket'],'a peer close is reported distinctly');
  }
 
  // Broker quote must match the fresh proposal and echoed terms.
