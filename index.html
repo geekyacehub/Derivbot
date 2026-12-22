@@ -52,7 +52,7 @@
 
     <nav class="nav" id="mainNav">
       <div class="nav-label">TERMINAL</div>
-      <button class="nav-item active" data-view="dashboard" data-csp-click="showView('dashboard')"><span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg></span> Overview</button>
+      <button class="nav-item active" aria-current="page" data-view="dashboard" data-csp-click="showView('dashboard')"><span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg></span> Overview</button>
       <button class="nav-item" data-view="markets" data-csp-click="showView('markets')"><span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 17l5-5 4 3 8-9"/><path d="M15 6h5v5"/></svg></span> Market Monitor <em class="pill">LIVE</em></button>
       <button class="nav-item" data-view="digits" data-csp-click="showView('digits')"><span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3"/></svg></span> Digit Analysis</button>
       <button class="nav-item" data-view="signals" data-csp-click="showView('signals')"><span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12h4l3-7 4 14 3-7h4"/></svg></span> Observed Frequencies <em class="pill red" id="signalPill">0</em></button>
@@ -96,6 +96,7 @@
           <h1 id="viewTitle" tabindex="-1">Dashboard</h1>
           <p id="viewSub">Your trading workspace</p>
         </div>
+        <span id="viewAnnouncer" class="visually-hidden" role="status" aria-live="polite"></span>
       </div>
       <div class="topbar-right">
         <select id="symbolSelect" class="select" data-csp-change="selectSymbol(this.value)"></select>

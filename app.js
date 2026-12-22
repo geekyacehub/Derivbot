@@ -5548,14 +5548,32 @@ document.addEventListener?.('keydown',event=>{
   if(event.key==='Escape'&&$('sidebar')?.classList.contains('open')){event.preventDefault();setMobileNavigation(false,true);}
 });
 window.addEventListener?.('resize',()=>{if(window.innerWidth>820&&$('sidebar')?.classList.contains('open'))setMobileNavigation(false);});
+// The current section is said out loud, not only coloured: the nav item is
+// marked aria-current, the tab title names the view and a polite live region
+// announces it. Every lookup is guarded so a minimal DOM cannot break routing.
+function syncViewIdentity(v){
+  const navs=document.querySelectorAll?.('.nav-item');
+  if(navs) navs.forEach(el=>{
+    const isCurrent=el.dataset?.view===v;
+    el.classList?.toggle?.('active',isCurrent);
+    if(isCurrent) el.setAttribute?.('aria-current','page');
+    else el.removeAttribute?.('aria-current');
+  });
+  const viewName=VIEW_META[v]?.[0]||v, viewSub=VIEW_META[v]?.[1]||'';
+  const title=$('viewTitle'), sub=$('viewSub');
+  if(title) title.textContent=viewName;
+  if(sub) sub.textContent=viewSub;
+  try{ document.title=`${viewName} · DerivBot Pro X`; }catch(e){ /* no document title */ }
+  const announcer=$('viewAnnouncer');
+  if(announcer) announcer.textContent=`${viewName} view. ${viewSub}`.trim();
+}
 function showView(v){
   if(window.__DERIV_OAUTH_STAGING_MODE===true && v!=='connect') return toast('The legacy terminal is hidden during the demo-only staging test.');
   if(REAL_DATA_ONLY && ['backtest','journal','academy','copy'].includes(v)) return toast('This feature is unavailable until it uses verified data.');
   const navigationWasOpen=$('sidebar')?.classList.contains('open');
   document.querySelectorAll('.view').forEach(el=>el.classList.remove('active'));
   $('view-'+v)?.classList.add('active');
-  document.querySelectorAll('.nav-item').forEach(el=>el.classList.toggle('active',el.dataset.view===v));
-  $('viewTitle').textContent=VIEW_META[v]?.[0]||v; $('viewSub').textContent=VIEW_META[v]?.[1]||'';
+  syncViewIdentity(v);
   setMobileNavigation(false);
   // refresh view
   if(v==='dashboard'){ renderSnapshot(); renderSignals(); renderSession(); }
@@ -5790,6 +5808,7 @@ function init(){
   applyRiskSettingsToForm(S.risk);
   restoreAutoSettings();
   S.bots=normalizeBots(S.bots);
+  syncViewIdentity('dashboard');
   renderAccountTracking(); renderFeatures(); renderBots(); renderBuilder(); renderFollowers(); renderCourses(); renderJournal(); renderAutoStats(); renderOpenContracts(); updateConnUI(); updateProposal(); updateHeroChartAccessibleText(); renderTicker(); renderSnapshot(); renderSession(); renderSignals(); renderAI(); renderRisk();
   addAlert('Connect to Deriv for market data and account trading.');
   // mock feed loop (2s ticks, like Deriv synthetic indices)
