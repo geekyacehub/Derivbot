@@ -71,7 +71,7 @@ function verifyBrokerAccount(upstream,account,alive){
     try{upstream.send(JSON.stringify({balance:1,req_id:reqId}));}catch{finish(Error('Account verification unavailable'));}
   });
 }
-function createTradingUpgrade({origin,clientOrigins=[origin],manager,accounts,orderStore,connectUpstream,now=Date.now,report}={}){
+function createTradingUpgrade({origin,clientOrigins=[origin],manager,accounts,orderStore,connectUpstream,now=Date.now,report,reportClose}={}){
   let base;try{base=new URL(origin);}catch{throw Error('Invalid trading upgrade configuration');}
   const requiredOrderMethods=['prepare','markSubmitting','cancelBeforeSend','markUncertain','markAccepted','markSettled','blocking','riskStatus'];
   if(base.origin!==origin||!Array.isArray(clientOrigins)||(base.protocol!=='https:'&&!(base.protocol==='http:'&&['localhost','127.0.0.1'].includes(base.hostname)))||manager?.redirectUri!==`${origin}/auth/callback`||typeof manager?.getSession!=='function'||typeof accounts?.withAccountSocket!=='function'||!orderStore||requiredOrderMethods.some(method=>typeof orderStore[method]!=='function')||typeof now!=='function')throw Error('Invalid trading upgrade configuration');
@@ -85,6 +85,7 @@ function createTradingUpgrade({origin,clientOrigins=[origin],manager,accounts,or
   const connect=connectUpstream||((url)=>new WebSocket(url,{maxPayload:MAX_BROKER_BYTES,perMessageDeflate:false,followRedirects:false,handshakeTimeout:UPSTREAM_TIMEOUT_MS}));
   if(typeof connect!=='function')throw Error('Invalid upstream connector');
   if(report!==undefined&&typeof report!=='function')throw Error('Invalid trading failure reporter');
+  if(reportClose!==undefined&&typeof reportClose!=='function')throw Error('Invalid trading close reporter');
   const tagForVerification=message=>/timed out/i.test(message)?'timeout':/session/i.test(message)?'session':'unavailable';
   const wss=new WebSocketServer({noServer:true,maxPayload:16*1024,perMessageDeflate:false,clientTracking:false});
   const counts=new Map();let total=0;
@@ -161,7 +162,7 @@ function createTradingUpgrade({origin,clientOrigins=[origin],manager,accounts,or
               }catch{reportFailure('ledger','unavailable');throw Error('Order ledger unavailable');}
               if(!await alive()||upstream.readyState!==WebSocket.OPEN){reportFailure('session','expired');throw Error('Account session unavailable');}
               browser.off('message',select);
-              bridge=createTradingBridge({browser,upstream,session,manager,accountId:listedAccount.accountId,mode:listedAccount.mode,currency:listedAccount.currency,orderStore,activeOrder,now});
+              bridge=createTradingBridge({browser,upstream,session,manager,accountId:listedAccount.accountId,mode:listedAccount.mode,currency:listedAccount.currency,orderStore,activeOrder,now,reportClose});
               clearTimeout(deadline);clearInterval(sessionTimer);
               browser.send(JSON.stringify({type:'ready',account:{accountId:listedAccount.accountId,mode:listedAccount.mode,currency:listedAccount.currency,balance:brokerBalance},risk,activeOrder:activeOrder?{state:activeOrder.state,contractId:activeOrder.contractId??null}:null}));
               bridge.startReconciliation();

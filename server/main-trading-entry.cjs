@@ -66,7 +66,9 @@ function createMainTradingService(config,{fetchImpl=globalThis.fetch,now=Date.no
   const orderStore=createDerivOrderStore({db:orderDb});
   const trading=createTradingUpgrade({origin:config.origin,clientOrigins:[config.uiOrigin],manager,accounts,orderStore,now,
     // Fixed stage/tag only: never account data, cookies, URLs or broker text.
-    report:({stage,tag})=>console.error(`Main OAuth terminal upgrade failed: ${stage}${tag?` (${tag})`:''}.`)});
+    report:({stage,tag})=>console.error(`Main OAuth terminal upgrade failed: ${stage}${tag?` (${tag})`:''}.`),
+    // Fixed reason only: 'session', 'client-rate', 'socket', 'ledger' and so on.
+    reportClose:reason=>console.error(`Main OAuth terminal socket closed: ${reason}.`)});
   const oauth=createOAuthRoutes({manager,origin:config.origin,resultPath:'/auth/result',clientOrigins:[config.uiOrigin],returnUrls:{[config.uiOrigin]:config.returnUrl},fallbackReturnUrl:config.returnUrl,now});
   const allowRequest=createRequestLimiter({limits:{login:8,accounts:30}});
   const safeFetchSite=req=>!req.headers['sec-fetch-site']||['same-origin','same-site'].includes(req.headers['sec-fetch-site']);

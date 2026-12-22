@@ -47,6 +47,9 @@ The backend reports one fixed stage per accepted socket: `Main OAuth terminal up
 | `verify (timeout / unavailable)` | The balance reply was missing, late or named another account | Code change: inspect the balance framing |
 | `ledger (unavailable)` | The order table could not be read | Check the database, migration and runtime role |
 | `session (expired)` | The OAuth session ended mid-connect | Sign in again |
+| `Main OAuth terminal socket closed: <reason>.` | An established socket ended | See the reasons below |
+
+Closed-socket reasons: `session` (the OAuth session ended), `socket` (the browser or Deriv closed the socket — a reload looks like this), `client-rate` (the page exceeded 300 frames/minute, e.g. an aggressive scan), `buy-rate` (more than 20 buys/minute), `ledger` (an order write failed), `upstream-send` (a broker write failed), `client-frame`/`broker-frame`/`broker-protocol` (a malformed or unexpected frame), `clock` (a non-monotonic or invalid clock), `protocol` (a refused command).
 
 ## Known limitations
 
