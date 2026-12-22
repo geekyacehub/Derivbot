@@ -811,6 +811,13 @@ function oauthLimitMessage(amount){
   if(value>remaining+tolerance) return `This order's ${risk.currency} ${fmtApproxAmount(value)} is above the ${risk.currency} ${risk.dailyRemaining} of gross buy exposure the server allows today (UTC); no purchase was sent.`;
   return '';
 }
+// Shown inside the manual confirmation so the server's limits are visible at
+// the moment of consent, exactly as the Auto-Trader start dialog does.
+function oauthLimitNote(){
+  if(S.connectionMethod!=='oauth' || !validOAuthRisk(S.oauthRisk)) return '';
+  const risk=S.oauthRisk;
+  return `\nServer-enforced limit: max ${risk.currency} ${risk.maxOrderStake} per order; ${risk.currency} ${risk.dailyUsed} of ${risk.currency} ${risk.dailyLossCap} gross buy exposure used today (UTC), ${risk.currency} ${risk.dailyRemaining} remaining. Orders placed outside this service are not counted.`;
+}
 function renderOAuthTradingStatus(){
   const el=$('oauthTradingLimits'); if(!el) return;
   if(!S.connected || S.connectionMethod!=='oauth'){
@@ -3062,7 +3069,7 @@ function handleManualOrderMessage(d, ws){
       // A duplicate response must not open another confirmation or submit another buy.
       order.phase='confirm'; order.confirmedDemoMode=S.isDemo;
       if(openLiveTradeConfirmation(order,ws,quote,ask,payout,quoteReceivedAt)) return;
-      const confirmed=window.confirm(`ACCOUNT TRADE (${S.isDemo?'DEMO':'REAL'})\n${order.type} on ${order.symbol}\nBarrier: ${order.barrier}; duration: ${order.dur} ticks\nCost: ${order.currency} ${fmtAccountAmount(ask)}; payout: ${order.currency} ${fmtAccountAmount(payout)}\n${quoteEconomics(ask,payout,order.currency)}${order.observedSignal?'\nThe prepared observed condition is not updated in this confirmation.':''}\nLive market price updates are unavailable in this confirmation. Entry price may differ. You may lose the full stake.${hasBuyLock()?'':'\nCross-tab coordination is unavailable in this browser; avoid trading in other tabs.'} Buy this contract?`);
+      const confirmed=window.confirm(`ACCOUNT TRADE (${S.isDemo?'DEMO':'REAL'})\n${order.type} on ${order.symbol}\nBarrier: ${order.barrier}; duration: ${order.dur} ticks\nCost: ${order.currency} ${fmtAccountAmount(ask)}; payout: ${order.currency} ${fmtAccountAmount(payout)}\n${quoteEconomics(ask,payout,order.currency)}${order.observedSignal?'\nThe prepared observed condition is not updated in this confirmation.':''}\nLive market price updates are unavailable in this confirmation. Entry price may differ. You may lose the full stake.${oauthLimitNote()}${hasBuyLock()?'':'\nCross-tab coordination is unavailable in this browser; avoid trading in other tabs.'} Buy this contract?`);
       if(!confirmed){ if(S.manualOrder===order && order.phase==='confirm') S.manualOrder=null; renderAccountTracking(); toast('Account order cancelled.'); return; }
       if(S.manualOrder!==order || order.phase!=='confirm') return toast('Order changed; no purchase sent.');
     }

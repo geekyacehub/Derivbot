@@ -95,3 +95,16 @@ for(const demo of [true,false]){
  assert.equal(h.sent.filter(x=>x.buy).length,0,'a server limit change before the send boundary cancels the purchase');
  assert.equal(h.run('S.manualOrder'),null);assert.equal(h.store.get('dbx_uncertain_order'),'null','a pre-send cancellation clears the safety marker');
 }
+// The manual confirmation states the server's limits at the point of consent,
+// and only for a verified OAuth connection.
+{
+ const oauthRisk=used=>({currency:'USD',maxOrderStake:'1',dailyLossCap:'5',dailyUsed:String(used),dailyRemaining:String(Math.max(0,5-used)),unit:'account-currency gross stake at risk'});
+ const h=harness();h.run(`S.connectionMethod='oauth'; S.oauthRisk=${JSON.stringify(oauthRisk(4.25))};`);
+ const reply=h.propose();let prompt='';h.ctx.window.confirm=text=>{prompt=text;return false};reply();
+ assert.match(prompt,/Server-enforced limit: max USD 1 per order/);
+ assert.match(prompt,/USD 4\.25 of USD 5 gross buy exposure used today \(UTC\), USD 0\.75 remaining/);
+ assert.match(prompt,/Orders placed outside this service are not counted/);
+ assert.equal(h.sent.some(x=>x.buy),false,'showing the limit does not submit anything');
+ const legacy=harness();const legacyReply=legacy.propose();let legacyPrompt='';legacy.ctx.window.confirm=text=>{legacyPrompt=text;return false};legacyReply();
+ assert.doesNotMatch(legacyPrompt,/Server-enforced limit/,'the legacy token connection keeps its existing wording');
+}
