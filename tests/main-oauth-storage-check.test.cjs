@@ -32,6 +32,11 @@ async function fakeFor(mode='ok'){
 (async()=>{
  assert.equal(await checkMainOAuthStorage(await fakeFor()),true);
  assert.equal(await checkMainOAuthStorage(await fakeFor('not-null-constraints')),true,'PostgreSQL NOT NULL catalog entries are already covered by column checks');
+ const indexPool=await fakeFor(),indexQuery=indexPool.query.bind(indexPool);
+ let tradedIndexSql='';
+ indexPool.query=async(sql,args)=>{ if(String(sql).includes('pg_get_indexdef'))tradedIndexSql=String(sql); return indexQuery(sql,args); };
+ assert.equal(await checkMainOAuthStorage(indexPool),true);
+ assert.match(tradedIndexSql,/AND NOT ix\.indisprimary/,'the primary-key index is excluded from the expected trading index set');
  const stages={
   'bad-role':'RUNTIME_ROLE','unsafe-role':'RUNTIME_ROLE','session-user':'RUNTIME_ROLE',
   'missing-table':'TABLES','schema-create':'SCHEMA_PRIVILEGES',

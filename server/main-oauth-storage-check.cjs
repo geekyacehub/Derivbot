@@ -101,7 +101,7 @@ async function checkMainOAuthStorage(db){
     COALESCE(pg_catalog.pg_get_expr(ix.indpred,ix.indrelid),'') AS predicate
    FROM pg_catalog.pg_index ix JOIN pg_catalog.pg_class ti ON ti.oid=ix.indrelid
    JOIN pg_catalog.pg_class ci ON ci.oid=ix.indexrelid JOIN pg_catalog.pg_namespace n ON n.oid=ti.relnamespace
-   WHERE n.nspname='main_oauth' AND ti.relname='deriv_order_intent'`);
+   WHERE n.nspname='main_oauth' AND ti.relname='deriv_order_intent' AND NOT ix.indisprimary`);
   const indexes=new Map(actualIndexes.rows.map(row=>[row.relname,row]));
   if(indexes.size!==5||[...indexes.keys()].some(name=>!requiredIndexes.has(name)&&name!=='deriv_order_account_history'))throw Error('Trading indexes missing or unexpected');
   const blocking=indexes.get('deriv_order_one_blocking_per_account');

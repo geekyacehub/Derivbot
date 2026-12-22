@@ -108,7 +108,8 @@ function createDerivOrderStore({db,schema='main_oauth'}={}){
       const inserted=await client.query(`INSERT INTO ${table}(
         order_id,account_id,mode,state,idempotency_key_hash,request_fingerprint,currency,symbol,contract_type,duration,barrier,
         requested_amount,proposal_id,ask_price,quote_expires_ms)
-        SELECT $1,$2,$3,'prepared',$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14::bigint
+        SELECT $1::uuid,$2::text,$3::text,'prepared',$4::bytea,$5::bytea,$6::text,$7::text,$8::text,$9::integer,$10::smallint,
+          $11::numeric,$12::text,$13::numeric,$14::bigint
         WHERE $14::bigint>floor(extract(epoch FROM pg_catalog.clock_timestamp())*1000)::bigint
         ON CONFLICT DO NOTHING RETURNING *`,[
         orderId,intent.accountId,intent.mode,keyHash,fingerprint,intent.currency,intent.symbol,intent.contractType,intent.duration,
