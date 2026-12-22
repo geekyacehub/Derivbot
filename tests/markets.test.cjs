@@ -67,6 +67,36 @@ for(const kind of ['new','legacy']){
  h.run("renderMainChart=renderDigits=renderDigitWorkspace=renderBotWorkspace=updateProposal=updatePriceChip=drawLineChart=()=>{}; selectSymbol('frxEURUSD'); selectSymbol('frxEURUSD')");
  assert.equal(ws.sent.filter(x=>x.ticks==='frxEURUSD').length,1);assert.equal(ws.sent.some(x=>x.buy||x.proposal),false);
 }
+// The typed market filter survives every re-render: the search box is the
+// single source of truth, so a view switch or refresh cannot show unfiltered
+// markets underneath a filter the user can still see.
+{
+ const h=harness();
+ h.el('watchlistGrid').querySelectorAll=()=>[];
+ h.el('marketSearch').value='boom';
+ h.run('renderWatchlist()');
+ assert.match(h.el('watchlistGrid').innerHTML,/Boom 1000 Index/);
+ assert.doesNotMatch(h.el('watchlistGrid').innerHTML,/Volatility 75/,'the argument-less render honours the box');
+ h.run("S.connected=true; S.feed='deriv'; renderWatchlist()");
+ assert.doesNotMatch(h.el('watchlistGrid').innerHTML,/Volatility 75/,'a connection-driven re-render keeps the filter');
+ h.el('marketSearch').value='';
+ h.run('renderWatchlist()');
+ assert.match(h.el('watchlistGrid').innerHTML,/Volatility 75/);
+ h.el('marketSearch').value='crash';
+ h.run('renderWatchlist()');
+ assert.match(h.el('watchlistGrid').innerHTML,/Crash 500 Index/);
+ assert.doesNotMatch(h.el('watchlistGrid').innerHTML,/Volatility 75/,'a changed box value is honoured on the next render');
+ h.run("renderWatchlist('')");
+ assert.match(h.el('watchlistGrid').innerHTML,/Volatility 75/,'an explicit empty filter still clears the list');
+}
+// The connection log keeps a bounded tail instead of growing for a whole session.
+{
+ const h=harness(),log=h.el('connectLog');
+ log.removeChild=function(node){const index=this.children.indexOf(node);if(index>=0)this.children.splice(index,1);};
+ h.run("for(let i=0;i<250;i++)logConn('line '+i)");
+ assert.equal(log.children.length,200,'older lines are dropped once the log exceeds the cap');
+ assert.match(log.children.at(-1).textContent,/line 249/,'the newest line is kept');
+}
 // Market changes require 11 observed prices and describe ten tick intervals, not a daily return.
 {
  const h=harness();h.el('watchlistGrid').querySelectorAll=()=>[];

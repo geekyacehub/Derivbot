@@ -11,67 +11,15 @@ jobs:
         with:
           node-version: '22'
       - run: npm ci --ignore-scripts --no-audit --no-fund
-      - run: node --check app.js
-      - run: node --check oauth-return-bootstrap.js
-      - run: node --check oauth-main-client.js
-      - run: node --check main-oauth-client.js
-      - run: node --check server/main-trading-entry.cjs
-      - run: node --check server/oauth.cjs
-      - run: node --check server/google-login.cjs
-      - run: node --check server/google-identity-api.cjs
-      - run: node --check server/google-identity-test-handler.cjs
-      - run: node --check server/opaque-cookie.cjs
-      - run: node --check server/google-login-smoke.cjs
-      - run: node --check server/google-login-smoke-entry.cjs
-      - run: node --check server/login-attempt.cjs
-      - run: node --check server/login-attempt-cleanup.cjs
-      - run: node --check server/worker-control.cjs
-      - run: node --check server/worker-risk-review.cjs
-      - run: node --check server/worker-unified-review.cjs
-      - run: node --check server/worker-conditional-review.cjs
-      - run: node --check server/worker-frequency-review.cjs
-      - run: node --check server/worker-indicator-review.cjs
-      - run: node --check server/worker-builder-review.cjs
-      - run: node --check server/synthetic-tick-gate.cjs
-      - run: node --check server/worker-review-journal.cjs
-      - run: node --check server/fenced-order-ledger.cjs
-      - run: node --check server/deriv-order-store.cjs
-      - run: node --check server/trading-bridge.cjs
-      - run: node --check server/trading-upgrade.cjs
-      - run: node --check scripts/check-main-oauth.cjs
-      - run: node --check server/oidc-login.cjs
-      - run: node --check server/oidc-transaction-store.cjs
-      - run: node --check server/deriv-link-attempt.cjs
-      - run: node --check server/shared-deriv-oauth.cjs
-      - run: node --check server/atomic-deriv-binding.cjs
-      - run: node --check server/atomic-deriv-unlink.cjs
-      - run: node --check server/shared-deriv-oauth-routes.cjs
-      - run: node --check server/shared-oidc-login.cjs
-      - run: node --check server/shared-device-login-routes.cjs
-      - run: node --check server/shared-login-test.js
-      - run: node --check server/shared-account-ui-test.js
-      - run: node --check server/shared-login-test-handler.cjs
-      - run: node --check server/shared-account-test-handler.cjs
-      - run: node --check server/shared-account-test-runtime.cjs
-      - run: node --check server/shared-account-api.cjs
-      - run: node --check server/shared-account-server.cjs
-      - run: node --check server/same-origin-test-router.cjs
-      - run: node --check server/staging-placeholder.cjs
-      - run: node --check server/test-account-schema.cjs
-      - run: node --check server/shared-readonly-bootstrap.cjs
-      - run: node --check server/shared-readonly-bridge.cjs
-      - run: node --check server/shared-readonly-upgrade.cjs
-      - run: node --check server/oauth-routes.cjs
-      - run: node --check server/main-oauth-pg.cjs
-      - run: node --check server/main-oauth-storage-check.cjs
-      - run: node --check server/main-trading-entry.cjs
-      - run: node --check server/deriv-accounts.cjs
-      - run: node --check server/readonly-bridge.cjs
-      - run: node --check server/readonly-upgrade.cjs
-      - run: node --check server/readonly-server.cjs
-      - run: node --check server/request-limiter.cjs
-      - run: node --check server/preview-entry.cjs
-      - run: node --check server/oauth-preview.js
+      # Every shipped and server script, not a hand-maintained list: 22 files
+      # (including order-ledger.cjs and worker-lease.cjs) previously escaped
+      # this check, so a syntax error could only surface at runtime.
+      - name: Syntax-check every shipped and server script
+        run: |
+          set -eu
+          for f in app.js main-oauth-client.js oauth-main-client.js oauth-return-bootstrap.js server/*.js server/*.cjs scripts/*.cjs browser-tests/*.cjs; do
+            node --check "$f"
+          done
       - run: |
           set -eu
           for f in tests/*.test.cjs; do node "$f"; done

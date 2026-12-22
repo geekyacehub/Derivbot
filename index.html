@@ -132,7 +132,7 @@
     <!-- ============ MARKETS ============ -->
     <section class="view" id="view-markets">
       <div class="toolbar">
-        <input class="input search" type="search" aria-label="Search markets by name or symbol" placeholder="🔍 Search symbol… e.g. Boom, Volatility, Step" data-csp-input="renderWatchlist(this.value)">
+        <input id="marketSearch" class="input search" type="search" aria-label="Search markets by name or symbol" placeholder="🔍 Search symbol… e.g. Boom, Volatility, Step" data-csp-input="renderWatchlist(this.value)">
         <select class="select" id="tfSelect" aria-label="Tick grouping" data-csp-change="changeTF(this.value)"><option value="60">10 ticks / candle</option><option value="300">30 ticks / candle</option><option value="900">60 ticks / candle</option><option value="3600">120 ticks / candle</option><option value="86400">300 ticks / candle</option></select>
         <select class="select" data-csp-change="changeChartType(this.value)" id="chartTypeSel" aria-label="Chart type"><option value="candles">Candlestick</option><option value="line">Line</option><option value="area">Area</option></select>
         <button class="btn btn-outline btn-sm" data-csp-click="renderWatchlist()">↻ Refresh</button>

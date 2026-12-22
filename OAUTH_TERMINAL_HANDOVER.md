@@ -28,7 +28,7 @@ Observed on 2026-12-21 with a Deriv **Demo** account:
 ## Deploy checklist (in order)
 
 1. Apply `server/sql/002-main-oauth-trading-orders.sql` to the `main_oauth` database with the migration-owner role. The service refuses to start without it.
-2. Host environment: `OAUTH_MAIN_ENABLE=1`, `OAUTH_MAIN_ORIGIN`, `OAUTH_MAIN_UI_ORIGIN`, `OAUTH_MAIN_RETURN_URL`, `OAUTH_MAIN_CLIENT_ID`, `OAUTH_MAIN_DERIV_APP_ID`, `OAUTH_MAIN_DATABASE_URL`, `OAUTH_MAIN_STORAGE_KEY`, `OAUTH_MAIN_STORAGE_KEY_ID`, `OAUTH_MAIN_LISTEN=0.0.0.0`, optional `PORT`.
+2. Host environment: `OAUTH_MAIN_ENABLE=1`, `OAUTH_MAIN_ORIGIN`, `OAUTH_MAIN_UI_ORIGIN`, `OAUTH_MAIN_RETURN_URL`, `OAUTH_MAIN_CLIENT_ID`, `OAUTH_MAIN_DERIV_APP_ID`, `OAUTH_MAIN_DATABASE_URL`, `OAUTH_MAIN_STORAGE_KEY`, `OAUTH_MAIN_STORAGE_KEY_ID`, `OAUTH_MAIN_LISTEN=0.0.0.0`, optional `PORT`. The service refuses to start without `OAUTH_MAIN_DERIV_APP_ID`: the account list works without it, but the one-time ticket call does not, so no terminal could ever connect.
 3. Deploy and wait for `Main OAuth service started with durable storage.` in the log.
 4. `node scripts/check-main-oauth.cjs` — one anonymous session request plus three handshakes that must be refused with 403.
 5. Sign in on the site, connect a Demo account, confirm the broker balance and the limits panel.
