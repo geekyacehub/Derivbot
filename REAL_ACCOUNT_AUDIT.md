@@ -1,5 +1,7 @@
 # Real-account readiness review
 
+> **Status since this audit (2026-12-22).** The OAuth terminal path now provides server-side enforcement of 1.00 per order and 5.00 gross buy exposure per UTC day for orders routed through it, and a Demo account connection is verified end to end. The funded-account conclusions below are unchanged: the caps are gross exposure for routed orders only, they cannot see activity elsewhere on the account, an unresolved purchase blocks further buys until reconciled, and no Real-account order has been verified. Current state: `AUDIT.md` (audit addendum) and `OAUTH_TERMINAL_HANDOVER.md`.
+
 ## Conclusion
 
 **Not certified safe for funded trading.** This review covers the repository's static site, account and order code, Auto-Trader, feed safeguards, storage, deployment configuration and automated tests. It is a risk-focused source review, not a formal security audit, exhaustive review of every possible path, live broker certification, or evidence of strategy profitability. No credentials were accessed and no live trades or account switches were performed during this review.

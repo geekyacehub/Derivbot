@@ -1,5 +1,7 @@
 # DerivBot shared sign-in: developer handoff
 
+> **Scope note (2026-12-22).** This document covers the *Google shared sign-in* experiment, which is still unimplemented and unmounted. The Deriv OAuth terminal is a different feature and **is** deployed and connected; see `OAUTH_TERMINAL_HANDOVER.md` for its state, deploy checklist and troubleshooting.
+
 ## Goal and current state
 
 Enable the owner to sign into DerivBot on phone and PC using the same Google identity, then separately authorize the same Deriv account without repeatedly entering an API token. Demo and Real must remain explicitly selectable. Preserve existing manual trading and Real-account confirmations; never place a trade merely to test connectivity. Background bot operation with the PC off is a separate, later requirement.
