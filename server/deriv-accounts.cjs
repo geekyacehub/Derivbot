@@ -7,6 +7,7 @@ const API='https://api.derivws.com';
 const MAX_RESPONSE=128*1024;
 const ACCOUNT_ID=/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
 const CURRENCY=/^[A-Z0-9]{2,12}$/;
+const BALANCE_STRING=/^-?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/;
 const DERIV_APP_ID=/^[A-Za-z0-9][A-Za-z0-9._-]{0,255}$/;
 const validDerivAppId=value=>typeof value==='string'&&DERIV_APP_ID.test(value);
 
@@ -23,11 +24,18 @@ async function readJson(response){
   }finally{reader.releaseLock();}
   return JSON.parse(Buffer.concat(parts).toString('utf8'));
 }
-const ACCOUNT_DATA_FIELDS=new Set(['envelope','account_count','account_id','duplicate_account_id','account_type','status','currency','balance']);
+const ACCOUNT_DATA_FIELDS=new Set(['envelope','account_count','account_id','duplicate_account_id','account_type','status','currency','balance_type','balance_format','balance_nonfinite']);
 function invalidAccountResponse(field){
   const error=Error('Invalid account response');
   error.validationField=field;
   throw error;
+}
+function normalizeBalance(value){
+  if(typeof value==='number')return Number.isFinite(value)?{value}:{field:'balance_nonfinite'};
+  if(typeof value!=='string')return {field:'balance_type'};
+  if(value.length>64||!BALANCE_STRING.test(value))return {field:'balance_format'};
+  const balance=Number(value);
+  return Number.isFinite(balance)?{value:balance}:{field:'balance_nonfinite'};
 }
 function parseAccounts(data,{demoOnly=false}={}){
   if(typeof demoOnly!=='boolean')invalidAccountResponse('envelope');
@@ -41,11 +49,12 @@ function parseAccounts(data,{demoOnly=false}={}){
     if(!['demo','real'].includes(a.account_type))invalidAccountResponse('account_type');
     if(!['active','inactive'].includes(a.status))invalidAccountResponse('status');
     if(typeof a.currency!=='string' || !CURRENCY.test(a.currency))invalidAccountResponse('currency');
-    if(typeof a.balance!=='number' || !Number.isFinite(a.balance))invalidAccountResponse('balance');
+    const balance=normalizeBalance(a.balance);
+    if(balance.field)invalidAccountResponse(balance.field);
     // account_type is the documented mode field; ignore legacy/undocumented
     // flags such as is_virtual instead of rejecting an otherwise valid row.
     seen.add(a.account_id);
-    if(a.status==='active' && (!demoOnly || a.account_type==='demo')) rows.push({accountId:a.account_id,mode:a.account_type,currency:a.currency,balance:a.balance});
+    if(a.status==='active' && (!demoOnly || a.account_type==='demo')) rows.push({accountId:a.account_id,mode:a.account_type,currency:a.currency,balance:balance.value});
   }
   return rows;
 }

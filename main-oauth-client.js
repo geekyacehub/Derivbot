@@ -65,18 +65,22 @@
     accounts=[];accountSelect.replaceChildren();accountPanel.hidden=true;
     terminalStatus.textContent='';
   }
+  function formatBalance(balance,currency){
+    try{return new Intl.NumberFormat(undefined,{style:'currency',currency}).format(balance);}
+    catch{return `${currency} ${balance.toLocaleString()}`;}
+  }
   function showAccounts(rows){
     if(!Array.isArray(rows)||rows.length>100)throw Error('Invalid account list');
     const seen=new Set(),safe=[];
     for(const row of rows){
       if(!row||typeof row!=='object'||Array.isArray(row)||typeof row.accountId!=='string'||!ACCOUNT.test(row.accountId)||seen.has(row.accountId)||!['demo','real'].includes(row.mode)||typeof row.currency!=='string'||!CURRENCY.test(row.currency)||typeof row.balance!=='number'||!Number.isFinite(row.balance))throw Error('Invalid account list');
-      seen.add(row.accountId);safe.push({accountId:row.accountId,mode:row.mode,currency:row.currency});
+      seen.add(row.accountId);safe.push({accountId:row.accountId,mode:row.mode,currency:row.currency,balance:row.balance});
     }
     const previous=accountSelect.value;accounts=safe;accountSelect.replaceChildren();
     const placeholder=document.createElement('option');placeholder.value='';placeholder.textContent='Select an account';placeholder.disabled=true;placeholder.selected=true;accountSelect.appendChild(placeholder);
     for(const row of accounts){
       const option=document.createElement('option');option.value=row.accountId;
-      option.textContent=`${row.mode==='demo'?'Demo':'Real'} · ${row.accountId} · ${row.currency}`;
+      option.textContent=`${row.mode==='demo'?'Demo':'Real'} · ${row.accountId} · ${row.currency} · ${formatBalance(row.balance,row.currency)}`;
       accountSelect.appendChild(option);
     }
     if(accounts.some(row=>row.accountId===previous))accountSelect.value=previous;

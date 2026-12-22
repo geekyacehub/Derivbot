@@ -98,7 +98,8 @@ function harness(initialUrl,{authenticated=false,accounts=[{accountId:'DEMO1',mo
  assert.equal(returned.elements.get('mainOAuthAccountPanel').hidden,false);
  const select=returned.elements.get('mainOAuthAccount');
  assert.deepEqual(select.children.map(option=>option.value),['','DEMO1']);
- assert.match(select.children[1].textContent,/Demo · DEMO1 · USD/);
+ assert.match(select.children[1].textContent,/Demo · DEMO1 · USD · /);
+ assert.match(select.children[1].textContent,/100(?:\.00)?/,'show the authorized account balance in the account list');
  assert.match(returned.elements.get('mainOAuthTerminalStatus').textContent,/trading terminal is not connected yet/);
  assert.equal(returned.elements.get('mainOAuthLogout').hidden,false);
  assert.ok(returned.calls.every(call=>call.options.credentials==='include'));

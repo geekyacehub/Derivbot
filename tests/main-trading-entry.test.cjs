@@ -52,10 +52,10 @@ assert.throws(()=>createMainTradingService({...config,origin:'https://other.exam
     assert.equal(options.headers.Authorization,'Bearer MOCK_SERVER_ONLY_ACCESS_TOKEN');
     assert.equal(options.headers['Deriv-App-ID'],undefined,'OAuth Bearer requests do not need Deriv-App-ID');
     const body=accountResponseStatus===403?'PRIVATE_PROVIDER_BODY':JSON.stringify(invalidAccountBalance?{data:[
-     {account_id:'DEMO1',account_type:'demo',status:'active',currency:'USD',balance:'100'}
+     {account_id:'DEMO1',account_type:'demo',status:'active',currency:'USD',balance:'not-a-number'}
     ]}:{data:[
      {account_id:'DEMO1',account_type:'demo',status:'active',currency:'USD',balance:100,is_virtual:1},
-     {account_id:'REAL1',account_type:'real',status:'active',currency:'EUR',balance:250,is_virtual:0}
+     {account_id:'REAL1',account_type:'real',status:'active',currency:'EUR',balance:'250.50',is_virtual:0}
     ]});
     return new Response(body,{status:accountResponseStatus,headers:{'Content-Type':'application/json'}});
    }
@@ -114,7 +114,7 @@ assert.throws(()=>createMainTradingService({...config,origin:'https://other.exam
   assert.deepEqual(await authenticated.json(),{authenticated:true,expires:3700000});
   const listed=await request('/auth/accounts',{headers:{Origin:UI,'Sec-Fetch-Site':'same-site',Cookie:sessionCookie}});
   assert.equal(listed.status,200);assert.equal(listed.headers.get('access-control-allow-origin'),UI);assert.equal(listed.headers.get('access-control-allow-credentials'),'true');
-  assert.deepEqual(await listed.json(),{accounts:[{accountId:'DEMO1',mode:'demo',currency:'USD',balance:100},{accountId:'REAL1',mode:'real',currency:'EUR',balance:250}]});
+  assert.deepEqual(await listed.json(),{accounts:[{accountId:'DEMO1',mode:'demo',currency:'USD',balance:100},{accountId:'REAL1',mode:'real',currency:'EUR',balance:250.5}]});
   assert.doesNotMatch(await listed.text(),/MOCK_SERVER_ONLY_ACCESS_TOKEN/);assert.equal(accountRequests,1);
   assert.equal(tokenRequests,1,'OAuth token exchange occurs only in the server-side callback');
   const originalConsoleError=console.error,diagnosticMessages=[];
@@ -131,7 +131,7 @@ assert.throws(()=>createMainTradingService({...config,origin:'https://other.exam
   }finally{accountResponseStatus=200;invalidAccountBalance=false;console.error=originalConsoleError;}
   assert.deepEqual(diagnosticMessages,[
    'Main OAuth Deriv account request failed: upstream-http (upstream HTTP 403).',
-   'Main OAuth Deriv account request failed: invalid-account-data (field balance).'
+   'Main OAuth Deriv account request failed: invalid-account-data (field balance_format).'
   ]);
   assert.doesNotMatch(diagnosticMessages.join(' '),/PRIVATE_PROVIDER_BODY|MOCK_SERVER_ONLY_ACCESS_TOKEN|DEMO1/);
   assert.equal(accountRequests,3);
