@@ -29,6 +29,24 @@ for(const id of [null,{},'  ']){
  const h=harness(),reply=h.propose(id);reply();assert.equal(h.sent.filter(x=>x.buy).length,0);assert.equal(h.run('S.manualOrder'),null);
 }
 console.log('Manual confirmation reentrancy and freshness checks passed');
+// A fixed 1.00/5.00 cap is a large share of a small account, so the consent
+// text says so instead of letting the user discover it after a loss.
+{
+ const smallRisk='{currency:\'USD\',maxOrderStake:\'1\',dailyLossCap:\'5\',dailyUsed:\'0\',dailyRemaining:\'5\',unit:\'account-currency gross stake at risk\'}';
+ const h=harness(false);
+ // A 50% cap lets a $1 manual order pass on a $5.29 balance, which is the case
+ // where the fixed server caps dwarf the account.
+ h.run(`S.balance=5.29; S.risk={dailyLoss:20,maxStakePct:50,maxLossStreak:3,timer:0}; localStorage.setItem('dbx_risk',JSON.stringify(S.risk)); S.connectionMethod='oauth'; S.oauthRisk=${smallRisk};`);
+ const reply=h.propose();let prompt='';h.ctx.window.confirm=text=>{prompt=text;return false};reply();
+ assert.match(prompt,/Small-balance warning/);
+ assert.match(prompt,/one routed order of USD 1 is about 18\.9%/);
+ assert.match(prompt,/about 94\.5% of the account/);
+ assert.equal(h.sent.some(x=>x.buy),false,'the warning alone submits nothing');
+ const rich=harness(false);
+ rich.run(`S.balance=9847.37; S.connectionMethod='oauth'; S.oauthRisk=${smallRisk};`);
+ const richReply=rich.propose();let richPrompt='';rich.ctx.window.confirm=text=>{richPrompt=text;return false};richReply();
+ assert.doesNotMatch(richPrompt,/Small-balance warning/,'a balance that dwarfs the caps gets no warning');
+}
 // The Auto-Trader start confirmation states the same server limits, because it
 // is the last consent before a session can buy without further prompts.
 {
@@ -48,6 +66,18 @@ console.log('Manual confirmation reentrancy and freshness checks passed');
  let legacyPrompt='';legacy.ctx.window.confirm=text=>{legacyPrompt=text;return false};
  legacy.run('startAutoTrader()');
  assert.doesNotMatch(legacyPrompt,/Server-enforced limit/,'a legacy token connection keeps its existing wording');
+}
+// The same small-balance warning appears in the Auto-Trader start dialog.
+{
+ const smallRisk='{currency:\'USD\',maxOrderStake:\'1\',dailyLossCap:\'5\',dailyUsed:\'0\',dailyRemaining:\'5\',unit:\'account-currency gross stake at risk\'}';
+ const h=harness(true);
+ for(const [id,v] of Object.entries({autoStake:'1',autoMaxTrades:'3',autoTP:'2',autoSL:'2',autoConf:'60',autoMinProfit:'0.09',autoSymbol:'R_75',autoStrategy:'over_under',autoRecovery:'none'}))h.el(id).value=v;
+ h.run(`S.balance=5.29; S.risk={dailyLoss:20,maxStakePct:50,maxLossStreak:3,timer:0}; localStorage.setItem('dbx_risk',JSON.stringify(S.risk)); S.connectionMethod='oauth'; S.oauthRisk=${smallRisk}; S.ticks.R_75=Array(50).fill(100); S.tickTimes.R_75=Date.now(); S.precisionKnown.R_75=2;`);
+ let prompt='';h.ctx.window.confirm=text=>{prompt=text;return false};
+ h.run('startAutoTrader()');
+ assert.match(prompt,/Small-balance warning/,'the bot start dialog states the account-relative size of the caps');
+ assert.match(prompt,/about 94\.5% of the account/);
+ assert.equal(h.sent.some(x=>x.buy||x.proposal),false,'declining still sends nothing');
 }
 // Staging mode blocks every legacy account-order entry point before requests.
 {

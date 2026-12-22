@@ -18,6 +18,7 @@ A full pass over the repository (client, server, tests, CI, deployment config) f
 4. **CI did not syntax-check 22 files** (`order-ledger.cjs`, `worker-lease.cjs`, `shared-account-*.cjs`, `device-*.cjs` and others), because the check was a hand-maintained list. It is now a loop over every shipped and server script.
 5. **The connection log grew without bound**, so a multi-hour session could accumulate thousands of DOM nodes. It now keeps the newest 200 lines.
 6. **Market cards escaped only some of their text.** The populated branch interpolated `s.name`/`s.sym` unescaped while neighbouring branches used `htmlEscape`; all branches now escape.
+7. **The fixed caps were never related to the balance they apply to.** The limits sentence said "at most 1.00 per order … 5.00 per UTC day" on every account, including one holding USD 5.29, where those amounts are about 18.9% and 94.5% of the account; the Auto-Trader then skipped every trade on the profit floor while the user had no way to see how large the caps were. The limits panel, the manual confirmation and the Auto-Trader start dialog now add a `Small-balance warning` with both percentages whenever one routed order is 5% or more of the last balance, or the daily cap 50% or more. The caps are unchanged, and the warning disappears on a balance that dwarfs them. Percentages use one decimal (`fmtPercent`) instead of the currency formatter that printed `18.90359168241966%`.
 
 ### Verified in this pass
 
@@ -30,7 +31,7 @@ A full pass over the repository (client, server, tests, CI, deployment config) f
 
 ### Still unverified
 
-**Update, 2026-12-22: one live Demo order is now verified.** The Auto-Trader quoted, bought (`contract 24764361879`, DIGITODD R_75, USD 1.00) and settled a win of +USD 0.95 on a server-verified Demo connection, so quote → buy → settlement → ledger accounting has live evidence for the happy path. The remaining gaps are the failure paths on a live account — a rejected purchase, a lost acknowledgment, a refusal at the daily cap — and a Real account, all still covered only by mocks. No independent security review has been performed, and the audit environment had no browser, so the client was exercised through the DOM harness and CI's Playwright job rather than by hand.
+**Update, 2026-12-22: one live Demo order is now verified.** The Auto-Trader quoted, bought (`contract 24764361879`, DIGITODD R_75, USD 1.00) and settled a win of +USD 0.95 on a server-verified Demo connection, so quote → buy → settlement → ledger accounting has live evidence for the happy path. The remaining gaps are the failure paths on a live account — a rejected purchase, a lost acknowledgment, a refusal at the daily cap — and a Real order, all still covered only by mocks (a Real account did connect on 2026-12-22, `ROT92136506` with USD 5.29, but no order was placed on it). No independent security review has been performed, and the audit environment had no browser, so the client was exercised through the DOM harness and CI's Playwright job rather than by hand.
 
 This is a source review, not a certification or a complete production security assessment. No real-account trading was tested. **Do not use this app to make trading decisions or operate funded accounts.**
 
