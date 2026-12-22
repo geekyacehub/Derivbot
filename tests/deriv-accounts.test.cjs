@@ -32,17 +32,17 @@ function setup(){
  for(const accountId of ['../evil','REAL1/otp','REAL1?x=y','',null]){const n=t.requests.length;assert.deepEqual(await t.service.withAccountSocket('session-a',{accountId,mode:'real'},()=>{}),{ok:false,error:'selection'});assert.equal(t.requests.length,n);}
  assert.deepEqual(await t.service.list('missing'),{ok:false,error:'session'});
  {
-  const x=setup(),service=createDerivAccounts({manager:x.manager,fetchImpl:async()=>response({data:[{...demo,is_virtual:0}]}),derivAppId:x.derivAppId});
-  assert.deepEqual(await service.list('session-a'),{ok:true,accounts:[{accountId:'DEMO1',mode:'demo',currency:'USD',balance:100}]},'the documented account_type controls mode; ignore the undocumented is_virtual flag');
+  const x=setup(),service=createDerivAccounts({manager:x.manager,fetchImpl:async()=>response({data:[{...demo,balance:'100.25',is_virtual:0}]}),derivAppId:x.derivAppId});
+  assert.deepEqual(await service.list('session-a'),{ok:true,accounts:[{accountId:'DEMO1',mode:'demo',currency:'USD',balance:100.25}]},'normalize numeric balance strings and use documented account_type as mode');
  }
  {
   const x=setup(),diagnostics=[];
-  const service=createDerivAccounts({manager:x.manager,fetchImpl:async()=>response({data:[{...demo,balance:'100'}]}),derivAppId:x.derivAppId,onDiagnostic:event=>diagnostics.push(event)});
+  const service=createDerivAccounts({manager:x.manager,fetchImpl:async()=>response({data:[{...demo,balance:'not-a-number'}]}),derivAppId:x.derivAppId,onDiagnostic:event=>diagnostics.push(event)});
   assert.deepEqual(await service.list('session-a'),{ok:false,error:'unavailable'});
-  assert.deepEqual(diagnostics,[{kind:'invalid-account-data',field:'balance'}]);
-  assert.doesNotMatch(JSON.stringify(diagnostics),/DEMO1|100|private-token/);
+  assert.deepEqual(diagnostics,[{kind:'invalid-account-data',field:'balance_format'}]);
+  assert.doesNotMatch(JSON.stringify(diagnostics),/DEMO1|not-a-number|private-token/);
  }
- for(const rows of [[{...demo,account_type:'unknown'}],[demo,demo],[{...demo,status:'unknown'}],[{...demo,balance:'100'}],[{...demo,currency:'<img>'}],Array(101).fill(demo)]){
+ for(const rows of [[{...demo,account_type:'unknown'}],[demo,demo],[{...demo,status:'unknown'}],[{...demo,balance:'not-a-number'}],[{...demo,currency:'<img>'}],Array(101).fill(demo)]){
   const x=setup(),service=createDerivAccounts({manager:x.manager,fetchImpl:async()=>response({data:rows}),derivAppId:x.derivAppId});assert.deepEqual(await service.list('session-a'),{ok:false,error:'unavailable'});
  }
  const inactive=setup(), inactiveService=createDerivAccounts({manager:inactive.manager,fetchImpl:async()=>response({data:[{...demo,status:'inactive'},real]}),derivAppId:inactive.derivAppId});assert.equal((await inactiveService.list('session-a')).accounts.length,1);
