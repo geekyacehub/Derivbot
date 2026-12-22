@@ -104,7 +104,7 @@
       const response=await fetch('/auth/start',{method:'POST',credentials:'same-origin',cache:'no-store',headers:{Accept:'application/json'}});
       if(!response.ok)throw Error();
       const data=await response.json(), destination=new URL(data.authorizationUrl);
-      if(destination.origin!=='https://oauth.deriv.com' || destination.pathname!=='/oauth2/authorize' || destination.username || destination.password || destination.hash)throw Error();
+      if(destination.origin!=='https://auth.deriv.com' || destination.pathname!=='/oauth2/auth' || destination.username || destination.password || destination.hash)throw Error();
       location.assign(destination.href);
     }catch{button.disabled=false;notice('Could not start sign-in. Please try again.');}
   });

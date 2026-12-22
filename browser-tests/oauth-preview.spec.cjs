@@ -25,7 +25,7 @@ test.afterAll(()=>{if(certDir)fs.rmSync(certDir,{recursive:true,force:true});});
 test.beforeEach(async()=>{
  const port=await freePort();origin=`https://127.0.0.1:${port}`;requests=[];browserErrors=[];browserRequests=[];
  const manager=createOAuthManager({clientId:'browser-test-client',origin,fetchImpl:async(url,opts)=>{
-  expect(url).toBe('https://oauth.deriv.com/oauth2/token');expect(opts.body.get('code')).toBe('browser-test-code');expect(opts.body.get('code_verifier')).toBeTruthy();
+  expect(url).toBe('https://auth.deriv.com/oauth2/token');expect(opts.body.get('code')).toBe('browser-test-code');expect(opts.body.get('code_verifier')).toBeTruthy();
   return new Response(JSON.stringify({access_token:'browser-test-private-token',token_type:'Bearer',expires_in:3600}));
  }});
  const accounts=createDerivAccounts({manager,derivAppId:'browser-test-app',fetchImpl:async(url,opts)=>{
@@ -53,7 +53,7 @@ test('OAuth login, read-only tick and logout work in the browser',async({page,co
  const socketUrls=[];page.on('websocket',socket=>socketUrls.push(socket.url()));
  page.on('request',request=>{if(new URL(request.url()).pathname==='/auth/start'){const h=request.headers();browserRequests.push({method:request.method(),origin:h.origin,fetchSite:h['sec-fetch-site'],contentLength:h['content-length'],transfer:h['transfer-encoding'],postData:request.postData()});}});
  page.on('response',response=>{const u=new URL(response.url());browserRequests.push({response:u.origin+u.pathname,status:response.status()});});page.on('requestfailed',request=>{const u=new URL(request.url());browserRequests.push({failed:u.origin+u.pathname,error:request.failure()?.errorText});});
- await page.route('https://oauth.deriv.com/oauth2/authorize?**',async route=>{
+ await page.route('https://auth.deriv.com/oauth2/auth?**',async route=>{
   const auth=new URL(route.request().url());expect(auth.searchParams.get('scope')).toBe('trade');expect(auth.searchParams.get('code_challenge_method')).toBe('S256');
   const callback=new URL(auth.searchParams.get('redirect_uri'));callback.searchParams.set('code','browser-test-code');callback.searchParams.set('state',auth.searchParams.get('state'));
   await route.fulfill({status:200,contentType:'text/html',body:`<!doctype html><script>location.replace(${JSON.stringify(callback.href)})</script>`});

@@ -3,8 +3,8 @@
 // Server-side OAuth building block only. No HTTP routes or trading integration are
 // exposed here. Keep this module server-side: session records contain access tokens.
 const crypto = require('node:crypto');
-const AUTH_ENDPOINT = 'https://oauth.deriv.com/oauth2/authorize';
-const TOKEN_ENDPOINT = 'https://oauth.deriv.com/oauth2/token';
+const AUTH_ENDPOINT = 'https://auth.deriv.com/oauth2/auth';
+const TOKEN_ENDPOINT = 'https://auth.deriv.com/oauth2/token';
 const PENDING_MS = 5 * 60 * 1000;
 const MAX_SESSION_MS = 8 * 60 * 60 * 1000;
 const MAX_RECORDS = 1000;

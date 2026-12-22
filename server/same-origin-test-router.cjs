@@ -37,7 +37,7 @@ function createSameOriginTestRouter({origin,assets,api,localTestProviderOrigin}=
     if(req.method!=='GET'||url.search){error(res,400);return;}
     const google=rawPath==='/shared/prepare/google';
     const action=google?'/login/start':'/linked-deriv/start';
-    const provider=google?'https://accounts.google.com':'https://oauth.deriv.com';
+    const provider=google?'https://accounts.google.com':'https://auth.deriv.com';
     const label=google?'Continue to Google':'Continue to Deriv';
     res.writeHead(200,{...headers,'Referrer-Policy':'same-origin','Cache-Control':'no-store','Content-Type':'text/html; charset=utf-8','Content-Security-Policy':`default-src 'none'; form-action 'self' ${provider}${localProvider}; frame-ancestors 'none'; base-uri 'none'`});
     res.end(`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Test authorization</title><h1>Test only</h1><p>This page contains no account credentials.</p><form method="post" action="${action}"><button type="submit">${label}</button></form><a href="/#shared-account">Cancel</a></html>`);return;

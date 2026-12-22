@@ -17,7 +17,7 @@ function createSharedDerivOAuth({origin,clientId,linkAttempts,attempts,sessions,
   const check=await sessions.lookup(session);if(!check||check.user_id!==user.user_id)return null;
   const state=random(),verifier=random(),challenge=crypto.createHash('sha256').update(verifier,'ascii').digest('base64url');
   const handle=await linkAttempts.begin({session,userId:user.user_id,expectedVersion:status?status.version:null,state,verifier});
-  const target=new URL('https://oauth.deriv.com/oauth2/authorize');
+  const target=new URL('https://auth.deriv.com/oauth2/auth');
   target.search=new URLSearchParams({response_type:'code',client_id:clientId,redirect_uri:redirectUri,scope:'trade',state,code_challenge:challenge,code_challenge_method:'S256'}).toString();
   return {handle,authorizationUrl:target.href};
  }
@@ -26,7 +26,7 @@ function createSharedDerivOAuth({origin,clientId,linkAttempts,attempts,sessions,
   try{
    if(!same(state,record.state)||error||typeof code!=='string'||code.length<1||code.length>4096||!(/^[\x21-\x7e]+$/).test(code))return {ok:false};
    const body=new URLSearchParams({grant_type:'authorization_code',client_id:clientId,code,code_verifier:record.verifier,redirect_uri:redirectUri});
-   const response=await fetchImpl('https://oauth.deriv.com/oauth2/token',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body,redirect:'error',signal:AbortSignal.timeout(12000)});
+   const response=await fetchImpl('https://auth.deriv.com/oauth2/token',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body,redirect:'error',signal:AbortSignal.timeout(12000)});
    if(!response.ok)return {ok:false};
    const data=await readTokenJson(response),received=now();
    if(typeof data.access_token!=='string'||!(/^[\x21-\x7e]{1,8192}$/).test(data.access_token)||typeof data.token_type!=='string'||data.token_type.toLowerCase()!=='bearer'||!Number.isSafeInteger(data.expires_in)||data.expires_in<=0||!Number.isSafeInteger(received)||received<0)return {ok:false};

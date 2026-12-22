@@ -13,7 +13,7 @@ const {readConfig,createPreviewService}=require('../server/preview-entry.cjs');
  assert.equal(readConfig({...env,OAUTH_PREVIEW_LISTEN:'0.0.0.0'}).host,'0.0.0.0');
  let otpCalls=0,upstreamCalls=0;
  const fetchImpl=async(url,opts={})=>{
-  if(url==='https://oauth.deriv.com/oauth2/token')return new Response(JSON.stringify({access_token:'preview-test-token',token_type:'Bearer',expires_in:3600}),{status:200});
+  if(url==='https://auth.deriv.com/oauth2/token')return new Response(JSON.stringify({access_token:'preview-test-token',token_type:'Bearer',expires_in:3600}),{status:200});
   if(url==='https://api.derivws.com/trading/v1/options/accounts'){
    assert.equal(opts.headers.Authorization,'Bearer preview-test-token');
    assert.equal(opts.headers['Deriv-App-ID'],'deriv-app-123');

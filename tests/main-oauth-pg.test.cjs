@@ -15,7 +15,7 @@ function makeManager(db,{now=()=>clock,fetchImpl=oauthFetch,key=storage.key,keyI
 let clock=100000,tokenRequests=0,lastVerifier=null;
 const oauthFetch=async(url,options={})=>{
  tokenRequests++;
- assert.equal(url,'https://oauth.deriv.com/oauth2/token');assert.equal(options.method,'POST');assert.equal(options.redirect,'error');
+ assert.equal(url,'https://auth.deriv.com/oauth2/token');assert.equal(options.method,'POST');assert.equal(options.redirect,'error');
  const body=new URLSearchParams(options.body);
  assert.equal(body.get('grant_type'),'authorization_code');assert.equal(body.get('client_id'),'oauth-client-test');
  assert.equal(body.get('redirect_uri'),BACKEND+'/auth/callback');assert.ok(body.get('code_verifier'));assert.equal(body.get('code'),'synthetic-code');
@@ -74,7 +74,7 @@ const storage=readMainOAuthStorageConfig(env);
  const db=new FakeMainOAuthPool({}, {clock:()=>clock});
  const first=makeManager(db),afterRestart=makeManager(db);
  const start=await first.begin();currentAuthorization=new URL(start.authorizationUrl);
- assert.equal(currentAuthorization.origin,'https://oauth.deriv.com');assert.equal(currentAuthorization.pathname,'/oauth2/authorize');
+ assert.equal(currentAuthorization.origin,'https://auth.deriv.com');assert.equal(currentAuthorization.pathname,'/oauth2/auth');
  assert.equal(currentAuthorization.searchParams.get('response_type'),'code');assert.equal(currentAuthorization.searchParams.get('client_id'),'oauth-client-test');
  assert.equal(currentAuthorization.searchParams.get('redirect_uri'),BACKEND+'/auth/callback');assert.equal(currentAuthorization.searchParams.get('scope'),'trade');
  assert.equal(currentAuthorization.searchParams.get('code_challenge_method'),'S256');assert.equal(currentAuthorization.searchParams.size,7);assert.match(currentAuthorization.searchParams.get('state'),/^[A-Za-z0-9_-]{43}$/);

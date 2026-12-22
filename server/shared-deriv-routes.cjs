@@ -42,7 +42,7 @@ function createSharedDerivRoutes({origin,sessions,manager,links,now=Date.now}={}
     if(await identity(token)!==user){send(res,401,{error:'Sign in required.'});return true;}
     if(pending.size>=MAX_PENDING){send(res,503,{error:'Linking temporarily unavailable.'});return true;}
     const entry=manager.begin();const destination=new URL(entry.authorizationUrl);
-    if(!HANDLE.test(entry.handle)||destination.origin!=='https://oauth.deriv.com'||destination.pathname!=='/oauth2/authorize'||destination.username||destination.password||destination.hash){manager.cancel(entry.handle);throw Error('Invalid authorization URL');}
+    if(!HANDLE.test(entry.handle)||destination.origin!=='https://auth.deriv.com'||destination.pathname!=='/oauth2/auth'||destination.username||destination.password||destination.hash){manager.cancel(entry.handle);throw Error('Invalid authorization URL');}
     const created=time();pending.set(entry.handle,{user,device:token,expectedVersion,created,expires:created+TTL,cancelled:false});
     res.writeHead(303,{...headers,Location:destination.href,'Set-Cookie':cookie(PENDING,entry.handle,300)});res.end();return true;
    }

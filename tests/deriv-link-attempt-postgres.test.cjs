@@ -47,7 +47,7 @@ const {createPersistentDerivLink}=require('../server/persistent-deriv-link.cjs')
   const binder=createAtomicDerivBinding({db:pool,keyId:'auth',key:authKey});
   let exchangeCount=0,wait=null,entered=null,lastVerifier;
   const mockFetch=async(url,options)=>{
-   assert.equal(url,'https://oauth.deriv.com/oauth2/token');exchangeCount++;
+   assert.equal(url,'https://auth.deriv.com/oauth2/token');exchangeCount++;
    lastVerifier=new URLSearchParams(options.body).get('code_verifier');
    if(entered)entered();if(wait)await wait;
    return new Response(JSON.stringify({access_token:'synthetic-broker-token',token_type:'Bearer',expires_in:60}),{status:200});

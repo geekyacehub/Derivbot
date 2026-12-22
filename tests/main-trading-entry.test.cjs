@@ -38,7 +38,7 @@ assert.throws(()=>createMainTradingService({...config,origin:'https://other.exam
  const dependencies={
   fetchImpl:async(url,options={})=>{
    const target=new URL(url);
-   if(target.href==='https://oauth.deriv.com/oauth2/token'){
+   if(target.href==='https://auth.deriv.com/oauth2/token'){
     tokenRequests++;
     assert.equal(options.method,'POST');
     const form=new URLSearchParams(options.body);
@@ -90,7 +90,7 @@ assert.throws(()=>createMainTradingService({...config,origin:'https://other.exam
   const start=await request('/auth/start',{method:'POST',headers:{Origin:UI,'Sec-Fetch-Site':'same-site',Accept:'application/json'}});
   assert.equal(start.status,200);assert.equal(start.headers.get('access-control-allow-origin'),UI);assert.match([].concat(start.headers.get('set-cookie')||[]).join(';'),/__Host-deriv_oauth=/);
   const {authorizationUrl}=await start.json(),authorization=new URL(authorizationUrl);
-  assert.equal(authorization.origin,'https://oauth.deriv.com');assert.equal(authorization.pathname,'/oauth2/authorize');
+  assert.equal(authorization.origin,'https://auth.deriv.com');assert.equal(authorization.pathname,'/oauth2/auth');
   assert.equal(authorization.searchParams.get('response_type'),'code');assert.equal(authorization.searchParams.get('client_id'),'oauth-client-test');
   assert.equal(authorization.searchParams.get('redirect_uri'),BACKEND+'/auth/callback');assert.equal(authorization.searchParams.get('scope'),'trade');
   assert.ok(authorization.searchParams.get('code_challenge'));assert.equal(authorization.searchParams.get('code_challenge_method'),'S256');

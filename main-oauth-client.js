@@ -116,7 +116,7 @@
   function validAuthorizationUrl(value){
     let target;try{target=new URL(value);}catch{return false;}
     const params=target.searchParams,keys=['response_type','client_id','redirect_uri','scope','state','code_challenge','code_challenge_method'];
-    return target.origin==='https://oauth.deriv.com'&&target.pathname==='/oauth2/authorize'&&!target.username&&!target.password&&!target.hash&&
+    return target.origin==='https://auth.deriv.com'&&target.pathname==='/oauth2/auth'&&!target.username&&!target.password&&!target.hash&&
       [...params.keys()].length===keys.length&&keys.every(key=>params.getAll(key).length===1)&&
       params.get('response_type')==='code'&&/^[A-Za-z0-9][A-Za-z0-9._-]{0,255}$/.test(params.get('client_id')||'')&&
       params.get('redirect_uri')===API_ORIGIN+'/auth/callback'&&params.get('scope')==='trade'&&
