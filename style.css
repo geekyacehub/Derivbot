@@ -710,3 +710,142 @@ html.oauth-staging-mode .main{max-width:900px;margin:0 auto;padding:32px 24px}
 html.oauth-staging-mode #view-connect{display:block!important;padding-top:0;animation:none}
 html.oauth-staging-mode #view-connect>.grid-2{display:none!important}
 html.oauth-staging-mode #view-connect>.staging-oauth-panel{max-width:760px;margin:0 auto}
+
+/* ==========================================================================
+   Interface pass: one type scale, one spacing rhythm, one set of states.
+   The palette is untouched — every colour below is an existing token or an
+   alpha/black shade of it. Only geometry, hierarchy and interaction change.
+   ========================================================================== */
+:root{
+  --ui-r-sm:8px; --ui-r-md:12px; --ui-r-lg:16px; --ui-r-pill:999px;
+  --ui-sp-1:4px; --ui-sp-2:8px; --ui-sp-3:12px; --ui-sp-4:16px; --ui-sp-5:20px; --ui-sp-6:24px;
+  --ui-shadow-1:0 1px 2px rgba(0,0,0,.34);
+  --ui-shadow-2:0 10px 24px rgba(0,0,0,.34);
+  --ui-ease:cubic-bezier(.2,.7,.3,1);
+  --ui-fast:140ms var(--ui-ease);
+  --ui-ring:0 0 0 2px rgba(255,68,79,.55);
+}
+
+/* Type: steadier line rhythm, tighter display headings, figures that line up. */
+body{line-height:1.55;text-rendering:optimizeLegibility}
+h1,h2,h3,h4{line-height:1.25;letter-spacing:-.015em;text-wrap:balance}
+h2{font-size:24px}
+.card-head h4,.auto-activity-head h3,.auto-insight h3,.scan-heading h3{letter-spacing:-.01em}
+p{text-wrap:pretty}
+b,strong,td,.mono,.conn-balance,.big-stat b,.scan-side strong,.auto-activity-grid strong,.snapshot-grid .sym-card .price,.market-metrics b{font-variant-numeric:tabular-nums}
+.lbl,.eyebrow,.overline,.scan-eyebrow,.scan-selected-label,.nav-label,.badge,.pill{letter-spacing:.09em}
+.table td,.log-box,.proposal-box,.auto-session-report pre,.auto-compare pre{font-variant-numeric:tabular-nums}
+
+/* Focus: one visible ring for keyboard use, without changing any colour. */
+:where(a,button,summary,[tabindex]):focus-visible{outline:2px solid var(--red);outline-offset:2px;border-radius:var(--ui-r-sm)}
+.input:focus-visible,.select:focus-visible,textarea.input:focus-visible,select.input:focus-visible{outline:none;box-shadow:var(--ui-ring);border-color:var(--red)}
+::selection{background:rgba(255,68,79,.35);color:#fff}
+
+/* Buttons: one height, one radius, real press and disabled states. */
+.btn{min-height:38px;border-radius:var(--ui-r-sm);line-height:1.2;white-space:nowrap;
+  transition:background-color var(--ui-fast),border-color var(--ui-fast),color var(--ui-fast),box-shadow var(--ui-fast),transform var(--ui-fast),filter var(--ui-fast)}
+.btn:active:not(:disabled){transform:translateY(1px)}
+.btn:disabled,.btn[aria-disabled=true]{opacity:.55;cursor:not-allowed;transform:none;filter:none}
+.btn-lg{min-height:46px;border-radius:var(--ui-r-md)}
+.btn-sm{min-height:32px}
+.btn-outline:hover{border-color:#2e4a6b;background:#152238}
+.btn-ghost:hover{background:#152238;color:#fff}
+.text-link{transition:color var(--ui-fast)}
+.text-link:hover{text-decoration:underline;text-underline-offset:3px}
+
+/* Fields: consistent geometry, a calm hover, a ring instead of a hard outline. */
+.input,.select{min-height:38px;border-radius:var(--ui-r-sm);
+  transition:border-color var(--ui-fast),box-shadow var(--ui-fast),background-color var(--ui-fast)}
+.input:hover,.select:hover{border-color:#2e4a6b}
+.input::placeholder{opacity:.7}
+textarea.input{line-height:1.6;min-height:96px}
+input[type=checkbox],input[type=radio]{accent-color:var(--red);width:16px;height:16px}
+
+/* Surfaces: one radius, one border weight, a lift only where it is clickable. */
+.card,.sym-card,.bot-card,.signal-card{border-radius:var(--ui-r-lg);
+  transition:border-color var(--ui-fast),box-shadow var(--ui-fast),transform var(--ui-fast)}
+.card{box-shadow:var(--ui-shadow-1)}
+a.card:hover,button.card:hover,.sym-card:hover,.bot-card:hover,.signal-card:hover{box-shadow:var(--ui-shadow-2);transform:translateY(-1px)}
+.card-head{gap:var(--ui-sp-3);align-items:flex-start;margin-bottom:var(--ui-sp-3)}
+.card-head>div{min-width:0}
+.grid-2,.grid-3,.grid-4,.cards-grid,.snapshot-grid,.dashboard-grid{align-items:stretch}
+.grid-2>*,.grid-3>*,.grid-4>*,.cards-grid>*{min-width:0}
+.section-title{margin:var(--ui-sp-6) 0 var(--ui-sp-3)}
+
+/* Data: readable density, headers that stay put, rows that follow the eye. */
+.table-wrap{overscroll-behavior-x:contain}
+.table th{background:var(--panel);font-weight:700;letter-spacing:.09em}
+.table td,.table th{padding:9px 10px}
+.table tbody tr:nth-child(even) td{background:rgba(255,255,255,.018)}
+.table tr:hover td{background:rgba(46,155,255,.07)}
+.log-box,.proposal-box{border-radius:var(--ui-r-md);line-height:1.6}
+.log-box,.proposal-box,.workspace-preflight,.auto-session-report pre,.auto-compare pre{overflow-wrap:anywhere}
+pre{line-height:1.6}
+code,.code{border-radius:var(--ui-r-sm)}
+
+/* Disclosure and navigation: consistent, obvious, and quiet. */
+summary{cursor:pointer}
+summary:hover{color:#fff}
+details[open]>.saved-flow-preview summary,details[open] summary{color:#fff}
+.auto-fold summary,.saved-flow-preview summary{transition:background-color var(--ui-fast),color var(--ui-fast)}
+.auto-fold summary:hover{background:rgba(255,255,255,.03)}
+.auto-chevron{display:inline-block;transition:transform 180ms var(--ui-ease)}
+.auto-fold[open] .auto-chevron{transform:rotate(180deg)}
+.nav-item{transition:background-color var(--ui-fast),color var(--ui-fast),box-shadow var(--ui-fast)}
+.nav-item:active{transform:translateY(1px)}
+.badge,.pill,.conn-badge{border-radius:var(--ui-r-pill);font-weight:700;line-height:1.4;display:inline-flex;align-items:center;gap:4px}
+
+/* Shell: the top bar stays reachable on wide screens and reads as one surface. */
+@media(min-width:821px){
+  .topbar{position:sticky;top:0;z-index:40;background:rgba(7,11,18,.88);backdrop-filter:blur(10px);
+    border-bottom:1px solid var(--line);padding:16px 0}
+  .market-panel,.dashboard-side .card{box-shadow:var(--ui-shadow-1)}
+}
+.topbar h1{letter-spacing:-.025em}
+
+/* Anchors land below sticky bars instead of underneath them. */
+[id]{scroll-margin-top:96px}
+[hidden]{scroll-margin-top:0}
+
+/* Motion: fast, quiet, and gone for anyone who asks for less of it. */
+.sidebar-backdrop{transition:opacity var(--ui-fast)}
+.toast{transition:opacity var(--ui-fast),transform var(--ui-fast)}
+@media(prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation-duration:.001ms!important;animation-iteration-count:1!important;transition-duration:.001ms!important;scroll-behavior:auto!important}
+}
+
+/* App surfaces: the Auto-Trader, dashboard and dense data panels share one
+   radius, one heading rhythm and one hover language. Palette unchanged. */
+.auto-terminal{box-shadow:var(--ui-shadow-2)}
+.auto-terminal,.scan-panel,.auto-activity,.auto-insight,.auto-broker-events,.auto-session-report{border-radius:var(--ui-r-lg)}
+.auto-terminal-head h2,.auto-status-head h3,.scan-heading h3,.auto-activity-head h3{letter-spacing:-.02em}
+.auto-terminal-head h2{font-size:22px}
+.auto-activity-grid>div{transition:border-color var(--ui-fast),background-color var(--ui-fast)}
+.auto-activity-grid>div:hover{border-color:#34475b;background:#16283b}
+.auto-activity-grid strong{letter-spacing:-.01em}
+.scan-side strong{letter-spacing:-.025em}
+.scan-market{transition:border-color var(--ui-fast),transform var(--ui-fast),box-shadow var(--ui-fast)}
+.scan-market:hover{transform:translateY(-1px);box-shadow:var(--ui-shadow-1)}
+.auto-action-row .btn-lg{letter-spacing:.02em;box-shadow:var(--ui-shadow-2)}
+.auto-action-row .btn-lg:active{box-shadow:var(--ui-shadow-1)}
+.auto-fold>summary{transition:background-color var(--ui-fast),color var(--ui-fast)}
+.auto-fold>summary:hover{background:rgba(255,255,255,.03)}
+.auto-session-report pre,.auto-compare pre{background:rgba(0,0,0,.22);border-radius:var(--ui-r-sm);padding:10px 12px}
+.price-chip{min-height:32px;border-radius:var(--ui-r-sm)}
+.chart-empty{border-radius:var(--ui-r-md)}
+.quick-action{border-radius:var(--ui-r-md);transition:background-color var(--ui-fast),transform var(--ui-fast)}
+.quick-action:hover{background:rgba(255,255,255,.02)}
+.quick-action:active{transform:translateY(1px)}
+.market-metrics b{font-size:13.5px}
+.snapshot-grid .sym-card .price{letter-spacing:-.01em}
+.footer{padding-top:var(--ui-sp-4);line-height:1.6}
+.alert-banner,.safety-notice{border-radius:var(--ui-r-md)}
+.toast{border-radius:var(--ui-r-md);box-shadow:var(--ui-shadow-2)}
+
+/* Phones: keep the new spacing from crowding the very bottom of the page. */
+@media(max-width:820px){
+  .main{padding-bottom:calc(28px + env(safe-area-inset-bottom))}
+  .card{padding:16px}
+  .card-head{margin-bottom:10px}
+  .topbar h1{font-size:17px}
+}
