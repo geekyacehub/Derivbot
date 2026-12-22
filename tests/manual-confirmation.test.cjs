@@ -79,6 +79,22 @@ console.log('Manual confirmation reentrancy and freshness checks passed');
  assert.match(prompt,/about 94\.5% of the account/);
  assert.equal(h.sent.some(x=>x.buy||x.proposal),false,'declining still sends nothing');
 }
+// A minimum profit that asks for most of the stake disqualifies nearly every
+// contract, so the start dialog states it as a share of the stake.
+{
+ const h=harness(true);
+ assert.equal(h.run("autoMinimumShareNote({stake:1,minProfit:0.09,currency:'USD'})"),'','a 9% minimum needs no explanation');
+ const share=h.run("autoMinimumShareNote({stake:1,minProfit:0.5,currency:'USD'})");
+ assert.match(share,/Minimum quoted profit USD 0\.50 is 50% of the USD 1\.00 stake/);
+ assert.match(share,/skipped without an order/);
+ assert.equal(h.run("autoMinimumShareNote({stake:20,minProfit:0.5,currency:'USD'})"),'','a large stake makes the same minimum easy');
+ for(const [id,v] of Object.entries({autoStake:'1',autoMaxTrades:'3',autoTP:'2',autoSL:'2',autoConf:'60',autoMinProfit:'0.5',autoSymbol:'R_75',autoStrategy:'over_under',autoRecovery:'none'}))h.el(id).value=v;
+ h.run(`S.balance=5.29; S.risk={dailyLoss:20,maxStakePct:50,maxLossStreak:3,timer:0}; localStorage.setItem('dbx_risk',JSON.stringify(S.risk)); S.ticks.R_75=Array(50).fill(100); S.tickTimes.R_75=Date.now(); S.precisionKnown.R_75=2;`);
+ let prompt='';h.ctx.window.confirm=text=>{prompt=text;return false};
+ h.run('startAutoTrader()');
+ assert.match(prompt,/Minimum quoted profit USD 0\.50 is 50% of the USD 1\.00 stake/,'the consent states the minimum as a share of the stake');
+ assert.equal(h.sent.some(x=>x.buy||x.proposal),false);
+}
 // Staging mode blocks every legacy account-order entry point before requests.
 {
  const h=harness();h.run("window.__DERIV_OAUTH_STAGING_MODE=true; buyContract()");

@@ -378,11 +378,17 @@ for(const [ask,payout] of [[1,1.02],[1,1.10],[1,1.49],[0.35,1]]){
  assert.equal(h.run('S.auto.scanMetrics.evaluations'),1);assert.equal(h.run('S.auto.scanMetrics.requests'),1);
  h.run("globalThis.oldQuoteReq=S.manualOrder.req; handleManualOrderMessage({req_id:oldQuoteReq,proposal:{id:'too-small',ask_price:1,payout:1.02}},socket); handleManualOrderMessage({req_id:oldQuoteReq,proposal:{id:'duplicate',ask_price:1,payout:1.02}},socket); recordDemoScanMetric('below','wrong-session')");
  assert.equal(h.run('S.auto.scanMetrics.below'),1);assert.equal(h.run('S.auto.scanMetrics.meets'),0);assert.equal(h.run('S.auto.trades'),0);
+ // The cheap quote is remembered, so the panel can say how far below the
+ // minimum the session actually was instead of only how often it skipped.
+ assert.match(h.el('autoScanNote').textContent,/Best below-minimum quote: USD 0\.02 on DIGIT(OVER|UNDER|ODD|EVEN) R_75/);
+ assert.match(h.el('autoScanNote').textContent,/needs a quote paying at least 50% of the USD 1\.00 stake/);
+ assert.doesNotMatch(h.el('autoScanNote').textContent,/NaN|undefined/);
  h.run("S.tickCounts.R_75++; autoTick(); handleManualOrderMessage({req_id:S.manualOrder.req,proposal:{id:'good',ask_price:1,payout:1.75}},socket)");
  assert.equal(h.run('S.auto.scanMetrics.evaluations'),2);assert.equal(h.run('S.auto.scanMetrics.requests'),2);assert.equal(h.run('S.auto.scanMetrics.meets'),1);assert.equal(h.run('S.auto.scanMetrics.rechecks'),1);assert.equal(h.run('S.auto.scanMetrics.changed'),0);
  assert.equal(h.socket.sent.filter(x=>x.buy).length,1,'mock quote may buy; counts do not claim settlement');
  h.run("failManualOrder('test cleanup',true); S.uncertainOrder=null; resetAutoStats()");
  assert.equal(h.run('S.auto.scanMetrics.requests'),0);assert.equal(h.run('S.auto.scanMetrics.below'),0);
+ assert.equal(h.run('S.auto.scanMetrics.bestBelowProfit'),-1);assert.equal(h.el('autoScanNote').textContent,'','a reset forgets the cheapest quote');
 }
 {
  const h=harness();h.el('autoStrategy').value='even_odd';
