@@ -75,8 +75,8 @@ services:
         value: https://derivbot.geekyacedigitalhub.com/
       - key: OAUTH_MAIN_CLIENT_ID
         sync: false
-      # Optional. Unset by default; set it only if Deriv rejects the account or
-      # one-time-ticket request for a missing app-id header.
+      # Required for terminal connections: the live Demo ticket bootstrap only
+      # succeeded once this header was sent. Reuse the OAuth client/app ID.
       - key: OAUTH_MAIN_DERIV_APP_ID
         sync: false
       - key: OAUTH_MAIN_DATABASE_URL
