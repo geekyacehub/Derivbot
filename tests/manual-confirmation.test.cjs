@@ -50,14 +50,17 @@ console.log('Manual confirmation reentrancy and freshness checks passed');
 // The Auto-Trader start confirmation states the same server limits, because it
 // is the last consent before a session can buy without further prompts.
 {
- const oauthRisk='{currency:\'USD\',maxOrderStake:\'1\',dailyLossCap:\'5\',dailyUsed:\'4.25\',dailyRemaining:\'0.75\',unit:\'account-currency gross stake at risk\'}';
+ // Enough budget left for this 1.00 stake; an exhausted budget is refused
+ // before any dialog, which is covered separately below.
+ const oauthRisk='{currency:\'USD\',maxOrderStake:\'1\',dailyLossCap:\'5\',dailyUsed:\'2.25\',dailyRemaining:\'2.75\',unit:\'account-currency gross stake at risk\'}';
  const h=harness();
  for(const [id,v] of Object.entries({autoStake:'1',autoMaxTrades:'3',autoTP:'2',autoSL:'2',autoConf:'60',autoMinProfit:'0.09',autoSymbol:'R_75',autoStrategy:'over_under',autoRecovery:'none'}))h.el(id).value=v;
  h.run(`Date.now=()=>100000; S.connectionMethod='oauth'; S.oauthRisk=${oauthRisk}; S.ticks.R_75=Array(50).fill(100); S.tickTimes.R_75=Date.now(); S.precisionKnown.R_75=2;`);
  let prompt='';h.ctx.window.confirm=text=>{prompt=text;return false};
  h.run('startAutoTrader()');
  assert.match(prompt,/Server-enforced limit: max USD 1 per order/,'the Auto-Trader start dialog shows the server per-order limit');
- assert.match(prompt,/USD 4\.25 of USD 5 gross buy exposure used today \(UTC\), USD 0\.75 remaining/);
+ assert.match(prompt,/USD 2\.25 of USD 5 gross buy exposure used today \(UTC\), USD 2\.75 remaining/);
+ assert.match(prompt,/Server budget today: USD 2\.75 of USD 5\.00 gross buy exposure left — enough for 2 more orders at USD 1\.00/,'the dialog says how many more orders the budget covers');
  assert.match(prompt,/Orders placed outside this service are not counted/);
  assert.equal(h.sent.some(x=>x.buy||x.proposal),false,'declining the start dialog sends no order');
  const legacy=harness();
@@ -78,6 +81,44 @@ console.log('Manual confirmation reentrancy and freshness checks passed');
  assert.match(prompt,/Small-balance warning/,'the bot start dialog states the account-relative size of the caps');
  assert.match(prompt,/about 94\.5% of the account/);
  assert.equal(h.sent.some(x=>x.buy||x.proposal),false,'declining still sends nothing');
+}
+// The server budget is a hard daily cap on routed orders. A session must not
+// start, or keep asking for quotes, when it cannot cover another order today.
+{
+ const h=harness(true);
+ const risk=JSON.stringify({currency:'USD',maxOrderStake:'1',dailyLossCap:'5',dailyUsed:'3.50',dailyRemaining:'1.50',unit:'account-currency gross stake at risk'});
+ assert.equal(h.run('oauthBudgetNote(1)'),'','budget copy needs a connected OAuth terminal');
+ h.run(`S.connectionMethod='oauth'; S.oauthRisk=${risk};`);
+ assert.equal(h.run('oauthBudgetOrders(1).orders'),1);
+ const note=h.run('oauthBudgetNote(1)');
+ assert.match(note,/USD 1\.50 of USD 5\.00 gross buy exposure left/);
+ assert.match(note,/enough for 1 more order at USD 1\.00/);
+ assert.match(note,/00:00 UTC/);
+ assert.equal(h.run("oauthBudgetOrders(2).orders"),0,'a 2.00 stake no longer fits');
+ // Spent budget: refuse to start, and do not show a consent dialog for it.
+ for(const [id,v] of Object.entries({autoStake:'1',autoMaxTrades:'3',autoTP:'2',autoSL:'2',autoConf:'60',autoMinProfit:'0.09',autoSymbol:'R_75',autoStrategy:'over_under',autoRecovery:'none'}))h.el(id).value=v;
+ h.run(`S.balance=20; S.ticks.R_75=Array(50).fill(100); S.tickTimes.R_75=Date.now(); S.precisionKnown.R_75=2; S.oauthRisk={...S.oauthRisk,dailyUsed:'5.00',dailyRemaining:'0.00'};`);
+ let prompts=0;h.ctx.window.confirm=()=>{prompts++;return true};
+ h.run('startAutoTrader()');
+ assert.equal(prompts,0,'an exhausted budget never reaches the consent dialog');
+ assert.equal(h.run('S.auto.running'),false);
+ assert.match(h.el('autoRunStatus').textContent,/daily exposure budget for today \(UTC\) is used up/);
+ assert.equal(h.sent.some(x=>x.proposal||x.buy),false);
+}
+// Mid-session exhaustion stops the bot before it asks for an unusable quote.
+{
+ const h=harness(true);
+ const risk=JSON.stringify({currency:'USD',maxOrderStake:'1',dailyLossCap:'5',dailyUsed:'3.00',dailyRemaining:'2.00',unit:'account-currency gross stake at risk'});
+ for(const [id,v] of Object.entries({autoStake:'1',autoMaxTrades:'3',autoTP:'2',autoSL:'2',autoConf:'60',autoMinProfit:'0.09',autoSymbol:'R_75',autoStrategy:'over_under',autoRecovery:'none'}))h.el(id).value=v;
+ h.ctx.window.confirm=()=>true;
+ h.run(`S.balance=20; S.connectionMethod='oauth'; S.oauthRisk=${risk}; S.ticks.R_75=Array(50).fill(100); S.tickTimes.R_75=Date.now(); S.precisionKnown.R_75=2;`);
+ h.run('startAutoTrader()');
+ assert.equal(h.run('S.auto.running'),true,'a session with budget left starts');
+ h.run("S.oauthRisk={...S.oauthRisk,dailyUsed:'5.00',dailyRemaining:'0.00'}");
+ h.run("requestDemoBotOrder({type:'DIGITEVEN'},'R_75')");
+ assert.equal(h.run('S.auto.running'),false,'the bot stops instead of quoting');
+ assert.equal(h.sent.filter(x=>x.proposal).length,0,'no quote request is sent');
+ assert.match(h.el('autoRunStatus').textContent,/daily exposure budget for today \(UTC\) is used up/);
 }
 // A minimum profit that asks for most of the stake disqualifies nearly every
 // contract, so the start dialog states it as a share of the stake.

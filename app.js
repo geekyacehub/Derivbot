@@ -826,6 +826,29 @@ function oauthLimitNote(){
   const risk=S.oauthRisk;
   return `\nServer-enforced limit: max ${risk.currency} ${risk.maxOrderStake} per order; ${risk.currency} ${risk.dailyUsed} of ${risk.currency} ${risk.dailyLossCap} gross buy exposure used today (UTC), ${risk.currency} ${risk.dailyRemaining} remaining. Orders placed outside this service are not counted.`;
 }
+// How many more routed orders today's server budget covers at a given stake.
+// The budget is gross buy exposure per UTC day, so it caps the number of orders,
+// not their outcome; it resets when the UTC day changes.
+function oauthBudgetOrders(stake){
+  if(S.connectionMethod!=='oauth' || !validOAuthRisk(S.oauthRisk)) return null;
+  const value=Number(stake), risk=S.oauthRisk;
+  const remaining=Number(risk.dailyRemaining), max=Number(risk.maxOrderStake);
+  if(!Number.isFinite(value) || value<=0 || !Number.isFinite(remaining) || !Number.isFinite(max)) return null;
+  // A stake above the per-order ceiling can never be routed, so it has no room
+  // no matter what the daily budget holds.
+  if(value>max+amountTolerance(value,max)) return {orders:0,remaining,stake:value,risk};
+  if(remaining<value-amountTolerance(remaining,value)) return {orders:0,remaining,stake:value,risk};
+  return {orders:Math.floor(remaining/value+amountTolerance(remaining,value)),remaining,stake:value,risk};
+}
+function oauthBudgetNote(stake){
+  const budget=oauthBudgetOrders(stake);
+  if(!budget) return '';
+  const risk=budget.risk, orders=budget.orders;
+  const room=orders===0
+    ? 'no further ordered stake is available today'
+    : `enough for ${orders} more order${orders===1?'':'s'} at ${risk.currency} ${fmtAccountAmount(budget.stake)}`;
+  return `\nServer budget today: ${risk.currency} ${fmtAccountAmount(risk.dailyRemaining)} of ${risk.currency} ${fmtAccountAmount(risk.dailyLossCap)} gross buy exposure left — ${room}. The budget resets at 00:00 UTC and counts orders routed through this service only.`;
+}
 // The Auto-Trader panel must not claim browser-only enforcement while the
 // verified terminal routes every order through the server's durable ledger.
 function renderAutoSessionScope(){
@@ -2337,7 +2360,7 @@ function renderAutoVisualScanner(){
   const sym=S.auto.running && S.auto.mode==='account'?(S.auto.lastScanSymbol||S.auto.symbol):$('autoSymbol')?.value;
   const selected=autoScanSnapshot(sym);
   const subscribed=new Set(Object.values(S.tickRequests||{}));
-  const markets=S.feed==='deriv' && S.connected && Array.isArray(S.activeMarkets)?SYMBOLS.filter(m=>S.activeMarkets.includes(m.sym) && subscribed.has(m.sym)).slice(0,12):[];
+  const markets=S.feed==='deriv' && S.connected && Array.isArray(S.activeMarkets)?SYMBOLS.filter(m=>S.activeMarkets.includes(m.sym) && subscribed.has(m.sym)).slice(0,AUTO_SCAN_MARKET_LIMIT):[];
   const rows=markets.map(m=>({m,data:autoScanSnapshot(m.sym)}));
   const fresh=rows.filter(r=>r.data).length;
   renderAutoScanResets();
@@ -3450,6 +3473,10 @@ const STRATEGIES={unified:'Unified Strategy Bot',multi_market:'Multi-Market Freq
 // USD-only automation does not guess exchange rates. The reduced floor is
 // opt-in and demo-only; manual orders and the real-account floor are unchanged.
 const DEMO_MIN_USD_STAKE=1, DEMO_MIN_USD_WIN_PROFIT=0.09, REAL_MIN_USD_WIN_PROFIT=0.50, AUTO_MAX_CONSECUTIVE_LOSSES=2;
+// How many subscribed markets one account session may scan. Each market is an
+// independent chance at a qualifying observation, so more markets mean fewer
+// idle minutes; it does not raise any per-order or daily money limit.
+const AUTO_SCAN_MARKET_LIMIT=20;
 function demoUsdMinimumError(c,currency,isDemo=false){
   if(currency!=='USD') return 'Automation requires a USD account for the dollar minimums; manual trading is unchanged.';
   if(!Number.isFinite(c.stake) || c.stake<DEMO_MIN_USD_STAKE) return 'Bot base stake must be at least USD 1.00.';
@@ -3636,6 +3663,9 @@ function startAutoTraderAttempt(permit,revision){
   const accountMode=S.connected;
   if(accountMode){const minimumError=demoUsdMinimumError(c,S.currency,S.isDemo===true); if(minimumError) return autoStartError(minimumError);}
   if(c.scanTrade && (!accountMode || permit===DEMO_AUTO_PERMIT || !['over_under','unified'].includes(c.strategy))) return autoStartError('Market scanning requires a manually confirmed account session using Unified Strategy Bot or Over/Under Sniper.');
+  // A session that cannot route a single order today would only look busy.
+  const startBudget=accountMode?oauthBudgetOrders(c.stake):null;
+  if(startBudget && startBudget.orders<1) return autoStartError(`The server's daily exposure budget for today (UTC) is used up: ${startBudget.risk.currency} ${startBudget.risk.dailyRemaining} of ${startBudget.risk.currency} ${startBudget.risk.dailyLossCap} left, below the ${startBudget.risk.currency} ${fmtAccountAmount(c.stake)} stake. No order can be routed until 00:00 UTC.`);
   let scanSymbols=[], realOneDollarOverride=false;
   if(accountMode){
     if(!S.isDemo && (permit===DEMO_AUTO_PERMIT || !verifiedRealConnection || verifiedRealConnection.ws!==S.ws || verifiedRealConnection.accountId!==S.accountId || verifiedRealConnection.currency!==S.currency)) return autoStartError('Real account identity could not be verified. Reconnect before starting.');
@@ -3651,11 +3681,11 @@ function startAutoTraderAttempt(permit,revision){
     if(c.stake>S.risk.dailyLoss) return autoStartError('Base stake exceeds the Risk Manager bot session loss limit.');
     if(c.scanTrade){
       const subscribed=new Set(Object.values(S.tickRequests||{}));
-      scanSymbols=SYMBOLS.filter(m=>S.activeMarkets?.includes(m.sym) && subscribed.has(m.sym)).slice(0,12).map(m=>m.sym);
+      scanSymbols=SYMBOLS.filter(m=>S.activeMarkets?.includes(m.sym) && subscribed.has(m.sym)).slice(0,AUTO_SCAN_MARKET_LIMIT).map(m=>m.sym);
       if(!scanSymbols.length) return autoStartError('No subscribed markets are available to scan.');
     }
     const accountAtConfirm=S.accountId, currencyAtConfirm=S.currency, wsAtConfirm=S.ws, demoAtConfirm=S.isDemo, verifiedAtConfirm=verifiedRealConnection, riskAtConfirm=JSON.stringify(S.risk);
-    const confirmed=permit===DEMO_AUTO_PERMIT || window.confirm(`START AUTOMATED DERIV ${demoAtConfirm?'DEMO':'REAL-MONEY'} TRADING?${demoAtConfirm?'':'\nREAL MONEY IS AT RISK. Losses are possible and not limited by local controls.'}${realOneDollarOverride?`\n$1 STAKE EXCEPTION: this session permits an exact $1 stake above your ${S.risk.maxStakePct}% maximum stake setting. At the last received USD ${fmtAccountAmount(S.balance)} balance, losing $1 is approximately ${fmtPercent(100/S.balance)}% of the balance. Larger stakes still require the percentage limit. Other limits still apply.`:''}${demoAtConfirm && c.minProfit<REAL_MIN_USD_WIN_PROFIT?'\nReduced DEMO profit minimum: small wins can require a high win rate to offset losses. A $1 loss at $0.09 per win needs about 12 wins to recover, ignoring adjustments.':''}\nAccount: ${accountAtConfirm} (${currencyAtConfirm})\nStrategy: ${STRATEGIES[c.strategy]} on ${c.scanTrade?'approved subscribed markets: '+scanSymbols.join(', '):c.symbol}\n${c.scanTrade?(c.strategy==='unified'?'The first agreeing market in rotating order is checked; other qualifying markets can be re-evaluated after a skip using fresh data. No score ranking. Markets are fixed for this session.\n':'Highest eligible historical frequency is chosen; it is not a forecast. Markets are fixed for this session.\n'):''}${rejectedDemoDurations.filter(x=>x.ws===S.ws && x.accountId===S.accountId && x.currency===S.currency).length?'Exact contracts previously rejected, not listed, outside reported ranges or unverified will be skipped for this connection; see Check market contracts.\n':''}Initial stake: ${c.stake}; max trades: ${c.maxTrades}; take profit: ${c.tp}; maximum session loss: ${c.sl}; stop after 2 consecutive settled losses; minimum strategy score: ${c.conf}%; recovery: ${c.recovery}; minimum quoted win profit: ${c.minProfit}; quote search: ${c.quoteSearch?'up to 18 Over/Under quotes':'off'}; drawdown guard: ${c.guard?'on':'off'}.${c.strategy==='custom'?'\nBuilder blocks: '+c.blocks.map(k=>BLOCKS[k]?.label||'unknown').join(' → '):''}${c.strategy==='unified'?'\nUnified: below-minimum exact quotes pause for 30, 60 or 120 seconds after repeated low quotes; a below-minimum Differs quote pauses all Differs barriers on that market, duration and stake. Duration rejections pause the same market/type/duration across barriers. Other markets and types remain eligible; different barriers may have different payouts. Improved quotes may be missed during a pause. Quotes can change. At least two distinct logic groups must agree on the same contract and duration. Related presets share a vote. Opposite directions or different barriers/durations in the same contract family block that family; unrelated single-group signals do not. Multiple qualifying contracts wait. Conditional fifth-tick methods use overlapping observations from the same feed, including samples conditioned on the last price movement; they are not independent evidence or a forecast. Recovery presets share related votes; simulator-only scanner is excluded. Custom signal blocks: '+(c.blocks.length?c.blocks.map(k=>BLOCKS[k]?.label||'unknown').join(' → '):'none')+'. Recovery and stop blocks are not supported here. No quote search. Agreement is not a prediction.':''}\nRisk settings: session loss ${S.risk.dailyLoss}, max stake ${S.risk.maxStakePct}% of balance, max loss streak ${S.risk.maxLossStreak}, timer ${S.risk.timer} minutes.${oauthLimitNote()}${smallBalanceExposureNote()}${autoMinimumShareNote({...c,currency:currencyAtConfirm})}\n\nA fully echoed InvalidBarrier quote rejection skips that exact contract until reconnect; other validation errors stop the bot.\n${hasBuyLock()?'':'Cross-tab coordination is unavailable in this browser; avoid other tabs.\n'}Real automation stops if browser timer callbacks are delayed over 10 seconds, when detected; submitted contracts may still settle. Browser or network interruptions cannot be prevented. Orders will be placed automatically. Limits only track this browser session and cannot guarantee protection; other account activity is not included. This experimental flow needs further live verification. Continue?`);
+    const confirmed=permit===DEMO_AUTO_PERMIT || window.confirm(`START AUTOMATED DERIV ${demoAtConfirm?'DEMO':'REAL-MONEY'} TRADING?${demoAtConfirm?'':'\nREAL MONEY IS AT RISK. Losses are possible and not limited by local controls.'}${realOneDollarOverride?`\n$1 STAKE EXCEPTION: this session permits an exact $1 stake above your ${S.risk.maxStakePct}% maximum stake setting. At the last received USD ${fmtAccountAmount(S.balance)} balance, losing $1 is approximately ${fmtPercent(100/S.balance)}% of the balance. Larger stakes still require the percentage limit. Other limits still apply.`:''}${demoAtConfirm && c.minProfit<REAL_MIN_USD_WIN_PROFIT?'\nReduced DEMO profit minimum: small wins can require a high win rate to offset losses. A $1 loss at $0.09 per win needs about 12 wins to recover, ignoring adjustments.':''}\nAccount: ${accountAtConfirm} (${currencyAtConfirm})\nStrategy: ${STRATEGIES[c.strategy]} on ${c.scanTrade?'approved subscribed markets: '+scanSymbols.join(', '):c.symbol}\n${c.scanTrade?(c.strategy==='unified'?'The first agreeing market in rotating order is checked; other qualifying markets can be re-evaluated after a skip using fresh data. No score ranking. Markets are fixed for this session.\n':'Highest eligible historical frequency is chosen; it is not a forecast. Markets are fixed for this session.\n'):''}${rejectedDemoDurations.filter(x=>x.ws===S.ws && x.accountId===S.accountId && x.currency===S.currency).length?'Exact contracts previously rejected, not listed, outside reported ranges or unverified will be skipped for this connection; see Check market contracts.\n':''}Initial stake: ${c.stake}; max trades: ${c.maxTrades}; take profit: ${c.tp}; maximum session loss: ${c.sl}; stop after 2 consecutive settled losses; minimum strategy score: ${c.conf}%; recovery: ${c.recovery}; minimum quoted win profit: ${c.minProfit}; quote search: ${c.quoteSearch?'up to 18 Over/Under quotes':'off'}; drawdown guard: ${c.guard?'on':'off'}.${c.strategy==='custom'?'\nBuilder blocks: '+c.blocks.map(k=>BLOCKS[k]?.label||'unknown').join(' → '):''}${c.strategy==='unified'?'\nUnified: below-minimum exact quotes pause for 30, 60 or 120 seconds after repeated low quotes; a below-minimum Differs quote pauses all Differs barriers on that market, duration and stake. Duration rejections pause the same market/type/duration across barriers. Other markets and types remain eligible; different barriers may have different payouts. Improved quotes may be missed during a pause. Quotes can change. At least two distinct logic groups must agree on the same contract and duration. Related presets share a vote. Opposite directions or different barriers/durations in the same contract family block that family; unrelated single-group signals do not. Multiple qualifying contracts wait. Conditional fifth-tick methods use overlapping observations from the same feed, including samples conditioned on the last price movement; they are not independent evidence or a forecast. Recovery presets share related votes; simulator-only scanner is excluded. Custom signal blocks: '+(c.blocks.length?c.blocks.map(k=>BLOCKS[k]?.label||'unknown').join(' → '):'none')+'. Recovery and stop blocks are not supported here. No quote search. Agreement is not a prediction.':''}\nRisk settings: session loss ${S.risk.dailyLoss}, max stake ${S.risk.maxStakePct}% of balance, max loss streak ${S.risk.maxLossStreak}, timer ${S.risk.timer} minutes.${oauthLimitNote()}${oauthBudgetNote(c.stake)}${smallBalanceExposureNote()}${autoMinimumShareNote({...c,currency:currencyAtConfirm})}\n\nA fully echoed InvalidBarrier quote rejection skips that exact contract until reconnect; other validation errors stop the bot.\n${hasBuyLock()?'':'Cross-tab coordination is unavailable in this browser; avoid other tabs.\n'}Real automation stops if browser timer callbacks are delayed over 10 seconds, when detected; submitted contracts may still settle. Browser or network interruptions cannot be prevented. Orders will be placed automatically. Limits only track this browser session and cannot guarantee protection; other account activity is not included. This experimental flow needs further live verification. Continue?`);
     if(!confirmed){setAutoRunStatus('Not started: confirmation cancelled.'); return;}
     if(revision!==autoIntentRevision || S.auto.running || S.monitor.running || readDemoAutoStart()) return autoStartError('Session or automation consent changed; bot was not started.');
     if(c.scanTrade && scanSymbols.some(sym=>!S.activeMarkets?.includes(sym) || !Object.values(S.tickRequests||{}).includes(sym))) return autoStartError('Approved market subscriptions changed; review and start again.');
@@ -3679,7 +3709,7 @@ function startAutoTraderAttempt(permit,revision){
   $('autoPill').textContent='ON'; $('autoStartBtn').textContent='■ STOP AUTO-TRADER';
   if(c.scanTrade && $('autoScanDetails')) $('autoScanDetails').open=true;
   renderDemoScanMetrics();
-  autoLog(`▶ ${accountMode?(S.isDemo?'DERIV DEMO':'DERIV REAL MONEY'):'SIMULATOR'} Auto-Trader started — ${STRATEGIES[S.auto.strategy]} on ${S.auto.scanTrade?'approved markets '+S.auto.scanSymbols.join(', '):S.auto.symbol}, stake ${S.auto.stake}, recovery ${S.auto.recovery}`,'warn');
+  autoLog(`▶ ${accountMode?(S.isDemo?'DERIV DEMO':'DERIV REAL MONEY'):'SIMULATOR'} Auto-Trader started — ${STRATEGIES[S.auto.strategy]} on ${S.auto.scanTrade?'approved markets '+S.auto.scanSymbols.join(', '):S.auto.symbol}, stake ${S.auto.stake}, recovery ${S.auto.recovery}${oauthBudgetNote(c.stake)}`,'warn');
   setAutoRunStatus('Running: waiting for recent verified ticks and a qualifying signal.');
   toast(accountMode?(S.isDemo?'▶ Deriv demo Auto-Trader running':'▶ Real-money Auto-Trader running'):'▶ Simulated Auto-Trader running');
 }
@@ -4030,6 +4060,13 @@ function handleAutoOfferingsMessage(d,ws){
 function requestDemoBotOrder(dec,sym,remainingCandidates=[],scanStartedAt=null,offeringsApproved=false,offeringsInfo=''){
   if(S.manualOrder || S.uncertainOrder || !S.auto.running) return;
   if(!autoAccountValid()){autoLog('Account connection changed; stopping.','warn'); stopAutoTrader('Account connection changed; stopping.');return;}
+  // Stop before asking for a quote the server must refuse: the budget is a hard
+  // daily cap, so nothing can be routed until it resets at 00:00 UTC.
+  const orderBudget=oauthBudgetOrders(S.auto.curStake);
+  if(orderBudget && orderBudget.orders<1){
+    const message=`The server's daily exposure budget for today (UTC) is used up: ${orderBudget.risk.currency} ${orderBudget.risk.dailyRemaining} of ${orderBudget.risk.currency} ${orderBudget.risk.dailyLossCap} left, below the ${orderBudget.risk.currency} ${fmtAccountAmount(S.auto.curStake)} stake. No order can be routed until 00:00 UTC.`;
+    autoLog(message,'warn'); stopAutoTrader(message); return;
+  }
   if(REAL_DATA_ONLY && !autoMarketTickCurrent(sym)){setAutoRunStatus('Waiting: broker tick timestamp is missing or stale, or device clock differs. No order sent.');return;}
   if(durationPreviouslyRejected(sym,dec)){setAutoRunStatus('Waiting: this exact contract duration was previously rejected, not listed, outside reported ranges or unverified in this connection. No order sent.');return;}
   if(S.auto.strategy==='unified' && !offeringsApproved){
