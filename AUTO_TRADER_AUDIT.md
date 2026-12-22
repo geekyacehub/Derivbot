@@ -1,5 +1,7 @@
 # Auto-Trader and application audit
 
+> **Status since this audit (2026-12-22).** The server-side OAuth path described here as isolated and unmounted is now deployed and integrated. `oauth.derivbot.geekyacedigitalhub.com` revalidates the selected account before the terminal opens, and every order it routes is gated in a durable ledger at 1.00 per order and 5.00 gross buy exposure per UTC day. A Demo account has connected with a server-verified broker balance. Everything else here still stands: browser-local checks are not account-wide, strategy scores are not evidence of an edge, and no live order has been placed. Current state: `AUDIT.md` (audit addendum) and `OAUTH_TERMINAL_HANDOVER.md`.
+
 ## Scope and limits
 
 This is a focused source and automated-test audit of the static application, with emphasis on the unified Auto-Trader, account order flow, broker offerings and the user's demo screenshots. The server-side OAuth and read-only bridge components were reviewed through their documentation and automated tests; they are not integrated with the production static app. This is not an independent security assessment, a complete verification of all UI paths, or a live broker certification. Tests use mocked broker data. No credentials were requested and no live order was sent.

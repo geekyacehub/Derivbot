@@ -1,5 +1,7 @@
 # DerivBot Pro X — whole-app audit
 
+> **Status since this audit (2026-12-22).** Account orders can now be routed through a server that enforces its own caps (1.00 per order, 5.00 gross buy exposure per UTC day) instead of relying on browser-local checks alone, through the deployed OAuth terminal path. The conclusions below about browser-local coordination, account-wide exposure, strategy claims and funded-account readiness are unchanged, and no live order has been placed. Current state: `AUDIT.md` (audit addendum) and `OAUTH_TERMINAL_HANDOVER.md`.
+
 ## Executive conclusion
 
 **Not ready for funded-account use.** Manual account trading remains available, and demo automation is available with explicit consent, but browser-local controls cannot reliably coordinate other tabs or devices or establish complete account exposure. A past-frequency score is not a validated probability or evidence of profitability. Do not interpret a high win rate, a large quoted payout, or a passing mocked test as an edge. This report recommends fixes and tests, not disabling account trading.
