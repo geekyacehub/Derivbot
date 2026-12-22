@@ -187,7 +187,7 @@ test('demo scanner shows only actual checks and does not invent a trade',async({
  expect((await page.evaluate(()=>window.testMessages)).some(x=>x.buy||x.proposal)).toBe(false);
 });
 
-test('demo bot defaults to requested USD floors and rejects small quote without a buy',async({page})=>{
+test('demo bot defaults to requested USD floors and keeps looking after a small quote without a buy',async({page})=>{
  await page.evaluate(()=>{
   S.tickRequests={123:'R_75'};S.activeMarkets=['R_75'];S.tickCounts.R_75=50;S.tickTimes.R_75=Date.now();S.tickEpochs.R_75=Math.floor(Date.now()/1000);S.tickEpochPresent.R_75=true;
   S.risk={dailyLoss:20,maxStakePct:5,maxLossStreak:3,timer:0};applyRiskSettingsToForm(S.risk);saveRisk();renderMarketSelectors();
@@ -199,12 +199,21 @@ test('demo bot defaults to requested USD floors and rejects small quote without 
  page.once('dialog',dialog=>dialog.accept());await page.locator('#autoStartBtn').click();
  await page.evaluate(()=>autoTick());
  const sent=await page.evaluate(()=>window.testMessages);const proposal=sent.find(x=>x.proposal);expect(proposal.amount).toBe(1);
- await page.evaluate(req=>handleManualOrderMessage({req_id:req,proposal:{id:'fake-small',ask_price:1,payout:1.02}},S.ws),proposal.req_id);
+ // A payout under the minimum does not end the pass on the spot: other
+ // barriers of the same contract type are quoted next, and none of those low
+ // payouts may be bought.
+ for(let i=0;i<10;i++){
+  const pending=await page.evaluate(()=>S.manualOrder&&S.manualOrder.phase==='proposal'?S.manualOrder.req:null);
+  if(pending===null) break;
+  await page.evaluate(req=>handleManualOrderMessage({req_id:req,proposal:{id:'fake-small-'+req,ask_price:1,payout:1.02}},S.ws),pending);
+ }
+ const asked=(await page.evaluate(()=>window.testMessages)).filter(x=>x.proposal).length;
+ expect(asked).toBeGreaterThan(1);
  await expect(page.locator('#autoBadge')).toHaveText('DEMO ACCOUNT RUNNING');
  await expect(page.locator('#autoRunStatus')).toContainText('below your minimum');
  await expect(page.locator('#autoScanMetrics > div').filter({hasText:'Strategy checks'}).locator('strong')).toHaveText('1');
- await expect(page.locator('#autoScanMetrics > div').filter({hasText:'Quote requests'}).locator('strong')).toHaveText('1');
- await expect(page.locator('#autoScanMetrics > div').filter({hasText:'Below minimum'}).locator('strong')).toHaveText('1');
+ await expect(page.locator('#autoScanMetrics > div').filter({hasText:'Quote requests'}).locator('strong')).toHaveText(String(asked));
+ await expect(page.locator('#autoScanMetrics > div').filter({hasText:'Below minimum'}).locator('strong')).toHaveText(String(asked));
  await expect(page.locator('#autoScanMetrics > div').filter({hasText:'Met profit minimum'}).locator('strong')).toHaveText('0');
  expect((await page.evaluate(()=>window.testMessages)).some(x=>x.buy)).toBe(false);
 });
