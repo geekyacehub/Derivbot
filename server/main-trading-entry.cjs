@@ -51,9 +51,10 @@ function createMainTradingService(config,{fetchImpl=globalThis.fetch,now=Date.no
     config.tradingEnabled!==false||typeof fetchImpl!=='function'||typeof now!=='function'||
     !manager||manager.durable!==true||typeof manager.health!=='function'||manager.redirectUri!==config.origin+'/auth/callback'||
     ['begin','complete','cancel','getSession','withAccessToken','logout'].some(method=>typeof manager[method]!=='function'))throw Error('Invalid main OAuth service configuration');
-  const accounts=createDerivAccounts({manager,fetchImpl,onDiagnostic:({kind,status})=>{
+  const accounts=createDerivAccounts({manager,fetchImpl,onDiagnostic:({kind,status,field})=>{
     const statusText=Number.isInteger(status)?` (upstream HTTP ${status})`:'';
-    console.error(`Main OAuth Deriv account request failed: ${kind}${statusText}.`);
+    const fieldText=typeof field==='string'?` (field ${field})`:'';
+    console.error(`Main OAuth Deriv account request failed: ${kind}${fieldText}${statusText}.`);
   }});
   const oauth=createOAuthRoutes({manager,origin:config.origin,resultPath:'/auth/result',clientOrigins:[config.uiOrigin],returnUrls:{[config.uiOrigin]:config.returnUrl},fallbackReturnUrl:config.returnUrl,now});
   const allowRequest=createRequestLimiter({limits:{login:8,accounts:30}});

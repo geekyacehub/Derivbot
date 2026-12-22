@@ -23,13 +23,27 @@ async function readJson(response){
   }finally{reader.releaseLock();}
   return JSON.parse(Buffer.concat(parts).toString('utf8'));
 }
+const ACCOUNT_DATA_FIELDS=new Set(['envelope','account_count','account_id','duplicate_account_id','account_type','status','currency','balance']);
+function invalidAccountResponse(field){
+  const error=Error('Invalid account response');
+  error.validationField=field;
+  throw error;
+}
 function parseAccounts(data,{demoOnly=false}={}){
-  if(typeof demoOnly!=='boolean' || !data || !Array.isArray(data.data) || data.data.length>100) throw Error('Invalid account response');
+  if(typeof demoOnly!=='boolean')invalidAccountResponse('envelope');
+  if(!data || !Array.isArray(data.data))invalidAccountResponse('envelope');
+  if(data.data.length>100)invalidAccountResponse('account_count');
   const seen=new Set(), rows=[];
   for(const a of data.data){
-    if(!a || typeof a!=='object' || Array.isArray(a) || typeof a.account_id!=='string' || !ACCOUNT_ID.test(a.account_id) || seen.has(a.account_id) || !['demo','real'].includes(a.account_type) || !['active','inactive'].includes(a.status) || typeof a.currency!=='string' || !CURRENCY.test(a.currency) || typeof a.balance!=='number' || !Number.isFinite(a.balance)) throw Error('Invalid account response');
-    if(a.is_virtual!==undefined && ![0,1,true,false].includes(a.is_virtual)) throw Error('Invalid account response');
-    if(a.is_virtual!==undefined && ((a.is_virtual===1 || a.is_virtual===true)!==(a.account_type==='demo'))) throw Error('Conflicting account mode');
+    if(!a || typeof a!=='object' || Array.isArray(a))invalidAccountResponse('envelope');
+    if(typeof a.account_id!=='string' || !ACCOUNT_ID.test(a.account_id))invalidAccountResponse('account_id');
+    if(seen.has(a.account_id))invalidAccountResponse('duplicate_account_id');
+    if(!['demo','real'].includes(a.account_type))invalidAccountResponse('account_type');
+    if(!['active','inactive'].includes(a.status))invalidAccountResponse('status');
+    if(typeof a.currency!=='string' || !CURRENCY.test(a.currency))invalidAccountResponse('currency');
+    if(typeof a.balance!=='number' || !Number.isFinite(a.balance))invalidAccountResponse('balance');
+    // account_type is the documented mode field; ignore legacy/undocumented
+    // flags such as is_virtual instead of rejecting an otherwise valid row.
     seen.add(a.account_id);
     if(a.status==='active' && (!demoOnly || a.account_type==='demo')) rows.push({accountId:a.account_id,mode:a.account_type,currency:a.currency,balance:a.balance});
   }
@@ -44,10 +58,11 @@ function validSocketUrl(value,mode){
 }
 function createDerivAccounts({manager,fetchImpl=globalThis.fetch,demoOnly=false,derivAppId,onDiagnostic}={}){
   if(!manager || typeof manager.withAccessToken!=='function' || typeof manager.getSession!=='function' || typeof manager.logout!=='function' || typeof fetchImpl!=='function' || typeof demoOnly!=='boolean' || (derivAppId!==undefined&&!validDerivAppId(derivAppId)) || (onDiagnostic!==undefined&&typeof onDiagnostic!=='function')) throw Error('Invalid account service configuration');
-  const diagnose=(kind,status)=>{
+  const diagnose=(kind,status,field)=>{
     if(typeof onDiagnostic!=='function')return;
     const event={kind};
     if(Number.isInteger(status)&&status>=100&&status<=599)event.status=status;
+    if(ACCOUNT_DATA_FIELDS.has(field))event.field=field;
     try{onDiagnostic(Object.freeze(event));}catch{ /* diagnostics must not change request behavior */ }
   };
   async function api(session,path,method){
@@ -73,7 +88,7 @@ function createDerivAccounts({manager,fetchImpl=globalThis.fetch,demoOnly=false,
   async function list(session){
     const result=await api(session,'/trading/v1/options/accounts','GET');
     if(!result.ok)return result;
-    try{return {ok:true,accounts:parseAccounts(result.data,{demoOnly})};}catch{diagnose('invalid-account-data');return {ok:false,error:'unavailable'};}
+    try{return {ok:true,accounts:parseAccounts(result.data,{demoOnly})};}catch(error){diagnose('invalid-account-data',undefined,error?.validationField);return {ok:false,error:'unavailable'};}
   }
   // The callback is server-only and must immediately connect a secure, account-
   // bound proxy and return a cleanup function. Its result and one-use URL are
