@@ -172,6 +172,56 @@ console.log('Manual confirmation reentrancy and freshness checks passed');
  assert.doesNotMatch(quietPrompt,/Score filter vs profit floor/,'a reachable filter needs no warning');
  assert.match(quietPrompt,/START AUTOMATED DERIV/);
 }
+// Two different reasons can leave no usable order; each must be reported as
+// itself, not as the other one.
+{
+ const h=harness(true);
+ const risk={currency:'USD',maxOrderStake:'1',dailyLossCap:'10',dailyUsed:'9.00',dailyRemaining:'1.00',unit:'account-currency gross stake at risk'};
+ h.run(`S.connectionMethod='oauth'; S.oauthRisk=${JSON.stringify(risk)};`);
+ assert.equal(h.run("oauthBudgetOrders(1).reason"),'','a stake that fits has no refusal');
+ assert.match(h.run("oauthBudgetRefusal(oauthBudgetOrders(2))"),/USD 2\.00 is above the server's USD 1\.00 per-order limit/);
+ assert.doesNotMatch(h.run("oauthBudgetRefusal(oauthBudgetOrders(2))"),/daily exposure budget/,'a stake above the per-order cap is not a spent budget');
+ h.run("S.oauthRisk={...S.oauthRisk,dailyUsed:'10.00',dailyRemaining:'0.00'}");
+ assert.equal(h.run("oauthBudgetOrders(1).reason"),'budget-exhausted');
+ assert.match(h.run("oauthBudgetRefusal(oauthBudgetOrders(1))"),/daily exposure budget for today \(UTC\) is used up/);
+ assert.match(h.run("oauthBudgetRefusal(oauthBudgetOrders(1))"),/00:00 UTC/);
+}
+// Recovery cannot escalate past the per-order cap; the dialog says so, and a
+// bot that somehow reaches such a stake stops with the right reason.
+{
+ const h=harness(true);
+ const risk={currency:'USD',maxOrderStake:'1',dailyLossCap:'10',dailyUsed:'0',dailyRemaining:'10',unit:'account-currency gross stake at risk'};
+ h.run(`S.connectionMethod='oauth'; S.oauthRisk=${JSON.stringify(risk)};`);
+ assert.match(h.run("autoRecoveryCapNote({stake:1,recovery:'martingale'},'USD')"),/would be above the server's USD 1\.00 per-order limit/);
+ assert.match(h.run("autoRecoveryCapNote({stake:1,recovery:'martingale'},'USD')"),/stops after a loss instead of escalating/);
+ assert.equal(h.run("autoRecoveryCapNote({stake:1,recovery:'none'},'USD')"),'','a fixed stake has nothing to escalate');
+ assert.equal(h.run("autoRecoveryCapNote({stake:0.4,recovery:'martingale'},'USD')"),'','room under the cap needs no warning');
+ h.run(`S.oauthRisk={...S.oauthRisk,maxOrderStake:'2'}`);
+ assert.equal(h.run("autoRecoveryCapNote({stake:1,recovery:'martingale'},'USD')"),'','a cap of 2.00 covers a doubled stake');
+ // The consent dialog prints it for a martingale session at the cap.
+ const d=harness(true);
+ for(const [id,v] of Object.entries({autoStake:'1',autoMaxTrades:'3',autoTP:'2',autoSL:'4',autoConf:'60',autoMinProfit:'0.09',autoSymbol:'R_75',autoStrategy:'over_under',autoRecovery:'martingale'}))d.el(id).value=v;
+ d.run(`S.balance=20; S.connectionMethod='oauth'; S.oauthRisk=${JSON.stringify(risk)}; S.ticks.R_75=Array(50).fill(100); S.tickTimes.R_75=Date.now(); S.precisionKnown.R_75=2;`);
+ let dp='';d.ctx.window.confirm=text=>{dp=text;return false};
+ d.run('startAutoTrader()');
+ assert.match(dp,/Recovery vs the server cap/,'the dialog warns that recovery cannot escalate past the cap');
+ assert.equal(d.sent.some(x=>x.buy||x.proposal),false);
+}
+{
+ // A live session whose next stake exceeds the cap stops for that reason.
+ const h=harness(true);
+ const risk={currency:'USD',maxOrderStake:'1',dailyLossCap:'10',dailyUsed:'0',dailyRemaining:'10',unit:'account-currency gross stake at risk'};
+ for(const [id,v] of Object.entries({autoStake:'1',autoMaxTrades:'3',autoTP:'2',autoSL:'4',autoConf:'60',autoMinProfit:'0.09',autoSymbol:'R_75',autoStrategy:'over_under',autoRecovery:'none'}))h.el(id).value=v;
+ h.ctx.window.confirm=()=>true;
+ h.run(`S.balance=20; S.connectionMethod='oauth'; S.oauthRisk=${JSON.stringify(risk)}; S.ticks.R_75=Array(50).fill(100); S.tickTimes.R_75=Date.now(); S.precisionKnown.R_75=2;`);
+ h.run('startAutoTrader()');
+ assert.equal(h.run('S.auto.running'),true);
+ h.run('S.auto.curStake=2; requestDemoBotOrder({type:"DIGITEVEN"},"R_75")');
+ assert.equal(h.run('S.auto.running'),false,'the bot stops instead of asking for an unroutable stake');
+ assert.equal(h.sent.filter(x=>x.proposal).length,0,'no quote is requested');
+ assert.match(h.el('autoRunStatus').textContent,/above the server's USD 1\.00 per-order limit/);
+ assert.doesNotMatch(h.el('autoRunStatus').textContent,/daily exposure budget/,'the reason is the per-order cap, not the daily budget');
+}
 // Staging mode blocks every legacy account-order entry point before requests.
 {
  const h=harness();h.run("window.__DERIV_OAUTH_STAGING_MODE=true; buyContract()");
