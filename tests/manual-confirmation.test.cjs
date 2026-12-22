@@ -60,3 +60,38 @@ for(const demo of [true,false]){
  h.ctx.msg={req_id:proposal.req_id,proposal:{id:'manual-small',ask_price:0.35,payout:0.45}};h.run('handleManualOrderMessage(msg,socket)');
  assert.equal(h.sent.some(x=>x.buy),false,'manual quote still needs explicit consent');assert.match(h.el('proposalBox').textContent,/Ask: USD 0\.35/);
 }
+// Server-enforced OAuth limits are pre-checked so an order the server has
+// already ruled out never reaches the buy request.
+{
+ const oauthRisk=used=>({currency:'USD',maxOrderStake:'1',dailyLossCap:'5',dailyUsed:String(used),dailyRemaining:String(Math.max(0,5-used)),unit:'account-currency gross stake at risk'});
+ const h=harness();h.run(`S.connectionMethod='oauth'; S.oauthRisk=${JSON.stringify(oauthRisk(0))};`);
+ const reply=h.propose();reply();
+ assert.equal(h.sent.filter(x=>x.buy).length,1,'an order inside the server limits is still submitted');
+ assert.equal(h.run('S.manualOrder.phase'),'buy');
+}
+{
+ const oauthRisk=used=>({currency:'USD',maxOrderStake:'1',dailyLossCap:'5',dailyUsed:String(used),dailyRemaining:String(Math.max(0,5-used)),unit:'account-currency gross stake at risk'});
+ const h=harness();h.run(`S.connectionMethod='oauth'; S.oauthRisk=${JSON.stringify(oauthRisk(5))};`);
+ const reply=h.propose();reply();
+ assert.equal(h.sent.filter(x=>x.buy).length,0,'an order above the remaining daily exposure is not requested');
+ assert.equal(h.run('S.manualOrder'),null);assert.equal(h.store.has('dbx_uncertain_order'),false);
+ assert.match(h.el('connectLog').children.at(-1).textContent,/gross buy exposure the server allows today/);
+}
+{
+ const oauthRisk=used=>({currency:'USD',maxOrderStake:'1',dailyLossCap:'5',dailyUsed:String(used),dailyRemaining:String(Math.max(0,5-used)),unit:'account-currency gross stake at risk'});
+ const h=harness();h.el('stake').value='2';h.run(`S.connectionMethod='oauth'; S.oauthRisk=${JSON.stringify(oauthRisk(0))};`);
+ const reply=h.propose();h.ctx.msg.proposal.ask_price=1.5;reply();
+ assert.equal(h.sent.filter(x=>x.buy).length,0,'an order above the per-order limit is not requested');
+ assert.equal(h.store.has('dbx_uncertain_order'),false);
+ assert.match(h.el('connectLog').children.at(-1).textContent,/per-order limit/);
+}
+{
+ // The limit can change between the safety marker and the send boundary.
+ const oauthRisk=used=>({currency:'USD',maxOrderStake:'1',dailyLossCap:'5',dailyUsed:String(used),dailyRemaining:String(Math.max(0,5-used)),unit:'account-currency gross stake at risk'});
+ const h=harness();h.run(`S.connectionMethod='oauth'; S.oauthRisk=${JSON.stringify(oauthRisk(0))};`);
+ const setItem=h.ctx.localStorage.setItem.bind(h.ctx.localStorage);
+ h.ctx.localStorage.setItem=(key,value)=>{setItem(key,value);if(key==='dbx_uncertain_order'&&value!=='null')h.run(`S.oauthRisk=${JSON.stringify(oauthRisk(5))};`);};
+ const reply=h.propose();reply();
+ assert.equal(h.sent.filter(x=>x.buy).length,0,'a server limit change before the send boundary cancels the purchase');
+ assert.equal(h.run('S.manualOrder'),null);assert.equal(h.store.get('dbx_uncertain_order'),'null','a pre-send cancellation clears the safety marker');
+}

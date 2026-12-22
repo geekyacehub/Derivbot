@@ -798,6 +798,19 @@ function validOAuthActiveOrder(order){
   if(typeof order!=='object' || Array.isArray(order) || !OAUTH_BLOCKING_ORDER_STATES.has(order.state)) return false;
   return order.contractId===null || order.contractId===undefined || (typeof order.contractId==='string' && OAUTH_TERMINAL_CONTRACT_ID.test(order.contractId));
 }
+// Pre-flight copy for the server's OAuth limits. The server remains
+// authoritative; this only stops an order that is already certain to be
+// rejected, before a purchase request is written or sent.
+function oauthLimitMessage(amount){
+  if(S.connectionMethod!=='oauth' || !validOAuthRisk(S.oauthRisk)) return '';
+  const value=Number(amount), risk=S.oauthRisk;
+  const max=Number(risk.maxOrderStake), remaining=Number(risk.dailyRemaining);
+  if(!Number.isFinite(value) || value<=0 || !Number.isFinite(max) || !Number.isFinite(remaining)) return '';
+  const tolerance=amountTolerance(value,max,remaining);
+  if(value>max+tolerance) return `This order's ${risk.currency} ${fmtApproxAmount(value)} is above the server's ${risk.currency} ${risk.maxOrderStake} per-order limit; no purchase was sent.`;
+  if(value>remaining+tolerance) return `This order's ${risk.currency} ${fmtApproxAmount(value)} is above the ${risk.currency} ${risk.dailyRemaining} of gross buy exposure the server allows today (UTC); no purchase was sent.`;
+  return '';
+}
 function renderOAuthTradingStatus(){
   const el=$('oauthTradingLimits'); if(!el) return;
   if(!S.connected || S.connectionMethod!=='oauth'){
@@ -2822,6 +2835,8 @@ function submitCoordinatedBuy(order,ws,quote,ask,quoteReceivedAt){
   if(!S.connected || S.ws!==ws || ws.readyState!==1 || order.accountId!==S.accountId || order.currency!==S.currency || S.uncertainOrder) return failManualOrder('Connection or account changed; no purchase sent.');
   if(REAL_DATA_ONLY && (!Array.isArray(S.activeMarkets) || !S.activeMarkets.includes(order.symbol))) return failManualOrder('Market is no longer available; no purchase sent.');
   if(REAL_DATA_ONLY && !balanceIsRecent()) return failManualOrder('Balance is stale; no purchase sent. Refresh it and request a new quote.');
+  const serverLimit=oauthLimitMessage(ask);
+  if(serverLimit) return failManualOrder(serverLimit);
   if(order.kind==='auto'){
     checkAutoTimer();
     if(S.manualOrder!==order) return;
@@ -2868,6 +2883,8 @@ function submitCoordinatedBuy(order,ws,quote,ask,quoteReceivedAt){
     const cap=Number(S.risk && S.risk.maxStakePct);
     if(S.isDemo!==order.confirmedDemoMode || !timestampWithin(quoteReceivedAt,30000) || !Number.isFinite(S.balance) || ask>S.balance || !Number.isFinite(cap) || cap<=0 || cap>100 || ask>S.balance*cap/100) return cancelBeforeSend('Quote, account or stake limit changed before buy; no purchase sent.');
   }
+  const limitChanged=oauthLimitMessage(ask);
+  if(limitChanged) return cancelBeforeSend(limitChanged);
   if(!persistedRiskSettingsMatch()) return cancelBeforeSend('Risk settings changed or could not be verified before buy; no purchase sent.');
   if(S.manualOrder!==order || S.uncertainOrder!==marker || !S.connected || S.ws!==ws || ws.readyState!==1 || S.accountId!==order.accountId || S.currency!==order.currency || (REAL_DATA_ONLY && (!balanceIsRecent() || !S.activeMarkets?.includes(order.symbol)))) return cancelBeforeSend('Connection, balance or market changed before buy; no purchase sent.');
   try { ws.send(JSON.stringify({buy:quote.id, price:ask, req_id:order.req})); }

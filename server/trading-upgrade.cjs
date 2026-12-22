@@ -16,6 +16,9 @@ const MAX_TOTAL=200,MAX_PER_SESSION=1;
 const MAX_SELECTION_BYTES=4096,MAX_BROKER_BYTES=256*1024;
 const SELECTION_TIMEOUT_MS=45_000,UPSTREAM_TIMEOUT_MS=12_000;
 const sessionKey=session=>crypto.createHash('sha256').update(session,'ascii').digest('hex');
+// Deriv has echoed request IDs as either JSON numbers or decimal strings. Both
+// forms identify the same request, so compare them canonically.
+const sameRequestId=(value,reqId)=>value===reqId||(typeof value==='string'&&/^[1-9][0-9]{0,19}$/.test(value)&&value===String(reqId));
 
 function decodeText(data,maxBytes){
   try{
@@ -29,7 +32,7 @@ function finiteBalance(value){
   return Number.isFinite(raw)?raw:null;
 }
 function balanceFromMessage(message,account,reqId){
-  if(!message||typeof message!=='object'||Array.isArray(message)||message.req_id!==reqId)return null;
+  if(!message||typeof message!=='object'||Array.isArray(message)||!sameRequestId(message.req_id,reqId))return null;
   const value=message.balance;
   if(!value||typeof value!=='object'||Array.isArray(value)||typeof value.currency!=='string'||value.currency!==account.currency)return null;
   const raw=value.balance??value.amount;
@@ -51,8 +54,8 @@ function verifyBrokerAccount(upstream,account,alive){
       if(raw===null)return finish(Error('Account verification unavailable'));
       let message;try{message=JSON.parse(raw);}catch{return finish(Error('Account verification unavailable'));}
       if(containsSensitive(message))return finish(Error('Account verification unavailable'));
-      if(message?.error&&message.req_id===reqId)return finish(Error('Account verification unavailable'));
-      if(message?.req_id!==reqId)return;
+      if(message?.error&&sameRequestId(message.req_id,reqId))return finish(Error('Account verification unavailable'));
+      if(!sameRequestId(message?.req_id,reqId))return;
       const balance=balanceFromMessage(message,account,reqId);
       if(balance===null)return finish(Error('Account verification unavailable'));
       Promise.resolve().then(alive).then(active=>active?finish(null,balance):finish(Error('Account session unavailable')),()=>finish(Error('Account session unavailable')));
@@ -153,4 +156,4 @@ function createTradingUpgrade({origin,clientOrigins=[origin],manager,accounts,or
   }
   return {accept};
 }
-module.exports={createTradingUpgrade,verifyBrokerAccount,balanceFromMessage};
+module.exports={createTradingUpgrade,verifyBrokerAccount,balanceFromMessage,sameRequestId};

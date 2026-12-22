@@ -12,7 +12,7 @@ class Socket extends EventEmitter{
  message(value,binary=false){this.emit('message',typeof value==='string'?value:JSON.stringify(value),binary);}
 }
 function fakeOrderStore({used=0}={}){
- const orders=new Map(),daily=new Map();let initialUsed=used;
+ const orders=new Map(),daily=new Map();let initialUsed=used,failSubmit=false;
  const active=accountId=>[...orders.values()].find(order=>order.accountId===accountId&&['prepared','submitting','uncertain','open'].includes(order.state));
  const riskStatus=({accountId,currency})=>{const spent=daily.has(accountId)?daily.get(accountId):initialUsed;return {currency,maxOrderStake:'1',dailyLossCap:'5',dailyUsed:String(spent),dailyRemaining:String(Math.max(0,5-spent)),unit:'account-currency gross stake at risk'};};
  const clone=value=>value?{...value}:null;
@@ -26,13 +26,14 @@ function fakeOrderStore({used=0}={}){
    orders.set(order.orderId,order);daily.set(input.accountId,spent+input.askPrice);
    return {ok:true,replayed:false,order:clone(order),risk:riskStatus({accountId:input.accountId,currency:input.currency})};
   },
-  async markSubmitting(order){const row=orders.get(order.orderId);if(!row||row.state!=='prepared')return {ok:false};row.state='submitting';return {ok:true,replayed:false,order:clone(row)};},
-  async cancelBeforeSend(order){const row=orders.get(order.orderId);if(!row||row.state!=='prepared')return {ok:false};row.state='cancelled';return {ok:true,order:clone(row)};},
+  async markSubmitting(order){const row=orders.get(order.orderId);if(!row||row.state!=='prepared'||failSubmit)return {ok:false,error:failSubmit?'quote-expired':undefined};row.state='submitting';return {ok:true,replayed:false,order:clone(row)};},
+  async cancelBeforeSend(order){const row=orders.get(order.orderId);if(!row||row.state!=='prepared')return {ok:false};row.state='cancelled';const spent=daily.has(row.accountId)?daily.get(row.accountId):initialUsed;daily.set(row.accountId,Math.max(0,spent-row.askPrice));return {ok:true,order:clone(row)};},
   async markUncertain(order){const row=orders.get(order.orderId);if(!row||row.state!=='submitting')return {ok:false};row.state='uncertain';return {ok:true,order:clone(row)};},
   async markAccepted({accountId,orderId,contractId}){const row=orders.get(orderId);if(!row||row.accountId!==accountId||!['submitting','uncertain'].includes(row.state))return {ok:false};row.state='open';row.contractId=contractId;return {ok:true,order:clone(row)};},
   async markSettled({accountId,orderId,contractId}){const row=orders.get(orderId);if(!row||row.accountId!==accountId||row.state!=='open'||row.contractId!==contractId)return {ok:false};row.state='settled';row.settledAt=new Date();return {ok:true,order:clone(row)};},
   async blocking(accountId){return clone(active(accountId));},
   async riskStatus(input){return riskStatus(input);},
+  failSubmit(){failSubmit=true;},
   _orders:orders
  };
 }
@@ -133,6 +134,20 @@ assert.equal(containsSensitive({tick:{symbol:'R_75',quote:123.45}}),false);
   daily.browser.message({buy:'daily-quote',price:0.5,req_id:2});await flush();
   assert.equal(daily.upstream.sent.some(message=>message.buy),false,'gross stake at risk cannot exceed the $5.00 server-side daily budget');
   assert.equal(daily.browser.sent.findLast(message=>message.error)?.error.code,'RiskLimitExceeded');daily.bridge.close();
+ }
+
+ // A reserved order that cannot reach the submission barrier is cancelled and
+ // the released exposure is reported, so the UI's remaining figure stays true.
+ {
+  const h=harness();h.orderStore.failSubmit();
+  h.browser.message(proposal(20,1));await flush();h.upstream.message(quote(20,'cancelled-quote',0.5,160));await flush();
+  h.browser.message({buy:'cancelled-quote',price:0.5,req_id:21});await flush();
+  assert.equal(h.upstream.sent.some(message=>message.buy),false,'an unsubmittable reservation never reaches Deriv');
+  assert.equal(h.browser.sent.findLast(message=>message.error)?.error.code,'RequestRejected');
+  const status=h.browser.sent.findLast(message=>message.type==='risk');
+  assert.equal(status.risk.dailyUsed,'0','a cancelled reservation no longer counts as used exposure');
+  assert.equal(status.activeOrder,null);
+  h.bridge.close();
  }
 
  // Broker quote must match the fresh proposal and echoed terms.

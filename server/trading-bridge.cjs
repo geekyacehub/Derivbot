@@ -206,7 +206,13 @@ function createTradingBridge({browser,upstream,session,manager,accountId,mode,cu
       close();return;
     }
     const submitting=await orderStore.markSubmitting(prepared.order);
-    if(!submitting?.ok){await orderStore.cancelBeforeSend(prepared.order).catch(()=>{});reject(message.req_id);return;}
+    if(!submitting?.ok){
+      await orderStore.cancelBeforeSend(prepared.order).catch(()=>{});
+      reject(message.req_id);
+      // The reservation is released, so report the corrected exposure instead
+      // of leaving the browser with an inflated daily-used figure.
+      await pushStatus();return;
+    }
     if(!socketsReady()||!await sessionAlive(true)){
       await orderStore.markUncertain(submitting.order).catch(()=>{});
       close();return;

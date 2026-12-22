@@ -5,7 +5,7 @@ const http=require('node:http');
 const WebSocket=require('ws');
 const {WebSocketServer}=WebSocket;
 const {createDerivAccounts}=require('../server/deriv-accounts.cjs');
-const {createTradingUpgrade}=require('../server/trading-upgrade.cjs');
+const {createTradingUpgrade,sameRequestId}=require('../server/trading-upgrade.cjs');
 const session='b'.repeat(43),cookie=`__Host-deriv_session=${session}`,origin='https://example.test',clientOrigin='https://ui.example.test';
 const once=(emitter,event)=>new Promise((resolve,reject)=>{const timer=setTimeout(()=>reject(Error('Timed out waiting for '+event)),5000);emitter.once(event,(...args)=>{clearTimeout(timer);resolve(args);});});
 const demo={account_id:'DEMO1',account_type:'demo',currency:'USD',balance:100,status:'active'};
@@ -46,8 +46,11 @@ function messageMatching(ws,predicate){
  });
 }
 
+assert.equal(sameRequestId(42,42),true);
+assert.equal(sameRequestId('42',42),true,'a decimal-string echo identifies the same request');
+for(const rejected of [43,'43','042',' 42','42.0','',null,undefined,{},[]])assert.equal(sameRequestId(rejected,42),false,`${JSON.stringify(rejected)} must not match`);
 (async()=>{
- let active=true,accountRequests=0,otpRequests=0,upstreamConnections=0,wrongBrokerAccount=false,omitBalanceIdentity=false;
+ let active=true,accountRequests=0,otpRequests=0,upstreamConnections=0,wrongBrokerAccount=false,omitBalanceIdentity=false,stringBalanceReqId=false;
  const brokerMessages=[];
  const manager={
   redirectUri:origin+'/auth/callback',
@@ -77,7 +80,8 @@ function messageMatching(ws,predicate){
     const currency=selectedAccountId==='DEMO1'?'USD':'EUR';
     const balance={balance:accountId==='DEMO1'?99.5:198.25,currency};
     if(!omitBalanceIdentity)balance.loginid=accountId;
-    ws.send(JSON.stringify({msg_type:'balance',req_id:message.req_id,balance}));
+    // Deriv has returned request IDs as both numbers and decimal strings.
+    ws.send(JSON.stringify({msg_type:'balance',req_id:stringBalanceReqId?String(message.req_id):message.req_id,balance}));
    }else if(message.proposal){
     const echo_req={...message,symbol:message.underlying_symbol};
     ws.send(JSON.stringify({msg_type:'proposal',req_id:message.req_id,echo_req,proposal:{id:`quote-${message.req_id}`,ask_price:0.75,payout:1.5,date_expiry:Math.floor(Date.now()/1000)+60}}));
@@ -174,6 +178,15 @@ function messageMatching(ws,predicate){
   const realReady=await select(realWs,'REAL1','real');
   assert.deepEqual(realReady,{type:'ready',account:{accountId:'REAL1',mode:'real',currency:'EUR',balance:198.25},risk:riskStatus('EUR',0),activeOrder:null});
   const realClosed=once(realWs,'close');realWs.close();await realClosed;
+
+  // A decimal-string request ID still identifies the server's balance request.
+  stringBalanceReqId=true;
+  const stringReqWs=await opened();
+  const stringReqReady=await select(stringReqWs,'DEMO1','demo');
+  assert.equal(stringReqReady.type,'ready');
+  assert.equal(stringReqReady.account.balance,99.5,'a string req_id echo is matched to the numeric request');
+  const stringReqClosed=once(stringReqWs,'close');stringReqWs.close();await stringReqClosed;
+  stringBalanceReqId=false;
 
   // A broker account identity/currency mismatch cannot produce a ready status.
   wrongBrokerAccount=true;
