@@ -94,6 +94,42 @@ function intent(overrides={}){
   assert.deepEqual(await secondStore.markSubmitting(expiring.order),{ok:false,error:'quote-expired'});
   assert.equal((await firstStore.cancelBeforeSend(expiring.order)).order.state,'cancelled');
 
+  // The budget is per UTC day, per mode and per currency. Settlement on a later
+  // day frees that day's budget, but any unresolved order keeps consuming it and
+  // keeps blocking new buys regardless of when it was created.
+  {
+   const oldSettled=await firstStore.prepare(intent({accountId:'CR_DAY',askPrice:1}));
+   assert.equal(oldSettled.ok,true);
+   await firstStore.markSubmitting(oldSettled.order);
+   await firstStore.markAccepted({...oldSettled.order,contractId:'555000001'});
+   await firstStore.markSettled({...oldSettled.order,contractId:'555000001'});
+   await pool.query("UPDATE deriv_order_intent SET created_at=created_at-interval '3 days', settled_at=settled_at-interval '3 days', updated_at=updated_at-interval '3 days' WHERE order_id=$1",[oldSettled.order.orderId]);
+   let status=await firstStore.riskStatus({accountId:'CR_DAY',mode:'real',currency:'USD'});
+   assert.equal(status.dailyUsed,'0','an order settled on an earlier UTC day no longer consumes today\'s budget');
+   assert.equal(status.dailyRemaining,'5');
+
+   const oldOpen=await firstStore.prepare(intent({accountId:'CR_DAY_OPEN',askPrice:1}));
+   assert.equal(oldOpen.ok,true);
+   await firstStore.markSubmitting(oldOpen.order);
+   await pool.query("UPDATE deriv_order_intent SET created_at=created_at-interval '3 days', updated_at=updated_at-interval '3 days' WHERE order_id=$1",[oldOpen.order.orderId]);
+   status=await firstStore.riskStatus({accountId:'CR_DAY_OPEN',mode:'real',currency:'USD'});
+   assert.equal(status.dailyUsed,'1','an unresolved order from an earlier UTC day still consumes the budget');
+   const blockedByOld=await firstStore.prepare(intent({accountId:'CR_DAY_OPEN'}));
+   assert.equal(blockedByOld.error,'active-order','an unresolved order from an earlier UTC day still blocks new buys');
+   assert.equal((await firstStore.markUncertain(oldOpen.order)).order.state,'uncertain');
+
+   const demoOrder=await firstStore.prepare(intent({accountId:'CR_SCOPE_DEMO',mode:'demo',askPrice:1}));
+   assert.equal(demoOrder.ok,true);
+   status=await firstStore.riskStatus({accountId:'CR_SCOPE_DEMO',mode:'real',currency:'USD'});
+   assert.equal(status.dailyUsed,'0','a demo purchase does not consume the real budget');
+   const eurOrder=await firstStore.prepare(intent({accountId:'CR_SCOPE_EUR',currency:'EUR',askPrice:1}));
+   assert.equal(eurOrder.ok,true);
+   status=await firstStore.riskStatus({accountId:'CR_SCOPE_EUR',mode:'real',currency:'USD'});
+   assert.equal(status.dailyUsed,'0','a EUR purchase does not consume the USD budget');
+   status=await firstStore.riskStatus({accountId:'CR_SCOPE_EUR',mode:'real',currency:'EUR'});
+   assert.equal(status.dailyUsed,'1','the EUR purchase counts against the EUR budget');
+  }
+
   const noBarrier=await firstStore.prepare(intent({accountId:'CR_CALL',contractType:'CALL',barrier:undefined}));assert.equal(noBarrier.ok,true);
   assert.equal(await firstStore.status({...noBarrier.order,accountId:'CR_OTHER'}),null,'order reads are scoped by canonical account ID');
   console.log('PostgreSQL Deriv order state, account lock, idempotency and quote expiry checks passed');
