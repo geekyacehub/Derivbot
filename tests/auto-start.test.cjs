@@ -317,6 +317,103 @@ function scanHarness(){
  assert.equal(h.run('S.auto.trades'),1);assert.equal(h.run('S.accountContracts[0].symbol'),'R_50');
  assert.equal(h.socket.sent.filter(x=>x.buy).length,1);assert.equal(h.socket.sent.filter(x=>x.proposal).length,1,'open contract blocks next proposal');
 }
+// A payout that misses the minimum on one barrier says nothing about the next
+// barrier, so one pass asks several prices of the same contract type instead of
+// pausing the first one and waiting.
+{
+ const h=scanHarness();h.el('autoConf').value='60';
+ h.run("S.balanceReceivedAt=Date.now(); startAutoTrader(); autoTick()");
+ const first=h.socket.sent.filter(x=>x.proposal).at(-1);
+ assert.ok(first,'the scan asks for a first quote');
+ assert.equal(h.socket.sent.some(x=>x.buy),false);
+ h.run(`handleManualOrderMessage({req_id:${first.req_id},proposal:{id:'low-payout',ask_price:1,payout:1.1}},socket)`);
+ const after=h.socket.sent.filter(x=>x.proposal);
+ assert.equal(after.length,2,'a low payout is followed by another barrier in the same pass');
+ assert.equal(after[1].underlying_symbol,first.underlying_symbol,'the alternative stays on the same market');
+ assert.equal(after[1].contract_type,first.contract_type,'the alternative keeps the same contract type');
+ assert.notEqual(after[1].barrier,first.barrier,'the alternative uses another barrier');
+ assert.equal(after[1].amount,1,'the alternative asks the same stake');
+ assert.equal(h.socket.sent.some(x=>x.buy),false,'a quote request is not a purchase');
+ // The alternative can be bought once its own quote clears the minimum; the
+ // strategy decision would still name the first barrier, so this is the rule
+ // that has to allow a score-qualified barrier of the same type.
+ h.run(`handleManualOrderMessage({req_id:${after[1].req_id},proposal:{id:'good-payout',ask_price:1,payout:1.9}},socket)`);
+ assert.equal(h.socket.sent.filter(x=>x.buy).length,1,'a qualifying alternative quote is bought');
+ assert.equal(h.socket.sent.find(x=>x.buy).buy,'good-payout');
+}
+// Six barriers of 100% and three more: only three alternatives are queued, all
+// above the filter, and a fresh low payout on one does not repeat a barrier.
+{
+ const h=scanHarness();h.el('autoConf').value='60';
+ h.run("S.balanceReceivedAt=Date.now(); startAutoTrader(); autoTick()");
+ const first=h.socket.sent.filter(x=>x.proposal).at(-1);
+ h.run(`handleManualOrderMessage({req_id:${first.req_id},proposal:{id:'low-1',ask_price:1,payout:1.05}},socket)`);
+ assert.equal(h.run('S.manualOrder.remainingCandidates.length'),2,'three alternatives means two left after the first');
+ const second=h.socket.sent.filter(x=>x.proposal).at(-1);
+ h.run(`handleManualOrderMessage({req_id:${second.req_id},proposal:{id:'low-2',ask_price:1,payout:1.05}},socket)`);
+ assert.equal(h.run('S.manualOrder.remainingCandidates.length'),1);
+ const third=h.socket.sent.filter(x=>x.proposal).at(-1);
+ h.run(`handleManualOrderMessage({req_id:${third.req_id},proposal:{id:'low-3',ask_price:1,payout:1.05}},socket)`);
+ const fourth=h.socket.sent.filter(x=>x.proposal).at(-1);
+ assert.equal(h.run('S.manualOrder.remainingCandidates.length'),0,'the last alternative carries no further candidates');
+ h.run(`handleManualOrderMessage({req_id:${fourth.req_id},proposal:{id:'low-4',ask_price:1,payout:1.05}},socket)`);
+ const barriers=h.socket.sent.filter(x=>x.proposal).map(x=>String(x.barrier));
+ assert.equal(barriers.length,4,'the first quote plus three alternatives, then the pass ends');
+ assert.equal(new Set(barriers).size,barriers.length,'no barrier is quoted twice in one pass');
+ assert.equal(h.run('S.manualOrder'),null,'the pass ends after the last alternative');
+ assert.equal(h.socket.sent.some(x=>x.buy),false,'no contract is bought on a low payout');
+ assert.match(h.el('autoRunStatus').textContent,/below/);
+}
+// An alternative that no longer meets the score filter when its quote arrives
+// cannot be bought.
+{
+ const h=scanHarness();h.el('autoConf').value='60';
+ h.run("S.balanceReceivedAt=Date.now(); startAutoTrader(); autoTick()");
+ const first=h.socket.sent.filter(x=>x.proposal).at(-1);
+ h.run(`handleManualOrderMessage({req_id:${first.req_id},proposal:{id:'low',ask_price:1,payout:1.05}},socket)`);
+ const second=h.socket.sent.filter(x=>x.proposal).at(-1);
+ assert.ok(second,'an alternative is quoted');
+ // Every barrier was qualified at 100% on one repeated digit; a spread of all
+ // ten digits brings each barrier back towards its typical share.
+ h.run("S.ticks.R_50=Array.from({length:50},(_,i)=>100+(i%10)/1000); S.tickCounts.R_50=51; S.tickTimes.R_50=Date.now(); S.tickEpochs.R_50=Math.floor(Date.now()/1000); S.tickEpochPresent.R_50=true");
+ h.run(`handleManualOrderMessage({req_id:${second.req_id},proposal:{id:'good',ask_price:1,payout:1.9}},socket)`);
+ assert.equal(h.socket.sent.some(x=>x.buy),false,'a barrier under the filter cannot be bought');
+ assert.equal(h.run('S.auto.running'),true,'a skipped quote does not stop the session');
+}
+// The consent states the ladder before any session can buy, and the ladder is
+// limited to the strategy that ranks barriers by observed frequency.
+{
+ const h=scanHarness();h.el('autoConf').value='60';let prompt='';h.ctx.window.confirm=text=>{prompt=text;return false};
+ h.run('startAutoTrader()');
+ assert.match(prompt,/up to three other barriers of the same contract type that also meet your score filter/,'consent states the barrier ladder');
+ assert.equal(h.run('S.auto.running'),false);
+}
+{
+ const h=harness();h.el('autoStrategy').value='unified';
+ h.run(`S.balanceReceivedAt=Date.now(); S.ticks.R_75=Array(50).fill(100.01); S.tickCounts.R_75=50; S.tickTimes.R_75=Date.now(); S.tickEpochs.R_75=Math.floor(Date.now()/1000); S.tickEpochPresent.R_75=true; S.precisionKnown.R_75=2;
+   const originalDecision=autoDecision; autoDecision=(sym,strat,ticks,blocks)=>strat==='unified'?{type:'DIGITOVER',barrier:1,win:80}:originalDecision(sym,strat,ticks,blocks);
+   startAutoTrader(); autoTick();`);
+ acceptUnifiedOfferings(h);
+ const q=h.socket.sent.filter(x=>x.proposal).at(-1);
+ assert.ok(q,'unified asks for its agreed quote');
+ h.run(`handleManualOrderMessage({req_id:${q.req_id},proposal:{id:'low',ask_price:1,payout:1.05}},socket)`);
+ assert.equal(h.socket.sent.filter(x=>x.proposal).length,1,'unified keeps one exact agreed contract and does not chain barriers');
+ assert.equal(h.socket.sent.some(x=>x.buy),false);
+}
+// The ladder is built from the same histogram the strategies use: only
+// barriers of the same type, at or above the filter, never the one already
+// asked, at most three, and nothing at all for a type without barriers.
+{
+ const h=scanHarness();
+ h.run("S.ticks.R_75=Array.from({length:50},(_,i)=>100+(i%10)/100)");
+ const ladder=h.run("sameTypeAlternates('R_75',{type:'DIGITOVER',barrier:0,duration:5},60)");
+ assert.deepEqual(Array.from(ladder,x=>x.barrier),[1,2,3],'cero 80%, 70% and 60% barriers follow the 90% one');
+ assert.deepEqual(Array.from(ladder,x=>x.type),['DIGITOVER','DIGITOVER','DIGITOVER']);
+ assert.ok(ladder.every(x=>x.win>=60),'every alternative meets the filter');
+ assert.equal(h.run("sameTypeAlternates('R_75',{type:'DIGITOVER',barrier:0,duration:5},100).length"),0,'a filter above every barrier leaves nothing to try');
+ assert.equal(h.run("sameTypeAlternates('R_75',{type:'DIGITEVEN',barrier:0,duration:5},0).length"),0,'a type without barriers is never chained');
+ assert.equal(h.run("sameTypeAlternates('R_75',null,60).length"),0);
+}
 // A reset clears per-market scan checkpoints so a rebuilt sample with the
 // same tick count is not incorrectly mistaken for an already-evaluated sample.
 {
@@ -373,21 +470,29 @@ for(const [ask,payout] of [[1,1.02],[1,1.10],[1,1.49],[0.35,1]]){
  const h=harness();h.el('autoMinProfit').value='1';h.run("S.balanceReceivedAt=Date.now(); S.ticks.R_75=Array(50).fill(100.01); S.tickCounts.R_75=50; S.tickTimes.R_75=Date.now(); S.tickEpochs.R_75=Math.floor(Date.now()/1000); S.tickEpochPresent.R_75=true; S.precisionKnown.R_75=2; startAutoTrader(); autoTick(); S.manualOrder.phase='locking'; submitCoordinatedBuy(S.manualOrder,socket,{id:'fake',payout:1.5},1,Date.now())");
  assert.equal(h.socket.sent.some(x=>x.buy),false,'final buy boundary rechecks the configured minimum, not just the global floor');
 }
-// Low profit is not an error or a fixed payout: the session waits for new
-// data, rescans and can accept a higher quote, never repeating the same tick.
+// Low profit is not an error or a fixed payout: the pass tries other barriers
+// of the same type, then the session waits for new data and can accept a higher
+// quote, without ever repeating the same tick.
 {
- const h=harness();h.run("S.balanceReceivedAt=Date.now(); S.ticks.R_75=Array(50).fill(100.01); S.tickCounts.R_75=50; S.tickTimes.R_75=Date.now(); S.tickEpochs.R_75=Math.floor(Date.now()/1000); S.tickEpochPresent.R_75=true; S.precisionKnown.R_75=2; startAutoTrader(); autoTick(); handleManualOrderMessage({req_id:S.manualOrder.req,proposal:{id:'too-low',ask_price:1,payout:1.1}},socket)");
+ const h=harness();
+ h.run("S.balanceReceivedAt=Date.now(); S.ticks.R_75=Array(50).fill(100.01); S.tickCounts.R_75=50; S.tickTimes.R_75=Date.now(); S.tickEpochs.R_75=Math.floor(Date.now()/1000); S.tickEpochPresent.R_75=true; S.precisionKnown.R_75=2; startAutoTrader(); autoTick()");
+ // Answer every quote of this pass with a payout under the 0.50 minimum.
+ for(let i=0;i<10 && h.run('S.manualOrder');i++) h.run("handleManualOrderMessage({req_id:S.manualOrder.req,proposal:{id:'too-low',ask_price:1,payout:1.1}},socket)");
+ const quoted=h.socket.sent.filter(x=>x.proposal).length;
+ assert.ok(quoted>1,`the pass asks more than one barrier (asked ${quoted})`);
  assert.equal(h.run('S.auto.running'),true);assert.equal(h.run('S.manualOrder'),null);assert.equal(h.socket.sent.some(x=>x.buy),false);
- h.run('autoTick()');assert.equal(h.socket.sent.filter(x=>x.proposal).length,1,'no repeat on unchanged data');
+ h.run('autoTick()');assert.equal(h.socket.sent.filter(x=>x.proposal).length,quoted,'no repeat on unchanged data');
  // A new tick does not re-ask the exact contract that just failed the floor.
  h.run("S.tickCounts.R_75++; S.tickTimes.R_75=Date.now(); S.tickEpochs.R_75=Math.floor(Date.now()/1000); S.tickEpochPresent.R_75=true; autoTick()");
- assert.equal(h.socket.sent.filter(x=>x.proposal).length,1,'the below-minimum contract is paused briefly');
+ assert.equal(h.socket.sent.filter(x=>x.proposal).length,quoted,'the below-minimum contract is paused briefly');
  assert.equal(h.run('S.auto.running'),true);assert.match(h.el('autoRunStatus').textContent,/paused briefly after a below-minimum quote/);assert.match(h.el('autoRunStatus').textContent,/No order sent/);
- assert.equal(h.run('S.auto.quoteCooldowns.length'),1);assert.equal(h.run('S.auto.quoteCooldowns[0].kind'),'below');
- // Once the pause expires the same contract may be quoted again, and a higher
- // payout is accepted.
- h.run("Date.now=()=>131000; S.balanceReceivedAt=Date.now(); S.tickCounts.R_75++; S.tickTimes.R_75=Date.now(); S.tickEpochs.R_75=Math.floor(Date.now()/1000); S.tickEpochPresent.R_75=true; autoTick(); handleManualOrderMessage({req_id:S.manualOrder.req,proposal:{id:'higher',ask_price:1,payout:1.75}},socket)");
- assert.equal(h.socket.sent.filter(x=>x.proposal).length,2);assert.equal(h.socket.sent.find(x=>x.buy).buy,'higher','profit above 50 cents is accepted on the fake socket');
+ assert.ok(h.run('S.auto.quoteCooldowns.filter(x=>x.kind==="below"&&x.session===S.auto.sessionId).length')>=1,'each low quote is remembered for this session');
+ // Once the pause expires a contract may be quoted again, and a higher payout
+ // is accepted.
+ h.run("Date.now=()=>131000; S.balanceReceivedAt=Date.now(); S.tickCounts.R_75++; S.tickTimes.R_75=Date.now(); S.tickEpochs.R_75=Math.floor(Date.now()/1000); S.tickEpochPresent.R_75=true; autoTick()");
+ assert.equal(h.socket.sent.filter(x=>x.proposal).length,quoted+1,'one new quote after the pause');
+ h.run("handleManualOrderMessage({req_id:S.manualOrder.req,proposal:{id:'higher',ask_price:1,payout:1.75}},socket)");
+ assert.equal(h.socket.sent.find(x=>x.buy).buy,'higher','profit above 50 cents is accepted on the fake socket');
 }
 // The final buy check must rescan the actual strategy after the proposal; a
 // changed signal is skipped without an order or an unintended stop.
@@ -400,27 +505,30 @@ for(const [ask,payout] of [[1,1.02],[1,1.10],[1,1.49],[0.35,1]]){
  h.run('autoTick()');assert.equal(h.socket.sent.filter(x=>x.proposal).length,1);
  h.run('S.tickCounts.R_75++; autoTick()');assert.equal(h.socket.sent.filter(x=>x.proposal).length,2);assert.equal(h.socket.sent.filter(x=>x.proposal).at(-1).contract_type,'DIGITODD');
 }
-// In multi-market mode a low quote resumes the approved scanner. A different
-// approved market with a new observation can be evaluated next.
+// In multi-market mode a low quote resumes the approved scanner: the pass
+// finishes, every contract that quoted below the floor is remembered, and a
+// different approved market or barrier can be evaluated next.
 {
- const h=scanHarness();h.run("S.balanceReceivedAt=Date.now(); startAutoTrader(); autoTick(); handleManualOrderMessage({req_id:S.manualOrder.req,proposal:{id:'low',ask_price:1,payout:1.02}},socket)");
+ const h=scanHarness();h.run("S.balanceReceivedAt=Date.now(); startAutoTrader(); autoTick()");
+ // Keep answering with a payout under the minimum until this pass ends.
+ for(let i=0;i<10 && h.run('S.manualOrder');i++) h.run("handleManualOrderMessage({req_id:S.manualOrder.req,proposal:{id:'low',ask_price:1,payout:1.02}},socket)");
  assert.equal(h.run('S.auto.running'),true);assert.equal(h.socket.sent.some(x=>x.buy),false);assert.equal(h.run('S.manualOrder'),null);
- h.run('autoTick()');assert.equal(h.socket.sent.filter(x=>x.proposal).length,1);
- // The exact contract that quoted below the floor is not asked again, but the
- // scanner keeps working other markets and other barriers in the meantime.
- const low=h.socket.sent.filter(x=>x.proposal)[0], lowKey=[low.contract_type,low.underlying_symbol,String(low.barrier)];
- const lowQuery=`quoteCooldownReason(${JSON.stringify(low.underlying_symbol)},{type:${JSON.stringify(low.contract_type)},barrier:${JSON.stringify(Number(low.barrier))},duration:5})`;
+ const asked=h.socket.sent.filter(x=>x.proposal);
+ assert.ok(asked.length>1,`the pass asked more than one barrier (asked ${asked.length})`);
+ h.run('autoTick()');assert.equal(h.socket.sent.filter(x=>x.proposal).length,asked.length);
+ const paused=asked.map(q=>`quoteCooldownReason(${JSON.stringify(q.underlying_symbol)},{type:${JSON.stringify(q.contract_type)},barrier:${JSON.stringify(Number(q.barrier))},duration:5})`);
  assert.equal(h.run('S.auto.strategy')!=='unified',true,'this is a non-Unified session');
- assert.match(h.run(lowQuery),/below-minimum/,'every strategy remembers a below-minimum quote');
+ paused.forEach((query,i)=>assert.match(h.run(query),/below-minimum/,`quote ${i} is remembered`));
  h.run('S.tickCounts.R_75++; autoTick()');
- assert.ok(h.socket.sent.filter(x=>x.proposal).slice(1).every(q=>JSON.stringify([q.contract_type,q.underlying_symbol,String(q.barrier)])!==JSON.stringify(lowKey)),'the paused contract is not requested again');
+ const askedKeys=new Set(asked.map(q=>JSON.stringify([q.contract_type,q.underlying_symbol,String(q.barrier)])));
+ assert.ok(h.socket.sent.filter(x=>x.proposal).slice(asked.length).every(q=>!askedKeys.has(JSON.stringify([q.contract_type,q.underlying_symbol,String(q.barrier)]))),'a paused contract is not requested again');
  assert.equal(h.run('S.auto.running'),true);assert.equal(h.socket.sent.some(x=>x.buy),false);
- h.run('Date.now=()=>131000');assert.equal(h.run(lowQuery),'','the pause expires');
+ h.run('Date.now=()=>131000');assert.equal(h.run(paused[0]),'','the pause expires');
 }
 // Activity counts reflect actual local events only, not ticks, predictions or
 // settled outcomes; stale replies and old session IDs cannot add counts.
 {
- const h=harness();h.run('renderDemoScanMetrics()');assert.match(h.el('autoScanMetrics').innerHTML,/No account session yet/);
+ const h=harness();h.el('autoStrategy').value='even_odd';h.run('renderDemoScanMetrics()');assert.match(h.el('autoScanMetrics').innerHTML,/No account session yet/);
  h.run("S.balanceReceivedAt=Date.now(); S.ticks.R_75=Array(50).fill(100.01); S.tickCounts.R_75=50; S.tickTimes.R_75=Date.now(); S.tickEpochs.R_75=Math.floor(Date.now()/1000); S.tickEpochPresent.R_75=true; S.precisionKnown.R_75=2; startAutoTrader(); autoTick()");
  assert.equal(h.run('S.auto.scanMetrics.evaluations'),1);assert.equal(h.run('S.auto.scanMetrics.requests'),1);
  h.run("globalThis.oldQuoteReq=S.manualOrder.req; handleManualOrderMessage({req_id:oldQuoteReq,proposal:{id:'too-small',ask_price:1,payout:1.02}},socket); handleManualOrderMessage({req_id:oldQuoteReq,proposal:{id:'duplicate',ask_price:1,payout:1.02}},socket); recordDemoScanMetric('below','wrong-session')");
