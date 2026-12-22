@@ -849,3 +849,24 @@ details[open]>.saved-flow-preview summary,details[open] summary{color:#fff}
   .card-head{margin-bottom:10px}
   .topbar h1{font-size:17px}
 }
+
+/* Empty states: a panel with nothing in it says so, in one shared shape,
+   instead of collapsing to blank space. Colours unchanged. */
+.empty-state{grid-column:1/-1;display:grid;justify-items:center;gap:6px;text-align:center;
+  padding:28px 16px;border:1px dashed var(--line);border-radius:var(--ui-r-md);
+  background:rgba(255,255,255,.012);color:var(--mut);max-width:100%;overflow-wrap:anywhere}
+.empty-state .empty-icon{display:grid;place-items:center;width:38px;height:38px;border-radius:50%;
+  border:1px solid var(--line);background:var(--panel2);color:var(--txt);font-size:17px;margin-bottom:2px}
+.empty-state b{font-size:14px;color:var(--txt);letter-spacing:-.01em;line-height:1.35}
+.empty-state span{font-size:12.5px;line-height:1.55;max-width:46ch}
+.empty-state .btn{margin-top:10px}
+.empty-state.compact{padding:18px 12px;gap:4px;border-style:solid;background:transparent}
+.empty-state.compact .empty-icon{width:30px;height:30px;font-size:14px}
+.empty-state.compact b{font-size:13px}
+.empty-state.compact span{font-size:12px}
+.auto-activity-grid>.empty-state{margin:2px 0}
+@media(max-width:520px){
+  .empty-state{padding:22px 12px}
+  .empty-state span{max-width:100%}
+  .empty-state .btn{width:100%;min-height:44px}
+}
