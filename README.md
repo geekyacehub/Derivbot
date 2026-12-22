@@ -13,7 +13,7 @@
 - Risk settings, order tracking, and participating-tab coordination are browser-local and incomplete. They do not enforce account-wide limits or cover other devices, origins, older clients, or direct account activity; only the OAuth backend's own 1.00/5.00 gross-exposure caps are enforced outside the browser, and only for orders it routes.
 - Copy trading, the backtester, simulation journal, and Academy are unavailable in the production interface. Simulator/replay code is test-only.
 
-See [AUDIT.md](./AUDIT.md) for known limitations and [DEPLOY.md](./DEPLOY.md) for deployment checks. No live Deriv or production deployment verification is implied.
+See [AUDIT.md](./AUDIT.md) for known limitations, [DEPLOY.md](./DEPLOY.md) for deployment checks, and [OAUTH_TERMINAL_HANDOVER.md](./OAUTH_TERMINAL_HANDOVER.md) for the OAuth terminal's live status, deploy checklist and troubleshooting by log line. No live Deriv or production deployment verification is implied.
 
 > ⚠️ Trading involves risk of loss. This is a third-party tool, not affiliated with Deriv Ltd. Past performance and displayed scores do not guarantee future results. Never trade money you cannot afford to lose.
 
