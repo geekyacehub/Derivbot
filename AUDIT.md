@@ -22,6 +22,8 @@ A full pass over the repository (client, server, tests, CI, deployment config) f
 
 8. **"Below minimum" was counted but never explained.** The session panel said how many quotes had been skipped, not how far below the minimum they were, and the minimum itself was only ever shown as an absolute amount: a 0.50 minimum at a 1.00 stake demands a quote paying half the stake back, which no observed digit contract came near (the live session's best was about 0.09). The panel now records the best below-minimum quote and states the minimum as a share of the stake, the count is reset with the session counters, and the Auto-Trader start dialog states that share whenever it is 25% or more.
 
+9. **The Auto-Trader did not know its daily budget.** A session could start with the server's daily exposure already spent, and could keep requesting quotes that the server was certain to refuse, ending on a technical rejection. The start dialog now states how much gross buy exposure is left and how many more orders of the chosen stake it covers, an exhausted budget refuses to start (no consent dialog is shown), and a session whose remaining budget drops below the next stake stops with that explanation before the quote request. The same change raised the number of subscribed markets one session may scan from 12 to 20 — each market is an independent chance at a qualifying observation, and no money limit changed.
+
 ### Verified in this pass
 
 - No SQL is built from request data: every query in the order ledger is parameterised, and the only interpolations are internal constants (`schema`, table name, blocking-state list).
