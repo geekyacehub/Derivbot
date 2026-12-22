@@ -19,6 +19,15 @@ Observed on 2026-12-21 with a Deriv **Demo** account:
 - Market discovery over the terminal socket (86 markets) and the server limits panel (`0.00 of 5.00` gross buy exposure used).
 - The one-time ticket request required `OAUTH_MAIN_DERIV_APP_ID`; the account list works without it. Treat that variable as required.
 
+Observed on 2026-12-22 with the same **Demo** account, one complete order cycle through the server-gated terminal:
+
+- The Auto-Trader asked for an account quote (`DIGITODD R_75 USD 1.00`), received it, and bought it: the log records `contract 24764361879` and the quote's approximate potential profit of USD 0.95 at a 51.3% break-even win rate.
+- The contract settled as a win: `+USD 0.95 · Session P/L +USD 0.95 · Next stake USD 1.00` (no recovery escalation).
+- The bot kept scanning afterwards and skipped contracts Deriv did not list for a market (`BOOM300N`/`BOOM1000` `DIGITDIFF`) without ordering, which is the intended behaviour.
+- The ledger therefore accepted a real purchase, held the account's single blocking slot, and released it on settlement — the first end-to-end evidence for prepare → buy → settle.
+
+What this does **not** yet prove: behaviour under a rejected buy, a lost acknowledgment, or an exhausted daily budget on a live account.
+
 ## Reloading the page
 
 A reload closes the terminal socket, but the backend session cookie survives. The last account you connected is remembered **for that tab only** (`sessionStorage`), so after a reload the page reopens that same account automatically and says so ("Reconnected to the Demo account …"). No sign-in and no click are needed.
@@ -38,8 +47,8 @@ Anything deliberate cancels it: **Disconnect**, switching Demo/Real, signing out
 
 ## Not verified
 
-- **Any live order**: quote, purchase, settlement and the ledger's exposure accounting have only mock coverage.
-- A **Real** account connect.
+- A **Real** account connect or order.
+- Failure paths against the live broker: a rejected purchase, a lost acknowledgment (which leaves the order blocking by design), and a refusal at the 5.00 daily cap.
 - Multi-instance behaviour, provider log policy and load.
 
 ## Deploy checklist (in order)

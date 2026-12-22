@@ -67,6 +67,11 @@ const ready=(overrides={})=>({type:'ready',account:{accountId:'DEMO1',mode:'demo
   assert.match(h.el('oauthTradingLimits').textContent,/at most USD 1 per order/);
   assert.match(h.el('oauthTradingLimits').textContent,/5 gross buy exposure/);
   assert.match(h.statuses.at(-1),/Connected to Demo account DEMO1/);
+  // The Auto-Trader panel must not claim browser-only enforcement once the
+  // verified terminal is routing orders through the server ledger.
+  assert.match(h.el('autoSessionScope').textContent,/through the server-verified terminal/);
+  assert.match(h.el('autoSessionScope').textContent,/5\.00 per UTC day/);
+  assert.doesNotMatch(h.el('autoSessionScope').textContent,/directly from this browser/);
   assert.equal(h.local.get('dbx_isdemo'),'1');
   const serialized=JSON.stringify(h.last.sent)+JSON.stringify(h.statuses);
   assert.doesNotMatch(serialized,/otp|access_token|authorization/i,'no credential or one-time socket URL reaches the page');
@@ -272,6 +277,19 @@ const ready=(overrides={})=>({type:'ready',account:{accountId:'DEMO1',mode:'demo
   h.run("switchAccountMode('demo')");
   await drain(h,2000);
   assert.equal(h.sockets.length,1,'switching account mode cancels the pending recovery');
+ }
+ // 11. Without a verified terminal the panel keeps its browser-local wording;
+ //     disconnecting restores it, so the claim always matches the connection.
+ {
+  const h=harness();
+  h.run('updateConnUI()');
+  assert.match(h.el('autoSessionScope').textContent,/directly from this browser/);
+  assert.match(h.el('autoSessionScope').textContent,/browser-local/);
+  const pending=h.ctx.connectDerivOAuth(selection);
+  h.last.open();h.last.message(ready());assert.equal(await pending,true);
+  assert.doesNotMatch(h.el('autoSessionScope').textContent,/browser-local/);
+  h.run("disconnectDeriv({preserveToken:true})");
+  assert.match(h.el('autoSessionScope').textContent,/directly from this browser/,'disconnecting restores the browser-local wording');
  }
  console.log('OAuth terminal browser adapter checks passed (mock socket only)');
 })().catch(error=>{console.error(error);process.exitCode=1});

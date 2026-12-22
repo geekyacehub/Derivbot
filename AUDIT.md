@@ -30,7 +30,7 @@ A full pass over the repository (client, server, tests, CI, deployment config) f
 
 ### Still unverified
 
-The same gap as before: no live order has been placed, so quote → buy → settlement → ledger accounting, a Real account, and recovery from an ambiguous purchase are covered only by mocks. No independent security review has been performed, and the audit environment had no browser, so the current client was exercised through the DOM harness and CI's Playwright job rather than by hand.
+**Update, 2026-12-22: one live Demo order is now verified.** The Auto-Trader quoted, bought (`contract 24764361879`, DIGITODD R_75, USD 1.00) and settled a win of +USD 0.95 on a server-verified Demo connection, so quote → buy → settlement → ledger accounting has live evidence for the happy path. The remaining gaps are the failure paths on a live account — a rejected purchase, a lost acknowledgment, a refusal at the daily cap — and a Real account, all still covered only by mocks. No independent security review has been performed, and the audit environment had no browser, so the client was exercised through the DOM harness and CI's Playwright job rather than by hand.
 
 This is a source review, not a certification or a complete production security assessment. No real-account trading was tested. **Do not use this app to make trading decisions or operate funded accounts.**
 
