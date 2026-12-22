@@ -1,0 +1,78 @@
+# OAuth terminal: live status and handover
+
+## What is deployed
+
+| Piece | Where | Notes |
+| --- | --- | --- |
+| Static site | `derivbot.geekyacedigitalhub.com` | Render static service built from `main` (`scripts/build-site.sh`) |
+| OAuth backend | `oauth.derivbot.geekyacedigitalhub.com` | Render web service `derivbot-main-oauth`, `node server/main-trading-entry.cjs` |
+| Database | PostgreSQL (Neon) | `main_oauth` schema, runtime role `derivbot_main_oauth_runtime` |
+
+The backend owns the Deriv session, the one-time socket URL and the order ledger. The browser receives only the verified account metadata. Neither the OAuth token nor the socket URL is ever sent to the page.
+
+## Verified live
+
+Observed on 2026-12-21 with a Deriv **Demo** account:
+
+- OAuth sign-in, `/auth/session` and the account list.
+- Terminal connect through `/auth/trading`: the server revalidated the account, received a correlated broker `balance`, and the page adopted the account with the real balance.
+- Market discovery over the terminal socket (86 markets) and the server limits panel (`0.00 of 5.00` gross buy exposure used).
+- The one-time ticket request required `OAUTH_MAIN_DERIV_APP_ID`; the account list works without it. Treat that variable as required.
+
+## Not verified
+
+- **Any live order**: quote, purchase, settlement and the ledger's exposure accounting have only mock coverage.
+- A **Real** account connect.
+- Multi-instance behaviour, provider log policy and load.
+
+## Deploy checklist (in order)
+
+1. Apply `server/sql/002-main-oauth-trading-orders.sql` to the `main_oauth` database with the migration-owner role. The service refuses to start without it.
+2. Host environment: `OAUTH_MAIN_ENABLE=1`, `OAUTH_MAIN_ORIGIN`, `OAUTH_MAIN_UI_ORIGIN`, `OAUTH_MAIN_RETURN_URL`, `OAUTH_MAIN_CLIENT_ID`, `OAUTH_MAIN_DERIV_APP_ID`, `OAUTH_MAIN_DATABASE_URL`, `OAUTH_MAIN_STORAGE_KEY`, `OAUTH_MAIN_STORAGE_KEY_ID`, `OAUTH_MAIN_LISTEN=0.0.0.0`, optional `PORT`.
+3. Deploy and wait for `Main OAuth service started with durable storage.` in the log.
+4. `node scripts/check-main-oauth.cjs` — one anonymous session request plus three handshakes that must be refused with 403.
+5. Sign in on the site, connect a Demo account, confirm the broker balance and the limits panel.
+
+## Troubleshooting by log line
+
+The backend reports one fixed stage per accepted socket: `Main OAuth terminal upgrade failed: <stage> (<tag>).`
+
+| Line | Meaning | Action |
+| --- | --- | --- |
+| `startup failed during …` | The service did not start | Apply the migration, check the runtime role and key configuration |
+| `bootstrap (otp)` + `upstream-http 401/403` | Deriv refused the one-time ticket | Set `OAUTH_MAIN_DERIV_APP_ID`; check the OAuth app's trade permission |
+| `bootstrap (socket-url)` | The ticket URL did not match the pinned shape | Code change: inspect the returned URL shape |
+| `bootstrap (selection)` | The listed account no longer matched the selection | Refresh the account list and retry |
+| `upstream (open-failed)` | Deriv's trade socket never opened | Retry; check host egress and the ticket |
+| `verify (timeout / unavailable)` | The balance reply was missing, late or named another account | Code change: inspect the balance framing |
+| `ledger (unavailable)` | The order table could not be read | Check the database, migration and runtime role |
+| `session (expired)` | The OAuth session ended mid-connect | Sign in again |
+
+## Known limitations
+
+- Caps are **1.00 account-currency per routed order** and **5.00 gross buy price per UTC day**, for orders routed through this service only. They are not net P/L and cannot see activity placed on Deriv or another device.
+- An ambiguous purchase (e.g. a lost buy acknowledgment) stays blocking. There is no automatic release; `server/README.md` documents the manual, confirmed SQL release. Reconnecting does not clear it.
+- One terminal socket per OAuth session; the page disconnects before switching accounts.
+- The Render instance is free tier: the first request after idle can take 50 s, which may exceed the client's 30 s connect timeout. Retry once before treating it as a failure.
+- Real-account automation risks real funds and remains experimental.
+
+## Demo order smoke test (the remaining unknown)
+
+1. Connect the Demo account and keep it connected.
+2. R-75, DIGITEVEN, stake 1, duration 5 ticks; request the quote.
+3. The confirmation states the server limit and today's remaining exposure; confirm.
+4. Expect the order to be accepted, `USD 1 of USD 5` gross exposure to be used, settlement to release the blocking order, and the same contract to appear in Deriv's own history.
+5. Report the terminal log lines if any phase fails; a `RequestRejected` or `RiskLimitExceeded` frame names the refused phase.
+
+## Where the code lives
+
+- `app.js` — OAuth adapter (`connectDerivOAuth`), risk panel, local limit pre-check, manual/auto order path.
+- `main-oauth-client.js` — sign-in, account list, connect/disconnect controls.
+- `server/main-trading-entry.cjs` — service composition, HTTP routes, startup checks.
+- `server/trading-upgrade.cjs` — `/auth/trading` gate, account verification, failure reporting.
+- `server/trading-bridge.cjs` — request allowlist, quote/buy protocol, settlement.
+- `server/deriv-order-store.cjs` — durable order ledger and the 1.00/5.00 gate.
+- `server/deriv-accounts.cjs` — account list, one-time ticket, socket URL validation.
+- `server/sql/main-oauth-storage.sql`, `server/sql/002-main-oauth-trading-orders.sql` — schema.
+- `scripts/check-main-oauth.cjs` — read-only deployment check.
+- Tests: `tests/oauth-terminal-client.test.cjs`, `tests/oauth-terminal-protocol.test.cjs`, `tests/trading-upgrade.test.cjs`, `tests/trading-bridge.test.cjs`, `tests/deriv-order-store*.test.cjs`, `tests/main-trading-entry.test.cjs`, `tests/check-main-oauth.test.cjs`, `browser-tests/oauth-main-client.spec.cjs`.
