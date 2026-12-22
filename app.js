@@ -823,7 +823,17 @@ function oauthLimitNote(){
   const risk=S.oauthRisk;
   return `\nServer-enforced limit: max ${risk.currency} ${risk.maxOrderStake} per order; ${risk.currency} ${risk.dailyUsed} of ${risk.currency} ${risk.dailyLossCap} gross buy exposure used today (UTC), ${risk.currency} ${risk.dailyRemaining} remaining. Orders placed outside this service are not counted.`;
 }
+// The Auto-Trader panel must not claim browser-only enforcement while the
+// verified terminal routes every order through the server's durable ledger.
+function renderAutoSessionScope(){
+  const el=$('autoSessionScope'); if(!el) return;
+  const oauth=S.connected && S.connectionMethod==='oauth';
+  el.textContent=oauth
+    ? "Connected Demo and Real sessions send Deriv quote and buy requests through the server-verified terminal. The server caps every routed order at 1.00 and routed gross buy exposure at 5.00 per UTC day in a durable ledger, and refuses an order it cannot record. Starting the bot explicitly authorizes automatic buys for that session; Real mode can lose actual funds. Those caps cover orders routed through this service only: they are not net profit or loss, they cannot see trades placed elsewhere on the account, and there is no account-wide limit. Verify orders and open contracts in Deriv."
+    : "Connected Demo and Real sessions send Deriv quote and buy requests directly from this browser. Starting the bot explicitly authorizes automatic buys for that session; Real mode can lose actual funds. Risk checks and same-origin coordination, where available, are browser-local—not server-enforced or account-wide. Verify orders and open contracts in Deriv.";
+}
 function renderOAuthTradingStatus(){
+  renderAutoSessionScope();
   const el=$('oauthTradingLimits'); if(!el) return;
   if(!S.connected || S.connectionMethod!=='oauth'){
     el.textContent='Each OAuth order is limited to 1.00 account-currency units and 5.00 gross buy exposure per UTC day. The server reports usage only after it verifies a connected account.';
@@ -1863,6 +1873,7 @@ function topConnectAction(){
   startDerivOAuth();
 }
 function updateConnUI(){
+  renderAutoSessionScope();
   $('connDot').className='dot'+(S.connected?' live':'');
   $('connLabel').textContent = S.connected ? `Connected · ${S.accountName}` : (REAL_DATA_ONLY?'Disconnected':'Demo Mode');
   $('connBadge').textContent = S.connected ? (S.isDemo?'DEMO':'REAL') : (REAL_DATA_ONLY?'OFFLINE':'DEMO');

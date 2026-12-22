@@ -321,7 +321,7 @@
     <section class="view" id="view-autotrader">
       <div class="auto-terminal">
         <div class="auto-terminal-head"><div><span class="scan-eyebrow">AUTOMATION</span><h2>Auto-Trader</h2><p>Live movement &amp; bot controls</p></div><span id="autoAccountMode" class="auto-demo-chip" role="status">DISCONNECTED</span></div>
-        <p class="muted small">Connected Demo and Real sessions send Deriv quote and buy requests directly from this browser. Starting the bot explicitly authorizes automatic buys for that session; Real mode can lose actual funds. Risk checks and same-origin coordination, where available, are browser-local—not server-enforced or account-wide. Verify orders and open contracts in Deriv.</p>
+        <p class="muted small" id="autoSessionScope">Connected Demo and Real sessions send Deriv quote and buy requests directly from this browser. Starting the bot explicitly authorizes automatic buys for that session; Real mode can lose actual funds. Risk checks and same-origin coordination, where available, are browser-local—not server-enforced or account-wide. Verify orders and open contracts in Deriv.</p>
         <div class="auto-selectors">
           <div><label class="lbl" for="autoSymbol">BOT MARKET</label><select class="select full" id="autoSymbol" data-csp-change="autoTraderMarketChanged()"></select></div>
           <div><label class="lbl" for="autoStrategy">STRATEGY</label><select class="select full" id="autoStrategy" data-csp-change="renderAutoVisualScanner()"></select></div>
