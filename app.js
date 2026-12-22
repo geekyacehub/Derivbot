@@ -102,7 +102,7 @@ function pnlClass(value){ return Number(value)>=0?'value-positive':'value-negati
 // it never evaluates arbitrary source text.
 const CSP_ACTION_DATA_KEYS=new Set(['sym']);
 const CSP_ACTION_NAMES=new Set([
-  'acknowledgeUncertainOrder','addBlock','aiPredict','allowOneDollarStake','approveLiveTradeConfirmation','armDemoAutoStart','autoTraderMarketChanged','backtestBot','buyContract','calcPosition','cancelLiveTradeConfirmation','cancelReadOnlyQuoteComparison','changeChartType','changeTF','checkContractAvailability','clearAutoBrokerEvents','clearAutoLog','clearBuilder','clearDigitRecorder','clearJournal','clearManualQuoteHistory','clearPredictionLog','clearQuoteMonitor','connectDeriv','deleteWorkspaceBot','disarmDemoAutoStart','disconnectDeriv','editWorkspaceBot','enterDemoMode','exportAllAutoContractHistory','exportAllDerivTradeHistory','exportAutoSessionContracts','exportBotSettings','exportCurrentAutoContractHistory','exportDigitRecorder','exportDigitWorkspace','exportJournal','exportLocalAutoHistory','exportQuoteMonitor','exportTradeStatementPage','fetchPortfolio','fetchStatement','importBotSettings','installBot','invalidatePairQuote','listLocalAutoSessions','loadAllDerivTradeHistory','loadTradeHistoryDate','loginWithToken','moveTradeHistoryResults','pageStatement','prepareBotWorkspace','prepareObservedBarrier','prepareObservedQuote','probeRejectedDemoQuote','refreshAccountBalance','refreshSavedBots','refreshTrackedContracts','removeBlock','renderAutoVisualScanner','renderBotObservedConditions','renderBotWorkspace','renderBuilder','renderDigitWorkspace','renderLocalAutoHistory','renderSignals','renderWatchlist','requestManualQuotePreview','requestPairQuotes','resetAutoStats','retryMarketDiscovery','runBacktest','runBot','runBuilderBot','saveBuilderBot','saveRisk','saveWorkspaceBot','scanSignals','selectSymbol','showView','startDigitRecorder','startQuoteMonitor','startReadOnlyQuoteComparison','startDerivOAuth','stopAllDerivTradeHistory','stopDigitRecorder','stopQuoteMonitor','switchAccountMode','toggleAlerts','toggleAutoTrader','toggleCourse','topConnectAction','updateProposal','updateTabReconnect'
+  'acknowledgeUncertainOrder','addBlock','aiPredict','allowOneDollarStake','approveLiveTradeConfirmation','armDemoAutoStart','autoTraderMarketChanged','backtestBot','buyContract','calcPosition','cancelLiveTradeConfirmation','cancelReadOnlyQuoteComparison','changeChartType','changeTF','checkContractAvailability','clearAutoBrokerEvents','copySessionReport','clearAutoLog','clearBuilder','clearDigitRecorder','clearJournal','clearManualQuoteHistory','clearPredictionLog','clearQuoteMonitor','connectDeriv','deleteWorkspaceBot','disarmDemoAutoStart','disconnectDeriv','editWorkspaceBot','enterDemoMode','exportAllAutoContractHistory','exportAllDerivTradeHistory','exportAutoSessionContracts','exportBotSettings','exportCurrentAutoContractHistory','exportDigitRecorder','exportDigitWorkspace','exportJournal','exportLocalAutoHistory','exportQuoteMonitor','exportTradeStatementPage','fetchPortfolio','fetchStatement','importBotSettings','installBot','invalidatePairQuote','listLocalAutoSessions','loadAllDerivTradeHistory','loadTradeHistoryDate','loginWithToken','moveTradeHistoryResults','pageStatement','prepareBotWorkspace','prepareObservedBarrier','prepareObservedQuote','probeRejectedDemoQuote','refreshAccountBalance','refreshSavedBots','refreshTrackedContracts','removeBlock','renderAutoVisualScanner','renderBotObservedConditions','renderBotWorkspace','renderBuilder','renderDigitWorkspace','renderLocalAutoHistory','renderSignals','renderWatchlist','requestManualQuotePreview','requestPairQuotes','resetAutoStats','retryMarketDiscovery','runBacktest','runBot','runBuilderBot','saveBuilderBot','saveRisk','saveWorkspaceBot','scanSignals','selectSymbol','showView','startDigitRecorder','startQuoteMonitor','startReadOnlyQuoteComparison','startDerivOAuth','stopAllDerivTradeHistory','stopDigitRecorder','stopQuoteMonitor','switchAccountMode','toggleAlerts','toggleAutoTrader','toggleCourse','topConnectAction','updateProposal','updateTabReconnect'
 ]);
 function splitCspActionParts(source,separator){
   const parts=[];let start=0,quote='',escaped=false,depth=0;
@@ -3654,6 +3654,51 @@ function autoRecoveryCapNote(c,currency){
   if(2*stake<=max+amountTolerance(2*stake,max)) return '';
   return `\nRecovery vs the server cap: your recovery setting raises the stake after a loss, but the next step (up to twice the ${currency} ${fmtAccountAmount(stake)} stake) would be above the server's ${budget.risk.currency} ${fmtAccountAmount(max)} per-order limit. That order cannot be routed, so the bot stops after a loss instead of escalating; a fixed stake matches this cap.`;
 }
+// A plain-text recap of the last session, built only from values this tab
+// observed. It exists so a session can be explained without reading the log,
+// and it never contains broker text.
+function sessionReportText(){
+  if(!S.auto.sessionId) return '';
+  const m=S.auto.mode==='account'?S.auto.scanMetrics:null;
+  const lines=['Auto-Trader session report'];
+  const started=Number(S.auto.startedAt), ended=Number(S.auto.endedAt);
+  const stamp=value=>Number.isFinite(value)?new Date(value).toLocaleString():'—';
+  const elapsed=Number.isFinite(ended)&&Number.isFinite(started)&&ended>=started?` (${Math.max(0,Math.round((ended-started)/1000))} s)`:'';
+  lines.push(`Started: ${stamp(started)} · ended: ${stamp(ended)}${elapsed}`);
+  if(S.auto.mode==='account') lines.push(`Account: ${S.auto.accountId||'—'} · ${S.auto.confirmedReal?'REAL money':'Demo'} · ${S.auto.currency||'—'}`);
+  lines.push(`Strategy: ${STRATEGIES[S.auto.strategy]||S.auto.strategy||'—'} · ${S.auto.scanTrade?`markets: ${(S.auto.scanSymbols||[]).join(', ')||'—'}`:`market: ${S.auto.symbol||'—'}`}`);
+  lines.push(`Stake: ${fmtAccountAmount(S.auto.stake)} · minimum quoted profit: ${fmtAccountAmount(S.auto.minProfit)} · score filter: ${fmtPercent(Number(S.auto.conf))}% · recovery: ${S.auto.recovery||'none'}`);
+  lines.push(`Stop reason: ${S.auto.stopReason||'still running'}`);
+  lines.push(`Trades opened: ${Number(S.auto.trades)||0} · won: ${Number(S.auto.wins)||0} · lost: ${Number(S.auto.losses)||0} · session P/L: ${S.auto.currency||'USD'} ${fmtApproxAmount(Number(S.auto.pnl)||0)}`);
+  if(m){
+    const best=Number.isFinite(m.bestBelowProfit)&&m.bestBelowProfit>=0?` (best ${S.auto.currency} ${fmtApproxAmount(m.bestBelowProfit)}${m.bestBelowLabel?' on '+m.bestBelowLabel:''})`:'';
+    lines.push(`Strategy checks: ${m.evaluations} · quote requests: ${m.requests} · below minimum: ${m.below}${best} · contract unavailable: ${m.unavailable}`);
+  }
+  const budget=oauthBudgetOrders(S.auto.curStake);
+  if(budget) lines.push(`Server budget today (UTC): ${budget.risk.currency} ${fmtAccountAmount(budget.risk.dailyRemaining)} of ${budget.risk.currency} ${fmtAccountAmount(budget.risk.dailyLossCap)} left · per-order limit ${budget.risk.currency} ${fmtAccountAmount(budget.risk.maxOrderStake)}`);
+  return lines.join('\n');
+}
+function renderSessionReport(){
+  const out=$('autoSessionReport'); if(!out) return;
+  const text=sessionReportText();
+  out.textContent=text;
+  const button=$('autoSessionReportCopy'); if(button) button.hidden=!text;
+}
+function copySessionReport(){
+  const text=sessionReportText();
+  if(!text) return toast('No session report yet.');
+  const done=()=>toast('Session report copied.');
+  const fallback=()=>toast('Copying is unavailable here; the report is shown under Scan activity and can be selected by hand.');
+  try{
+    const clipboard=globalThis.navigator?.clipboard;
+    if(clipboard && typeof clipboard.writeText==='function'){
+      const result=clipboard.writeText(text);
+      if(result && typeof result.then==='function'){ result.then(done,fallback); return; }
+      return done();
+    }
+  }catch(e){ /* fall through to the visible report */ }
+  fallback();
+}
 function setAutoRunStatus(message){ if($('autoRunStatus')) $('autoRunStatus').textContent=message; }
 function autoStartError(message){ setAutoRunStatus('Not started: '+message); toast(message); }
 // Session-local operational counters; never inferred from price movements or
@@ -3669,6 +3714,7 @@ function renderDemoScanMetrics(){
   // the one number that tells the user whether a session can ever trade.
   const note=$('autoScanNote'); if(!note) return;
   const minimum=Number(S.auto.minProfit), stake=Number(S.auto.stake);
+  try{renderSessionReport();}catch(e){ /* Diagnostics must never affect order flow. */ }
   note.textContent=m.below>0 && Number.isFinite(m.bestBelowProfit) && m.bestBelowProfit>=0 && Number.isFinite(minimum) && Number.isFinite(stake) && stake>0
     ? `Best below-minimum quote: ${S.auto.currency} ${fmtApproxAmount(m.bestBelowProfit)} on ${m.bestBelowLabel}. Your minimum is ${S.auto.currency} ${fmtAccountAmount(minimum)}, which needs a quote paying at least ${fmtPercent(minimum/stake*100)}% of the ${S.auto.currency} ${fmtAccountAmount(stake)} stake; lower quotes are skipped and no order is sent.`
     : '';
@@ -3759,11 +3805,11 @@ function startAutoTraderAttempt(permit,revision){
   }
   // Begin scheduler monitoring at consent, not at a historical timer gap.
   if(accountMode && !S.isDemo){const heartbeatNow=brokerMonotonicNow();feedHeartbeatLast=Number.isFinite(heartbeatNow)?heartbeatNow:null;}
-  S.auto={...S.auto,running:true,mode:accountMode?'account':'simulation',accountId:accountMode?S.accountId:'',currency:accountMode?S.currency:'USD',confirmedReal:accountMode && !S.isDemo,realOneDollarOverride:accountMode && realOneDollarOverride,confirmedWs:accountMode?S.ws:null,sessionId:`${startedAt}-${Math.random().toString(36).slice(2)}`,lastDecisionTick:-1,scanTrade:c.scanTrade,scanSymbols,scanCounts:{},scanResets:[],quoteCooldowns:[],scanEvaluations:{},scanMetrics:accountMode?newDemoScanMetrics():null,lastScanSymbol:'',startedAt,lastClockAt:startedAt,startBalance:S.balance,strategy:c.strategy,symbol:c.symbol,stake:c.stake,minProfit:c.minProfit,quoteSearch:c.quoteSearch,guard:c.guard,blocks:c.blocks,maxTrades:c.maxTrades,tp:c.tp,sl:c.sl,conf:c.conf,recovery:c.recovery,trades:0,wins:0,losses:0,breakEven:0,grossWins:0,grossLosses:0,pnl:0,totalStake:0,totalPayout:0,recoveryState:{},curStake:c.stake,lossStreak:0};
+  S.auto={...S.auto,running:true,mode:accountMode?'account':'simulation',accountId:accountMode?S.accountId:'',currency:accountMode?S.currency:'USD',confirmedReal:accountMode && !S.isDemo,realOneDollarOverride:accountMode && realOneDollarOverride,confirmedWs:accountMode?S.ws:null,sessionId:`${startedAt}-${Math.random().toString(36).slice(2)}`,lastDecisionTick:-1,scanTrade:c.scanTrade,scanSymbols,scanCounts:{},scanResets:[],quoteCooldowns:[],scanEvaluations:{},scanMetrics:accountMode?newDemoScanMetrics():null,lastScanSymbol:'',startedAt,lastClockAt:startedAt,endedAt:null,stopReason:'',startBalance:S.balance,strategy:c.strategy,symbol:c.symbol,stake:c.stake,minProfit:c.minProfit,quoteSearch:c.quoteSearch,guard:c.guard,blocks:c.blocks,maxTrades:c.maxTrades,tp:c.tp,sl:c.sl,conf:c.conf,recovery:c.recovery,trades:0,wins:0,losses:0,breakEven:0,grossWins:0,grossLosses:0,pnl:0,totalStake:0,totalPayout:0,recoveryState:{},curStake:c.stake,lossStreak:0};
   $('autoBadge').textContent=accountMode?(S.isDemo?'DEMO ACCOUNT RUNNING':'REAL ACCOUNT RUNNING'):'SIMULATOR RUNNING'; $('autoBadge').classList.add('is-running');
   $('autoPill').textContent='ON'; $('autoStartBtn').textContent='■ STOP AUTO-TRADER';
   if(c.scanTrade && $('autoScanDetails')) $('autoScanDetails').open=true;
-  renderDemoScanMetrics();
+  renderDemoScanMetrics(); renderSessionReport();
   autoLog(`▶ ${accountMode?(S.isDemo?'DERIV DEMO':'DERIV REAL MONEY'):'SIMULATOR'} Auto-Trader started — ${STRATEGIES[S.auto.strategy]} on ${S.auto.scanTrade?'approved markets '+S.auto.scanSymbols.join(', '):S.auto.symbol}, stake ${S.auto.stake}, recovery ${S.auto.recovery}${oauthBudgetNote(c.stake)}`,'warn');
   setAutoRunStatus('Running: waiting for recent verified ticks and a qualifying signal.');
   toast(accountMode?(S.isDemo?'▶ Deriv demo Auto-Trader running':'▶ Real-money Auto-Trader running'):'▶ Simulated Auto-Trader running');
@@ -3778,7 +3824,7 @@ function checkAutoTimer(){
   S.auto.lastClockAt=now;
   if(S.risk.timer>0 && now-started>=S.risk.timer*60000){ autoLog('Session timer reached — stopping; any open contract may still settle','warn'); stopAutoTrader('Session timer reached — stopping; any open contract may still settle'); }
 }
-function stopAutoTrader(reason='Stop reason was not recorded.'){  autoIntentRevision++; const wasRunning=S.auto.running, lastEvent=S.auto.latestMessage; const disarmed=disarmDemoAutoStart(false); if(!disarmed) toast('Could not clear auto-start consent; close this tab or clear site data.'); S.auto.running=false; if(S.manualOrder && S.manualOrder.kind==='auto' && ['offerings','proposal','balance','locking'].includes(S.manualOrder.phase)){ releaseBuyLock(S.manualOrder); S.manualOrder=null; renderAccountTracking(); } const outstanding=(S.manualOrder && S.manualOrder.kind==='auto' && S.manualOrder.phase==='buy') || (Array.isArray(S.accountContracts) && S.accountContracts.some(c=>c.botSessionId && c.botSessionId===S.auto.sessionId && c.status==='OPEN')); $('autoBadge').textContent='STOPPED'; $('autoBadge').classList.remove('is-running'); $('autoPill').textContent='OFF'; $('autoStartBtn').textContent='▶ START AUTO-TRADER'; autoLog('■ Auto-Trader stopped: '+reason+(outstanding?' A submitted or open contract may still settle.':''),'warn'); setAutoRunStatus('Stopped: '+reason+(outstanding?' A submitted or open contract may still settle.':'')+(wasRunning && lastEvent?' Last event: '+lastEvent:'')); }
+function stopAutoTrader(reason='Stop reason was not recorded.'){  autoIntentRevision++; const wasRunning=S.auto.running, lastEvent=S.auto.latestMessage; const disarmed=disarmDemoAutoStart(false); if(!disarmed) toast('Could not clear auto-start consent; close this tab or clear site data.'); S.auto.running=false; S.auto.endedAt=Date.now(); S.auto.stopReason=reason; if(S.manualOrder && S.manualOrder.kind==='auto' && ['offerings','proposal','balance','locking'].includes(S.manualOrder.phase)){ releaseBuyLock(S.manualOrder); S.manualOrder=null; renderAccountTracking(); } try{renderSessionReport();}catch(e){ /* Diagnostics must never block stopping. */ } const outstanding=(S.manualOrder && S.manualOrder.kind==='auto' && S.manualOrder.phase==='buy') || (Array.isArray(S.accountContracts) && S.accountContracts.some(c=>c.botSessionId && c.botSessionId===S.auto.sessionId && c.status==='OPEN')); $('autoBadge').textContent='STOPPED'; $('autoBadge').classList.remove('is-running'); $('autoPill').textContent='OFF'; $('autoStartBtn').textContent='▶ START AUTO-TRADER'; autoLog('■ Auto-Trader stopped: '+reason+(outstanding?' A submitted or open contract may still settle.':''),'warn'); setAutoRunStatus('Stopped: '+reason+(outstanding?' A submitted or open contract may still settle.':'')+(wasRunning && lastEvent?' Last event: '+lastEvent:'')); }
 // Historical conditional counts, not broker outcomes or predictions. Each
 // sample pairs an earlier occurrence of the current digit with the fifth later
 // observed tick. Samples can overlap and use the same feed as other signals.
@@ -4410,7 +4456,7 @@ function resetAutoStats(){
   if(S.auto.running || S.uncertainOrder || S.openContracts.some(c=>c.auto) || (S.manualOrder && S.manualOrder.kind==='auto') || (Array.isArray(S.accountContracts) && S.accountContracts.some(c=>c.botSessionId && c.botSessionId===S.auto.sessionId && c.status==='OPEN'))) return toast('Stop the bot and wait for settlement before resetting.');
   S.auto={...S.auto,trades:0,wins:0,losses:0,breakEven:0,grossWins:0,grossLosses:0,pnl:0,totalStake:0,totalPayout:0,recoveryState:{},scanMetrics:S.auto.mode==='account'?newDemoScanMetrics():null,lossStreak:0,startBalance:S.balance,curStake:S.auto.stake||0.35};
   if($('autoLog')) $('autoLog').innerHTML='';
-  renderAutoStats(); renderDemoScanMetrics();
+  renderAutoStats(); renderDemoScanMetrics(); renderSessionReport();
   toast('Auto-Trader stats reset');
 }
 // Session records are partial local data, never a broker statement.

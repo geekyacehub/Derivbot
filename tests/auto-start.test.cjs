@@ -56,6 +56,37 @@ for(const change of ["S.isDemo=false", "S.accountId='VRTC2'", "S.currency='EUR'"
  const h=harness();h.run('armDemoAutoStart(); Date.now=()=>100000+8*3600000; S.ticks.R_75=Array(50).fill(100.01); S.precisionKnown.R_75=2; S.tickTimes.R_75=Date.now(); S.tickEpochs.R_75=Math.floor(Date.now()/1000); S.tickEpochPresent.R_75=true; maybeStartArmedDemo("R_75")');
  assert.equal(h.run('S.auto.running'),false,'expired authorization cannot start');
 }
+// The session report is plain text built only from this tab's own counters, so
+// a session can be explained without reading the log.
+{
+ const h=harness();
+ h.run("S.balanceReceivedAt=Date.now(); S.ticks.R_75=Array(50).fill(100.01); S.tickCounts.R_75=50; S.tickTimes.R_75=Date.now(); S.tickEpochs.R_75=Math.floor(Date.now()/1000); S.tickEpochPresent.R_75=true; S.precisionKnown.R_75=2; startAutoTrader()");
+ const running=h.run('sessionReportText()');
+ assert.match(running,/^Auto-Trader session report/);
+ assert.match(running,/Started: .* ended: .* still running|Started: .*ended:/);
+ assert.match(running,/Stake: 1\.00 · minimum quoted profit: 0\.50 · score filter: 0%/,'the harness leaves the score filter at its 0% default');
+ assert.match(running,/Stop reason: still running/);
+ assert.match(running,/Trades opened: 0 · won: 0 · lost: 0/);
+ assert.doesNotMatch(running,/undefined|NaN|\[object/);
+ assert.equal(h.el('autoSessionReportCopy').hidden,false,'a running session already has a report to copy');
+ h.run("S.auto.scanMetrics.evaluations=7; S.auto.scanMetrics.requests=2; S.auto.scanMetrics.below=2; S.auto.scanMetrics.bestBelowProfit=0.09; S.auto.scanMetrics.bestBelowLabel='DIGITDIFF R_75'; S.auto.scanMetrics.unavailable=3; renderDemoScanMetrics()");
+ const shown=h.el('autoSessionReport').textContent;
+ assert.match(shown,/Strategy checks: 7 · quote requests: 2 · below minimum: 2 \(best USD 0\.09 on DIGITDIFF R_75\) · contract unavailable: 3/);
+ h.run("stopAutoTrader('Test stop.')");
+ const stopped=h.run('sessionReportText()');
+ assert.match(stopped,/Stop reason: Test stop\./);
+ assert.doesNotMatch(stopped,/still running/);
+ assert.match(h.el('autoSessionReport').textContent,/Stop reason: Test stop\./,'stopping refreshes the visible report');
+ let copied='';
+ h.ctx.navigator={clipboard:{writeText:text=>{copied=text;}}};
+ h.run('copySessionReport()');
+ assert.match(copied,/Auto-Trader session report/);assert.match(copied,/Stop reason: Test stop\./);
+ assert.equal(h.el('toast').textContent,'Session report copied.');
+ delete h.ctx.navigator;
+ h.run('copySessionReport()');
+ assert.match(h.el('toast').textContent,/Copying is unavailable here/);
+ assert.equal(h.socket.sent.some(x=>x.buy),false,'reporting never places an order');
+}
 console.log('One-session demo auto-start checks passed');
 // The production tick handler triggers auto-start after verified data is collected.
 {
