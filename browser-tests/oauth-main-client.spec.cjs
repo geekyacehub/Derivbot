@@ -105,7 +105,9 @@ test('main-site OAuth uses its own backend and never sends a browser-held token 
  await expect(page.locator('#mainOAuthStatus')).toContainText('Signed in with Deriv');
  await expect(page.locator('#mainOAuthAccountPanel')).toBeVisible();
  await expect(page.locator('#mainOAuthAccount')).toHaveValue('');
- await expect(page.locator('#mainOAuthTerminalStatus')).toContainText('trading terminal is not connected yet');
+ await expect(page.locator('#mainOAuthTerminalStatus')).toContainText('no terminal connection or terminal balance is reported until the server verifies the selected account');
+ expect(await page.evaluate(()=>typeof window.connectDerivOAuth),'the adapter must be present so the selected account can be connected').toBe('function');
+ expect(await page.evaluate(()=>window.__DERIV_OAUTH_TERMINAL_CONNECTED)).not.toBe(true);
  expect(authParameters).toMatchObject({response_type:'code',client_id:'main-site-client-test',redirect_uri:MAIN_API+'/auth/callback',scope:'trade',code_challenge_method:'S256'});
  expect(authParameters.state).toBe('s'.repeat(43));expect(authParameters.code_challenge).toBe('c'.repeat(43));
  expect(pendingCookieSeen).toContain('__Host-deriv_oauth=main-pending');
