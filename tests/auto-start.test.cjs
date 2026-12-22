@@ -851,6 +851,50 @@ for(const variant of ['unlisted','missing-echo','empty','unknown-expiry','missin
   h.run('S.tickCounts.R_50++;autoTick()');assert.equal(h.socket.sent.filter(x=>x.contracts_for).at(-1).contracts_for,'R_50');
  }
 }
+// A tick contract type Deriv does not list for a market is remembered for the
+// whole market, not one barrier: the scanner stops asking there, keeps other
+// markets and other types, and a reconnect forgets it.
+{
+ const h=scanHarness();h.el('autoStrategy').value='unified';
+ h.run("autoDecision=()=>({type:'DIGITDIFF',barrier:3,win:80,reason:'mock'});startAutoTrader();autoTick()");
+ const req=h.socket.sent.find(x=>x.contracts_for);
+ assert.equal(req.contracts_for,'R_75');
+ h.ctx.msg={req_id:req.req_id,contracts_for:{available:[{underlying_symbol:'R_75',contract_type:'CALL',expiry_type:'intraday',min_contract_duration:'1m',max_contract_duration:'1d'}]},echo_req:req};
+ h.run('handleAutoOfferingsMessage(msg,socket)');
+ assert.equal(h.run("contractTypeUnlisted('R_75','DIGITDIFF')"),true,'the pair is remembered');
+ assert.equal(h.run("contractTypeUnlisted('R_75','DIGITEVEN')"),false,'another type on the same market is still allowed');
+ assert.equal(h.run("contractTypeUnlisted('R_50','DIGITDIFF')"),false,'another market is unaffected');
+ assert.match(h.el('autoDurationBlocks').textContent,/R_75 DIGITDIFF/);
+ assert.match(h.el('autoDurationBlocks').textContent,/every barrier and duration of that pair is skipped/);
+ // A new observation on the excluded pair costs no offerings request, and the
+ // scanner moves on to another approved market in the same pass.
+ const r75Before=h.socket.sent.filter(x=>x.contracts_for==='R_75').length;
+ h.run('S.tickCounts.R_75++;autoTick()');
+ assert.equal(h.socket.sent.filter(x=>x.contracts_for==='R_75').length,r75Before,'the excluded pair is not asked again');
+ assert.equal(h.socket.sent.filter(x=>x.contracts_for).at(-1).contracts_for,'R_50','other markets keep working');
+ assert.equal(h.run('S.auto.scanCounts.R_75'),51,'the excluded observation is consumed, not left pending');
+ assert.equal(h.run('S.auto.running'),true,'a skip is not a stop');
+ // The quote funnel refuses the pair with an honest status instead of asking.
+ const proposals=h.socket.sent.filter(x=>x.proposal).length;
+ h.run("S.manualOrder=null; requestDemoBotOrder({type:'DIGITDIFF',barrier:4,win:80},'R_75')");
+ assert.equal(h.socket.sent.filter(x=>x.proposal).length,proposals,'no quote is requested for an unlisted pair');
+ assert.match(h.el('autoRunStatus').textContent,/did not list DIGITDIFF for R_75/);
+ assert.equal(h.run('S.auto.running'),true);
+ // A reconnect forgets the exclusion.
+ h.run('clearRejectedDemoDurations()');
+ assert.equal(h.run("contractTypeUnlisted('R_75','DIGITDIFF')"),false);
+ assert.equal(h.run('unlistedContractTypes.length'),0);
+ assert.match(h.el('autoDurationBlocks').textContent,/No contract exclusions remembered/);
+}
+// An out-of-range or unknown pair is never recorded or matched.
+{
+ const h=harness();
+ h.run("S.connected=true;S.accountId='VRTC1';S.currency='USD';S.ws=socket");
+ assert.equal(h.run("contractTypeKey('R_75','NOT_A_TYPE')"),null);
+ assert.equal(h.run("contractTypeKey('not a symbol','DIGITDIFF')"),null);
+ assert.equal(h.run("contractTypeUnlisted('','DIGITDIFF')"),false);
+ assert.equal(h.run("contractTypeUnlisted('R_75',undefined)"),false);
+}
 // The same unlisted-contract protection applies to manually confirmed real sessions.
 {
  const h=harness();h.el('autoStrategy').value='unified';
