@@ -902,10 +902,52 @@ function activateOAuthTerminal(ws,ready){
   toast(`Connected to Deriv — ${ready.currency} ${fmtAccountAmount(ready.balance)}${ready.mode==='demo'?' (Demo)':' (Real)'}`);
   oauthTerminalStatus(`Connected to ${ready.mode==='demo'?'Demo':'Real'} account ${ready.accountId} (${ready.currency} ${fmtAccountAmount(ready.balance)}). Manual orders and Auto-Trader use this verified connection; the server enforces its limits.`);
 }
+// Automatic recovery for an established OAuth terminal that drops without the
+// user asking (network change, sleep, backend deploy). Bounded: at most three
+// attempts, then a plain instruction. It reopens only the connection — never a
+// bot session, and never an order.
+const OAUTH_RECONNECT_DELAYS=[2000,5000,10000];
+let _oauthReconnectToken=0,_oauthReconnectInFlight=false;
+function cancelOAuthReconnect(){ _oauthReconnectToken++; }
+// Signing out of the secure session must also stop any pending recovery.
+try{ window.cancelOAuthReconnect=cancelOAuthReconnect; }catch(e){}
+function scheduleOAuthReconnect(account){
+  if(!account || typeof account.accountId!=='string' || !['demo','real'].includes(account.mode)) return;
+  const label=account.mode==='demo'?'Demo':'Real';
+  const token=++_oauthReconnectToken;
+  let attempt=0;
+  const step=()=>{
+    if(token!==_oauthReconnectToken) return;
+    if(S.connected || _connecting) return;
+    if(attempt>=OAUTH_RECONNECT_DELAYS.length){
+      const message=`The secure terminal connection to ${label} account ${account.accountId} dropped and could not be restored automatically after ${OAUTH_RECONNECT_DELAYS.length} attempts. Use Connect selected account; if the secure session expired, sign in again.`;
+      logConn(message); oauthTerminalStatus(message); return;
+    }
+    const delay=OAUTH_RECONNECT_DELAYS[attempt]; attempt++;
+    const starting=`The secure terminal connection closed. Reconnecting to ${label} account ${account.accountId} automatically — attempt ${attempt} of ${OAUTH_RECONNECT_DELAYS.length}…`;
+    logConn(starting); oauthTerminalStatus(starting);
+    setTimeout(async()=>{
+      if(token!==_oauthReconnectToken || S.connected || _connecting) return;
+      let ok=false;
+      _oauthReconnectInFlight=true;
+      try{ ok=await connectDerivOAuth({...account}); }catch(e){ ok=false; }
+      finally{ _oauthReconnectInFlight=false; }
+      if(token!==_oauthReconnectToken) return;
+      if(ok){
+        const done=`Reconnected automatically to ${label} account ${account.accountId}.`;
+        logConn(`✅ ${done}`); oauthTerminalStatus(done); return;
+      }
+      step();
+    },delay);
+  };
+  step();
+}
 // Resolves true only after the server has verified the selected account and
 // returned its broker balance. Any mismatch closes the socket without adopting
 // account data.
 function connectDerivOAuth(selection){
+  // A deliberate connection attempt supersedes any pending automatic recovery.
+  if(!_oauthReconnectInFlight) cancelOAuthReconnect();
   return new Promise(resolve=>{
     if(!oauthTerminalAvailable()){ oauthTerminalStatus('Secure Deriv sign-in is unavailable on this page.'); return resolve(false); }
     const s=selection && typeof selection==='object' ? selection : null;
@@ -969,6 +1011,7 @@ function connectDerivOAuth(selection){
       if(S.ws!==ws){ if(pending) settle(false); return; }
       clearTimeout(_connTimer);
       const wasOAuth=S.connectionMethod==='oauth';
+      const previousAccount=wasOAuth&&S.oauthAccount?{...S.oauthAccount}:null;
       S.ws=null;
       if(pending){ abandon('The secure terminal connection closed before the account was verified. No account was connected.',true); return; }
       if(S.auto.running && S.auto.mode==='account') stopAutoTrader('Deriv connection closed.');
@@ -978,7 +1021,8 @@ function connectDerivOAuth(selection){
       if(wasOAuth) clearOAuthTerminalState();
       restoreSimulationFeed(); updateConnUI(); renderAccountTracking();
       logConn(`Secure terminal closed (code ${Number.isInteger(ev?.code)?ev.code:'unknown'}).`);
-      oauthTerminalStatus('The secure terminal connection closed. Reconnect the selected account to trade.');
+      if(previousAccount) scheduleOAuthReconnect(previousAccount);
+      else oauthTerminalStatus('The secure terminal connection closed. Reconnect the selected account to trade.');
     };
     ws.onerror=()=>{ if(generation===_connectionGeneration) logConn('Secure terminal connection error.'); };
   });
@@ -1223,10 +1267,10 @@ function tryConnect(token){
   };
   ws.onerror=()=>{ logConn('WebSocket error — check app_id / network.'); };
 }
-function disconnectDeriv(options={}){ const wasOAuth=S.connectionMethod==='oauth'||!!S.oauthAccount; verifiedRealConnection=null; cancelReconnect(); stopQuoteMonitor('Disconnected; observation incomplete.'); const autoCleared=disarmDemoAutoStart(false); let storageCleared=true; ++_connectionGeneration; setConnecting(false); if(_restAbort){_restAbort.abort(); _restAbort=null;} clearTimeout(_connTimer); if(S.auto.running) stopAutoTrader('Account disconnected.'); const ws=S.ws; S.ws=null; try{ws&&ws.close();}catch(e){} failManualOrder('Disconnected; verify any pending order in Deriv.'); S.connected=false; S.accountId=''; clearBalanceRequest(); S.balanceReceivedAt=null; clearRecoveryRequests(); invalidatePortfolio(); if(!options.preserveToken){ storageCleared=clearTabConnection(); if($('rememberTab')) $('rememberTab').checked=false; S.token=''; if($('tokenInput')) $('tokenInput').value=''; if($('gateTokenInput')) $('gateTokenInput').value=''; try{localStorage.removeItem('dbx_token');}catch(e){} } try{window.__DERIV_OAUTH_TERMINAL_CONNECTING=false;}catch(e){}
+function disconnectDeriv(options={}){ cancelOAuthReconnect(); const wasOAuth=S.connectionMethod==='oauth'||!!S.oauthAccount; verifiedRealConnection=null; cancelReconnect(); stopQuoteMonitor('Disconnected; observation incomplete.'); const autoCleared=disarmDemoAutoStart(false); let storageCleared=true; ++_connectionGeneration; setConnecting(false); if(_restAbort){_restAbort.abort(); _restAbort=null;} clearTimeout(_connTimer); if(S.auto.running) stopAutoTrader('Account disconnected.'); const ws=S.ws; S.ws=null; try{ws&&ws.close();}catch(e){} failManualOrder('Disconnected; verify any pending order in Deriv.'); S.connected=false; S.accountId=''; clearBalanceRequest(); S.balanceReceivedAt=null; clearRecoveryRequests(); invalidatePortfolio(); if(!options.preserveToken){ storageCleared=clearTabConnection(); if($('rememberTab')) $('rememberTab').checked=false; S.token=''; if($('tokenInput')) $('tokenInput').value=''; if($('gateTokenInput')) $('gateTokenInput').value=''; try{localStorage.removeItem('dbx_token');}catch(e){} } try{window.__DERIV_OAUTH_TERMINAL_CONNECTING=false;}catch(e){}
   if(wasOAuth) clearOAuthTerminalState(); restoreSimulationFeed(); updateConnUI(); renderAccountTracking(); renderOAuthTradingStatus(); logConn('Disconnected.'); if(wasOAuth) oauthTerminalStatus('Disconnected from the trading terminal. The secure Deriv session is still active; reconnect an account to trade.'); toast(storageCleared && autoCleared?'Disconnected from Deriv':'Disconnected; could not clear tab storage. Close the tab or clear site data.'); }
 function switchAccountMode(mode){
-  cancelReconnect();
+  cancelReconnect(); cancelOAuthReconnect();
   const wasOAuth=S.connectionMethod==='oauth';
   if(S.connected || S.ws || _connecting) disconnectDeriv({preserveToken:true});
   if(S.isDemo!==(mode==='demo')) clearTabConnection();
@@ -5331,6 +5375,9 @@ function init(){
   setInterval(refreshMarketFreshness, 5000);
   setInterval(()=>{ if(S.ws&&S.ws.readyState===1){ try{S.ws.send(JSON.stringify({ping:1}));}catch(e){} } }, 25000);
   window.addEventListener('resize',()=>{ renderMainChart(); });
+  // Leaving or reloading the page must not leave a recovery timer running: the
+  // reloading page reopens the account through its own path instead.
+  window.addEventListener('pagehide',()=>{ cancelOAuthReconnect(); });
   // Keyboard shortcuts (1-9 switch views)
   const shortcutViews=['dashboard','markets','digits','signals','trade','bots','autotrader','ai','connect'];
   document.addEventListener('keydown',(e)=>{

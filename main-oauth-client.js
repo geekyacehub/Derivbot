@@ -237,6 +237,7 @@
   async function signOut(){
     if(busy||state==='signed-out')return false;
     clearRestore();
+    try{window.cancelOAuthReconnect?.();}catch{}
     if(window.__DERIV_OAUTH_TERMINAL_CONNECTED===true||window.__DERIV_OAUTH_TERMINAL_CONNECTING===true)try{window.disconnectDeriv?.({preserveToken:true});}catch{}
     connectBusy=false;
     busy=true;++revision;clearAccounts();controls();status.textContent='Signing out of the secure Deriv session…';
