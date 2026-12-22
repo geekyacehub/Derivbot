@@ -7,7 +7,7 @@ const source=fs.readFileSync(path.join(__dirname,'..','main-oauth-client.js'),'u
 const MAIN='https://derivbot.geekyacedigitalhub.com';
 const API='https://oauth.derivbot.geekyacedigitalhub.com';
 function authorizationUrl(){
- const url=new URL('https://oauth.deriv.com/oauth2/authorize');
+ const url=new URL('https://auth.deriv.com/oauth2/auth');
  url.search=new URLSearchParams({response_type:'code',client_id:'unit-test-client',redirect_uri:API+'/auth/callback',scope:'trade',state:'s'.repeat(43),code_challenge:'c'.repeat(43),code_challenge_method:'S256'}).toString();
  return url.href;
 }
@@ -77,7 +77,7 @@ function harness(initialUrl,{authenticated=false,accounts=[{accountId:'DEMO1',mo
  assert.equal(start.options.method,'POST');assert.equal(start.options.headers.Accept,'application/json');
  assert.equal(start.options.credentials,'include');assert.equal(start.options.signal.timeoutMs,90_000,'sign-in start must not time out during a free-service cold start');
  const authorization=new URL(idle.navigations.at(-1));
- assert.equal(authorization.origin,'https://oauth.deriv.com');assert.equal(authorization.pathname,'/oauth2/authorize');
+ assert.equal(authorization.origin,'https://auth.deriv.com');assert.equal(authorization.pathname,'/oauth2/auth');
  assert.equal(authorization.searchParams.get('response_type'),'code');assert.equal(authorization.searchParams.get('client_id'),'unit-test-client');
  assert.equal(authorization.searchParams.get('redirect_uri'),API+'/auth/callback');assert.equal(authorization.searchParams.get('scope'),'trade');
  assert.equal(authorization.searchParams.get('code_challenge_method'),'S256');

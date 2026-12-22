@@ -38,7 +38,7 @@ const quoteIdent=value=>'"'+value.replaceAll('"','""')+'"';
   assert.equal(await checkMainOAuthStorage(runtime),true);
   const key=crypto.randomBytes(32),keyId='pg-test-v1';
   const fetchImpl=async(url,options={})=>{
-   tokenRequests++;assert.equal(url,'https://oauth.deriv.com/oauth2/token');assert.equal(options.method,'POST');
+   tokenRequests++;assert.equal(url,'https://auth.deriv.com/oauth2/token');assert.equal(options.method,'POST');
    const form=new URLSearchParams(options.body);assert.equal(form.get('client_id'),'synthetic-client');assert.equal(form.get('redirect_uri'),ORIGIN+'/auth/callback');
    const verifier=form.get('code_verifier');assert.ok(verifier);
    return new Response(JSON.stringify({access_token:ACCESS_TOKEN,token_type:'Bearer',expires_in:3600}),{status:200,headers:{'Content-Type':'application/json'}});

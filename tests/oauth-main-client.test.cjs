@@ -7,7 +7,7 @@ const source=fs.readFileSync(path.join(__dirname,'..','oauth-main-client.js'),'u
 const MAIN='https://derivbot.geekyacedigitalhub.com';
 const API='https://oauth-preview.derivbot.geekyacedigitalhub.com';
 function authorizationUrl(){
- const url=new URL('https://oauth.deriv.com/oauth2/authorize');
+ const url=new URL('https://auth.deriv.com/oauth2/auth');
  url.search=new URLSearchParams({response_type:'code',client_id:'unit-test-client',redirect_uri:API+'/auth/callback',scope:'trade',state:'s'.repeat(43),code_challenge:'c'.repeat(43),code_challenge_method:'S256'}).toString();
  return url.href;
 }
@@ -83,7 +83,7 @@ function harness(initialUrl,{authenticated=false,accounts=[{accountId:'DEMO1',mo
  assert.equal(checkbox.checked,false);assert.equal(start.disabled,true);checkbox.checked=true;await staged.fire(checkbox,'change');assert.equal(start.disabled,false);
  await staged.fire(start,'click');
  const startCall=staged.calls.find(call=>call.path==='/auth/start');assert.equal(startCall.options.method,'POST');assert.equal(startCall.options.credentials,'include');assert.equal(startCall.options.headers.Accept,'application/json');
- const authorization=new URL(staged.navigations.at(-1));assert.equal(authorization.origin,'https://oauth.deriv.com');assert.equal(authorization.searchParams.get('scope'),'trade');assert.equal(authorization.searchParams.get('code_challenge_method'),'S256');
+ const authorization=new URL(staged.navigations.at(-1));assert.equal(authorization.origin,'https://auth.deriv.com');assert.equal(authorization.searchParams.get('scope'),'trade');assert.equal(authorization.searchParams.get('code_challenge_method'),'S256');
  const returned=harness(MAIN+'/?status=complete',{authenticated:true,sessionStorage:new Map([['dbx_oauth_staging_test','1']])});
  assert.equal(returned.window.__DERIV_OAUTH_STAGING_MODE,true);assert.equal(returned.location.href,MAIN+'/?deriv_oauth=staging');
  await returned.domReady();

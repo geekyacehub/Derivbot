@@ -62,7 +62,7 @@ test('isolated browser sign-in and per-device logout across shared instances',as
     // never allow a browser request to the real Deriv authorization endpoint.
     const writeHead=res.writeHead;
     res.writeHead=function(status,headers){
-     if(headers?.Location?.startsWith('https://oauth.deriv.com/oauth2/authorize?')){
+     if(headers?.Location?.startsWith('https://auth.deriv.com/oauth2/auth?')){
       const original=new URL(headers.Location),local=new URL('/mock-deriv',providerOrigin);local.search=original.search;headers={...headers,Location:local.href};
      }
      return writeHead.call(this,status,headers);
@@ -89,7 +89,7 @@ test('isolated browser sign-in and per-device logout across shared instances',as
   };
   const sharedKey=crypto.randomBytes(32),authKey=crypto.randomBytes(32);
   const brokerFetch=async(url,options)=>{
-   if(String(url)==='https://oauth.deriv.com/oauth2/token'){
+   if(String(url)==='https://auth.deriv.com/oauth2/token'){
     expect(new URLSearchParams(options.body).get('code_verifier')).toBeTruthy();
     return json({access_token:'fake-broker-secret',token_type:'Bearer',expires_in:60});
    }

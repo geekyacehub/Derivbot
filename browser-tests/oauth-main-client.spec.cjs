@@ -5,7 +5,7 @@ const path=require('node:path');
 const MAIN='https://derivbot.geekyacedigitalhub.com';
 const API='https://oauth-preview.derivbot.geekyacedigitalhub.com';
 const MAIN_API='https://oauth.derivbot.geekyacedigitalhub.com';
-const AUTH='https://oauth.deriv.com';
+const AUTH='https://auth.deriv.com';
 const apiPattern=/^https:\/\/oauth-preview\.derivbot\.geekyacedigitalhub\.com\/.*$/;
 const mainApiPattern=/^https:\/\/oauth\.derivbot\.geekyacedigitalhub\.com\/.*$/;
 const mainPattern=/^https:\/\/derivbot\.geekyacedigitalhub\.com(?:\/.*)?$/;
@@ -73,7 +73,7 @@ test('main-site OAuth uses its own backend and never sends a browser-held token 
    await route.fulfill({status:200,headers:mainCorsHeaders(),json:{authenticated}});return;
   }
   if(url.pathname==='/auth/start'&&request.method()==='POST'){
-   const authorization=new URL(AUTH+'/oauth2/authorize');
+   const authorization=new URL(AUTH+'/oauth2/auth');
    authorization.search=new URLSearchParams({response_type:'code',client_id:'main-site-client-test',redirect_uri:MAIN_API+'/auth/callback',scope:'trade',state:'s'.repeat(43),code_challenge:'c'.repeat(43),code_challenge_method:'S256'}).toString();
    await route.fulfill({status:200,headers:{...mainCorsHeaders(),'Set-Cookie':'__Host-deriv_oauth=main-pending; Path=/; Secure; HttpOnly; SameSite=Lax'},json:{authorizationUrl:authorization.href}});return;
   }
@@ -89,7 +89,7 @@ test('main-site OAuth uses its own backend and never sends a browser-held token 
   }
   await route.fulfill({status:404,headers:mainCorsHeaders(),json:{error:'Not found'}});
  });
- await page.route(/^https:\/\/oauth\.deriv\.com\/oauth2\/authorize(?:\?.*)?$/,async route=>{
+ await page.route(/^https:\/\/auth\.deriv\.com\/oauth2\/auth(?:\?.*)?$/,async route=>{
   const authorization=new URL(route.request().url());authParameters=Object.fromEntries(authorization.searchParams.entries());
   const callback=new URL(authorization.searchParams.get('redirect_uri'));
   callback.searchParams.set('code','mock-main-code');callback.searchParams.set('state',authorization.searchParams.get('state'));
@@ -136,7 +136,7 @@ test('demo-only OAuth begins on the main-site root and the callback returns ther
    await route.fulfill({status:200,headers:corsHeaders(),json:{authenticated}});return;
   }
   if(url.pathname==='/auth/start'&&request.method()==='POST'){
-   const authorization=new URL(AUTH+'/oauth2/authorize');
+   const authorization=new URL(AUTH+'/oauth2/auth');
    authorization.search=new URLSearchParams({response_type:'code',client_id:'staging-browser-test',redirect_uri:API+'/auth/callback',scope:'trade',state:'s'.repeat(43),code_challenge:'c'.repeat(43),code_challenge_method:'S256'}).toString();
    await route.fulfill({status:200,headers:{...corsHeaders(),'Set-Cookie':'__Host-deriv_oauth=mock-pending; Path=/; Secure; HttpOnly; SameSite=Lax'},json:{authorizationUrl:authorization.href}});return;
   }
@@ -154,7 +154,7 @@ test('demo-only OAuth begins on the main-site root and the callback returns ther
   }
   await route.fulfill({status:404,headers:corsHeaders(),json:{error:'Not found'}});
  });
- await page.route(/^https:\/\/oauth\.deriv\.com\/oauth2\/authorize(?:\?.*)?$/,async route=>{
+ await page.route(/^https:\/\/auth\.deriv\.com\/oauth2\/auth(?:\?.*)?$/,async route=>{
   const authorization=new URL(route.request().url());authParameters=Object.fromEntries(authorization.searchParams.entries());
   const callback=new URL(authorization.searchParams.get('redirect_uri'));
   callback.searchParams.set('code','synthetic-browser-code');callback.searchParams.set('state',authorization.searchParams.get('state'));
