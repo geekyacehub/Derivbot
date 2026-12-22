@@ -26,6 +26,7 @@ A full pass over the repository (client, server, tests, CI, deployment config) f
 - Cross-origin access is allowlisted to the one UI origin with credentials; cookies are `Secure; HttpOnly; SameSite=Lax`; strict `script-src 'self'` and `script-src-attr 'none'` CSP with delegated `data-csp-*` actions; no `eval`, `new Function`, `innerHTML` of broker text, or token in browser storage on the OAuth path.
 - Client and server agree on the limits: local pre-checks refuse an order the server has already ruled out, and the server re-checks at the send boundary regardless.
 - Every element id referenced by `app.js` exists in `index.html`; no duplicate ids or duplicate function declarations; no undefined function calls reachable in the client code.
+- All seventeen views open without throwing and leave exactly one view active, the four data-dependent views still refuse with an explanation, and every `showView` target exists (`tests/views.test.cjs`).
 
 ### Still unverified
 
