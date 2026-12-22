@@ -13,6 +13,10 @@ const ACCOUNT_ID=/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
 const CURRENCY=/^[A-Z0-9]{2,12}$/;
 const BALANCE_STRING=/^-?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/;
 const MAX_TOTAL=200,MAX_PER_SESSION=1;
+// Fixed failure tags only. No account data, cookie, URL or broker text is ever
+// reported, so an operator can name the failing stage without leaking secrets.
+const FAILURE_STAGES=new Set(['selection','session','bootstrap','upstream','verify','ledger']);
+const FAILURE_TAGS=new Set(['invalid','expired','selection','otp','socket-url','unavailable','open-failed','timeout','session']);
 const MAX_SELECTION_BYTES=4096,MAX_BROKER_BYTES=256*1024;
 const SELECTION_TIMEOUT_MS=45_000,UPSTREAM_TIMEOUT_MS=12_000;
 const sessionKey=session=>crypto.createHash('sha256').update(session,'ascii').digest('hex');
@@ -67,7 +71,7 @@ function verifyBrokerAccount(upstream,account,alive){
     try{upstream.send(JSON.stringify({balance:1,req_id:reqId}));}catch{finish(Error('Account verification unavailable'));}
   });
 }
-function createTradingUpgrade({origin,clientOrigins=[origin],manager,accounts,orderStore,connectUpstream,now=Date.now}={}){
+function createTradingUpgrade({origin,clientOrigins=[origin],manager,accounts,orderStore,connectUpstream,now=Date.now,report}={}){
   let base;try{base=new URL(origin);}catch{throw Error('Invalid trading upgrade configuration');}
   const requiredOrderMethods=['prepare','markSubmitting','cancelBeforeSend','markUncertain','markAccepted','markSettled','blocking','riskStatus'];
   if(base.origin!==origin||!Array.isArray(clientOrigins)||(base.protocol!=='https:'&&!(base.protocol==='http:'&&['localhost','127.0.0.1'].includes(base.hostname)))||manager?.redirectUri!==`${origin}/auth/callback`||typeof manager?.getSession!=='function'||typeof accounts?.withAccountSocket!=='function'||!orderStore||requiredOrderMethods.some(method=>typeof orderStore[method]!=='function')||typeof now!=='function')throw Error('Invalid trading upgrade configuration');
@@ -80,6 +84,8 @@ function createTradingUpgrade({origin,clientOrigins=[origin],manager,accounts,or
   const safeFetchSite=value=>!value||value==='same-origin'||value==='same-site';
   const connect=connectUpstream||((url)=>new WebSocket(url,{maxPayload:MAX_BROKER_BYTES,perMessageDeflate:false,followRedirects:false,handshakeTimeout:UPSTREAM_TIMEOUT_MS}));
   if(typeof connect!=='function')throw Error('Invalid upstream connector');
+  if(report!==undefined&&typeof report!=='function')throw Error('Invalid trading failure reporter');
+  const tagForVerification=message=>/timed out/i.test(message)?'timeout':/session/i.test(message)?'session':'unavailable';
   const wss=new WebSocketServer({noServer:true,maxPayload:16*1024,perMessageDeflate:false,clientTracking:false});
   const counts=new Map();let total=0;
   const reject=socket=>{try{socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\nCache-Control: no-store\r\nContent-Length: 0\r\n\r\n');}catch{socket.destroy();}};
@@ -99,7 +105,14 @@ function createTradingUpgrade({origin,clientOrigins=[origin],manager,accounts,or
     try{
       wss.handleUpgrade(req,socket,head,browser=>{
         socket.removeListener('error',onSocketError);
-        let upstream=null,closed=false,selected=false,bridge=null;
+        let upstream=null,closed=false,selected=false,bridge=null,reported=false;
+        // Report at most one fixed stage per accepted socket; pre-upgrade
+        // rejections stay silent so unauthenticated callers cannot flood logs.
+        const reportFailure=(stage,tag)=>{
+          if(reported||typeof report!=='function')return;
+          reported=true;
+          try{report(Object.freeze({stage:FAILURE_STAGES.has(stage)?stage:'unknown',tag:FAILURE_TAGS.has(tag)?tag:null}));}catch{}
+        };
         const finish=()=>{
           if(closed)return;closed=true;clearTimeout(deadline);clearInterval(sessionTimer);
           if(bridge)try{bridge.close();}catch{}
@@ -115,12 +128,13 @@ function createTradingUpgrade({origin,clientOrigins=[origin],manager,accounts,or
           const raw=decodeText(data,MAX_SELECTION_BYTES);
           if(raw===null){finish();return;}
           let selection;try{selection=JSON.parse(raw);}catch{finish();return;}
-          if(!selection||typeof selection!=='object'||Array.isArray(selection)||Object.keys(selection).length!==2||!Object.hasOwn(selection,'accountId')||!Object.hasOwn(selection,'mode')||typeof selection.accountId!=='string'||!ACCOUNT_ID.test(selection.accountId)||!['demo','real'].includes(selection.mode)){finish();return;}
+          if(!selection||typeof selection!=='object'||Array.isArray(selection)||Object.keys(selection).length!==2||!Object.hasOwn(selection,'accountId')||!Object.hasOwn(selection,'mode')||typeof selection.accountId!=='string'||!ACCOUNT_ID.test(selection.accountId)||!['demo','real'].includes(selection.mode)){reportFailure('selection','invalid');finish();return;}
           selected=true;
           Promise.resolve().then(async()=>{
-            if(!await alive()){finish();return;}
-            const result=await accounts.withAccountSocket(session,selection,async(url,listedAccount)=>{
-              if(!await alive()||listedAccount?.accountId!==selection.accountId||listedAccount?.mode!==selection.mode||typeof listedAccount.currency!=='string'||!CURRENCY.test(listedAccount.currency)||!Number.isFinite(listedAccount.balance)||!validSocketUrl(url,selection.mode))throw Error('Account socket unavailable');
+            if(!await alive()){reportFailure('session','expired');finish();return;}
+            let result;
+            try{result=await accounts.withAccountSocket(session,selection,async(url,listedAccount)=>{
+              if(!await alive()||listedAccount?.accountId!==selection.accountId||listedAccount?.mode!==selection.mode||typeof listedAccount.currency!=='string'||!CURRENCY.test(listedAccount.currency)||!Number.isFinite(listedAccount.balance)||!validSocketUrl(url,selection.mode)){reportFailure('bootstrap','selection');throw Error('Account socket unavailable');}
               upstream=connect(url);
               if(!upstream||typeof upstream.once!=='function')throw Error('Account socket unavailable');
               await new Promise((resolve,rejectOpen)=>{
@@ -128,26 +142,33 @@ function createTradingUpgrade({origin,clientOrigins=[origin],manager,accounts,or
                 const cleanup=()=>{clearTimeout(openTimer);upstream.removeListener('open',onOpen);upstream.removeListener('error',onError);upstream.removeListener('close',onClose);};
                 const settle=(fn,value)=>{if(settled)return;settled=true;cleanup();fn(value);};
                 const onOpen=()=>settle(resolve);
-                const onError=()=>settle(rejectOpen,Error('Account socket unavailable'));
-                const onClose=()=>settle(rejectOpen,Error('Account socket unavailable'));
-                const openTimer=setTimeout(()=>settle(rejectOpen,Error('Account socket unavailable')),UPSTREAM_TIMEOUT_MS);openTimer.unref();
+                const failOpen=()=>{reportFailure('upstream','open-failed');settle(rejectOpen,Error('Account socket unavailable'));};
+                const onError=()=>failOpen();
+                const onClose=()=>failOpen();
+                const openTimer=setTimeout(failOpen,UPSTREAM_TIMEOUT_MS);openTimer.unref();
                 if(upstream.readyState===WebSocket.OPEN)return onOpen();
                 upstream.once('open',onOpen);upstream.once('error',onError);upstream.once('close',onClose);
               });
-              if(!await alive()||upstream.readyState!==WebSocket.OPEN)throw Error('Account session unavailable');
-              const brokerBalance=await verifyBrokerAccount(upstream,listedAccount,alive);
-              if(!await alive()||upstream.readyState!==WebSocket.OPEN)throw Error('Account session unavailable');
-              const activeOrder=await orderStore.blocking(listedAccount.accountId);
-              const risk=await orderStore.riskStatus({accountId:listedAccount.accountId,mode:listedAccount.mode,currency:listedAccount.currency});
-              if(!await alive()||upstream.readyState!==WebSocket.OPEN)throw Error('Account session unavailable');
+              if(!await alive()||upstream.readyState!==WebSocket.OPEN){reportFailure('session','expired');throw Error('Account session unavailable');}
+              let brokerBalance;
+              try{brokerBalance=await verifyBrokerAccount(upstream,listedAccount,alive);}
+              catch(error){reportFailure('verify',tagForVerification(String(error?.message||'')));throw error;}
+              if(!await alive()||upstream.readyState!==WebSocket.OPEN){reportFailure('session','expired');throw Error('Account session unavailable');}
+              let activeOrder,risk;
+              try{
+                activeOrder=await orderStore.blocking(listedAccount.accountId);
+                risk=await orderStore.riskStatus({accountId:listedAccount.accountId,mode:listedAccount.mode,currency:listedAccount.currency});
+              }catch{reportFailure('ledger','unavailable');throw Error('Order ledger unavailable');}
+              if(!await alive()||upstream.readyState!==WebSocket.OPEN){reportFailure('session','expired');throw Error('Account session unavailable');}
               browser.off('message',select);
               bridge=createTradingBridge({browser,upstream,session,manager,accountId:listedAccount.accountId,mode:listedAccount.mode,currency:listedAccount.currency,orderStore,activeOrder,now});
               clearTimeout(deadline);clearInterval(sessionTimer);
               browser.send(JSON.stringify({type:'ready',account:{accountId:listedAccount.accountId,mode:listedAccount.mode,currency:listedAccount.currency,balance:brokerBalance},risk,activeOrder:activeOrder?{state:activeOrder.state,contractId:activeOrder.contractId??null}:null}));
               bridge.startReconciliation();
               return finish;
-            });
-            if(!result?.ok)finish();
+            });}
+            catch(error){reportFailure('bootstrap','unavailable');throw error;}
+            if(!result?.ok){reportFailure('bootstrap',result?.error);finish();}
           }).catch(finish);
         };
         browser.on('message',select);

@@ -108,9 +108,11 @@ function createDerivAccounts({manager,fetchImpl=globalThis.fetch,demoOnly=false,
     const account=result.accounts.find(a=>a.accountId===accountId && a.mode===mode);
     if(!account)return {ok:false,error:'selection'};
     const otp=await api(session,`/trading/v1/options/accounts/${encodeURIComponent(accountId)}/otp`,'POST');
-    if(!otp.ok)return otp;
+    // Keep the failure reasons distinct so a deployment operator can tell a
+    // rejected one-time ticket from an unexpected socket URL.
+    if(!otp.ok)return {ok:false,error:otp.error==='session'?'session':'otp'};
     const url=otp.data?.data?.url;
-    if(!validSocketUrl(url,mode))return {ok:false,error:'unavailable'};
+    if(!validSocketUrl(url,mode))return {ok:false,error:'socket-url'};
     if(!await manager.getSession(session))return {ok:false,error:'session'};
     try{
       const close = await callback(url,{...account});
