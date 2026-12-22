@@ -14,7 +14,7 @@ assert.match(service,/key: OAUTH_MAIN_ORIGIN\s+value: https:\/\/oauth\.derivbot\
 assert.match(service,/key: OAUTH_MAIN_UI_ORIGIN\s+value: https:\/\/derivbot\.geekyacedigitalhub\.com/);
 assert.match(service,/key: OAUTH_MAIN_RETURN_URL\s+value: https:\/\/derivbot\.geekyacedigitalhub\.com\//);
 assert.match(service,/key: OAUTH_MAIN_CLIENT_ID\s+sync: false/,'keep the OAuth client ID in host configuration');
-assert.match(service,/key: OAUTH_MAIN_DERIV_APP_ID\s+sync: false/,'keep Deriv-App-ID separate from the OAuth client ID');
+assert.doesNotMatch(service,/OAUTH_MAIN_DERIV_APP_ID/,'OAuth Bearer requests do not require a separate Deriv-App-ID header');
 assert.match(service,/key: OAUTH_MAIN_DATABASE_URL\s+sync: false/,'keep the durable database URL in host secrets');
 assert.match(service,/key: OAUTH_MAIN_STORAGE_KEY\s+sync: false/,'keep the application encryption key in host secrets');
 assert.match(service,/key: OAUTH_MAIN_STORAGE_KEY_ID\s+value: v1/);
@@ -27,6 +27,6 @@ assert.match(headers,/connect-src[^"\n]*https:\/\/oauth\.derivbot\.geekyacedigit
 assert.match(headers,/wss:\/\/oauth\.derivbot\.geekyacedigitalhub\.com/);
 const docs=fs.readFileSync('server/README.md','utf8');
 assert.match(docs,/https:\/\/oauth\.derivbot\.geekyacedigitalhub\.com\/auth\/callback/);
-assert.match(docs,/OAUTH_MAIN_CLIENT_ID[\s\S]*OAUTH_MAIN_DERIV_APP_ID/);
+assert.match(docs,/OAuth Bearer token and omit `Deriv-App-ID`/);
 assert.match(docs,/does not connect the existing terminal to an OAuth account/);
 console.log('Separate fail-closed main OAuth candidate blueprint checks passed');

@@ -77,8 +77,6 @@ services:
         value: https://derivbot.geekyacedigitalhub.com/
       - key: OAUTH_MAIN_CLIENT_ID
         sync: false
-      - key: OAUTH_MAIN_DERIV_APP_ID
-        sync: false
       - key: OAUTH_MAIN_DATABASE_URL
         sync: false
       - key: OAUTH_MAIN_STORAGE_KEY

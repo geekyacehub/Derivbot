@@ -1,8 +1,8 @@
 'use strict';
 
 // Server-only Deriv account discovery and socket bootstrap. Not an HTTP route or
-// a WebSocket proxy. Every instance requires the Deriv App ID for REST headers.
-// Never return/log the token or OTP URL to a browser.
+// a WebSocket proxy. Deriv's auth guide says OAuth Bearer requests omit
+// Deriv-App-ID; PAT-based adapters may supply it explicitly. Never return/log a token or OTP URL.
 const API='https://api.derivws.com';
 const MAX_RESPONSE=128*1024;
 const ACCOUNT_ID=/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
@@ -42,28 +42,38 @@ function validSocketUrl(value,mode){
     return u.protocol==='wss:' && u.hostname==='api.derivws.com' && !u.port && !u.username && !u.password && !u.hash && u.pathname===`/trading/v1/options/ws/${mode}` && [...u.searchParams.keys()].length===1 && otp.length===1 && /^[A-Za-z0-9_-]{1,2048}$/.test(otp[0]);
   }catch{return false;}
 }
-function createDerivAccounts({manager,fetchImpl=globalThis.fetch,demoOnly=false,derivAppId}={}){
-  if(!manager || typeof manager.withAccessToken!=='function' || typeof manager.getSession!=='function' || typeof manager.logout!=='function' || typeof fetchImpl!=='function' || typeof demoOnly!=='boolean' || !validDerivAppId(derivAppId)) throw Error('Invalid account service configuration');
+function createDerivAccounts({manager,fetchImpl=globalThis.fetch,demoOnly=false,derivAppId,onDiagnostic}={}){
+  if(!manager || typeof manager.withAccessToken!=='function' || typeof manager.getSession!=='function' || typeof manager.logout!=='function' || typeof fetchImpl!=='function' || typeof demoOnly!=='boolean' || (derivAppId!==undefined&&!validDerivAppId(derivAppId)) || (onDiagnostic!==undefined&&typeof onDiagnostic!=='function')) throw Error('Invalid account service configuration');
+  const diagnose=(kind,status)=>{
+    if(typeof onDiagnostic!=='function')return;
+    const event={kind};
+    if(Number.isInteger(status)&&status>=100&&status<=599)event.status=status;
+    try{onDiagnostic(Object.freeze(event));}catch{ /* diagnostics must not change request behavior */ }
+  };
   async function api(session,path,method){
     let outcome={ok:false,error:'session'};
     try{
       const used=await manager.withAccessToken(session,async token=>{
-        const headers={Authorization:`Bearer ${token}`,Accept:'application/json','Deriv-App-ID':derivAppId};
+        const headers={Authorization:`Bearer ${token}`,Accept:'application/json'};
+        // Deriv-App-ID is optional for OAuth Bearer requests; only attach it
+        // when a caller explicitly supplies one (for PAT-compatible adapters).
+        if(derivAppId!==undefined)headers['Deriv-App-ID']=derivAppId;
         const response=await fetchImpl(API+path,{method,headers,redirect:'error',signal:AbortSignal.timeout(12000)});
         if(!await manager.getSession(session)){outcome={ok:false,error:'session'};return;}
         if(response.status===401){await manager.logout(session);outcome={ok:false,error:'session'};return;}
-        if(!response.ok){outcome={ok:false,error:'unavailable'};return;}
-        const json=await readJson(response);
+        if(!response.ok){diagnose('upstream-http',response.status);outcome={ok:false,error:'unavailable'};return;}
+        let json;
+        try{json=await readJson(response);}catch{diagnose('invalid-upstream-body',response.status);outcome={ok:false,error:'unavailable'};return;}
         outcome=await manager.getSession(session)?{ok:true,data:json}:{ok:false,error:'session'};
       });
       if(!used) return {ok:false,error:'session'};
       return outcome;
-    }catch{return {ok:false,error:'unavailable'};}
+    }catch{diagnose('request-failed');return {ok:false,error:'unavailable'};}
   }
   async function list(session){
     const result=await api(session,'/trading/v1/options/accounts','GET');
     if(!result.ok)return result;
-    try{return {ok:true,accounts:parseAccounts(result.data,{demoOnly})};}catch{return {ok:false,error:'unavailable'};}
+    try{return {ok:true,accounts:parseAccounts(result.data,{demoOnly})};}catch{diagnose('invalid-account-data');return {ok:false,error:'unavailable'};}
   }
   // The callback is server-only and must immediately connect a secure, account-
   // bound proxy and return a cleanup function. Its result and one-use URL are
