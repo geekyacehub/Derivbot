@@ -503,7 +503,7 @@
     <section class="view" id="view-connect">
       <div class="workspace-intro"><div><div class="overline">CONNECT DERIV</div><h2>Connect Deriv</h2><p>Sign in with Deriv or an API token so this terminal can quote and trade your account.</p></div><span class="workspace-status">YOUR TOKEN, YOUR ACCOUNT</span></div>
       <div class="card" id="googleIdentityPanel" data-enabled="false" hidden>
-        <div class="card-head"><h4>DerivBot identity</h4><span class="badge">Google · identity only</span></div>
+        <div class="card-head"><h4 id="googleIdentityPanelTitle">DerivBot identity</h4><span class="badge">Google · identity only</span></div>
         <details class="rules-fold">
           <summary>Rules &amp; limits — Google identity</summary>
           <div class="rules-body">
@@ -513,13 +513,13 @@
         <p id="googleIdentityStatus" class="muted small" role="status">Google sign-in unavailable.</p>
         <p id="googleIdentityMessage" class="muted small" role="status"></p>
         <div class="btn-row">
-          <form id="googleIdentitySigninForm" method="get" action="/login/prepare"><button id="googleIdentitySignin" class="btn btn-outline btn-sm" type="submit" disabled>Sign in with Google</button></form>
-          <button id="googleIdentitySignout" class="btn btn-outline btn-sm" type="button" disabled>Sign out this device</button>
-          <button id="googleIdentityRefresh" class="btn btn-outline btn-sm" type="button" disabled>Refresh</button>
+          <form id="googleIdentitySigninForm" method="get" action="/login/prepare"><button id="googleIdentitySignin" class="btn btn-outline btn-sm" type="submit" aria-describedby="googleIdentityPanelTitle" disabled>Sign in with Google</button></form>
+          <button id="googleIdentitySignout" class="btn btn-outline btn-sm" type="button" aria-describedby="googleIdentityPanelTitle" disabled>Sign out this device</button>
+          <button id="googleIdentityRefresh" class="btn btn-outline btn-sm" type="button" aria-describedby="googleIdentityPanelTitle" disabled>Refresh</button>
         </div>
       </div>
       <div class="card" id="sharedAccountPanel" data-enabled="false" hidden>
-        <div class="card-head"><h4>Shared account</h4><span class="badge">Test only</span></div>
+        <div class="card-head"><h4 id="sharedAccountPanelTitle">Shared account</h4><span class="badge">Test only</span></div>
         <details class="rules-fold">
           <summary>Rules &amp; limits — shared account</summary>
           <div class="rules-body">
@@ -556,11 +556,11 @@
           </div>
         </details>
         <div class="btn-row">
-          <form id="sharedSigninForm" method="get" action="/shared/prepare/google"><button id="sharedSignin" class="btn btn-outline btn-sm" type="submit" disabled>Sign in with Google</button></form>
+          <form id="sharedSigninForm" method="get" action="/shared/prepare/google"><button id="sharedSignin" class="btn btn-outline btn-sm" type="submit" aria-describedby="sharedAccountPanelTitle" disabled>Sign in with Google</button></form>
           <form id="sharedLinkForm" method="get" action="/shared/prepare/deriv"><button id="sharedLink" class="btn btn-outline btn-sm" type="submit" disabled>Authorize Deriv</button></form>
           <button id="sharedUnlink" class="btn btn-outline btn-sm" type="button" disabled>Disconnect shared Deriv</button>
-          <button id="sharedSignout" class="btn btn-outline btn-sm" type="button" disabled>Sign out this device</button>
-          <button id="sharedRefresh" class="btn btn-outline btn-sm" type="button" disabled>Refresh</button>
+          <button id="sharedSignout" class="btn btn-outline btn-sm" type="button" aria-describedby="sharedAccountPanelTitle" disabled>Sign out this device</button>
+          <button id="sharedRefresh" class="btn btn-outline btn-sm" type="button" aria-describedby="sharedAccountPanelTitle" disabled>Refresh</button>
         </div>
       </div>
       <div id="serverOAuthTestPanel" class="card staging-oauth-panel" hidden>

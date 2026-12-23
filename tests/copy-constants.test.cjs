@@ -65,3 +65,13 @@ claim(html,`Up to ${previews} past previews in this tab`,'the preview history ca
 assert.ok(src.includes('h.quotes=h.quotes.slice(0,PREVIEW_HISTORY_LIMIT)'),'the preview trim reads the constant');
 
 console.log('Interface copy matches the constants it quotes.');
+
+// The shared-account panel pages the same statement as the trade-history scan;
+// it reads the shared limits instead of re-typing them, so one change cannot leave
+// its Older/Newer gates disagreeing with the request it sends.
+const sharedPanel=src.slice(src.indexOf('function initSharedAccountPanel()'),src.indexOf('function initSharedAccountPanel()')+60000);
+assert.equal(/limit:100\b/.test(sharedPanel),false,'the shared statement request does not hard-code its page size');
+assert.equal(/offset>1000000|offset>=1000000|offset<1000000/.test(sharedPanel),false,'the shared paging gates do not hard-code the offset cap');
+assert.equal(/transactions\.length[=<>]=?100\b/.test(sharedPanel),false,'the full-page check does not hard-code the page size');
+assert.ok(sharedPanel.includes('limit:DERIV_STATEMENT_LIMIT'),'the request reads DERIV_STATEMENT_LIMIT');
+assert.ok(sharedPanel.includes('offset>=DERIV_STATEMENT_MAX_OFFSET'),'the Older gate reads DERIV_STATEMENT_MAX_OFFSET');

@@ -300,6 +300,17 @@ for(let index=0;index<sectionStarts.length-1;index++){
   assert.ok(names.every(name=>name.startsWith('Rules &amp; limits')),`${sectionStarts[index].view} keeps the disclosure convention`);
 }
 
+// Two optional panels on Connect can offer the same three button names at once.
+// Each button says which panel it belongs to, and the name itself is unchanged so
+// every existing role-based lookup still resolves.
+for(const [titleId,ids] of [
+  ['googleIdentityPanelTitle',['googleIdentitySignin','googleIdentitySignout','googleIdentityRefresh']],
+  ['sharedAccountPanelTitle',['sharedSignin','sharedSignout','sharedRefresh']]
+]){
+  assert.ok(html.indexOf(`<h4 id="${titleId}"`)>0,`${titleId} names its panel`);
+  for(const id of ids) assert.ok(html.indexOf(`id="${id}"`)<html.indexOf(`aria-describedby="${titleId}"`,html.indexOf(`id="${id}"`)) ,`${id} is described by its panel title`);
+}
+
 // The Connect page's disclosures must be tellable apart, its retry must not wait
 // on screen before anything failed, and nothing else may be called "Bot settings".
 const cnAt=html.indexOf('id="view-connect"');
