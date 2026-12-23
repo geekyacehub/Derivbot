@@ -22,6 +22,9 @@ test('Observed Frequencies controls remain tappable and the results table scroll
   S.ticks.R_75=Array.from({length:50},(_,i)=>100+(i%10)/100);
   showView('signals');
  });
+ // The ranked table starts folded; open it so its local scrolling is still measured.
+ await page.locator('#view-signals details.card > summary').click();
+ await expect(page.locator('#signalTable')).toBeVisible();
  const layout=await page.evaluate(()=>{
   const rect=element=>{const box=element.getBoundingClientRect();return {left:box.left,right:box.right,top:box.top,bottom:box.bottom,height:box.height};};
   const actions=[...document.querySelectorAll('#view-signals .toolbar>.btn,#view-signals .toolbar .check,#view-signals .signal-card .btn')].map(rect);
