@@ -912,3 +912,25 @@ details[open]>.saved-flow-preview summary,details[open] summary{color:#fff}
   .quote-row{gap:8px}
   .quote-head>b{font-size:13px}
 }
+
+/* First-run guide: three steps, each marked done or not from real tab state.
+   Hidden once all three are done, or when the reader hides it. */
+.start-guide{display:grid;gap:12px;margin-bottom:16px}
+.start-guide[hidden]{display:none}
+.start-guide-head{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.start-guide-head h3{margin:2px 0 0;font-size:16px}
+.start-guide-steps{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.start-step{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:10px;
+  padding:10px 12px;border:1px solid var(--line);border-radius:var(--ui-r-md);background:var(--panel2)}
+.start-step.done{opacity:.72}
+.start-step-mark{display:grid;place-items:center;width:26px;height:26px;border-radius:50%;
+  border:1px solid var(--line);background:rgba(0,0,0,.2);font-size:11px;font-weight:700;color:var(--mut)}
+.start-step.done .start-step-mark{color:var(--green);border-color:rgba(0,208,156,.45)}
+.start-step-body{min-width:0}
+.start-step-body b{display:block;font-size:13px;color:var(--txt);letter-spacing:-.01em;overflow-wrap:anywhere}
+.start-step-body small{display:block;font-size:11.5px;line-height:1.5;color:var(--mut);overflow-wrap:anywhere}
+@media(max-width:520px){
+  .start-step{grid-template-columns:auto minmax(0,1fr);align-items:start}
+  .start-step>.btn{grid-column:1/-1;width:100%;min-height:44px}
+  .start-guide-head .btn{min-height:44px}
+}

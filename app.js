@@ -102,7 +102,7 @@ function pnlClass(value){ return Number(value)>=0?'value-positive':'value-negati
 // it never evaluates arbitrary source text.
 const CSP_ACTION_DATA_KEYS=new Set(['sym']);
 const CSP_ACTION_NAMES=new Set([
-  'acknowledgeUncertainOrder','addBlock','aiPredict','allowOneDollarStake','approveLiveTradeConfirmation','armDemoAutoStart','autoTraderMarketChanged','backtestBot','buyContract','calcPosition','cancelLiveTradeConfirmation','cancelReadOnlyQuoteComparison','changeChartType','changeTF','checkContractAvailability','clearAutoBrokerEvents','clearMarketSearch','copySessionReport','fitAutoSettingsToAccount','clearAutoLog','clearBuilder','clearDigitRecorder','clearJournal','clearManualQuoteHistory','clearPredictionLog','clearQuoteMonitor','connectDeriv','deleteWorkspaceBot','disarmDemoAutoStart','disconnectDeriv','editWorkspaceBot','enterDemoMode','exportAllAutoContractHistory','exportAllDerivTradeHistory','exportAutoSessionContracts','exportBotSettings','exportCurrentAutoContractHistory','exportDigitRecorder','exportDigitWorkspace','exportJournal','exportLocalAutoHistory','exportQuoteMonitor','exportTradeStatementPage','fetchPortfolio','fetchStatement','importBotSettings','installBot','invalidatePairQuote','listLocalAutoSessions','loadAllDerivTradeHistory','loadTradeHistoryDate','loginWithToken','moveTradeHistoryResults','pageStatement','prepareBotWorkspace','prepareObservedBarrier','prepareObservedQuote','probeRejectedDemoQuote','refreshAccountBalance','refreshSavedBots','refreshTrackedContracts','removeBlock','renderAutoVisualScanner','renderBotObservedConditions','renderBotWorkspace','renderBuilder','renderDigitWorkspace','renderLocalAutoHistory','renderSignals','renderWatchlist','requestManualQuotePreview','requestPairQuotes','resetAutoStats','retryMarketDiscovery','runBacktest','runBot','runBuilderBot','saveBuilderBot','saveRisk','saveWorkspaceBot','scanSignals','selectSymbol','showView','startDigitRecorder','startQuoteMonitor','startReadOnlyQuoteComparison','startDerivOAuth','stopAllDerivTradeHistory','stopDigitRecorder','stopQuoteMonitor','switchAccountMode','toggleAlerts','toggleAutoTrader','toggleCourse','topConnectAction','updateProposal','updateTabReconnect'
+  'acknowledgeUncertainOrder','addBlock','aiPredict','allowOneDollarStake','approveLiveTradeConfirmation','armDemoAutoStart','autoTraderMarketChanged','backtestBot','buyContract','calcPosition','cancelLiveTradeConfirmation','cancelReadOnlyQuoteComparison','changeChartType','changeTF','checkContractAvailability','clearAutoBrokerEvents','clearMarketSearch','copySessionReport','fitAutoSettingsToAccount','clearAutoLog','clearBuilder','clearDigitRecorder','clearJournal','clearManualQuoteHistory','clearPredictionLog','clearQuoteMonitor','connectDeriv','deleteWorkspaceBot','disarmDemoAutoStart','disconnectDeriv','dismissStartGuide','editWorkspaceBot','enterDemoMode','exportAllAutoContractHistory','exportAllDerivTradeHistory','exportAutoSessionContracts','exportBotSettings','exportCurrentAutoContractHistory','exportDigitRecorder','exportDigitWorkspace','exportJournal','exportLocalAutoHistory','exportQuoteMonitor','exportTradeStatementPage','fetchPortfolio','fetchStatement','importBotSettings','installBot','invalidatePairQuote','listLocalAutoSessions','loadAllDerivTradeHistory','loadTradeHistoryDate','loginWithToken','moveTradeHistoryResults','pageStatement','prepareBotWorkspace','prepareObservedBarrier','prepareObservedQuote','probeRejectedDemoQuote','refreshAccountBalance','refreshSavedBots','refreshTrackedContracts','removeBlock','renderAutoVisualScanner','renderBotObservedConditions','renderBotWorkspace','renderBuilder','renderDigitWorkspace','renderLocalAutoHistory','renderSignals','renderWatchlist','requestManualQuotePreview','requestPairQuotes','resetAutoStats','retryMarketDiscovery','runBacktest','runBot','runBuilderBot','saveBuilderBot','saveRisk','saveWorkspaceBot','scanSignals','selectSymbol','showView','startDigitRecorder','startQuoteMonitor','startReadOnlyQuoteComparison','startDerivOAuth','stopAllDerivTradeHistory','stopDigitRecorder','stopQuoteMonitor','switchAccountMode','toggleAlerts','toggleAutoTrader','toggleCourse','topConnectAction','updateProposal','updateTabReconnect'
 ]);
 function splitCspActionParts(source,separator){
   const parts=[];let start=0,quote='',escaped=false,depth=0;
@@ -3912,6 +3912,61 @@ function restoreAutoSettings(){
   try{ renderAutoVisualScanner(); }catch(e){ /* Visual refresh only. */ }
   return !!saved;
 }
+// A first run with no account, no verified market and no session looks like a
+// finished terminal with nothing in it. This short guide says which of the three
+// steps is actually done, from this tab's own state, and hides itself once all
+// three are. Dismissing it is remembered in this browser only.
+const START_GUIDE_KEY='dbx_start_guide_hidden';
+const START_GUIDE_DONE_KEY='dbx_start_guide_done';
+let startGuideSignature='';
+function startGuideHiddenFlag(key){ try{ return localStorage.getItem(key)==='1'; }catch(e){ return false; } }
+function startGuideDismissed(){ return startGuideHiddenFlag(START_GUIDE_KEY) || startGuideHiddenFlag(START_GUIDE_DONE_KEY); }
+function startGuideState(){
+  const ticks=Array.isArray(S.ticks?.[S.selected])?S.ticks[S.selected]:[];
+  const selectedName=(SYMBOLS.find(item=>item.sym===S.selected)||{}).name||S.selected||'';
+  const marketReady=S.feed==='deriv' && ticks.length>0;
+  const sessionStarted=S.auto?.running===true || Number.isFinite(Number(S.auto?.endedAt));
+  return [
+    {done:Boolean(S.connected),label:'Connect your Deriv account',
+     hint:S.connected?`Connected${S.accountId?` as ${S.accountId}`:''}${S.isDemo?' · Demo':' · Real'}.`:'Sign in with your own account; the session stays in this tab.',
+     view:'connect',action:'Open Connect'},
+    {done:marketReady,label:'Pick a market and wait for ticks',
+     hint:marketReady?`${selectedName} is receiving verified ticks in this tab.`:'Charts, frequencies and quotes need ticks this browser has actually observed.',
+     view:'markets',action:'Open markets'},
+    {done:sessionStarted,label:'Review the Auto-Trader, then start a session',
+     hint:sessionStarted?'A session has been started in this tab; its report stays under Scan activity.':'Start on Demo first. The start confirmation lists every check before any order.',
+     view:'autotrader',action:'Open Auto-Trader'}
+  ];
+}
+function renderStartGuide(){
+  const box=$('startGuide'); if(!box) return;
+  const steps=startGuideState();
+  const done=steps.filter(step=>step.done).length;
+  const dismissed=startGuideDismissed();
+  const signature=JSON.stringify([steps.map(step=>step.done),steps[1].hint,dismissed]);
+  // Rewriting the list on every refresh could replace a button between a press
+  // and its release, so only rewrite when the answer actually differs.
+  if(signature!==startGuideSignature){
+    startGuideSignature=signature;
+    const stepsBox=$('startGuideSteps');
+    if(stepsBox) stepsBox.innerHTML=steps.map((step,index)=>`<li class="start-step${step.done?' done':''}">`+
+      `<span class="start-step-mark" aria-hidden="true">${step.done?'✓':index+1}</span>`+
+      `<div class="start-step-body"><b>${htmlEscape(step.label)}</b><small>${htmlEscape(step.hint)}</small></div>`+
+      `<button class="btn btn-outline btn-sm" type="button" data-csp-click="showView('${step.view}')">${htmlEscape(step.action)}</button></li>`).join('');
+    const count=$('startGuideCount');
+    if(count) count.textContent=`${done} of ${steps.length} done`;
+  }
+  const complete=done===steps.length;
+  // Finishing the guide is remembered too: a later stop must not bring the
+  // first-run steps back to someone who has already used the terminal.
+  if(complete && !startGuideHiddenFlag(START_GUIDE_DONE_KEY)){ try{ localStorage.setItem(START_GUIDE_DONE_KEY,'1'); }catch(e){ /* storage is optional */ } }
+  box.hidden=dismissed || complete;
+}
+function dismissStartGuide(){
+  try{ localStorage.setItem(START_GUIDE_KEY,'1'); }catch(e){ /* storage is optional here */ }
+  renderStartGuide();
+  toast('Guide hidden in this browser. Clearing site data brings it back.');
+}
 function setAutoRunStatus(message){
   if($('autoRunStatus')) $('autoRunStatus').textContent=message;
   if(S.auto) S.auto.statusAt=Date.now();
@@ -5654,7 +5709,7 @@ function showView(v){
   syncViewIdentity(v);
   setMobileNavigation(false);
   // refresh view
-  if(v==='dashboard'){ renderSnapshot(); renderSignals(); renderSession(); }
+  if(v==='dashboard'){ renderSnapshot(); renderSignals(); renderSession(); try{ renderStartGuide(); }catch(e){ /* guide only */ } }
   if(v==='markets'){ renderWatchlist(); renderMainChart(); renderIndicators(); }
   if(v==='digits') renderDigits();
   if(v==='digit-workspace') renderDigitWorkspace();
@@ -5886,6 +5941,7 @@ function init(){
   applyRiskSettingsToForm(S.risk);
   restoreAutoSettings();
   installAutoStartSummary();
+  try{ renderStartGuide(); }catch(e){ /* guide only */ }
   S.bots=normalizeBots(S.bots);
   syncViewIdentity('dashboard');
   renderAccountTracking(); renderFeatures(); renderBots(); renderBuilder(); renderFollowers(); renderCourses(); renderJournal(); renderAutoStats(); renderOpenContracts(); updateConnUI(); updateProposal(); updateHeroChartAccessibleText(); renderTicker(); renderSnapshot(); renderSession(); renderSignals(); renderAI(); renderRisk();
@@ -5896,7 +5952,7 @@ function init(){
   setInterval(feedHeartbeat, 1000);
   setInterval(checkAutoTimer, 1000);
   setInterval(renderAutoStatusAge, 1000);
-  setInterval(refreshMarketFreshness, 5000);
+  setInterval(()=>{ refreshMarketFreshness(); try{ renderStartGuide(); }catch(e){ /* guide only */ } }, 5000);
   setInterval(()=>{ if(S.ws&&S.ws.readyState===1){ try{S.ws.send(JSON.stringify({ping:1}));}catch(e){} } }, 25000);
   window.addEventListener('resize',()=>{ renderMainChart(); });
   // Leaving or reloading the page must not leave a recovery timer running: the

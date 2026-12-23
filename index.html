@@ -113,6 +113,11 @@
         <div><div class="eyebrow">YOUR WORKSPACE <span> / </span> OVERVIEW</div><h2>Trade with clarity<span class="accent-dot">.</span></h2><p>Your markets, strategies and account in one place.</p></div>
         <button class="btn btn-outline" data-csp-click="showView('markets')">Explore markets <span aria-hidden="true">↗</span></button>
       </div>
+      <section class="card start-guide" id="startGuide" aria-labelledby="startGuideTitle" hidden>
+        <div class="start-guide-head"><div><div class="overline">FIRST RUN</div><h3 id="startGuideTitle">Get the terminal running</h3></div><span class="muted small" id="startGuideCount">0 of 3 done</span><button class="btn btn-ghost btn-sm" type="button" data-csp-click="dismissStartGuide()">Hide</button></div>
+        <ol class="start-guide-steps" id="startGuideSteps"></ol>
+        <p class="muted small">Read from this tab only. Nothing here connects an account, arms the bot or sends an order.</p>
+      </section>
       <div class="dashboard-grid">
         <div class="market-panel card">
           <div class="market-panel-head"><div><div class="overline">SELECTED MARKET</div><h3 id="heroSymbol">Volatility 75 Index</h3><span class="market-caption">Tick chart · Deriv</span></div><div class="market-meta"><span class="live-indicator" id="marketIndicator"><i></i> Awaiting feed</span><span class="mono" id="heroClock">--:--:--</span></div></div>
