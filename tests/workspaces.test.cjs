@@ -105,6 +105,16 @@ let preview=el('botGrid').innerHTML;
 assert.match(preview,/Review saved flow/);assert.match(preview,/R_75/);assert.match(preview,/2\.5/);assert.match(preview,/IF Digit is Even/);assert.match(preview,/IF Digit is Odd/);assert.match(preview,/contradict each other/);assert.match(preview,/Martingale increases/);assert.doesNotMatch(preview,/THEN Buy ODD/);
 assert.match(preview,/Available in current market list/);assert.match(preview,/Session limits and recovery settings are configured separately/);
 run("S.activeMarkets=[]; renderBots()");assert.match(el('botGrid').innerHTML,/Not in current market list/);
+// The card toggle is a pin: it reorders its section and nothing else.
+run("S.bots=normalizeBots([{id:'custom-1',strategy:'custom',name:'Second flow',symbol:'R_75',stake:1,blocks:['even','buy_even']},{id:'custom-2',strategy:'custom',name:'Pinned flow',symbol:'R_75',stake:1,blocks:['odd','buy_odd'],installed:true}]); localStorage.setItem('dbx_bots',JSON.stringify(S.bots)); renderBots()");
+assert.ok(el('botGrid').innerHTML.indexOf('Pinned flow')<el('botGrid').innerHTML.indexOf('Second flow'),'a pinned bot leads its section');
+assert.match(el('botGrid').innerHTML,/aria-pressed="true"[^>]*>✓ Pinned</);
+assert.match(el('botGrid').innerHTML,/aria-pressed="false"[^>]*>Pin</);
+run("installBot('custom-1')");
+assert.equal(run("S.bots.find(b=>b.id==='custom-1').installed"),true);
+assert.match(el('toast').textContent,/pinned first in its section/);
+assert.ok(el('botGrid').innerHTML.indexOf('Second flow')<el('botGrid').innerHTML.indexOf('Pinned flow'),'pinning moves the card to the top of its section');
+
 run("S.connected=false; renderBots()");assert.match(el('botGrid').innerHTML,/Market availability not checked/);
 assert.match(run("savedFlowPreview({strategy:'custom',symbol:'<bad>',stake:1,blocks:['<img>']})"),/Unsupported block/);
 assert.doesNotMatch(run("savedFlowPreview({strategy:'custom',symbol:'<bad>',stake:1,blocks:['<img>']})"),/<img>/);
