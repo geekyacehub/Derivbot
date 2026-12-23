@@ -91,3 +91,73 @@ assert.equal(new URL(socket).host,new URL(origin).host,'the terminal socket shar
 const deploy=fs.readFileSync('DEPLOY.md','utf8');
 assert.ok(deploy.includes(redirect),'the deployment notes quote the same callback');
 assert.equal((src.match(/geekyacedigitalhub/g)||[]).length,3,'the deployment host is written once per endpoint, never re-typed');
+
+// The per-order and daily caps belong to the server's ledger. The interface prints
+// them before any risk snapshot has arrived, and two documents quote them, so each
+// is a copy of a number the browser cannot import. Recompute them from the server
+// constant instead of trusting the copy: raising a cap now fails this until the
+// fallback, the README and the handover all follow.
+const {MAX_ORDER_STAKE,DAILY_LOSS_CAP}=require('../server/deriv-order-store.cjs');
+const capAmount=(value,label)=>{
+  const number=Number(value);
+  assert.ok(Number.isFinite(number)&&number>0,`${label} must be a positive amount`);
+  return number.toFixed(2);
+};
+const perOrderCap=capAmount(MAX_ORDER_STAKE,'MAX_ORDER_STAKE'),dailyCap=capAmount(DAILY_LOSS_CAP,'DAILY_LOSS_CAP');
+assert.equal(perOrderCap,'1.00','the per-order cap quoted here is the one the ledger enforces');
+assert.equal(dailyCap,'10.00','the daily cap quoted here is the one the ledger enforces');
+
+// The fallback the confirmation copy uses before a session has reported a risk
+// snapshot must state the same numbers the server will enforce.
+const capCopy=src.slice(src.indexOf('function oauthCapCopy()'));
+const capCopyBody=capCopy.slice(0,capCopy.indexOf('\n}'));
+assert.ok(capCopyBody.includes(`'${perOrderCap}'`),'the pre-session fallback states the server per-order cap');
+assert.ok(capCopyBody.includes(`'${dailyCap}'`),'the pre-session fallback states the server daily cap');
+
+// Both documents quote the caps as fixed amounts, and both quote the same pair.
+const readme=fs.readFileSync('README.md','utf8');
+claim(readme,`capped at ${perOrderCap} account-currency units each and ${dailyCap} gross buy exposure per UTC day`,'the README caps');
+claim(readme,`only the OAuth backend's own ${perOrderCap}/${dailyCap} gross-exposure caps are enforced outside the browser`,'the README limitation caps');
+const handover=fs.readFileSync('OAUTH_TERMINAL_HANDOVER.md','utf8');
+claim(handover,`Caps are **${perOrderCap} account-currency per routed order** and **${dailyCap} gross buy price per UTC day**`,'the handover caps');
+claim(handover,`the ${perOrderCap}/${dailyCap} gate`,'the handover gate summary');
+
+// The small-balance example is arithmetic over those caps, not an estimate, and
+// the thresholds that decide when it appears are stated in both places.
+const example=handover.match(/for example, ([\d.]+) and ([\d.]+) against a ([\d.]+) balance are about ([\d.]+)% and ([\d.]+)%/);
+assert.ok(example,'the handover carries the small-balance example');
+assert.equal(example[1],perOrderCap,'the example uses the per-order cap');
+assert.equal(example[2],dailyCap,'the example uses the daily cap');
+const exampleBalance=Number(example[3]);
+assert.equal(Number(example[4]),Math.round(Number(perOrderCap)/exampleBalance*1000)/10,'the per-order share is the cap over the balance');
+assert.equal(Number(example[5]),Math.round(Number(dailyCap)/exampleBalance*100),'the daily share is the cap over the balance');
+assert.ok(src.includes('orderShare<5 && dayShare<50'),'the warning appears at the same thresholds the handover states');
+claim(handover,'Where one routed order is 5% or more of the last received balance, or the daily cap is 50% or more','the handover thresholds');
+
+// Every document that states the caps states them the same way; a sweep keeps a
+// future sentence from quoting a stale cap, and a minimum count keeps the sweep
+// from passing because a rewrite removed all the sentences it looks for.
+const capDocs=['README.md','DEPLOY.md','OAUTH_TERMINAL_HANDOVER.md','server/README.md','AUTO_TRADER_AUDIT.md','FULL_APP_AUDIT.md','REAL_ACCOUNT_AUDIT.md'];
+let orderSentences=0,daySentences=0;
+for(const name of capDocs){
+  const text=fs.readFileSync(name,'utf8');
+  for(const match of text.matchAll(/(\d+\.\d{2})[^.\n]{0,60}per (?:routed )?order/g)){
+    orderSentences++;
+    assert.equal(match[1],perOrderCap,`${name} quotes ${match[1]} before "per order"`);
+  }
+  for(const match of text.matchAll(/(\d+\.\d{2})[^.\n]{0,60}per UTC day/g)){
+    daySentences++;
+    assert.equal(match[1],dailyCap,`${name} quotes ${match[1]} before "per UTC day"`);
+  }
+}
+assert.ok(orderSentences>=4,`at least four sentences state the per-order cap (found ${orderSentences})`);
+assert.ok(daySentences>=6,`at least six sentences state the daily cap (found ${daySentences})`);
+
+const serverReadme=fs.readFileSync('server/README.md','utf8');
+claim(serverReadme,`the server caps each routed order at ${perOrderCap} account-currency units and routed gross buy exposure at ${dailyCap} per UTC day`,'the server README caps');
+claim(serverReadme,`the conservative ${perOrderCap}/${dailyCap} gross-exposure budget`,'the server README budget');
+claim(serverReadme,`applies the ${perOrderCap}-per-order and ${dailyCap}-per-UTC-day gross buy-exposure`,'the server README gate summary');
+claim(handover,`and is ${dailyCap} now`,'the handover records the current daily cap');
+// The ledger's own header states the numbers it enforces, so it drifts with them.
+const ledger=fs.readFileSync('server/deriv-order-store.cjs','utf8');
+claim(ledger,`$${perOrderCap} account-currency units maximum per order and $${dailyCap} total per UTC day`,'the ledger header');
