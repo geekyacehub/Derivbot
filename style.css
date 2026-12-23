@@ -870,3 +870,17 @@ details[open]>.saved-flow-preview summary,details[open] summary{color:#fff}
   .empty-state span{max-width:100%}
   .empty-state .btn{width:100%;min-height:44px}
 }
+
+/* Start summary: the settings the start check reads, as scannable chips just
+   above the button. Existing tokens only; no new colour. */
+.auto-start-summary{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 8px}
+.auto-start-summary:empty{display:none}
+.start-chip{display:inline-flex;align-items:baseline;gap:6px;min-width:0;max-width:100%;
+  padding:6px 10px;border:1px solid var(--line);border-radius:var(--ui-r-pill);background:var(--panel2);
+  font-size:11.5px;line-height:1.3;color:var(--mut)}
+.start-chip>span{font-size:9.5px;font-weight:700;letter-spacing:.09em;text-transform:uppercase;white-space:nowrap}
+.start-chip>b{color:var(--txt);font-weight:600;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+@media(max-width:520px){
+  .auto-start-summary{gap:5px}
+  .start-chip{flex:1 1 auto;padding:7px 10px}
+}
