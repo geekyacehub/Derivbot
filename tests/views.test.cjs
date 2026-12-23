@@ -211,6 +211,23 @@ assert.ok(bldView.indexOf('id="builderCode"')>codeFold,'the pseudo-code stays re
 assert.ok(bldView.indexOf('id="builderFlow"')<codeFold,'the flow list stays open');
 assert.ok(bldView.indexOf('id="builderFlowCheck"')<codeFold,'the flow check stays open');
 
+// Bot Library: saved flows and shipped presets are labelled apart, and an empty
+// library says where a flow comes from instead of showing presets unexplained.
+const libStart=html.indexOf('id="view-bots"');
+const libView=html.slice(libStart,html.indexOf('<section class="view',libStart+10));
+assert.ok(libView.indexOf('<h2>Bot Library</h2>')>0,'the page names itself');
+assert.ok(libView.indexOf('id="botGrid"')>0,'the grid stays');
+const rendering=src.slice(src.indexOf('function renderBots(){'));
+const renderingEnd=rendering.indexOf('function installBot');
+const renderer=rendering.slice(0,renderingEnd);
+assert.ok(renderer.includes('Saved flows <span>'),'saved flows get their own labelled section');
+assert.ok(renderer.includes('Built-in presets <span>'),'presets are labelled apart from saved flows');
+assert.ok(renderer.indexOf('Saved flows <span>')<renderer.indexOf('Built-in presets <span>'),'saved flows come first');
+assert.ok(renderer.includes("'No saved flows yet'"),'an empty library explains itself');
+assert.ok(renderer.includes("data-csp-click=\"showView('builder')\""),'the empty state points at the Bot Builder');
+assert.ok(renderer.includes('saved.map(botCardMarkup)'),'saved flows render through the shared card');
+assert.equal(renderer.includes('.join(\'\')+bots'),false,'no flat ungrouped grid remains');
+
 // Digit Analysis draws the observed frequency once: the second chart of the same
 // numbers was removed, and its percentages live in the legend beside the first.
 const digitsStart=html.indexOf('id="view-digits"');
