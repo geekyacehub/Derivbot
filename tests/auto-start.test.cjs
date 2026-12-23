@@ -98,13 +98,16 @@ for(const change of ["S.isDemo=false", "S.accountId='VRTC2'", "S.currency='EUR'"
  assert.match(first,/over_under/,'the chosen strategy is shown');
  assert.match(first,/USD 1\.00/,'the stake is shown in the account currency');
  assert.match(first,/Max trades/);assert.match(first,/Take profit/);assert.match(first,/Max session loss/);
- assert.match(first,/Market scan/);assert.match(first,/>Off</,'the scan toggle reads off until it is ticked');
+ assert.match(first,/Min win profit/);
+ assert.match(first,/Market</,'with scanning off the summary names the one market');
  h.el('autoScanTrade').checked=true; h.el('autoStake').value='2.5'; h.el('autoMaxTrades').value='7';
  h.run('renderAutoStartSummary()');
  const second=h.el('autoStartSummary').innerHTML;
  assert.match(second,/USD 2\.50/,'the summary follows the stake field');
  assert.match(second,/>7</,'the summary follows max trades');
- assert.match(second,/>On</,'the summary follows the scan toggle');
+ assert.match(second,/Scope</,'with scanning on the summary reports the scope, not one market');
+ assert.match(second,/All markets/);
+ assert.doesNotMatch(second,/Volatility 75 Index/,'a scanned session does not depend on one chosen market');
  h.el('autoStrategy').value='<img src=x onerror=alert(1)>';
  h.run('renderAutoStartSummary()');
  assert.match(h.el('autoStartSummary').innerHTML,/&lt;img src=x onerror=alert\(1\)&gt;/,'strategy text is escaped');
@@ -130,6 +133,35 @@ for(const change of ["S.isDemo=false", "S.accountId='VRTC2'", "S.currency='EUR'"
  assert.doesNotMatch(h.el('autoRunStatusAge').title,/No bot status write/,'a stopped bot is not described as stalled');
  h.run('Date.now=()=>30000; renderAutoStatusAge()');
  assert.equal(h.el('autoRunStatusAge').textContent,'Updated just now','a clock earlier than the stamp cannot show negative time');
+}
+// Scanning every market is the default. The scope never dead-ends on a
+// strategy that cannot scan, and a scan session needs no chosen market.
+{
+ const h=scanHarness();
+ h.el('autoStrategy').value='even_odd';
+ assert.equal(h.run('applyAutoScope()'),false,'a single-market strategy turns the scan off instead of failing later');
+ assert.equal(h.el('autoScanTrade').checked,false);
+ h.el('autoStrategy').value='unified';
+ h.el('autoScanTrade').checked=true;
+ assert.equal(h.run('applyAutoScope()'),true,'a scanning strategy keeps the scan on');
+ h.el('autoSymbol').value='';
+ h.run('startAutoTrader()');
+ assert.equal(h.run('S.auto.running'),true,'an empty market pick does not block a scan session');
+ assert.equal(h.run('S.auto.symbol'),'R_75','the session records the first available market');
+ assert.deepEqual(Array.from(h.run('S.auto.scanSymbols')),['R_75','R_50'],'every subscribed market is scanned');
+ assert.equal(h.run('S.auto.scanTrade'),true);
+ h.run('stopAutoTrader()');
+}
+{
+ const h=scanHarness();
+ h.run('renderAutoVisualScanner()');
+ assert.equal(h.el('autoScanSymbol').textContent,'R_75','a chosen market is still named on the movement panel');
+ h.el('autoSymbol').value='';
+ h.run('renderAutoVisualScanner()');
+ assert.match(h.el('autoScanSymbol').textContent,/All markets · 2/,'with no market picked the panel names the whole scan');
+ h.el('autoScanTrade').checked=false;
+ h.run('renderAutoVisualScanner()');
+ assert.equal(h.el('autoScanSymbol').textContent,'Choose a bot market','without scanning and without a pick it asks for one');
 }
 console.log('One-session demo auto-start checks passed');
 // The production tick handler triggers auto-start after verified data is collected.

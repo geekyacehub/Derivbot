@@ -2421,6 +2421,7 @@ function renderAutoDigitInsight(sym){
 }
 function renderAutoVisualScanner(){
   if(!$('autoScanMarkets')) return;
+  try{ applyAutoScope(); }catch(e){ /* scope only */ }
   const sym=S.auto.running && S.auto.mode==='account'?(S.auto.lastScanSymbol||S.auto.symbol):$('autoSymbol')?.value;
   const selected=autoScanSnapshot(sym);
   const subscribed=new Set(Object.values(S.tickRequests||{}));
@@ -2428,7 +2429,8 @@ function renderAutoVisualScanner(){
   const rows=markets.map(m=>({m,data:autoScanSnapshot(m.sym)}));
   const fresh=rows.filter(r=>r.data).length;
   renderAutoScanResets();
-  $('autoScanSymbol').textContent=sym||'Choose a bot market';
+  const scanningAll=Boolean($('autoScanTrade')?.checked) && autoScanningStrategy();
+  $('autoScanSymbol').textContent=sym||(scanningAll&&markets.length?`All markets · ${markets.length}`:'Choose a bot market');
   renderAutoDigitInsight(sym);
   $('autoScanFeed').textContent=selected?'LIVE OBSERVATIONS':'WAITING FOR DATA';
   $('autoScanCoverage').textContent=`${fresh} / ${rows.length}`;
@@ -3631,7 +3633,7 @@ function armDemoAutoStart(){
 }
 function armDemoAutoStartAttempt(revision){
   if(!ensureRiskSettingsCurrent()) return reportDemoAutoStartError('Risk settings changed or could not be verified; review and save valid limits before arming.');
-  if($('autoScanTrade')?.checked) return reportDemoAutoStartError('Multi-market scanning requires a manually confirmed session; turn it off to arm single-market auto-start.');
+  if($('autoScanTrade')?.checked) return reportDemoAutoStartError('Scanning every market needs a manually confirmed session; untick "Scan every market" to arm single-market auto-start.');
   if(_autoStartBlocked){ if($('autoStartStatus')) $('autoStartStatus').textContent='Automatic start blocked; close this tab or clear site data.'; return toast('Automatic demo start is blocked; close this tab or clear site data.'); }
   if(readDemoAutoStart()){ refreshArmedDemoStatus(); return toast('Already armed. Cancel the existing consent before changing settings.'); }
   if(S.monitor.running) return reportDemoAutoStartError('Stop the read-only monitor before arming demo automation.');
@@ -3840,6 +3842,20 @@ function readSavedAutoSettings(){
   if(!data || data.version!==1 || !autoSettingsValid(data.values)) return null;
   return {values:data.values,savedAt:Number.isFinite(data.savedAt)?data.savedAt:null,accountId:typeof data.accountId==='string' && /^[A-Za-z0-9]{2,20}$/.test(data.accountId)?data.accountId:null};
 }
+// Scanning every market is the default way to run the bot. Only these strategies
+// evaluate more than one market; the scope helper keeps the checkbox honest
+// instead of letting a start fail at the confirmation step.
+const AUTO_SCAN_STRATEGIES=['over_under','unified'];
+function autoScanningStrategy(){ return AUTO_SCAN_STRATEGIES.includes(String($('autoStrategy')?.value||'')); }
+function scannableMarkets(){
+  const subscribed=new Set(Object.values(S.tickRequests||{}));
+  return Array.isArray(S.activeMarkets)?SYMBOLS.filter(m=>S.activeMarkets.includes(m.sym) && subscribed.has(m.sym)):[];
+}
+function applyAutoScope(){
+  const box=$('autoScanTrade'); if(!box) return false;
+  if(!autoScanningStrategy()) box.checked=false;
+  return Boolean(box.checked);
+}
 function autoSettingsFromForm(){
   return {stake:Number($('autoStake')?.value),minProfit:Number($('autoMinProfit')?.value),conf:Number($('autoConf')?.value),recovery:String($('autoRecovery')?.value||''),maxTrades:Number($('autoMaxTrades')?.value),tp:Number($('autoTP')?.value),sl:Number($('autoSL')?.value)};
 }
@@ -3860,14 +3876,15 @@ function renderAutoStartSummary(){
     const known=SYMBOLS.find(item=>item.sym===sym);
     const currency=String(S.currency||'USD');
     const money=value=>Number.isFinite(value)?`${currency} ${fmtAccountAmount(value)}`:'—';
+    const scanning=Boolean($('autoScanTrade')?.checked) && autoScanningStrategy();
     const chips=[
-      ['Market',known?known.name:(sym||'Not chosen')],
+      scanning?['Scope',scannableMarkets().length?`All markets (${scannableMarkets().length})`:'All markets']:['Market',known?known.name:(sym||'Not chosen')],
       ['Strategy',selectedOptionLabel('autoStrategy')||'Not chosen'],
       ['Stake',money(values.stake)],
       ['Max trades',Number.isInteger(values.maxTrades)?String(values.maxTrades):'—'],
       ['Take profit',money(values.tp)],
       ['Max session loss',money(values.sl)],
-      ['Market scan',$('autoScanTrade')?.checked?'On':'Off']
+      ['Min win profit',money(values.minProfit)]
     ];
     box.innerHTML=chips.map(([label,value])=>`<span class="start-chip"><span>${htmlEscape(label)}</span><b>${htmlEscape(value)}</b></span>`).join('');
   }catch(e){ box.innerHTML=''; }
@@ -4043,6 +4060,10 @@ function startAutoTraderAttempt(permit,revision){
   if(S.openContracts.some(c=>c.auto)) return autoStartError('Wait for the previous simulated bot contract to settle.');
   // Freeze every trading control before consent; later UI edits apply only to a new session.
   const c={scanTrade:!!$('autoScanTrade')?.checked,strategy:$('autoStrategy').value,symbol:$('autoSymbol').value,stake:Number($('autoStake').value),maxTrades:Number($('autoMaxTrades').value),tp:Number($('autoTP').value),sl:Number($('autoSL').value),conf:Number($('autoConf').value),minProfit:Number($('autoMinProfit').value),recovery:$('autoRecovery').value,quoteSearch:!!$('autoQuoteSearch').checked,guard:!!$('autoGuard').checked,blocks:[...S.builderBlocks]};
+  // Scanning every market does not depend on a chosen market, so an empty pick
+  // must not block the start. A primary market is still recorded for the paths
+  // that need one symbol, and the available-markets check below still applies.
+  if(c.scanTrade && (!String(c.symbol||'').trim() || (Array.isArray(S.activeMarkets) && S.activeMarkets.length && !S.activeMarkets.includes(c.symbol)))) c.symbol=(Array.isArray(S.activeMarkets)&&S.activeMarkets[0])||S.selected||String(c.symbol||'');
   if(c.strategy==='custom' && c.blocks.includes('martingale')) c.recovery='martingale';
   saveAutoSettings();
   if(c.strategy==='unified' && permit===DEMO_AUTO_PERMIT) c.blocks=[];
@@ -4061,7 +4082,7 @@ function startAutoTraderAttempt(permit,revision){
   let scanSymbols=[], realOneDollarOverride=false;
   if(accountMode){
     if(!S.isDemo && (permit===DEMO_AUTO_PERMIT || !verifiedRealConnection || verifiedRealConnection.ws!==S.ws || verifiedRealConnection.accountId!==S.accountId || verifiedRealConnection.currency!==S.currency)) return autoStartError('Real account identity could not be verified. Reconnect before starting.');
-    if(REAL_DATA_ONLY && (!Array.isArray(S.activeMarkets) || !S.activeMarkets.includes(c.symbol))) return autoStartError('Wait for an available Deriv market before starting the bot.');
+    if(REAL_DATA_ONLY && (!Array.isArray(S.activeMarkets) || !S.activeMarkets.includes(c.symbol))) return autoStartError(c.scanTrade?'No available Deriv market is ready to scan yet.':'Wait for an available Deriv market before starting the bot.');
     if(REAL_DATA_ONLY && !subscribeLiveSymbol(c.symbol)) return autoStartError('Could not subscribe to the selected market.');
     if(S.feed!=='deriv' || !S.ws || S.ws.readyState!==1 || !S.accountId || !S.currency || !Number.isFinite(S.balance) || S.balance<=0) return autoStartError('Connect and authorize an account with a valid balance.');
     if(S.manualOrder || S.uncertainOrder || (Array.isArray(S.accountContracts) && S.accountContracts.some(x=>x.accountId===S.accountId && x.status==='OPEN'))) return autoStartError('Resolve pending or locally tracked open account contracts before starting.');
@@ -5968,6 +5989,7 @@ function init(){
   applyRiskSettingsToForm(S.risk);
   restoreAutoSettings();
   installAutoStartSummary();
+  try{ applyAutoScope(); }catch(e){ /* scope only */ }
   try{ renderStartGuide(); }catch(e){ /* guide only */ }
   try{ renderAlerts(); }catch(e){ /* alerts only */ }
   S.bots=normalizeBots(S.bots);
