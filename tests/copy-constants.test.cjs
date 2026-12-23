@@ -53,4 +53,15 @@ const markets=constant('AUTO_SCAN_MARKET_LIMIT');
 claim(html,`Up to ${markets} subscribed markets`,'the scan scope');
 assert.ok(src.includes('AUTO_SCAN_MARKET_LIMIT'),'the limit is applied in code');
 
+// 6. The local contract store, quoted as settled records plus the open ones.
+const settled=constant('LOCAL_SETTLED_CONTRACT_LIMIT');
+claim(html,`up to ${settled} settled plus open contracts`,'the local record cap');
+assert.ok(src.includes('.filter(c=>c.status!==\'OPEN\').slice(0,LOCAL_SETTLED_CONTRACT_LIMIT)'),'the trim reads the constant');
+assert.equal(src.includes(".slice(0,200)]"),false,'the settled trim hard-codes no number');
+
+// 7. The read-only quote previews kept in this tab.
+const previews=constant('PREVIEW_HISTORY_LIMIT');
+claim(html,`Up to ${previews} past previews in this tab`,'the preview history cap');
+assert.ok(src.includes('h.quotes=h.quotes.slice(0,PREVIEW_HISTORY_LIMIT)'),'the preview trim reads the constant');
+
 console.log('Interface copy matches the constants it quotes.');
