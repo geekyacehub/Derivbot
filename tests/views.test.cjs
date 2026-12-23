@@ -137,6 +137,21 @@ assert.ok(selectorBlock.length<2400,`the selector block stays short (${selectorB
 assert.ok(autoView.indexOf('data-csp-click="fitAutoSettingsToAccount()"')>autoView.indexOf('id="autoSettingsPanel"'),'the settings helpers live inside the Bot settings fold');
 assert.ok(autoView.indexOf('Set risk limit for $1 stake')>autoView.indexOf('id="autoSettingsPanel"'),'the $1 helper lives inside the Bot settings fold');
 
+// Risk Manager: the safety notes and the dead calculator card are gone from the page.
+const riskStart=html.indexOf('id="view-risk"');
+const riskView=html.slice(riskStart,html.indexOf('<section class="view',riskStart+10));
+assert.equal(riskView.includes('calcBalance'),false,'the hidden position size calculator is gone');
+assert.equal(src.includes('calcPosition'),false,'no handler still targets the removed calculator');
+const guardsAt=riskView.indexOf('<details class="rules-fold">');
+const guardsEnd=riskView.indexOf('</details>',guardsAt);
+assert.ok(guardsAt>0,'the session guard rules stay behind one disclosure');
+for(const id of ['riskDailyLoss','riskMaxStakePct','riskMaxLossStreak','riskTimer']){
+  const at=riskView.indexOf(`id="${id}"`);
+  assert.ok(at>guardsEnd,`${id} stays in the always-visible body so the four-limit form is unchanged`);
+}
+assert.ok(riskView.indexOf('Stop the bot and cancel armed auto-start')<guardsEnd,'the long caution sits inside the rules disclosure');
+assert.ok(riskView.indexOf('Stop the bot and cancel armed auto-start')>guardsAt,'the caution stays reachable when the rules are opened');
+
 // Digit Analysis draws the observed frequency once: the second chart of the same
 // numbers was removed, and its percentages live in the legend beside the first.
 const digitsStart=html.indexOf('id="view-digits"');

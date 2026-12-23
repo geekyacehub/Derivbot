@@ -288,10 +288,6 @@ run("S.feed='simulation'; S.connected=false; S.balance=10000; S.risk={dailyLoss:
 assert.ok(Math.abs(run('S.openContracts[0].stake')-run('kExpected'))<1e-9,'auto-trader and replay must size identically');
 assert.equal(run("defaultBots().find(b=>b.id==='kelly').recovery"),'kelly');
 console.log('Half-Kelly simulator checks passed');
-element('calcBalance').value='100'; element('calcRiskPct').value='2'; element('calcWinRate').value='55'; element('calcPayout').value='0'; element('calcOut').textContent='stale result';
-run('calcPosition()');
-assert.equal(element('calcOut').textContent,'Invalid inputs; no calculation available.');
-console.log('Position calculator validation checks passed');
 // Demo-only broker automation must fail closed on ambiguous or real accounts.
 assert.equal(run("isVerifiedDemoAccount({is_virtual:1})"),true);
 assert.equal(run("isVerifiedDemoAccount({account_type:'demo'})"),true);
