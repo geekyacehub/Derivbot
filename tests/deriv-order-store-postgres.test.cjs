@@ -1,4 +1,5 @@
 'use strict';
+const {skipWithoutDatabase}=require('./postgres-gate.cjs');
 // Isolated PostgreSQL order-state tests only. No OAuth, broker, WebSocket or trade calls.
 const assert=require('node:assert/strict');
 const crypto=require('node:crypto');
@@ -11,7 +12,7 @@ function intent(overrides={}){
  return {accountId:'CR_STORE_A',mode:'real',idempotencyKey:key(),currency:'USD',symbol:'R_75',contractType:'DIGITOVER',duration:1,barrier:'5',requestedAmount:1,proposalId:'quote_'+crypto.randomBytes(8).toString('hex'),askPrice:0.5,quoteExpiresAtMs:Date.now()+30_000,...overrides};
 }
 (async()=>{
- if(!process.env.ORDER_LEDGER_TEST_DATABASE_URL){console.log('PostgreSQL Deriv order store test skipped: no dedicated test DB configured');return;}
+ if(skipWithoutDatabase(process.env,'PostgreSQL Deriv order store test','ORDER_LEDGER_TEST_DATABASE_URL'))return;
  const admin=new Pool({connectionString:process.env.ORDER_LEDGER_TEST_DATABASE_URL,max:1});
  const schema='deriv_intent_'+crypto.randomBytes(8).toString('hex');let pool;
  try{

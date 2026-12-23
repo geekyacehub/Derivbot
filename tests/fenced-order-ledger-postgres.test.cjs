@@ -1,4 +1,5 @@
 'use strict';
+const {skipWithoutDatabase}=require('./postgres-gate.cjs');
 // Synthetic PostgreSQL coordination only. No worker or broker calls are made.
 const assert=require('node:assert/strict'),crypto=require('node:crypto'),fs=require('node:fs');
 const {Pool}=require('pg');
@@ -6,7 +7,7 @@ const {createWorkerControl}=require('../server/worker-control.cjs');
 const {createWorkerLease}=require('../server/worker-lease.cjs');
 const {createFencedOrderLedger}=require('../server/fenced-order-ledger.cjs');
 (async()=>{
- if(!process.env.ORDER_LEDGER_TEST_DATABASE_URL){console.log('PostgreSQL fenced ledger test skipped: no dedicated test DB configured');return;}
+ if(skipWithoutDatabase(process.env,'PostgreSQL fenced ledger test','ORDER_LEDGER_TEST_DATABASE_URL'))return;
  const admin=new Pool({connectionString:process.env.ORDER_LEDGER_TEST_DATABASE_URL,max:1}),schema='fenced_order_'+crypto.randomBytes(8).toString('hex');let pool;
  try{
   await admin.query(`CREATE SCHEMA ${schema}`);pool=new Pool({connectionString:process.env.ORDER_LEDGER_TEST_DATABASE_URL,max:10,options:`-c search_path=${schema}`});

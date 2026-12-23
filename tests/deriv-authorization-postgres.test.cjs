@@ -1,4 +1,5 @@
 'use strict';
+const {skipWithoutDatabase}=require('./postgres-gate.cjs');
 // Dedicated test PostgreSQL database and synthetic tokens only.
 const assert=require('node:assert/strict');
 const crypto=require('node:crypto');
@@ -8,7 +9,7 @@ const {createDerivAuthorizationStore}=require('../server/deriv-authorization-sto
 const {createOAuthManager}=require('../server/oauth.cjs');
 const {createPersistentDerivLink}=require('../server/persistent-deriv-link.cjs');
 (async()=>{
- if(!process.env.ORDER_LEDGER_TEST_DATABASE_URL){console.log('PostgreSQL encrypted authorization test skipped: no dedicated test DB configured');return;}
+ if(skipWithoutDatabase(process.env,'PostgreSQL encrypted authorization test','ORDER_LEDGER_TEST_DATABASE_URL'))return;
  const connectionString=process.env.ORDER_LEDGER_TEST_DATABASE_URL,admin=new Pool({connectionString,max:1});
  const schema='authorization_test_'+crypto.randomBytes(8).toString('hex');let pool;
  try{

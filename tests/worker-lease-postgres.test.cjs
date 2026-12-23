@@ -1,4 +1,5 @@
 'use strict';
+const {skipWithoutDatabase}=require('./postgres-gate.cjs');
 // Isolated test database only. This test does not place orders.
 const assert=require('node:assert/strict');
 const crypto=require('node:crypto');
@@ -7,7 +8,7 @@ const {Pool}=require('pg');
 const {createWorkerLease}=require('../server/worker-lease.cjs');
 const {createOrderLedger}=require('../server/order-ledger.cjs');
 (async()=>{
- if(!process.env.ORDER_LEDGER_TEST_DATABASE_URL){console.log('PostgreSQL worker lease test skipped: no dedicated test DB configured');return;}
+ if(skipWithoutDatabase(process.env,'PostgreSQL worker lease test','ORDER_LEDGER_TEST_DATABASE_URL'))return;
  const connectionString=process.env.ORDER_LEDGER_TEST_DATABASE_URL, admin=new Pool({connectionString,max:1});
  const schema='lease_test_'+crypto.randomBytes(8).toString('hex');let pool;
  try{

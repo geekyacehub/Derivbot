@@ -1,4 +1,5 @@
 'use strict';
+const {skipWithoutDatabase}=require('./postgres-gate.cjs');
 // Uses only synthetic OAuth payloads. MAIN_OAUTH_TEST_DATABASE_URL must point
 // to a disposable PostgreSQL database where this test user can create/drop the
 // dedicated main_oauth schema and a temporary runtime role. No Deriv requests.
@@ -14,7 +15,7 @@ const ACCESS_TOKEN='SYNTHETIC_POSTGRES_OAUTH_TOKEN';
 const digest=value=>crypto.createHash('sha256').update(value,'ascii').digest();
 const quoteIdent=value=>'"'+value.replaceAll('"','""')+'"';
 (async()=>{
- if(!process.env.MAIN_OAUTH_TEST_DATABASE_URL){console.log('PostgreSQL main OAuth durability test skipped: no dedicated test DB configured');return;}
+ if(skipWithoutDatabase(process.env,'PostgreSQL main OAuth durability test','MAIN_OAUTH_TEST_DATABASE_URL'))return;
  const admin=new Pool({connectionString:process.env.MAIN_OAUTH_TEST_DATABASE_URL,max:2,connectionTimeoutMillis:5000});
  let runtime,roleCreated=false,schemaCreated=false,connectGranted=false,databaseName,appNow=Date.now(),tokenRequests=0,runtimePassword;
  const databaseIdentifier=async()=>{

@@ -119,3 +119,6 @@ jobs:
         env:
           ORDER_LEDGER_TEST_DATABASE_URL: postgres://ledger_test:ledger_test@localhost:5432/ledger_test
           MAIN_OAUTH_TEST_DATABASE_URL: postgres://ledger_test:ledger_test@localhost:5432/ledger_test
+          # These suites skip themselves without a database. In this job that would
+          # be a green run that tested nothing, so the gate fails instead.
+          POSTGRES_TESTS_REQUIRED: '1'

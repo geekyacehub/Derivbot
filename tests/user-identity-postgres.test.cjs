@@ -1,4 +1,5 @@
 'use strict';
+const {skipWithoutDatabase}=require('./postgres-gate.cjs');
 // Isolated test database only; no live identities or credentials.
 const assert=require('node:assert/strict');
 const crypto=require('node:crypto');
@@ -6,7 +7,7 @@ const fs=require('node:fs');
 const {Pool}=require('pg');
 const {createUserIdentityMapper}=require('../server/user-identity.cjs');
 (async()=>{
- if(!process.env.ORDER_LEDGER_TEST_DATABASE_URL){console.log('PostgreSQL identity mapping test skipped: no dedicated test DB configured');return;}
+ if(skipWithoutDatabase(process.env,'PostgreSQL identity mapping test','ORDER_LEDGER_TEST_DATABASE_URL'))return;
  const connectionString=process.env.ORDER_LEDGER_TEST_DATABASE_URL,admin=new Pool({connectionString,max:1});
  const schema='identity_test_'+crypto.randomBytes(8).toString('hex');let pool;
  try{

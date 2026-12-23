@@ -1,4 +1,5 @@
 'use strict';
+const {skipWithoutDatabase}=require('./postgres-gate.cjs');
 // Isolated PostgreSQL + simulated Google; no live identity provider or broker.
 const assert=require('node:assert/strict');
 const crypto=require('node:crypto');
@@ -8,7 +9,7 @@ const {createGoogleLogin}=require('../server/google-login.cjs');
 const {createDeviceSessions}=require('../server/device-session.cjs');
 const {createDeviceLoginRoutes}=require('../server/device-login-routes.cjs');
 (async()=>{
- if(!process.env.ORDER_LEDGER_TEST_DATABASE_URL){console.log('Google device PostgreSQL test skipped: no dedicated test DB configured');return;}
+ if(skipWithoutDatabase(process.env,'Google device PostgreSQL test','ORDER_LEDGER_TEST_DATABASE_URL'))return;
  const admin=new Pool({connectionString:process.env.ORDER_LEDGER_TEST_DATABASE_URL,max:1});
  const schema='google_device_test_'+crypto.randomBytes(8).toString('hex');let pool;
  try{

@@ -1,4 +1,5 @@
 'use strict';
+const {skipWithoutDatabase}=require('./postgres-gate.cjs');
 // Full unmounted shared login composition with PostgreSQL and mocked Google.
 const assert=require('node:assert/strict');
 const crypto=require('node:crypto');
@@ -23,7 +24,7 @@ const {createSharedDerivRoutes}=require('../server/shared-deriv-routes.cjs');
 const {createSharedAccountApi}=require('../server/shared-account-api.cjs');
 const {createSharedAccountServer}=require('../server/shared-account-server.cjs');
 (async()=>{
- if(!process.env.ORDER_LEDGER_TEST_DATABASE_URL){console.log('PostgreSQL shared OIDC test skipped: no dedicated test DB configured');return;}
+ if(skipWithoutDatabase(process.env,'PostgreSQL shared OIDC test','ORDER_LEDGER_TEST_DATABASE_URL'))return;
  const connectionString=process.env.ORDER_LEDGER_TEST_DATABASE_URL,admin=new Pool({connectionString,max:1});
  const schema='shared_oidc_test_'+crypto.randomBytes(8).toString('hex');let pool,apiBroker,apiStreamServer;
  try{

@@ -1,4 +1,5 @@
 'use strict';
+const {skipWithoutDatabase}=require('./postgres-gate.cjs');
 // Real PostgreSQL contention test, with no real provider or credentials.
 const assert=require('node:assert/strict');
 const crypto=require('node:crypto');
@@ -7,7 +8,7 @@ const {Pool}=require('pg');
 const {createLoginAttempts}=require('../server/login-attempt.cjs');
 const {createDeviceSessions}=require('../server/device-session.cjs');
 (async()=>{
- if(!process.env.ORDER_LEDGER_TEST_DATABASE_URL){console.log('PostgreSQL login attempt test skipped: no dedicated test DB configured');return;}
+ if(skipWithoutDatabase(process.env,'PostgreSQL login attempt test','ORDER_LEDGER_TEST_DATABASE_URL'))return;
  const connectionString=process.env.ORDER_LEDGER_TEST_DATABASE_URL,admin=new Pool({connectionString,max:1});
  const schema='login_attempt_test_'+crypto.randomBytes(8).toString('hex');let pool;
  try{

@@ -1,4 +1,5 @@
 'use strict';
+const {skipWithoutDatabase}=require('./postgres-gate.cjs');
 // Requires a dedicated test PostgreSQL database; never point at production.
 const assert=require('node:assert/strict');
 const crypto=require('node:crypto');
@@ -6,7 +7,7 @@ const fs=require('node:fs');
 const {Pool}=require('pg');
 const {createOrderLedger}=require('../server/order-ledger.cjs');
 (async()=>{
- if(!process.env.ORDER_LEDGER_TEST_DATABASE_URL){console.log('PostgreSQL order ledger integration skipped: no dedicated test DB configured');return;}
+ if(skipWithoutDatabase(process.env,'PostgreSQL order ledger integration','ORDER_LEDGER_TEST_DATABASE_URL'))return;
  const connectionString=process.env.ORDER_LEDGER_TEST_DATABASE_URL;
  const admin=new Pool({connectionString,max:1});
  const schema='ledger_test_'+crypto.randomBytes(8).toString('hex');

@@ -1,11 +1,12 @@
 'use strict';
+const {skipWithoutDatabase}=require('./postgres-gate.cjs');
 // Dedicated PostgreSQL and synthetic settlements only; no broker or trades.
 const assert=require('node:assert/strict'),crypto=require('node:crypto'),fs=require('node:fs');
 const {Pool}=require('pg');
 const {createWorkerControl}=require('../server/worker-control.cjs');
 const {createWorkerReviewJournal}=require('../server/worker-review-journal.cjs');
 (async()=>{
- if(!process.env.ORDER_LEDGER_TEST_DATABASE_URL){console.log('PostgreSQL worker review journal test skipped: no dedicated test DB configured');return;}
+ if(skipWithoutDatabase(process.env,'PostgreSQL worker review journal test','ORDER_LEDGER_TEST_DATABASE_URL'))return;
  const admin=new Pool({connectionString:process.env.ORDER_LEDGER_TEST_DATABASE_URL,max:1}),schema='worker_journal_'+crypto.randomBytes(8).toString('hex');let pool;
  try{
   await admin.query(`CREATE SCHEMA ${schema}`);pool=new Pool({connectionString:process.env.ORDER_LEDGER_TEST_DATABASE_URL,max:8,options:`-c search_path=${schema}`});
