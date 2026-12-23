@@ -137,6 +137,16 @@ assert.ok(selectorBlock.length<2400,`the selector block stays short (${selectorB
 assert.ok(autoView.indexOf('data-csp-click="fitAutoSettingsToAccount()"')>autoView.indexOf('id="autoSettingsPanel"'),'the settings helpers live inside the Bot settings fold');
 assert.ok(autoView.indexOf('Set risk limit for $1 stake')>autoView.indexOf('id="autoSettingsPanel"'),'the $1 helper lives inside the Bot settings fold');
 
+// Digit Analysis draws the observed frequency once: the second chart of the same
+// numbers was removed, and its percentages live in the legend beside the first.
+const digitsStart=html.indexOf('id="view-digits"');
+const digitsView=html.slice(digitsStart,html.indexOf('<section class="view',digitsStart+10));
+assert.equal(digitsView.includes('id="distChart"'),false,'the duplicate distribution chart is gone');
+assert.equal(src.includes('distChart'),false,'no renderer still targets the removed chart');
+assert.ok(digitsView.includes('id="digitFreqChart"'),'the frequency chart stays');
+assert.ok(digitsView.includes('id="digitLegend"'),'the per-digit percentages stay beside it');
+assert.ok(digitsView.includes('id="dcircles"'),'the circle-size view stays');
+
 // Startup runs once, so a throw here is a blank screen for every new user.
 assert.doesNotThrow(()=>run('init()'),'the app must finish starting up without throwing');
 console.log('View navigation, core/advanced grouping, current-section and title checks passed');
