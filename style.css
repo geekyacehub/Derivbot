@@ -891,3 +891,24 @@ details[open]>.saved-flow-preview summary,details[open] summary{color:#fff}
   color:var(--mut);font-variant-numeric:tabular-nums}
 .auto-status-age:empty{display:none}
 .auto-status-age.stale{color:var(--amber)}
+
+/* Quote readout: the same facts as labelled rows, so cost against payout can
+   be compared at a glance instead of parsed out of a sentence. Existing tokens. */
+.quote-card{display:grid;gap:9px;min-width:0}
+.quote-head{display:flex;align-items:baseline;justify-content:space-between;gap:10px;flex-wrap:wrap;min-width:0}
+.quote-head>b{font-size:13.5px;letter-spacing:-.01em;color:var(--txt);min-width:0;overflow-wrap:anywhere}
+.quote-tag{flex:none;padding:3px 8px;border:1px solid var(--line);border-radius:var(--ui-r-pill);background:var(--panel2);
+  font-size:9.5px;font-weight:700;letter-spacing:.09em;text-transform:uppercase;color:var(--mut);white-space:nowrap}
+.quote-rows{display:grid;gap:2px;min-width:0}
+.quote-row{display:flex;align-items:baseline;justify-content:space-between;gap:12px;min-width:0;padding:4px 0;
+  border-bottom:1px dashed rgba(28,44,66,.75)}
+.quote-row:last-child{border-bottom:0}
+.quote-row>span{flex:none;font-size:9.5px;font-weight:700;letter-spacing:.09em;text-transform:uppercase;color:var(--mut);white-space:nowrap}
+.quote-row>b{min-width:0;font-family:'JetBrains Mono',monospace;font-size:12.5px;font-weight:600;color:var(--txt);
+  font-variant-numeric:tabular-nums;overflow-wrap:anywhere;text-align:right}
+.quote-econ,.quote-note{margin:0;font-size:11.5px;line-height:1.55;color:var(--mut);overflow-wrap:anywhere}
+.quote-econ{border-top:1px solid var(--line);padding-top:8px}
+@media(max-width:520px){
+  .quote-row{gap:8px}
+  .quote-head>b{font-size:13px}
+}

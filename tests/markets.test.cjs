@@ -3,6 +3,9 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const vm=require('node:vm');
 const source=fs.readFileSync('app.js','utf8');
+
+// The quote readout is a card; this reads what the card displays as text.
+const renderedText = node => String(node.innerHTML).replace(/<[^>]*>/g, '');
 function harness(){
   const elements=new Map(), sockets=[];
   function el(id){if(!elements.has(id))elements.set(id,{value:'',textContent:'',innerHTML:'',checked:false,style:{},children:[],classList:{add(){},remove(){},toggle(){}},appendChild(node){this.children.push(node)}});return elements.get(id);}
@@ -689,7 +692,7 @@ for(const kind of ['portfolio','statement']){
  h.run('buyContract()');const q=ws.sent.filter(x=>x.proposal).at(-1);
  ws.message({req_id:q.req_id,proposal:{id:'small',ask_price:0.00000001,payout:0.000000019}});
  assert.match(confirmation,/Cost: BTC 0\.00000001; payout: BTC 0\.000000019/);
- assert.match(h.el('proposalBox').textContent,/Ask: BTC 0\.00000001/);
+ assert.match(renderedText(h.el('proposalBox')),/Ask: BTC 0\.00000001/);
  assert.equal(ws.sent.some(x=>x.buy),false);
  h.run("var tinySnapshot={accountId:'VRTC1',currency:'BTC',transactions:[{contractId:'1',action:'buy',amount:-1e-8,time:10,transactionId:'10'},{contractId:'1',action:'sell',amount:0,time:11,transactionId:'11'}]}; var tinyLocal=[{id:'1',accountId:'VRTC1',status:'SETTLED',currency:'BTC',stake:1e-8,profit:0}]");
  assert.match(h.run('compareStatementPage(tinySnapshot,tinyLocal)[0].status'),/DIFFERENCE/,'small loss must not match zero profit');

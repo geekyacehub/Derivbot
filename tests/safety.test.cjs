@@ -12,6 +12,9 @@ const localStorage = { getItem(key){ return store.has(key)?store.get(key):null; 
 const ctx = vm.createContext({ console, localStorage, document: { getElementById: element, createElement(){ return element('created'); }, addEventListener(){} }, window:{confirm(){return true;}}, setTimeout(){}, clearTimeout(){} });
 vm.runInContext(fs.readFileSync('app.js', 'utf8').replace('const REAL_DATA_ONLY=true;', 'const REAL_DATA_ONLY=false;'), ctx);
 const run = code => vm.runInContext(code, ctx);
+
+// The quote readout is a card; this reads what the card displays as text.
+const renderedText = node => String(node.innerHTML).replace(/<[^>]*>/g, '');
 assert.equal(run("lastDigit(320.123, 'R_50')"), 3);
 assert.equal(run("lastDigit(1450.29, 'R_75')"), 9);
 run("S.ticks.R_75=[100.00,100.01,100.02,100.02]");
@@ -32,8 +35,8 @@ ctx.quoteRequest=sent[0].req_id;
 run("handleManualOrderMessage({req_id:quoteRequest,proposal:{id:'quoted',ask_price:1,payout:1.9}},socket)");
 assert.equal(sent.length, 2);
 assert.equal(sent[1].buy, 'quoted');
-assert.match(element('proposalBox').textContent,/Deriv quote.*Payout: USD 1\.90/);
-assert.match(element('proposalBox').textContent,/Duration: 5 ticks/);
+assert.match(renderedText(element('proposalBox')),/Deriv quote.*Payout: USD 1\.90/);
+assert.match(renderedText(element('proposalBox')),/Duration: 5 ticks/);
 run("handleManualOrderMessage({req_id:S.manualOrder.req,buy:{contract_id:123456}},socket)");
 assert.equal(sent[2].proposal_open_contract,1);
 assert.equal(run('S.uncertainOrder'),null);
