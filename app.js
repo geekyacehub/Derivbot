@@ -102,7 +102,7 @@ function pnlClass(value){ return Number(value)>=0?'value-positive':'value-negati
 // it never evaluates arbitrary source text.
 const CSP_ACTION_DATA_KEYS=new Set(['sym']);
 const CSP_ACTION_NAMES=new Set([
-  'acknowledgeUncertainOrder','addBlock','aiPredict','allowOneDollarStake','approveLiveTradeConfirmation','armDemoAutoStart','autoTraderMarketChanged','backtestBot','buyContract','calcPosition','cancelLiveTradeConfirmation','cancelReadOnlyQuoteComparison','changeChartType','changeTF','checkContractAvailability','clearAutoBrokerEvents','clearMarketSearch','copySessionReport','fitAutoSettingsToAccount','clearAutoLog','clearBuilder','clearDigitRecorder','clearJournal','clearManualQuoteHistory','clearPredictionLog','clearQuoteMonitor','connectDeriv','deleteWorkspaceBot','disarmDemoAutoStart','disconnectDeriv','dismissStartGuide','editWorkspaceBot','enterDemoMode','exportAllAutoContractHistory','exportAllDerivTradeHistory','exportAutoSessionContracts','exportBotSettings','exportCurrentAutoContractHistory','exportDigitRecorder','exportDigitWorkspace','exportJournal','exportLocalAutoHistory','exportQuoteMonitor','exportTradeStatementPage','fetchPortfolio','fetchStatement','importBotSettings','installBot','invalidatePairQuote','listLocalAutoSessions','loadAllDerivTradeHistory','loadTradeHistoryDate','loginWithToken','moveTradeHistoryResults','pageStatement','prepareBotWorkspace','prepareObservedBarrier','prepareObservedQuote','probeRejectedDemoQuote','refreshAccountBalance','refreshSavedBots','refreshTrackedContracts','removeBlock','renderAutoVisualScanner','renderBotObservedConditions','renderBotWorkspace','renderBuilder','renderDigitWorkspace','renderLocalAutoHistory','renderSignals','renderWatchlist','requestManualQuotePreview','requestPairQuotes','resetAutoStats','retryMarketDiscovery','runBacktest','runBot','runBuilderBot','saveBuilderBot','saveRisk','saveWorkspaceBot','scanSignals','selectSymbol','showView','startDigitRecorder','startQuoteMonitor','startReadOnlyQuoteComparison','startDerivOAuth','stopAllDerivTradeHistory','stopDigitRecorder','stopQuoteMonitor','switchAccountMode','toggleAlerts','toggleAutoTrader','toggleCourse','topConnectAction','updateProposal','updateTabReconnect'
+  'acknowledgeUncertainOrder','addBlock','aiPredict','allowOneDollarStake','approveLiveTradeConfirmation','armDemoAutoStart','autoTraderMarketChanged','backtestBot','buyContract','calcPosition','cancelLiveTradeConfirmation','cancelReadOnlyQuoteComparison','changeChartType','changeTF','checkContractAvailability','clearAlerts','clearAutoBrokerEvents','clearMarketSearch','copySessionReport','fitAutoSettingsToAccount','clearAutoLog','clearBuilder','clearDigitRecorder','clearJournal','clearManualQuoteHistory','clearPredictionLog','clearQuoteMonitor','connectDeriv','deleteWorkspaceBot','disarmDemoAutoStart','disconnectDeriv','dismissStartGuide','editWorkspaceBot','enterDemoMode','exportAllAutoContractHistory','exportAllDerivTradeHistory','exportAutoSessionContracts','exportBotSettings','exportCurrentAutoContractHistory','exportDigitRecorder','exportDigitWorkspace','exportJournal','exportLocalAutoHistory','exportQuoteMonitor','exportTradeStatementPage','fetchPortfolio','fetchStatement','importBotSettings','installBot','invalidatePairQuote','listLocalAutoSessions','loadAllDerivTradeHistory','loadTradeHistoryDate','loginWithToken','moveTradeHistoryResults','pageStatement','prepareBotWorkspace','prepareObservedBarrier','prepareObservedQuote','probeRejectedDemoQuote','refreshAccountBalance','refreshSavedBots','refreshTrackedContracts','removeBlock','renderAutoVisualScanner','renderBotObservedConditions','renderBotWorkspace','renderBuilder','renderDigitWorkspace','renderLocalAutoHistory','renderSignals','renderWatchlist','requestManualQuotePreview','requestPairQuotes','resetAutoStats','retryMarketDiscovery','runBacktest','runBot','runBuilderBot','saveBuilderBot','saveRisk','saveWorkspaceBot','scanSignals','selectSymbol','showView','startDigitRecorder','startQuoteMonitor','startReadOnlyQuoteComparison','startDerivOAuth','stopAllDerivTradeHistory','stopDigitRecorder','stopQuoteMonitor','switchAccountMode','toggleAlerts','toggleAutoTrader','toggleCourse','topConnectAction','updateProposal','updateTabReconnect'
 ]);
 function splitCspActionParts(source,separator){
   const parts=[];let start=0,quote='',escaped=false,depth=0;
@@ -5284,8 +5284,33 @@ function renderCourses(){
 function toggleCourse(i){ const idx=S.courseDone.indexOf(i); idx>=0? S.courseDone.splice(idx,1):S.courseDone.push(i); localStorage.setItem('dbx_course',JSON.stringify(S.courseDone)); renderCourses(); }
 
 /* ================= ALERTS ================= */
-function addAlert(msg){ S.alerts.unshift({msg,time:new Date().toLocaleTimeString()}); if(S.alerts.length>30)S.alerts.pop(); $('alertCount').textContent=S.alerts.length; $('alertsList').innerHTML=S.alerts.map(a=>`<div class="alert-item"><b>${htmlEscape(a.time)}</b> — ${htmlEscape(a.msg)}</div>`).join('')||'<p class="muted">No alerts yet.</p>'; }
-function toggleAlerts(){ const drawer=$('alertsDrawer'); if(!drawer) return; const open=drawer.classList.toggle('open'); $('alertsToggle')?.setAttribute('aria-expanded',String(open)); }
+// Alerts are tab-local notices. They render in one place so the drawer, the
+// count in the top bar and the empty state cannot disagree.
+function renderAlerts(){
+  const list=$('alertsList'), alerts=Array.isArray(S.alerts)?S.alerts:[];
+  if(list) list.innerHTML=alerts.map(alert=>`<div class="alert-item"><b>${htmlEscape(alert.time)}</b><p>${htmlEscape(alert.msg)}</p></div>`).join('')||
+    emptyStateMarkup({compact:true,icon:'🔔',title:'No alerts yet',hint:'Connection, quote and safety notices for this tab appear here.'});
+  const summary=$('alertsSummary');
+  if(summary) summary.textContent=alerts.length?`${alerts.length} in this tab`:'None in this tab';
+  const count=$('alertCount'); if(count) count.textContent=String(alerts.length);
+}
+function addAlert(msg){ S.alerts.unshift({msg,time:new Date().toLocaleTimeString()}); if(S.alerts.length>30)S.alerts.pop(); renderAlerts(); }
+function clearAlerts(){ S.alerts=[]; renderAlerts(); toast('Alerts cleared in this tab.'); }
+function closeAlerts(restoreFocus=false){
+  const drawer=$('alertsDrawer'); if(!drawer) return;
+  drawer.classList.remove('open');
+  $('alertsToggle')?.setAttribute('aria-expanded','false');
+  if(restoreFocus) $('alertsToggle')?.focus?.({preventScroll:true});
+}
+function toggleAlerts(){
+  const drawer=$('alertsDrawer'); if(!drawer) return;
+  const open=drawer.classList.toggle('open');
+  $('alertsToggle')?.setAttribute('aria-expanded',String(open));
+  if(!open) return;
+  // Opening moves focus to the close control so Escape and Tab behave for
+  // keyboard users instead of leaving focus behind the panel.
+  try{ drawer.querySelector?.('button[aria-label="Close alerts"]')?.focus?.({preventScroll:true}); }catch(e){ /* focus is optional */ }
+}
 
 /* ================= DEDICATED WORKSPACES ================= */
 function digitWorkspaceData(sym){
@@ -5678,7 +5703,9 @@ function toggleMobileNavigation(){setMobileNavigation(!$('sidebar')?.classList.c
 $('navToggle')?.addEventListener?.('click',toggleMobileNavigation);
 $('sidebarBackdrop')?.addEventListener?.('click',()=>setMobileNavigation(false,true));
 document.addEventListener?.('keydown',event=>{
-  if(event.key==='Escape'&&$('sidebar')?.classList.contains('open')){event.preventDefault();setMobileNavigation(false,true);}
+  if(event.key!=='Escape') return;
+  if($('alertsDrawer')?.classList.contains('open')){event.preventDefault();closeAlerts(true);return;}
+  if($('sidebar')?.classList.contains('open')){event.preventDefault();setMobileNavigation(false,true);}
 });
 window.addEventListener?.('resize',()=>{if(window.innerWidth>820&&$('sidebar')?.classList.contains('open'))setMobileNavigation(false);});
 // The current section is said out loud, not only coloured: the nav item is
@@ -5942,6 +5969,7 @@ function init(){
   restoreAutoSettings();
   installAutoStartSummary();
   try{ renderStartGuide(); }catch(e){ /* guide only */ }
+  try{ renderAlerts(); }catch(e){ /* alerts only */ }
   S.bots=normalizeBots(S.bots);
   syncViewIdentity('dashboard');
   renderAccountTracking(); renderFeatures(); renderBots(); renderBuilder(); renderFollowers(); renderCourses(); renderJournal(); renderAutoStats(); renderOpenContracts(); updateConnUI(); updateProposal(); updateHeroChartAccessibleText(); renderTicker(); renderSnapshot(); renderSession(); renderSignals(); renderAI(); renderRisk();
