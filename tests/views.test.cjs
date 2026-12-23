@@ -288,6 +288,19 @@ assert.ok(digitsView.includes('id="digitFreqChart"'),'the frequency chart stays'
 assert.ok(digitsView.includes('id="digitLegend"'),'the per-digit percentages stay beside it');
 assert.ok(digitsView.includes('id="dcircles"'),'the circle-size view stays');
 
+// Every view opens with its own name, so the page heading agrees with the
+// navigation label, the tab title and the screen-reader announcement.
+const viewMeta=JSON.parse(run('JSON.stringify(VIEW_META)'));
+for(const [view,[title]] of Object.entries(viewMeta)){
+  const at=html.indexOf(`id="view-${view}"`);
+  assert.ok(at>0,`view-${view} must exist`);
+  const slice=html.slice(at,html.indexOf('<section class="view',at+10));
+  const heading=slice.match(/<h2[^>]*>([\s\S]*?)<\/h2>/);
+  assert.ok(heading,`${view} must open with its own heading`);
+  const text=heading[1].replace(/<[^>]+>/g,'').trim();
+  assert.ok(text.startsWith(title),`${view} is headed "${text}" but announced as "${title}"`);
+}
+
 // Startup runs once, so a throw here is a blank screen for every new user.
 assert.doesNotThrow(()=>run('init()'),'the app must finish starting up without throwing');
 console.log('View navigation, core/advanced grouping, current-section and title checks passed');
