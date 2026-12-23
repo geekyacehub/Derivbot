@@ -225,8 +225,12 @@ assert.ok(renderer.includes('Built-in presets <span>'),'presets are labelled apa
 assert.ok(renderer.indexOf('Saved flows <span>')<renderer.indexOf('Built-in presets <span>'),'saved flows come first');
 assert.ok(renderer.includes("'No saved flows yet'"),'an empty library explains itself');
 assert.ok(renderer.includes("data-csp-click=\"showView('builder')\""),'the empty state points at the Bot Builder');
-assert.ok(renderer.includes('saved.map(botCardMarkup)'),'saved flows render through the shared card');
+assert.ok(renderer.includes('pinnedFirst(saved).map(botCardMarkup)'),'saved flows render through the shared card');
 assert.equal(renderer.includes('.join(\'\')+bots'),false,'no flat ungrouped grid remains');
+assert.ok(renderer.includes('pinnedFirst('),'pinned bots are ordered first');
+assert.ok(src.includes('aria-pressed="${b.installed?'),'the card toggle exposes its pressed state');
+assert.equal(renderer.includes("'Install Bot'"),false,'the button no longer claims to install something');
+assert.equal(src.includes("'Install Bot'"),false,'no renderer still offers an install action');
 
 // Digit Analysis draws the observed frequency once: the second chart of the same
 // numbers was removed, and its percentages live in the legend beside the first.

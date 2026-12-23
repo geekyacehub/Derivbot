@@ -3445,7 +3445,7 @@ function savedFlowPreview(bot){
 // One card shape for both kinds of entry, so a saved flow and a preset differ
 // only by their tags, actions and the section they are rendered under.
 function botCardMarkup(b){
-  return `<div class="bot-card"><div class="ic">${htmlEscape(b.icon)}</div><h4>${htmlEscape(b.name)}</h4><p>${htmlEscape(b.unavailable?'Not implemented yet; this card cannot run an unrelated fallback strategy.':b.desc)}${REAL_DATA_ONLY && (b.strategy==='multi_market' || b.recovery==='kelly')?' Not available in real-data mode.':''}</p><div class="bot-meta">${(b.tags||[]).map(t=>`<span>${htmlEscape(t)}</span>`).join('')}</div>${savedFlowPreview(b)}<div class="btn-row">${b.unavailable?'<span class="muted">Not implemented</span>':`<button class="btn ${b.installed?'btn-outline':'btn-red'} btn-sm" data-csp-click="installBot('${b.id}')">${b.installed?'✓ Installed':'Install Bot'}</button><button class="btn btn-ghost btn-sm" data-csp-click="runBot('${b.id}')">Review in Auto-Trader</button>${b.strategy==='custom' && /^custom-\d+$/.test(b.id)?`<button class="btn btn-ghost btn-sm" data-csp-click="editWorkspaceBot('${b.id}')">✎ Edit flow</button><button class="btn btn-ghost btn-sm" data-csp-click="deleteWorkspaceBot('${b.id}')">Delete flow</button>`:''}`}</div></div>`;
+  return `<div class="bot-card"><div class="ic">${htmlEscape(b.icon)}</div><h4>${htmlEscape(b.name)}</h4><p>${htmlEscape(b.unavailable?'Not implemented yet; this card cannot run an unrelated fallback strategy.':b.desc)}${REAL_DATA_ONLY && (b.strategy==='multi_market' || b.recovery==='kelly')?' Not available in real-data mode.':''}</p><div class="bot-meta">${(b.tags||[]).map(t=>`<span>${htmlEscape(t)}</span>`).join('')}</div>${savedFlowPreview(b)}<div class="btn-row">${b.unavailable?'<span class="muted">Not implemented</span>':`<button class="btn ${b.installed?'btn-outline':'btn-ghost'} btn-sm" data-csp-click="installBot('${b.id}')" aria-pressed="${b.installed?'true':'false'}" title="Pinned bots are listed first in their section">${b.installed?'✓ Pinned':'Pin'}</button><button class="btn btn-ghost btn-sm" data-csp-click="runBot('${b.id}')">Review in Auto-Trader</button>${b.strategy==='custom' && /^custom-\d+$/.test(b.id)?`<button class="btn btn-ghost btn-sm" data-csp-click="editWorkspaceBot('${b.id}')">✎ Edit flow</button><button class="btn btn-ghost btn-sm" data-csp-click="deleteWorkspaceBot('${b.id}')">Delete flow</button>`:''}`}</div></div>`;
 }
 // The grid holds two kinds of card: flows saved in this browser and the
 // presets that ship with the app. They are labelled apart so a saved flow is
@@ -3454,10 +3454,11 @@ function botCardMarkup(b){
 function renderBots(){
   const bots=(S.bots||defaultBots()).filter(b=>!REAL_DATA_ONLY || (b.strategy!=='multi_market' && b.recovery!=='kelly'));
   const saved=bots.filter(b=>b.strategy==='custom'), presets=bots.filter(b=>b.strategy!=='custom');
-  const savedBody=saved.length?saved.map(botCardMarkup).join('')
+  const pinnedFirst=list=>list.slice().sort((a,b)=>(b.installed?1:0)-(a.installed?1:0));
+  const savedBody=saved.length?pinnedFirst(saved).map(botCardMarkup).join('')
     :emptyStateMarkup({compact:true,icon:'🧩',title:'No saved flows yet',hint:'A block flow saved in the Bot Builder or the Bot Workspace appears here. The presets below need no saving.',action:`<button class="btn btn-outline btn-sm" type="button" data-csp-click="showView('builder')">Open the Bot Builder <span aria-hidden="true">↗</span></button>`});
   $('botGrid').innerHTML=`<h5 class="grid-section">Saved flows <span>${saved.length} in this browser</span></h5>`+savedBody
-    +(presets.length?`<h5 class="grid-section">Built-in presets <span>${presets.length} · shipped with the app</span></h5>`+presets.map(botCardMarkup).join(''):'');
+    +(presets.length?`<h5 class="grid-section">Built-in presets <span>${presets.length} · shipped with the app</span></h5>`+pinnedFirst(presets).map(botCardMarkup).join(''):'');
 }
 function installBot(id){
   withBotSettingsLock(()=>{
@@ -3466,7 +3467,7 @@ function installBot(id){
     const error=workspaceBotStorageError(existing); if(error) return toast(error);
     b.installed=!b.installed;
     try{localStorage.setItem('dbx_bots',JSON.stringify(existing));}catch(e){return toast('Could not save bot settings.');}
-    S.bots=existing; renderBots(); toast(b.installed?`✅ ${b.name} installed`:`${b.name} removed`);
+    S.bots=existing; renderBots(); toast(b.installed?`📌 ${b.name} pinned first in its section`:`${b.name} unpinned`);
   },toast);
 }
 function loadBot(id){
