@@ -467,7 +467,13 @@ test('stopped scanner distinguishes live observations from active strategy check
 test('unified scanner discloses wider low-Differs pause without changing profit minimum',async({page})=>{
  await page.evaluate(()=>showView('autotrader'));
  await expect(page.locator('#autoMinProfit')).toHaveValue('0.50');
- await expect(page.locator('text=Below-minimum Differs quotes pause')).toBeVisible();
+ // The sampling mechanics are one click away from the strategy selectors, so the
+ // wider low-Differs pause must still be explained once that disclosure is open.
+ const mechanics=page.locator('#view-autotrader .auto-selectors details.panel-fold');
+ expect(await mechanics.evaluate(node=>node.open)).toBe(false);
+ await mechanics.locator('summary').click();
+ await expect(mechanics.locator('p.scan-caption')).toBeVisible();
+ await expect(mechanics.locator('p.scan-caption')).toContainText('Below-minimum Differs quotes pause');
  expect(await page.evaluate(()=>window.testMessages.some(x=>x.buy||x.proposal))).toBe(false);
 });
 
