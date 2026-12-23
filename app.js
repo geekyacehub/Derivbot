@@ -779,8 +779,11 @@ function validAppIdFormat(value){
   return !/^[0-9]+$/.test(value) || validDerivAppId(value);
 }
 function validDerivAppId(value){ return typeof value==='string' && /^[0-9]{1,20}$/.test(value) && /[1-9]/.test(value); }
+// One host, one derivation: the terminal origin below is the only place this
+// deployment's OAuth host is written, and the callback the Connect page prints is
+// built from it rather than typed again.
 function derivOAuthRedirectURI(){
-  return 'https://oauth.derivbot.geekyacedigitalhub.com/auth/callback';
+  return OAUTH_TERMINAL_ORIGIN+'/auth/callback';
 }
 function startDerivOAuth(){
   if(window.__DERIV_OAUTH_STAGING_MODE===true) return toast('Use the separate demo-only staging connection panel.');

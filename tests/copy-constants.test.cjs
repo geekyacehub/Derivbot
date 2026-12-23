@@ -75,3 +75,19 @@ assert.equal(/offset>1000000|offset>=1000000|offset<1000000/.test(sharedPanel),f
 assert.equal(/transactions\.length[=<>]=?100\b/.test(sharedPanel),false,'the full-page check does not hard-code the page size');
 assert.ok(sharedPanel.includes('limit:DERIV_STATEMENT_LIMIT'),'the request reads DERIV_STATEMENT_LIMIT');
 assert.ok(sharedPanel.includes('offset>=DERIV_STATEMENT_MAX_OFFSET'),'the Older gate reads DERIV_STATEMENT_MAX_OFFSET');
+
+// The Connect page prints the OAuth callback a user must register in Deriv. The
+// printed value is a second copy of a constant the app also returns, so pin the
+// two together and keep the terminal endpoints on one origin.
+const origin=(src.match(/const OAUTH_TERMINAL_ORIGIN='([^']+)'/)||[])[1];
+assert.ok(origin,'OAUTH_TERMINAL_ORIGIN must be a literal origin');
+assert.ok(src.includes("return OAUTH_TERMINAL_ORIGIN+'/auth/callback'"),'the callback is derived from the origin, not typed again');
+const redirect=origin+'/auth/callback';
+const printed=(html.match(/<code id="derivOAuthRedirectUri">([^<]+)<\/code>/)||[])[1];
+assert.equal(printed,redirect,'the callback printed on Connect is the one the app returns');
+
+const socket=(src.match(/const OAUTH_TERMINAL_SOCKET='([^']+)'/)||[])[1];
+assert.equal(new URL(socket).host,new URL(origin).host,'the terminal socket shares the terminal host');
+const deploy=fs.readFileSync('DEPLOY.md','utf8');
+assert.ok(deploy.includes(redirect),'the deployment notes quote the same callback');
+assert.equal((src.match(/geekyacedigitalhub/g)||[]).length,3,'the deployment host is written once per endpoint, never re-typed');
