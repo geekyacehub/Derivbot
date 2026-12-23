@@ -934,3 +934,18 @@ details[open]>.saved-flow-preview summary,details[open] summary{color:#fff}
   .start-step>.btn{grid-column:1/-1;width:100%;min-height:44px}
   .start-guide-head .btn{min-height:44px}
 }
+
+/* Alerts drawer: a count, a clear control and the shared empty state, so the
+   panel matches the rest of the interface instead of a bare list. */
+.alerts-drawer .card-head{gap:10px}
+.alerts-drawer .card-head h4{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;min-width:0}
+.alert-summary{font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:none;color:var(--mut);white-space:nowrap}
+.alert-actions{display:flex;gap:6px;flex:none}
+.alert-item p{margin:2px 0 0;overflow-wrap:anywhere}
+.alert-item b{font-variant-numeric:tabular-nums;color:var(--mut);font-weight:600;font-size:11px}
+@media(max-width:820px){
+  .alerts-drawer .card-head{flex-wrap:wrap}
+  .alert-actions{flex:1 1 100%;justify-content:flex-end}
+  .alert-actions .btn{min-height:44px;min-width:44px}
+  .alerts-drawer .alert-item{margin-bottom:8px}
+}

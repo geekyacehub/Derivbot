@@ -632,7 +632,7 @@
   <div class="btn-row"><button class="btn btn-outline" data-csp-click="cancelLiveTradeConfirmation()">Cancel</button><button class="btn btn-red" data-csp-click="approveLiveTradeConfirmation()">Confirm purchase</button></div>
 </dialog>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
-<div class="alerts-drawer" id="alertsDrawer" role="region" aria-label="Alerts" data-oauth-legacy><div class="card-head"><h4>🔔 Alerts</h4><button class="btn btn-ghost btn-sm" type="button" aria-label="Close alerts" data-csp-click="toggleAlerts()">✕</button></div><div id="alertsList"></div></div>
+<div class="alerts-drawer" id="alertsDrawer" role="region" aria-label="Alerts" data-oauth-legacy><div class="card-head"><h4>🔔 Alerts <span class="alert-summary" id="alertsSummary">None in this tab</span></h4><div class="alert-actions"><button class="btn btn-ghost btn-sm" type="button" data-csp-click="clearAlerts()">Clear</button><button class="btn btn-ghost btn-sm" type="button" aria-label="Close alerts" data-csp-click="toggleAlerts()">✕</button></div></div><div id="alertsList"></div></div>
 
 <script src="oauth-main-client.js"></script>
 <script src="main-oauth-client.js"></script>
