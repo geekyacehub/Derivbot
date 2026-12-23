@@ -197,6 +197,7 @@
 
     <!-- ============ TRADE ============ -->
     <section class="view" id="view-trade">
+      <div class="workspace-intro"><div><div class="overline">MANUAL TRADING</div><h2>Manual Trade</h2><p>Digit and Rise/Fall contracts on your own Deriv account. Every order needs a fresh quote and your confirmation.</p></div><span class="workspace-status">QUOTE, THEN CONFIRM</span></div>
       <div class="grid-2">
         <div class="card">
           <div class="card-head"><h4>⇄ Place Trade</h4><span class="badge" id="tradeModeBadge">DISCONNECTED</span></div>
@@ -224,13 +225,13 @@
           <div class="proposal-box" id="proposalBox">Connect to Deriv and request a quote for actual contract pricing.</div>
           <button class="btn btn-outline btn-sm" data-csp-click="requestManualQuotePreview()">Preview quote without buying</button><p id="manualPreviewStatus" class="muted small" role="status">No read-only quote requested.</p><div id="manualPreviewResult" class="workspace-preflight" hidden></div>
           <details><summary>Recent quote snapshots</summary><p class="muted small">Up to 10 past previews in this tab. Quotes were requested at different times, may already be invalid and cannot be bought. Net at payout is conditional, not profit earned or a forecast.</p><p id="manualQuoteHistoryStatus" class="muted small" role="status">No quote snapshots in this tab.</p><div id="manualQuoteHistoryRows" class="log-box workspace-pair-results"></div><button class="btn btn-ghost btn-sm" data-csp-click="clearManualQuoteHistory()">Clear snapshots</button></details>
-          <button class="btn btn-red btn-lg btn-block" id="buyBtn" data-csp-click="buyContract()">CONNECT TO REQUEST QUOTE</button>
           <details class="rules-fold">
             <summary>Rules &amp; limits</summary>
             <div class="rules-body">
               <p class="muted small">The static app sends proposal and purchase requests directly from this browser to Deriv. A fresh quote and explicit confirmation are required; Real-account trades can lose the full stake. If the last balance is over 30 seconds old, the app refreshes it before buying. Browser-local checks do not cover other devices or total account activity.</p>
             </div>
           </details>
+          <button class="btn btn-red btn-lg btn-block" id="buyBtn" data-csp-click="buyContract()">CONNECT TO REQUEST QUOTE</button>
         </div>
         <div>
           <div class="card"><div class="card-head"><h4>Open contracts</h4><span class="muted" id="openCount"></span><button class="btn btn-outline btn-sm" data-csp-click="fetchPortfolio()">Refresh</button></div><p class="muted small">Deriv snapshot; refresh to update. It does not resolve uncertain orders.</p><div id="openContracts"></div><div class="portfolio-compare"><b>Snapshot vs local tracking</b><p class="muted small">ID comparison only. A snapshot can be incomplete or out of date; it cannot confirm settlement or clear an uncertain purchase.</p><div id="portfolioComparison" class="muted small" role="status">Refresh open positions to compare.</div></div></div>
@@ -256,9 +257,8 @@
             <summary class="card-head"><h4>Statement &amp; contract tracking</h4><span class="muted small">Read-only · opens on request</span></summary>
             <div class="space-top-12">
               <h4>Recent account transactions</h4>
-              <p class="muted small">Read-only comparison with local records. Load adjacent pages to compare pairs across up to five pages held in this tab. Pages may shift; verify in Deriv. No records or warnings are changed.</p>
-              <div class="btn-row"><button class="btn btn-outline btn-sm" data-csp-click="fetchStatement()">Load recent</button><button class="btn btn-outline btn-sm" data-csp-click="pageStatement(-1)">Newer</button><button class="btn btn-outline btn-sm" data-csp-click="pageStatement(1)">Older</button></div>
-              <div id="accountStatement">No statement loaded.</div>
+              <p class="muted small">Read-only comparison with local records. Load pages with <b>Load Deriv transactions</b>, <b>Newer</b> and <b>Older</b> in <b>Trade history</b> above; up to five pages are held in this tab. Pages may shift; verify in Deriv. No records or warnings are changed.</p>
+                            <div id="accountStatement">No statement loaded.</div>
               <h4 class="space-top-16">Account contract tracking</h4>
               <p class="muted small">Tracking may be incomplete. Verify in Deriv.</p>
               <p id="accountOrderStatus" role="status"></p>

@@ -244,6 +244,22 @@ assert.ok(sigView.indexOf('id="signalTable"')>scannerFold,'the table stays reach
 assert.ok(sigView.indexOf('Swipe horizontally to review all result columns')>scannerFold,'its scroll hint travels with it');
 assert.ok(sigView.indexOf('data-csp-click="scanSignals(true)"')<scannerFold,'the scan control stays open above it');
 
+// Manual Trade: named page, the buy rules come before the buy button, and the
+// statement controls are no longer printed twice on one screen.
+const trStart=html.indexOf('id="view-trade"');
+const trView=html.slice(trStart,html.indexOf('<section class="view',trStart+10));
+assert.ok(trView.indexOf('<h2>Manual Trade</h2>')>0,'the page names itself');
+const buyAt=trView.indexOf('id="buyBtn"');
+const buyRules=trView.indexOf('<details class="rules-fold">');
+assert.ok(buyRules>0&&buyRules<buyAt,'the buy rules precede the buy button');
+assert.ok(trView.indexOf('Real-account trades can lose the full stake')<buyAt,'the stake warning is read before the button');
+assert.ok(trView.indexOf('data-csp-click="requestManualQuotePreview()"')<buyAt,'the preview stays above the buy button');
+assert.equal(trView.split('data-csp-click="fetchStatement()"').length-1,1,'the statement load control appears once');
+assert.equal(trView.split('data-csp-click="pageStatement(-1)"').length-1,1,'Newer appears once');
+assert.equal(trView.split('data-csp-click="pageStatement(1)"').length-1,1,'Older appears once');
+assert.ok(trView.indexOf('id="accountStatement"')>0,'the statement readout stays');
+assert.ok(trView.indexOf('Load pages with')>0,'the collapsed panel says where those controls are');
+
 // Digit Analysis draws the observed frequency once: the second chart of the same
 // numbers was removed, and its percentages live in the legend beside the first.
 const digitsStart=html.indexOf('id="view-digits"');
