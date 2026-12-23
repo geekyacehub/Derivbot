@@ -1805,3 +1805,22 @@ for(const kind of ['new','legacy']){
  h.run('S.ws={readyState:1,send(){}}; requestMarketDiscovery(S.ws)');
  assert.equal(h.el('retryDiscoveryBtn').hidden,true,'a retry in flight takes the button away');
 }
+// A toast that announced a connection must not outlive it: the success message
+// outlived a fast drop and sat above a page reading DISCONNECTED.
+{
+ const h=harness();
+ h.run("toast('Connected to Deriv — USD 100.00 (Demo)',{connection:true})");
+ assert.match(h.el('toast').textContent,/Connected to Deriv/);
+ h.run('withdrawConnectionToast("Deriv connection closed — the terminal is disconnected.")');
+ assert.match(h.el('toast').textContent,/Deriv connection closed/);
+ h.run("toast('Settings imported.'); withdrawConnectionToast('Deriv connection closed — the terminal is disconnected.')");
+ assert.equal(h.el('toast').textContent,'Settings imported.','a toast that is not a connection claim is left alone');
+}
+// Losing the live feed withdraws it through the same reset every close path runs.
+{
+ const h=harness();
+ h.run("renderDigitWorkspace=()=>{}; renderBotObservedConditions=()=>{}; stopDigitRecorder=()=>{}; invalidatePairQuote=()=>{}; invalidateManualQuotePreview=()=>{}; clearManualQuoteHistory=()=>{}; refreshObservedTradeCurrent=()=>{}");
+ h.run("S.feed='deriv'; S.simulationState={ticks:{},candles:{},tickCounts:{},tickCount:0,balance:0,currency:'USD',equity:0,precisions:SYMBOLS.map(s=>s.pip)}; toast('Connected to Deriv — USD 100.00 (Demo)',{connection:true}); restoreSimulationFeed()");
+ assert.equal(h.run("S.feed"),'simulation');
+ assert.match(h.el('toast').textContent,/Deriv connection closed/,'the feed reset withdraws the success message');
+}
