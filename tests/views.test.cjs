@@ -124,6 +124,19 @@ assert.ok(indicatorsAt>0,'the experimental indicator card must be a disclosure')
 assert.ok(marketsView.indexOf('id="indicatorTable"')>indicatorsAt,'the indicator table stays reachable inside it');
 assert.ok(marketsView.indexOf('id="indicatorStrip"')>0,'the always-visible indicator strip above the chart stays');
 
+// Auto-Trader: one rule line beside the selectors, mechanics behind a disclosure.
+const autoStart=html.indexOf('id="view-autotrader"');
+const autoView=html.slice(autoStart,html.indexOf('<section class="view',autoStart+10));
+const selectorBlock=autoView.slice(autoView.indexOf('<div class="auto-selectors">'),autoView.indexOf('<div class="auto-market-head">'));
+const firstCaption=selectorBlock.indexOf('<p class="scan-caption">');
+const mechanicsFold=selectorBlock.indexOf('<details class="panel-fold">');
+assert.ok(firstCaption>0&&mechanicsFold>firstCaption,'the visible rule comes before the mechanics disclosure');
+assert.ok(selectorBlock.indexOf('Conflicts within a contract family wait')<mechanicsFold,'the agreement rule stays in the visible line');
+assert.ok(selectorBlock.indexOf('How samples, pauses and cooldowns work')>mechanicsFold,'the mechanics disclosure is labelled');
+assert.ok(selectorBlock.length<2400,`the selector block stays short (${selectorBlock.length} chars)`);
+assert.ok(autoView.indexOf('data-csp-click="fitAutoSettingsToAccount()"')>autoView.indexOf('id="autoSettingsPanel"'),'the settings helpers live inside the Bot settings fold');
+assert.ok(autoView.indexOf('Set risk limit for $1 stake')>autoView.indexOf('id="autoSettingsPanel"'),'the $1 helper lives inside the Bot settings fold');
+
 // Startup runs once, so a throw here is a blank screen for every new user.
 assert.doesNotThrow(()=>run('init()'),'the app must finish starting up without throwing');
 console.log('View navigation, core/advanced grouping, current-section and title checks passed');
