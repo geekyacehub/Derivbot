@@ -329,6 +329,7 @@
 
     <!-- ============ BUILDER ============ -->
     <section class="view" id="view-builder">
+      <div class="workspace-intro"><div><div class="overline">VISUAL BUILDER</div><h2>Bot Builder</h2><p>Build the block flow the Bot Workspace reviews, then save it to the Bot Library.</p></div><span class="workspace-status">NOTHING STARTS HERE</span></div>
       <div class="grid-2">
         <div class="card">
           <div class="card-head"><h4>🧩 Visual Bot Builder</h4><span class="muted">Click blocks to add them</span></div>
@@ -349,14 +350,14 @@
           <label class="lbl" for="builderName">Bot Name</label><input class="input full" id="builderName" value="My Custom Bot" data-csp-input="renderBuilder()">
           <label class="lbl" for="builderSymbol">Symbol</label><select class="select full" id="builderSymbol" data-csp-change="renderBuilder()"></select>
           <label class="lbl" for="builderStake">Base Stake</label><input class="input full" type="number" id="builderStake" value="1" data-csp-input="renderBuilder()">
-          <div class="btn-row"><button class="btn btn-green" data-csp-click="saveBuilderBot()">💾 Save Bot</button><button class="btn btn-outline" data-csp-click="runBuilderBot()">Review in Auto-Trader</button><button class="btn btn-ghost" data-csp-click="clearBuilder()">Clear</button></div><p id="builderSaveStatus" class="muted small" role="status"></p><p class="muted small">Saving creates a new local flow; it does not start trading. Session limits are configured separately.</p>
+          <p class="muted small">Saving creates a new local flow; it does not start trading. Session limits are configured separately.</p><div class="btn-row"><button class="btn btn-green" data-csp-click="saveBuilderBot()">💾 Save Bot</button><button class="btn btn-outline" data-csp-click="runBuilderBot()">Review in Auto-Trader</button><button class="btn btn-ghost" data-csp-click="clearBuilder()">Clear</button></div><p id="builderSaveStatus" class="muted small" role="status"></p>
         </div>
         <div class="card">
           <div class="card-head"><h4>Your Strategy Flow</h4><span class="muted" id="builderCount">0 blocks</span></div>
           <div id="builderFlow" class="flow"></div>
           <p id="builderFlowCheck" class="workspace-preflight" role="status">Add blocks to inspect the flow.</p>
-          <div class="card-head space-top-16"><h4>Generated Logic (pseudo-code)</h4></div>
-          <pre class="code" id="builderCode">// Add blocks to generate your strategy…</pre>
+          <details class="panel-fold space-top-16"><summary>Generated logic (pseudo-code)</summary>
+          <pre class="code" id="builderCode">// Add blocks to generate your strategy…</pre></details>
         </div>
       </div>
     </section>
