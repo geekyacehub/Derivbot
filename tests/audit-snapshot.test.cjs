@@ -48,6 +48,12 @@ const pass=audit.slice(audit.indexOf('### Fixed in this pass'),audit.indexOf('##
 const numbers=[...pass.matchAll(/^(\d+)\. \*\*/gm)].map(match=>Number(match[1]));
 assert.ok(numbers.length>0,'the item list must exist');
 assert.deepEqual(numbers,numbers.map((_,index)=>index+1),'the item list is numbered 1..n with no gaps');
+// The closing note states how many items the pass holds; a stale range would make
+// the summary claim less than the list does.
+const range=closing.match(/Items (\d+)–(\d+) of \*Fixed in this pass\*/);
+assert.ok(range,'the closing note states the item range');
+assert.equal(Number(range[2]),numbers.length,'the closing range ends at the last item');
+assert.equal(Number(range[1]),1,'the closing range starts at the first item');
 
 // Tracked scripts, when the checkout carries its history (CI does; a tarball need not).
 let tracked=null;
