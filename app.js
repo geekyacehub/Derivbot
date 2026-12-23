@@ -461,6 +461,7 @@ const MARKET_FRESH_MS=10000;
 // Copy in the interface quotes these numbers; the copy-constants test keeps the
 // two in step, so a change here cannot leave a stale claim on screen.
 const AUTO_SCAN_TICKS=50, BALANCE_MAX_AGE_MS=30000;
+const LOCAL_SETTLED_CONTRACT_LIMIT=200, PREVIEW_HISTORY_LIMIT=10;
 function marketHasRecentTick(sym){
   if(!REAL_DATA_ONLY) return true;
   const last=S.tickTimes[sym], age=Date.now()-last;
@@ -2738,7 +2739,7 @@ function recordManualQuoteSnapshot(q,ask,payout){
   const h=manualQuoteHistory;
   if(h.ws!==q.ws || h.accountId!==q.accountId || h.currency!==q.currency) return;
   h.quotes.unshift({receivedAt,symbol:q.symbol,type:q.type,barrier:q.barrier,dur:q.dur,ask,payout,currency:q.currency});
-  h.quotes=h.quotes.slice(0,10);
+  h.quotes=h.quotes.slice(0,PREVIEW_HISTORY_LIMIT);
   if($('manualQuoteHistoryStatus')) $('manualQuoteHistoryStatus').textContent=`${h.quotes.length} past snapshot(s), newest first. Not current or tradable quotes.`;
   if($('manualQuoteHistoryRows')) $('manualQuoteHistoryRows').textContent=h.quotes.map(x=>{
     const barrier=['DIGITOVER','DIGITUNDER','DIGITMATCH','DIGITDIFF'].includes(x.type)?` ${x.barrier}`:'';
@@ -3303,7 +3304,7 @@ function handleManualOrderMessage(d, ws){
     if(records.some(c=>c.accountId===order.accountId && safeContractId(c.id) && Number(c.id)===Number(id))) return failManualOrder('Buy response reused a locally tracked contract ID.');
     const contract={id,accountId:order.accountId,symbol:order.symbol,type:order.type,stake:order.ask,currency:order.currency,status:'OPEN',createdAt:Date.now(),botSessionId:order.kind==='auto'?order.botSessionId:null};
     const all=[contract,...records];
-    const updated=[...all.filter(c=>c.status==='OPEN'),...all.filter(c=>c.status!=='OPEN').slice(0,200)];
+    const updated=[...all.filter(c=>c.status==='OPEN'),...all.filter(c=>c.status!=='OPEN').slice(0,LOCAL_SETTLED_CONTRACT_LIMIT)];
     if(!saveAccountData('dbx_account_contracts',updated)) return failManualOrder('Purchase confirmed but local tracking could not be saved.');
     S.accountContracts=updated;
     if(!saveAccountData('dbx_uncertain_order',null)) return failManualOrder('Purchase confirmed but the safety marker could not be cleared.');
