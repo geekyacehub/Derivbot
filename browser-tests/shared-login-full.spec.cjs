@@ -10,6 +10,12 @@ const WebSocket=require('ws');
 const {WebSocketServer}=WebSocket;
 const {createSharedAccountTestRuntime}=require('../server/shared-account-test-runtime.cjs');
 const {createSameOriginTestRouter}=require('../server/same-origin-test-router.cjs');
+// The browser job configures a database for this spec. Without one it skips for
+// local work, but when POSTGRES_TESTS_REQUIRED=1 a missing variable must fail the
+// run: a skipped spec in that job would mean a green tick that tested nothing.
+if(!process.env.ORDER_LEDGER_TEST_DATABASE_URL&&process.env.POSTGRES_TESTS_REQUIRED==='1'){
+ throw Error('shared-login-full requires ORDER_LEDGER_TEST_DATABASE_URL, which is not set (POSTGRES_TESTS_REQUIRED=1).');
+}
 test('isolated browser sign-in and per-device logout across shared instances',async({browser})=>{
  test.skip(!process.env.ORDER_LEDGER_TEST_DATABASE_URL,'Dedicated PostgreSQL test database required');
  test.setTimeout(60000);
