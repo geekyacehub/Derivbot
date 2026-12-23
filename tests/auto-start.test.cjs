@@ -87,6 +87,29 @@ for(const change of ["S.isDemo=false", "S.accountId='VRTC2'", "S.currency='EUR'"
  assert.match(h.el('toast').textContent,/Copying is unavailable here/);
  assert.equal(h.socket.sent.some(x=>x.buy),false,'reporting never places an order');
 }
+// The chips above Start mirror the settings the start check reads, follow the
+// fields, and escape anything typed into them.
+{
+ const h=harness();
+ h.run('renderAutoStartSummary()');
+ const first=h.el('autoStartSummary').innerHTML;
+ assert.match(first,/class="start-chip"/);
+ assert.match(first,/Volatility 75 Index/,'the chosen market is named');
+ assert.match(first,/over_under/,'the chosen strategy is shown');
+ assert.match(first,/USD 1\.00/,'the stake is shown in the account currency');
+ assert.match(first,/Max trades/);assert.match(first,/Take profit/);assert.match(first,/Max session loss/);
+ assert.match(first,/Market scan/);assert.match(first,/>Off</,'the scan toggle reads off until it is ticked');
+ h.el('autoScanTrade').checked=true; h.el('autoStake').value='2.5'; h.el('autoMaxTrades').value='7';
+ h.run('renderAutoStartSummary()');
+ const second=h.el('autoStartSummary').innerHTML;
+ assert.match(second,/USD 2\.50/,'the summary follows the stake field');
+ assert.match(second,/>7</,'the summary follows max trades');
+ assert.match(second,/>On</,'the summary follows the scan toggle');
+ h.el('autoStrategy').value='<img src=x onerror=alert(1)>';
+ h.run('renderAutoStartSummary()');
+ assert.match(h.el('autoStartSummary').innerHTML,/&lt;img src=x onerror=alert\(1\)&gt;/,'strategy text is escaped');
+ assert.equal(/<img/.test(h.el('autoStartSummary').innerHTML),false,'no raw markup reaches the panel');
+}
 console.log('One-session demo auto-start checks passed');
 // The production tick handler triggers auto-start after verified data is collected.
 {

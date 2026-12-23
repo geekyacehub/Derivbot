@@ -3824,6 +3824,43 @@ function readSavedAutoSettings(){
 function autoSettingsFromForm(){
   return {stake:Number($('autoStake')?.value),minProfit:Number($('autoMinProfit')?.value),conf:Number($('autoConf')?.value),recovery:String($('autoRecovery')?.value||''),maxTrades:Number($('autoMaxTrades')?.value),tp:Number($('autoTP')?.value),sl:Number($('autoSL')?.value)};
 }
+// What the start check will actually read, shown as chips above the button
+// instead of making the user scroll back through the settings folds. Only
+// values already in the form: no quote, no contract, no prediction.
+function selectedOptionLabel(id){
+  const el=$(id); if(!el) return '';
+  const chosen=el.selectedOptions;
+  if(chosen && chosen.length) return String(chosen[0].textContent||chosen[0].text||'').trim();
+  return typeof el.value==='string'?el.value.trim():'';
+}
+function renderAutoStartSummary(){
+  const box=$('autoStartSummary'); if(!box) return;
+  try{
+    const values=autoSettingsFromForm();
+    const sym=String($('autoSymbol')?.value||'');
+    const known=SYMBOLS.find(item=>item.sym===sym);
+    const currency=String(S.currency||'USD');
+    const money=value=>Number.isFinite(value)?`${currency} ${fmtAccountAmount(value)}`:'—';
+    const chips=[
+      ['Market',known?known.name:(sym||'Not chosen')],
+      ['Strategy',selectedOptionLabel('autoStrategy')||'Not chosen'],
+      ['Stake',money(values.stake)],
+      ['Max trades',Number.isInteger(values.maxTrades)?String(values.maxTrades):'—'],
+      ['Take profit',money(values.tp)],
+      ['Max session loss',money(values.sl)],
+      ['Market scan',$('autoScanTrade')?.checked?'On':'Off']
+    ];
+    box.innerHTML=chips.map(([label,value])=>`<span class="start-chip"><span>${htmlEscape(label)}</span><b>${htmlEscape(value)}</b></span>`).join('');
+  }catch(e){ box.innerHTML=''; }
+}
+function installAutoStartSummary(){
+  for(const id of ['autoStake','autoMaxTrades','autoTP','autoSL','autoConf','autoRecovery','autoStrategy','autoSymbol','autoScanTrade']){
+    const field=$(id); if(!field || typeof field.addEventListener!=='function') continue;
+    field.addEventListener('input',renderAutoStartSummary);
+    field.addEventListener('change',renderAutoStartSummary);
+  }
+  renderAutoStartSummary();
+}
 function saveAutoSettings(){
   const values=autoSettingsFromForm();
   if(!autoSettingsValid(values)) return false;
@@ -5585,7 +5622,7 @@ function showView(v){
   if(v==='trade'){ updateProposal(); renderOpenContracts(); }
   if(v==='bots') renderBots();
   if(v==='builder') renderBuilder();
-  if(v==='autotrader'){ renderAutoStats(); renderDemoScanMetrics(); renderAutoVisualScanner(); }
+  if(v==='autotrader'){ renderAutoStats(); renderDemoScanMetrics(); renderAutoVisualScanner(); try{ renderAutoStartSummary(); }catch(e){ /* summary only */ } }
   if(v==='copy') renderFollowers();
   if(v==='ai') renderAI();
   if(v==='journal') renderJournal();
@@ -5807,6 +5844,7 @@ function init(){
   // Risk limits fail closed when persisted data is damaged or invalid.
   applyRiskSettingsToForm(S.risk);
   restoreAutoSettings();
+  installAutoStartSummary();
   S.bots=normalizeBots(S.bots);
   syncViewIdentity('dashboard');
   renderAccountTracking(); renderFeatures(); renderBots(); renderBuilder(); renderFollowers(); renderCourses(); renderJournal(); renderAutoStats(); renderOpenContracts(); updateConnUI(); updateProposal(); updateHeroChartAccessibleText(); renderTicker(); renderSnapshot(); renderSession(); renderSignals(); renderAI(); renderRisk();
