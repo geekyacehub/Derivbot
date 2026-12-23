@@ -1527,3 +1527,14 @@ for(const phase of ['proposal','buy']){
  const q=h.socket.sent.find(x=>x.proposal);h.ctx.reply={req_id:q.req_id,proposal:{id:'fake-quote',ask_price:1,payout:1.95}};h.run('handleManualOrderMessage(reply,socket)');assert.equal(h.socket.sent.filter(x=>x.buy).length,1);
  h.run("handleManualOrderMessage({req_id:S.manualOrder.req,buy:{contract_id:987654}},socket);handleAccountContractMessage({proposal_open_contract:{contract_id:987654,is_sold:1,profit:0.95}},socket)");assert.equal(h.run('S.accountContracts[0].status'),'SETTLED');assert.equal(h.run('S.auto.pnl'),0.95);assert.equal(h.socket.sent.filter(x=>x.buy).length,1);
 }
+// The BOT STATUS note said "Connected account" in every state, beside a chip
+// that could read DISCONNECTED. It now names the funds the bot would move.
+{
+ const h=harness();const realData=h.run('REAL_DATA_ONLY');
+ h.run('S.connected=false; renderAutoStatusNote()');
+ assert.equal(h.el('autoStatusNote').textContent,realData?'Start blocked':'No account','a disconnected bot says why it cannot start');
+ h.run("S.connected=true; S.isDemo=true; renderAutoStatusNote()");
+ assert.equal(h.el('autoStatusNote').textContent,'Demo funds only');
+ h.run('S.connected=true; S.isDemo=false; renderAutoStatusNote()');
+ assert.equal(h.el('autoStatusNote').textContent,'Real funds at risk','a real session says whose money is at risk');
+}

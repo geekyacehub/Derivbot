@@ -143,17 +143,17 @@ assert.ok(marketsView.indexOf('missing status does not prove availability')>mkRu
 assert.ok(marketsView.indexOf('id="watchlistGrid"')>mkRules,'the market list follows the disclosure');
 
 // Auto-Trader: one rule line beside the selectors, mechanics behind a disclosure.
-const autoStart=html.indexOf('id="view-autotrader"');
-const autoView=html.slice(autoStart,html.indexOf('<section class="view',autoStart+10));
-const selectorBlock=autoView.slice(autoView.indexOf('<div class="auto-selectors">'),autoView.indexOf('<div class="auto-market-head">'));
+const atvAt=html.indexOf('id="view-autotrader"');
+const atvView=html.slice(atvAt,html.indexOf('<section class="view',atvAt+10));
+const selectorBlock=atvView.slice(atvView.indexOf('<div class="auto-selectors">'),atvView.indexOf('<div class="auto-market-head">'));
 const firstCaption=selectorBlock.indexOf('<p class="scan-caption">');
 const mechanicsFold=selectorBlock.indexOf('<details class="panel-fold">');
 assert.ok(firstCaption>0&&mechanicsFold>firstCaption,'the visible rule comes before the mechanics disclosure');
 assert.ok(selectorBlock.indexOf('Conflicts within a contract family wait')<mechanicsFold,'the agreement rule stays in the visible line');
 assert.ok(selectorBlock.indexOf('How samples, pauses and cooldowns work')>mechanicsFold,'the mechanics disclosure is labelled');
 assert.ok(selectorBlock.length<2400,`the selector block stays short (${selectorBlock.length} chars)`);
-assert.ok(autoView.indexOf('data-csp-click="fitAutoSettingsToAccount()"')>autoView.indexOf('id="autoSettingsPanel"'),'the settings helpers live inside the Bot settings fold');
-assert.ok(autoView.indexOf('Set risk limit for $1 stake')>autoView.indexOf('id="autoSettingsPanel"'),'the $1 helper lives inside the Bot settings fold');
+assert.ok(atvView.indexOf('data-csp-click="fitAutoSettingsToAccount()"')>atvView.indexOf('id="autoSettingsPanel"'),'the settings helpers live inside the Bot settings fold');
+assert.ok(atvView.indexOf('Set risk limit for $1 stake')>atvView.indexOf('id="autoSettingsPanel"'),'the $1 helper lives inside the Bot settings fold');
 
 // Risk Manager: the safety notes and the dead calculator card are gone from the page.
 const riskStart=html.indexOf('id="view-risk"');
@@ -287,6 +287,20 @@ assert.equal(src.includes('distChart'),false,'no renderer still targets the remo
 assert.ok(digitsView.includes('id="digitFreqChart"'),'the frequency chart stays');
 assert.ok(digitsView.includes('id="digitLegend"'),'the per-digit percentages stay beside it');
 assert.ok(digitsView.includes('id="dcircles"'),'the circle-size view stays');
+
+// The Auto-Trader page must not head a panel with its own name, and its three
+// disclosures must be tellable apart when a screen reader lists them.
+const bsAt=html.indexOf('id="view-autotrader"');
+const bsView=html.slice(bsAt,html.indexOf('<section class="view',bsAt+10));
+assert.equal(bsView.includes('<h3>Auto-Trader</h3>'),false,'the BOT STATUS panel is not headed with the page name');
+assert.ok(bsView.indexOf('<h3>Run state</h3>')>0,'the panel says what it shows');
+assert.equal(html.includes('Connected account'),false,'no label claims an account state in every state');
+assert.ok(bsView.indexOf('id="autoStatusNote"')>0&&src.includes('renderAutoStatusNote()'),'the note is rendered from state');
+assert.ok(bsView.indexOf('id="autoStartSummary" class="auto-start-summary" role="group"')>0,'the labelled summary is a group, not a bare div');
+const autoRules=[...bsView.matchAll(/<summary>(Rules &amp; limits[^<]*)<\/summary>/g)].map(match=>match[1]);
+assert.equal(autoRules.length,3,'the Auto-Trader keeps its three disclosures');
+assert.equal(new Set(autoRules).size,3,'each disclosure has its own accessible name');
+assert.ok(autoRules.every(name=>name.startsWith('Rules &amp; limits')),'the disclosure convention still holds');
 
 // Every view opens with its own name, so the page heading agrees with the
 // navigation label, the tab title and the screen-reader announcement.
