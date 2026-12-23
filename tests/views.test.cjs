@@ -193,6 +193,24 @@ assert.equal((bwView.match(/class="input|class="select/g)||[]).length,8,'the eig
 assert.equal((bwView.match(/class="btn /g)||[]).length,6,'no action was lost');
 assert.equal((bwView.match(/class="block /g)||[]).length,12,'the twelve palette blocks stay');
 
+// Bot Builder: it says what it is, the save caveat precedes the button, and the
+// pseudo-code repeats the flow list above it, so it starts folded.
+const bldStart=html.indexOf('id="view-builder"');
+const bldView=html.slice(bldStart,html.indexOf('<section class="view',bldStart+10));
+assert.ok(bldView.indexOf('<h2>Bot Builder</h2>')>0,'the page names itself');
+assert.ok(bldView.indexOf('the block flow the Bot Workspace reviews')>0,'it states the flow is the Workspace\'s');
+assert.equal((bldView.match(/class="block /g)||[]).length,12,'the twelve palette blocks stay');
+assert.equal((bldView.match(/class="input|class="select/g)||[]).length,3,'the three identity controls stay');
+const saveNote=bldView.indexOf('Saving creates a new local flow');
+const saveBtn=bldView.indexOf('data-csp-click="saveBuilderBot()"');
+assert.ok(saveNote>0&&saveNote<saveBtn,'the caveat about saving precedes the Save button');
+const codeFold=bldView.indexOf('<details class="panel-fold space-top-16">');
+assert.ok(codeFold>0,'the pseudo-code starts folded');
+assert.ok(bldView.indexOf('Generated logic (pseudo-code)')>codeFold,'the disclosure is labelled');
+assert.ok(bldView.indexOf('id="builderCode"')>codeFold,'the pseudo-code stays reachable');
+assert.ok(bldView.indexOf('id="builderFlow"')<codeFold,'the flow list stays open');
+assert.ok(bldView.indexOf('id="builderFlowCheck"')<codeFold,'the flow check stays open');
+
 // Digit Analysis draws the observed frequency once: the second chart of the same
 // numbers was removed, and its percentages live in the legend beside the first.
 const digitsStart=html.indexOf('id="view-digits"');

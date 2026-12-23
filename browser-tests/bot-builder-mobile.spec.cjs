@@ -20,6 +20,9 @@ test('Bot Builder palette, controls and generated logic stay usable at phone wid
   $('builderName').value='Phone draft '+ 'X'.repeat(120);$('builderStake').value='1';
   renderBuilder();showView('builder');
  });
+ // The pseudo-code starts folded; open it so its wrapping is still measured below.
+ await page.locator('#view-builder details.panel-fold > summary').click();
+ await expect(page.locator('#builderCode')).toBeVisible();
  const layout=await page.evaluate(()=>{
   const rect=element=>{const box=element.getBoundingClientRect();return {left:box.left,right:box.right,top:box.top,bottom:box.bottom,width:box.width,height:box.height};};
   const controls=[...document.querySelectorAll('#view-builder .input,#view-builder .select')].map(rect);
