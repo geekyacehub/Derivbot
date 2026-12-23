@@ -1918,12 +1918,20 @@ function handleStatementMessage(d,ws){
 }
 function renderBalanceLabel(){
   if($('autoAccountMode')) $('autoAccountMode').textContent=S.connected?(S.isDemo?'DEMO ACCOUNT':verifiedRealConnection?.ws===S.ws?'REAL ACCOUNT':'ACCOUNT UNVERIFIED'):'DISCONNECTED';
+  renderAutoStatusNote();
   $('connBalance').textContent = REAL_DATA_ONLY && !S.connected?'Account balance unavailable':`${S.currency||'Currency unavailable'} ${Number.isFinite(S.balance)?fmtAccountAmount(S.balance):'—'} · ${S.connected ? (S.isDemo?'Demo':'Real') : 'Simulated'} account${S.connected ? (Number.isFinite(S.balance) && balanceIsRecent()?' · recently received':' · stale or unavailable') : ''}`;
 }
 function topConnectAction(){
   if(window.__DERIV_OAUTH_STAGING_MODE===true) return showView('connect');
   if(S.connected) return showView('connect');
   startDerivOAuth();
+}
+// The BOT STATUS note used to read "Connected account" in every state, beside a
+// chip that could say DISCONNECTED. It now names the funds the bot would move,
+// and says that a start on a real-data build has no account to move them from.
+function renderAutoStatusNote(){
+  const note=$('autoStatusNote'); if(!note) return;
+  note.textContent=!S.connected?(REAL_DATA_ONLY?'Start blocked':'No account'):(S.isDemo?'Demo funds only':'Real funds at risk');
 }
 function updateConnUI(){
   renderAutoSessionScope();

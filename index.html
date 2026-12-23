@@ -377,7 +377,7 @@
       <div class="auto-terminal">
         <div class="auto-terminal-head"><div><span class="scan-eyebrow">AUTOMATION</span><h2>Auto-Trader</h2><p>Live movement &amp; bot controls</p></div><span id="autoAccountMode" class="auto-demo-chip" role="status">DISCONNECTED</span></div>
         <details class="rules-fold">
-          <summary>Rules &amp; limits</summary>
+          <summary>Rules &amp; limits — session</summary>
           <div class="rules-body">
             <p class="muted small" id="autoSessionScope">Connected Demo and Real sessions send Deriv quote and buy requests directly from this browser. Starting the bot explicitly authorizes automatic buys for that session; Real mode can lose actual funds. Risk checks and same-origin coordination, where available, are browser-local—not server-enforced or account-wide. Verify orders and open contracts in Deriv.</p>
           </div>
@@ -401,18 +401,18 @@
           <div class="auto-preview"><span class="scan-eyebrow">OVER / UNDER SNAPSHOT · NO ORDER</span><p id="autoDecisionPreview">Waiting for fresh verified market data.</p></div>
           <p class="scan-caption">Snapshot only, not a prediction, quote, or guarantee. A multi-market scan or quote search may choose another candidate. Orders still require the session checks.</p>
         </div>
-        <div class="auto-signal"><div><span class="scan-eyebrow">BOT STATUS</span><div class="auto-status-head"><h3>Auto-Trader</h3><span class="badge" id="autoBadge">STOPPED</span></div><p id="autoRunStatus" role="status" aria-live="polite">Stopped. Start a session to begin.</p>
-            <span id="autoRunStatusAge" class="auto-status-age"></span></div><span class="auto-status-note">Connected account</span></div>
-        <div id="autoStartSummary" class="auto-start-summary" aria-label="Settings the start check will read"></div>
+        <div class="auto-signal"><div><span class="scan-eyebrow">BOT STATUS</span><div class="auto-status-head"><h3>Run state</h3><span class="badge" id="autoBadge">STOPPED</span></div><p id="autoRunStatus" role="status" aria-live="polite">Stopped. Start a session to begin.</p>
+            <span id="autoRunStatusAge" class="auto-status-age"></span></div><span class="auto-status-note" id="autoStatusNote">No account</span></div>
+        <div id="autoStartSummary" class="auto-start-summary" role="group" aria-label="Settings the start check will read"></div>
         <details class="rules-fold">
-          <summary>Rules &amp; limits</summary>
+          <summary>Rules &amp; limits — settings</summary>
           <div class="rules-body">
             <p class="scan-caption">These are the settings above, read when you press Start — not a quote, and not a promise that a contract will be available. The start confirmation still applies every check.</p>
           </div>
         </details>
         <div class="auto-action-row"><button class="btn btn-green btn-lg" id="autoStartBtn" data-csp-click="toggleAutoTrader()">▶ START AUTO-TRADER</button></div>
         <details class="rules-fold">
-          <summary>Rules &amp; limits</summary>
+          <summary>Rules &amp; limits — timers</summary>
           <div class="rules-body">
             <p class="auto-important">Real automation stops when a browser timer delay over 10 seconds is detected. Interruptions cannot be prevented; submitted contracts may still settle. Local limits are not account-wide.</p>
           </div>
