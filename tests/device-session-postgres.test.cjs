@@ -1,11 +1,12 @@
 'use strict';
+const {skipWithoutDatabase}=require('./postgres-gate.cjs');
 const assert=require('node:assert/strict');
 const crypto=require('node:crypto');
 const fs=require('node:fs');
 const {Pool}=require('pg');
 const {createDeviceSessions}=require('../server/device-session.cjs');
 (async()=>{
- if(!process.env.ORDER_LEDGER_TEST_DATABASE_URL){console.log('PostgreSQL device session test skipped: no dedicated test DB configured');return;}
+ if(skipWithoutDatabase(process.env,'PostgreSQL device session test','ORDER_LEDGER_TEST_DATABASE_URL'))return;
  const admin=new Pool({connectionString:process.env.ORDER_LEDGER_TEST_DATABASE_URL,max:1});
  const schema='session_test_'+crypto.randomBytes(8).toString('hex');let pool;
  try{

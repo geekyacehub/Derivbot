@@ -1,4 +1,5 @@
 'use strict';
+const {skipWithoutDatabase}=require('./postgres-gate.cjs');
 // Dedicated disposable PostgreSQL only. Creates and removes its own schema.
 // Never run against a database with real accounts or existing dbx_shared data.
 const assert=require('node:assert/strict'),crypto=require('node:crypto'),{Pool}=require('pg');
@@ -13,7 +14,7 @@ const {createDerivLinkAttempts}=require('../server/deriv-link-attempt.cjs');
 const {createAtomicDerivBinding}=require('../server/atomic-deriv-binding.cjs');
 const {createAtomicDerivUnlink}=require('../server/atomic-deriv-unlink.cjs');
 (async()=>{
- if(!process.env.ORDER_LEDGER_TEST_DATABASE_URL){console.log('Candidate shared migration PostgreSQL checks skipped: no dedicated test DB');return;}
+ if(skipWithoutDatabase(process.env,'Candidate shared migration PostgreSQL checks','ORDER_LEDGER_TEST_DATABASE_URL'))return;
  const pool=new Pool({connectionString:process.env.ORDER_LEDGER_TEST_DATABASE_URL,max:8});let created=false,roleCreated=false,runtime;
  try{
   // Deliberately fail, rather than touching any pre-existing schema.

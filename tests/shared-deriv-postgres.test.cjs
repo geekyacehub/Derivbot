@@ -1,4 +1,5 @@
 'use strict';
+const {skipWithoutDatabase}=require('./postgres-gate.cjs');
 // Local test database, fake identity and mocked broker only. Never use real credentials.
 const assert=require('node:assert/strict');
 const crypto=require('node:crypto');
@@ -10,7 +11,7 @@ const {createDerivAuthorizationStore}=require('../server/deriv-authorization-sto
 const {createPersistentDerivLink}=require('../server/persistent-deriv-link.cjs');
 const {createSharedDerivRoutes}=require('../server/shared-deriv-routes.cjs');
 (async()=>{
- if(!process.env.ORDER_LEDGER_TEST_DATABASE_URL){console.log('PostgreSQL shared route test skipped: no dedicated test DB configured');return;}
+ if(skipWithoutDatabase(process.env,'PostgreSQL shared route test','ORDER_LEDGER_TEST_DATABASE_URL'))return;
  const connectionString=process.env.ORDER_LEDGER_TEST_DATABASE_URL,admin=new Pool({connectionString,max:1}),schema='shared_test_'+crypto.randomBytes(8).toString('hex');let pool;
  try{
   await admin.query(`CREATE SCHEMA ${schema}`);pool=new Pool({connectionString,max:10,options:`-c search_path=${schema}`});

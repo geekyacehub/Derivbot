@@ -1,10 +1,11 @@
 'use strict';
+const {skipWithoutDatabase}=require('./postgres-gate.cjs');
 // Disposable PostgreSQL schema and synthetic data only. Never use real accounts.
 const assert=require('node:assert/strict'),crypto=require('node:crypto');
 const {Pool}=require('pg');
 const {initializeTestAccountSchema}=require('../server/test-account-schema.cjs');
 (async()=>{
- if(!process.env.ORDER_LEDGER_TEST_DATABASE_URL){console.log('Test account schema PostgreSQL checks skipped: no dedicated DB');return;}
+ if(skipWithoutDatabase(process.env,'Test account schema PostgreSQL checks','ORDER_LEDGER_TEST_DATABASE_URL'))return;
  const pool=new Pool({connectionString:process.env.ORDER_LEDGER_TEST_DATABASE_URL,max:8}),schemas=[];
  async function makeSchema(){const name='dbx_test_'+crypto.randomBytes(8).toString('hex');await pool.query(`CREATE SCHEMA "${name}"`);schemas.push(name);return name;}
  try{

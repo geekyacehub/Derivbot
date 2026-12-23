@@ -1,4 +1,5 @@
 'use strict';
+const {skipWithoutDatabase}=require('./postgres-gate.cjs');
 // Dedicated PostgreSQL and synthetic values only; no Google or Deriv contact.
 const assert=require('node:assert/strict'),crypto=require('node:crypto'),fs=require('node:fs');
 const {Pool}=require('pg');
@@ -13,7 +14,7 @@ const {createAtomicDerivUnlink}=require('../server/atomic-deriv-unlink.cjs');
 const {createSharedDerivOAuthRoutes}=require('../server/shared-deriv-oauth-routes.cjs');
 const {createPersistentDerivLink}=require('../server/persistent-deriv-link.cjs');
 (async()=>{
- if(!process.env.ORDER_LEDGER_TEST_DATABASE_URL){console.log('PostgreSQL Deriv link attempt test skipped: no dedicated test DB configured');return;}
+ if(skipWithoutDatabase(process.env,'PostgreSQL Deriv link attempt test','ORDER_LEDGER_TEST_DATABASE_URL'))return;
  const admin=new Pool({connectionString:process.env.ORDER_LEDGER_TEST_DATABASE_URL,max:1}),schema='deriv_attempt_'+crypto.randomBytes(8).toString('hex');let pool;
  try{
   await admin.query(`CREATE SCHEMA ${schema}`);

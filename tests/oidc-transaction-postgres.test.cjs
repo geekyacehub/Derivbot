@@ -1,4 +1,5 @@
 'use strict';
+const {skipWithoutDatabase}=require('./postgres-gate.cjs');
 // PostgreSQL and synthetic values only. Not connected to Google or Deriv.
 const assert=require('node:assert/strict');
 const crypto=require('node:crypto');
@@ -7,7 +8,7 @@ const {Pool}=require('pg');
 const {createOidcTransactionStore}=require('../server/oidc-transaction-store.cjs');
 const {createLoginAttempts}=require('../server/login-attempt.cjs');
 (async()=>{
- if(!process.env.ORDER_LEDGER_TEST_DATABASE_URL){console.log('PostgreSQL OIDC transaction test skipped: no dedicated test DB configured');return;}
+ if(skipWithoutDatabase(process.env,'PostgreSQL OIDC transaction test','ORDER_LEDGER_TEST_DATABASE_URL'))return;
  const connectionString=process.env.ORDER_LEDGER_TEST_DATABASE_URL,admin=new Pool({connectionString,max:1});
  const schema='oidc_transaction_test_'+crypto.randomBytes(8).toString('hex');let pool;
  try{

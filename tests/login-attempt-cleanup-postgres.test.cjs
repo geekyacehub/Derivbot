@@ -1,4 +1,5 @@
 'use strict';
+const {skipWithoutDatabase}=require('./postgres-gate.cjs');
 // Dedicated PostgreSQL, synthetic sessions and transactions only.
 const assert=require('node:assert/strict'),crypto=require('node:crypto'),fs=require('node:fs');
 const {Pool}=require('pg');
@@ -7,7 +8,7 @@ const {createLoginAttempts}=require('../server/login-attempt.cjs');
 const {createOidcTransactionStore}=require('../server/oidc-transaction-store.cjs');
 const {createLoginAttemptCleanup}=require('../server/login-attempt-cleanup.cjs');
 (async()=>{
- if(!process.env.ORDER_LEDGER_TEST_DATABASE_URL){console.log('PostgreSQL cleanup test skipped: no dedicated test DB configured');return;}
+ if(skipWithoutDatabase(process.env,'PostgreSQL cleanup test','ORDER_LEDGER_TEST_DATABASE_URL'))return;
  const admin=new Pool({connectionString:process.env.ORDER_LEDGER_TEST_DATABASE_URL,max:1}),schema='cleanup_'+crypto.randomBytes(8).toString('hex');let pool;
  try{
   await admin.query(`CREATE SCHEMA ${schema}`);

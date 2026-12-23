@@ -1,4 +1,5 @@
 'use strict';
+const {skipWithoutDatabase}=require('./postgres-gate.cjs');
 // Disposable PostgreSQL + simulated Google only; no live identity provider,
 // Deriv account, broker token, or order. Requires ORDER_LEDGER_TEST_DATABASE_URL.
 const assert=require('node:assert/strict');
@@ -8,7 +9,7 @@ const {Pool}=require('pg');
 const {createGoogleIdentityApi}=require('../server/google-identity-api.cjs');
 const {createGoogleIdentityTestHandler,loadMainAppAssets}=require('../server/google-identity-test-handler.cjs');
 (async()=>{
- if(!process.env.ORDER_LEDGER_TEST_DATABASE_URL){console.log('Google identity-only PostgreSQL integration skipped: no dedicated test DB configured');return;}
+ if(skipWithoutDatabase(process.env,'Google identity-only PostgreSQL integration','ORDER_LEDGER_TEST_DATABASE_URL'))return;
  const connectionString=process.env.ORDER_LEDGER_TEST_DATABASE_URL,admin=new Pool({connectionString,max:1});
  const schema='google_identity_only_test_'+crypto.randomBytes(8).toString('hex');let pool;
  try{
