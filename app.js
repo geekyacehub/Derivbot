@@ -437,11 +437,14 @@ function updateFeedUI(){
   if($('priceChip')) $('priceChip').textContent='Waiting for price…';
   if(REAL_DATA_ONLY && S.feed!=='deriv' && $('sessionStats')) $('sessionStats').textContent='Connect to Deriv to see your account balance.';
   if($('heroDigit')) $('heroDigit').textContent='—';
-  if($('marketEmpty')) $('marketEmpty').hidden=false;
+  renderMarketEmpty(false);
   if($('marketIndicator')){ $('marketIndicator').classList.remove('has-ticks'); $('marketIndicator').innerHTML='<i></i> Awaiting feed'; }
   ['snapshotGrid','watchlistGrid','tickerTrack','indicatorStrip','indicatorTable','lastDigits','dashSignals','signalCards','signalTable'].forEach(id=>{ if($(id)) $(id).innerHTML=''; });
   renderDigitWorkspace(); renderBotObservedConditions();
   ['mainChart','heroChart'].forEach(id=>{ const cv=$(id); if(cv && cv.getContext){ const ctx=cv.getContext('2d'); if(ctx) ctx.clearRect(0,0,cv.width,cv.height); } });
+  // The movement panel is derived from the feed too: without this it keeps the
+  // last rings, coverage and "LIVE OBSERVATIONS" chip through a disconnect.
+  try{ renderAutoVisualScanner(); }catch(e){ /* Visual refresh only. */ }
 }
 const MARKET_FRESH_MS=10000;
 function marketHasRecentTick(sym){
