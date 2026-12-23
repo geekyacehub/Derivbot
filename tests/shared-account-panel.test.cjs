@@ -4,6 +4,15 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('nod
 const html=fs.readFileSync('index.html','utf8'),source=fs.readFileSync('app.js','utf8');
 assert.match(html,/id="sharedAccountPanel" data-enabled="false" hidden/);
 const fragment=source.slice(source.indexOf('function initSharedAccountPanel()'));
+// The panel is evaluated on its own, so the statement limits it pages with are
+// carried over from the app rather than re-typed here.
+const statementLimits={};
+for(const name of ['DERIV_STATEMENT_LIMIT','DERIV_STATEMENT_MAX_OFFSET']){
+ const match=source.match(new RegExp(`\\b${name}=(\\d[\\d_]*)`));
+ assert.ok(match,`${name} must be declared in app.js`);
+ statementLimits[name]=Number(match[1].replace(/_/g,''));
+}
+const prelude=`const DERIV_STATEMENT_LIMIT=${statementLimits.DERIV_STATEMENT_LIMIT},DERIV_STATEMENT_MAX_OFFSET=${statementLimits.DERIV_STATEMENT_MAX_OFFSET};\n`;
 function makeElement(){return {dataset:{},hidden:true,disabled:true,textContent:'',value:'',href:'',download:'',children:[],events:{},addEventListener(name,fn){this.events[name]=fn;},replaceChildren(){this.children=[];},appendChild(item){this.children.push(item);},click(){this.clicked=true;},remove(){this.removed=true;}};}
 async function run(enabled,replies){
  const ids=['sharedAccountPanel','sharedAccountStatus','sharedAccountMessage','sharedAccountList','sharedSignin','sharedLink','sharedUnlink','sharedSignout','sharedRefresh','sharedSigninForm','sharedLinkForm','sharedStreamAccount','sharedStreamOpen','sharedStreamClose','sharedStreamStatus','sharedHistoryFrom','sharedHistoryTo','sharedHistoryLoad','sharedHistoryNewer','sharedHistoryOlder','sharedHistoryExport','sharedHistoryStatus','sharedHistoryList'];
@@ -19,7 +28,7 @@ async function run(enabled,replies){
  }
  const window={confirm:()=>true,location:{href:'https://app.example/connect',hash:''},history:{replaceState(){}},addEventListener(){}};
  const ctx=vm.createContext({document,window,WebSocket:MockWebSocket,URL:TestURL,Blob,Date,clearTimeout:id=>timers.delete(id),setTimeout:(fn,ms)=>{const id=++timerId;timers.set(id,{fn:()=>{timers.delete(id);fn();},ms});return id;},fetch:async(url,options)=>{calls.push([url,options]);const r=replies.shift();if(!r)throw Error('unexpected request');if(r.reject)throw Error('offline');return {ok:r.status>=200&&r.status<300,status:r.status,json:async()=>r.body};}});
- vm.runInContext(fragment,ctx);ctx.initSharedAccountPanel();
+ vm.runInContext(prelude+fragment,ctx);ctx.initSharedAccountPanel();
  const settle=async()=>{for(let i=0;i<12;i++)await new Promise(resolve=>setImmediate(resolve));};
  await settle();return {nodes,calls,sockets,timers,downloads,blobs,revoked,settle};
 }

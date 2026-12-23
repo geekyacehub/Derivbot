@@ -6104,7 +6104,7 @@ function initSharedAccountPanel(){
     historyTo.disabled=busy||state!=='linked'||!!historyPending;
     historyLoad.disabled=busy||state!=='linked'||!socket||!streamReady||!!historyPending;
     historyNewer.disabled=busy||!socket||!streamReady||!!historyPending||!historyPage||historyPage.offset<=0;
-    historyOlder.disabled=busy||!socket||!streamReady||!!historyPending||!historyPage||historyPage.transactions.length<100||historyPage.offset>=1000000;
+    historyOlder.disabled=busy||!socket||!streamReady||!!historyPending||!historyPage||historyPage.transactions.length<DERIV_STATEMENT_LIMIT||historyPage.offset>=DERIV_STATEMENT_MAX_OFFSET;
     historyExport.disabled=busy||state!=='linked'||!!historyPending||!historyPage;
   }
   function clearAccounts(){
@@ -6152,11 +6152,11 @@ function initSharedAccountPanel(){
     return {dateFrom,dateTo};
   }
   function requestSharedHistory(offset=0,dateTo=Math.floor(Date.now()/1000),dateFrom=null){
-    if(!socket||socket.readyState!==1||!streamReady||!activeStreamAccount||historyPending||!Number.isSafeInteger(offset)||offset<0||offset>1000000||offset%100!==0||!Number.isSafeInteger(dateTo)||dateTo<1||dateTo>9999999999||(dateFrom!==null&&(!Number.isSafeInteger(dateFrom)||dateFrom<1||dateFrom>dateTo)))return;
+    if(!socket||socket.readyState!==1||!streamReady||!activeStreamAccount||historyPending||!Number.isSafeInteger(offset)||offset<0||offset>DERIV_STATEMENT_MAX_OFFSET||offset%DERIV_STATEMENT_LIMIT!==0||!Number.isSafeInteger(dateTo)||dateTo<1||dateTo>9999999999||(dateFrom!==null&&(!Number.isSafeInteger(dateFrom)||dateFrom<1||dateFrom>dateTo)))return;
     const req=++historySequence;
     historyPending={req,offset,dateTo,dateFrom,accountId:activeStreamAccount.accountId,mode:activeStreamAccount.mode,currency:activeStreamAccount.currency,ws:socket};
     historyPage=null;historyList.replaceChildren();historyStatus.textContent=`Loading ${activeStreamAccount.mode==='demo'?'Demo':'Real'} account statement page…`;controls();
-    const request={statement:1,limit:100,offset,date_to:dateTo,req_id:req};if(dateFrom!==null)request.date_from=dateFrom;
+    const request={statement:1,limit:DERIV_STATEMENT_LIMIT,offset,date_to:dateTo,req_id:req};if(dateFrom!==null)request.date_from=dateFrom;
     try{socket.send(JSON.stringify(request));}
     catch{clearSharedHistory('Deriv history request could not be sent. No history page was loaded.');controls();return;}
     const pending=historyPending;
@@ -6298,7 +6298,7 @@ function initSharedAccountPanel(){
   const historyRangeChanged=()=>{if(historyPending)return;clearSharedHistory('Date range changed. Load a new Deriv statement page.');controls();};
   historyFrom.addEventListener('change',historyRangeChanged);historyTo.addEventListener('change',historyRangeChanged);
   historyLoad.addEventListener('click',loadSharedHistory);
-  historyOlder.addEventListener('click',()=>{if(historyPage&&historyPage.transactions.length===100&&historyPage.offset<1000000)requestSharedHistory(historyPage.offset+100,historyPage.dateTo,historyPage.dateFrom);});
+  historyOlder.addEventListener('click',()=>{if(historyPage&&historyPage.transactions.length===DERIV_STATEMENT_LIMIT&&historyPage.offset<DERIV_STATEMENT_MAX_OFFSET)requestSharedHistory(historyPage.offset+100,historyPage.dateTo,historyPage.dateFrom);});
   historyNewer.addEventListener('click',()=>{if(historyPage&&historyPage.offset>=100)requestSharedHistory(historyPage.offset-100,historyPage.dateTo,historyPage.dateFrom);});
   historyExport.addEventListener('click',exportSharedHistoryPage);
   signout.addEventListener('click',()=>{if(!busy&&['linked','reauthorize'].includes(state)){closeStream('Signed out; read-only stream closed.');mutate('/login/logout',x=>x?.authenticated===false,'Signed out on this device.','Sign-out could not be confirmed; the session may remain active.');}});
