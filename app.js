@@ -2655,8 +2655,27 @@ function quoteEconomics(ask,payout,currency){
   const threshold=!Number.isFinite(rate)?'unavailable':rate<0.005?'<0.01%':rate>100 && rate<100.005?'>100%':`${rate.toFixed(2)}%`;
   return `Net at quoted payout: approximately ${currency} ${fmtApproxAmount(payout-ask)}; full loss: ${currency} ${fmtAccountAmount(ask)}; break-even win rate (approx.): ${threshold}. Assumes full loss or quoted payout; excludes refunds, early sale and adjustments. Not a forecast.`;
 }
+// The quote readout is a card, not a paragraph: the same facts in labelled
+// rows, so cost and payout can be compared without reading a sentence. The
+// text content keeps the previous wording and order, and no row is invented:
+// a contract without a barrier simply has no barrier row (it used to print
+// "undefined").
 function renderProposal(p,order){
-  $('proposalBox').textContent=`Deriv quote for ${order.type} on ${order.symbol} · Barrier: ${order.barrier} · Duration: ${order.dur} ticks · Ask: ${order.currency} ${fmtAccountAmount(p.ask_price)} · Payout: ${order.currency} ${fmtAccountAmount(p.payout)} · Quote ID: ${p.id}. ${quoteEconomics(Number(p.ask_price),Number(p.payout),order.currency)} Quote may expire; request another to trade.`;
+  const rows=[];
+  const barrier=order.barrier;
+  if(barrier!==undefined && barrier!==null && Number.isFinite(Number(barrier))) rows.push(['Barrier:',String(barrier)]);
+  rows.push(['Duration:',`${order.dur} ticks`]);
+  rows.push(['Ask:',`${order.currency} ${fmtAccountAmount(p.ask_price)}`]);
+  rows.push(['Payout:',`${order.currency} ${fmtAccountAmount(p.payout)}`]);
+  rows.push(['Quote ID:',`${p.id}.`]);
+  $('proposalBox').innerHTML=`<div class="quote-card">`+
+    `<div class="quote-head"><b>Deriv quote for ${htmlEscape(order.type)} on ${htmlEscape(order.symbol)}</b><span class="quote-tag">Not an order</span></div>`+
+    `<div class="quote-rows">`+
+      rows.map(([label,value])=>`<div class="quote-row"><span>${htmlEscape(label)}</span> <b>${htmlEscape(value)}</b></div>`).join('')+
+    `</div>`+
+    `<p class="quote-econ">${htmlEscape(quoteEconomics(Number(p.ask_price),Number(p.payout),order.currency))}</p>`+
+    `<p class="quote-note">Quote may expire; request another to trade.</p>`+
+  `</div>`;
 }
 // A separate, short-lived proposal preview never authorizes or submits a purchase.
 let manualQuotePreview=null;

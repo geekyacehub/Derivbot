@@ -2,6 +2,9 @@
 // Read-only transport mocks only; these tests do not contact Deriv or submit live orders.
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
 const src=fs.readFileSync('app.js','utf8');
+
+// The quote readout is a card; this reads what the card displays as text.
+const renderedText = node => String(node.innerHTML).replace(/<[^>]*>/g, '');
 function harness(demo=true){
  const els=new Map(),store=new Map(),sent=[];const el=id=>{if(!els.has(id))els.set(id,{value:'',textContent:'',innerHTML:'',checked:false,style:{},children:[],classList:{add(){},remove(){},toggle(){}},appendChild(n){this.children.push(n)}});return els.get(id)};
  const localStorage={getItem:k=>store.get(k)??null,setItem:(k,v)=>store.set(k,String(v)),removeItem:k=>store.delete(k)};
@@ -353,8 +356,8 @@ for(const raw of ['not json','{}','{"version":2,"values":{}}','{"version":1,"val
 // Read-only arithmetic uses the actual quote, and is shown before explicit consent.
 {
  const h=harness(),reply=h.propose();h.ctx.msg.proposal.payout=1.63;let prompt='';h.ctx.window.confirm=text=>{prompt=text;return false};reply();
- assert.match(h.el('proposalBox').textContent,/Ask: USD 1\.00.*Payout: USD 1\.63/);
- for(const text of [prompt,h.el('proposalBox').textContent]){assert.match(text,/approximately USD 0\.63/);assert.match(text,/full loss: USD 1\.00/);assert.match(text,/break-even win rate \(approx\.\): 61\.35%/);assert.match(text,/Assumes full loss or quoted payout/);assert.match(text,/Not a forecast/);}
+ assert.match(renderedText(h.el('proposalBox')),/Ask: USD 1\.00.*Payout: USD 1\.63/);
+ for(const text of [prompt,renderedText(h.el('proposalBox'))]){assert.match(text,/approximately USD 0\.63/);assert.match(text,/full loss: USD 1\.00/);assert.match(text,/break-even win rate \(approx\.\): 61\.35%/);assert.match(text,/Assumes full loss or quoted payout/);assert.match(text,/Not a forecast/);}
  assert.equal(h.sent.some(x=>x.buy),false);
 }
 {
@@ -369,7 +372,7 @@ for(const demo of [true,false]){
  const h=harness(demo);h.el('stake').value='0.35';h.ctx.window.confirm=()=>false;
  h.run('buyContract()');const proposal=h.sent.find(x=>x.proposal);assert.equal(proposal.amount,0.35);
  h.ctx.msg={req_id:proposal.req_id,proposal:{id:'manual-small',ask_price:0.35,payout:0.45}};h.run('handleManualOrderMessage(msg,socket)');
- assert.equal(h.sent.some(x=>x.buy),false,'manual quote still needs explicit consent');assert.match(h.el('proposalBox').textContent,/Ask: USD 0\.35/);
+ assert.equal(h.sent.some(x=>x.buy),false,'manual quote still needs explicit consent');assert.match(renderedText(h.el('proposalBox')),/Ask: USD 0\.35/);
 }
 // Server-enforced OAuth limits are pre-checked so an order the server has
 // already ruled out never reaches the buy request.
@@ -418,4 +421,23 @@ for(const demo of [true,false]){
  assert.equal(h.sent.some(x=>x.buy),false,'showing the limit does not submit anything');
  const legacy=harness();const legacyReply=legacy.propose();let legacyPrompt='';legacy.ctx.window.confirm=text=>{legacyPrompt=text;return false};legacyReply();
  assert.doesNotMatch(legacyPrompt,/Server-enforced limit/,'the legacy token connection keeps its existing wording');
+}
+// The quote readout is a card: every fact keeps its label, and a contract with
+// no barrier gets no barrier row instead of the word "undefined".
+{
+ const h=harness();
+ h.run("renderProposal({id:'q1',ask_price:1,payout:1.9},{type:'CALL',symbol:'R_75',dur:5,currency:'USD'})");
+ const html=h.el('proposalBox').innerHTML;
+ assert.match(html,/class="quote-card"/);
+ assert.match(html,/Not an order/,'the card says it is a quote, not a purchase');
+ assert.match(html,/Quote ID:/);
+ assert.doesNotMatch(html,/Barrier:/,'a barrierless contract has no barrier row');
+ assert.doesNotMatch(html,/>undefined<|>NaN</,'no placeholder arithmetic is printed');
+ assert.match(renderedText(h.el('proposalBox')),/Deriv quote for CALL on R_75/);
+ assert.match(renderedText(h.el('proposalBox')),/Ask: USD 1\.00.*Payout: USD 1\.90/);
+ assert.match(renderedText(h.el('proposalBox')),/Net at quoted payout/);
+ h.run("renderProposal({id:'q2',ask_price:1,payout:1.9},{type:'DIGITOVER',symbol:'R_75',barrier:3,dur:5,currency:'USD'})");
+ assert.match(h.el('proposalBox').innerHTML,/Barrier:/,'a digit contract keeps its barrier row');
+ assert.match(renderedText(h.el('proposalBox')),/Barrier: 3/);
+ assert.match(renderedText(h.el('proposalBox')),/Duration: 5 ticks/);
 }
