@@ -1538,3 +1538,16 @@ for(const phase of ['proposal','buy']){
  h.run('S.connected=true; S.isDemo=false; renderAutoStatusNote()');
  assert.equal(h.el('autoStatusNote').textContent,'Real funds at risk','a real session says whose money is at risk');
 }
+// A render before the strategy select is populated must not permanently clear the
+// "scan every market" default; only a known non-scanning strategy clears it.
+{
+ const h=harness();
+ h.run("$('autoScanTrade').checked=true; $('autoStrategy').value=''; applyAutoScope()");
+ assert.equal(h.el('autoScanTrade').checked,true,'an unpopulated select leaves the default alone');
+ h.run("$('autoStrategy').value='unified'; applyAutoScope()");
+ assert.equal(h.el('autoScanTrade').checked,true);
+ h.run("$('autoStrategy').value='over_under'; applyAutoScope()");
+ assert.equal(h.el('autoScanTrade').checked,true,'over_under can scan every market too');
+ h.run("$('autoStrategy').value='digit_ensemble'; $('autoScanTrade').checked=true; applyAutoScope()");
+ assert.equal(h.el('autoScanTrade').checked,false,'a fixed-contract strategy clears the scan scope');
+}

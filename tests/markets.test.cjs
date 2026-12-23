@@ -1527,6 +1527,22 @@ for(const blocker of ['stale','tooFew','wrongSymbol','badBarrier','badDirection'
  assert.equal(ws.sent.length,before,'visual scanner never subscribes or requests quotes');assert.equal(ws.sent.some(x=>x.buy||x.proposal),false);
 }
 
+// Disconnecting must not leave the movement panel claiming live observations:
+// the feed reset re-derives the panel, not only the tables.
+{
+ const h=harness(); h.el('autoSymbol').value='R_75';
+ h.run("Date.now=()=>100000; S.connected=true; S.feed='deriv'; S.activeMarkets=['R_75']; S.tickRequests={1:'R_75'}; S.tickTimes.R_75=100000; S.ticks.R_75=[100,101,102,101,100]; renderAutoVisualScanner()");
+ assert.equal(h.el('autoScanFeed').textContent,'LIVE OBSERVATIONS');
+ assert.equal(h.el('autoScanCoverage').textContent,'1 / 1');
+ h.run("renderDigitWorkspace=()=>{}; renderBotObservedConditions=()=>{}; stopDigitRecorder=()=>{}; invalidatePairQuote=()=>{}; invalidateManualQuotePreview=()=>{}; clearManualQuoteHistory=()=>{}; refreshObservedTradeCurrent=()=>{}; S.connected=false; S.feed='simulation'; updateFeedUI()");
+ assert.equal(h.el('autoScanFeed').textContent,'WAITING FOR DATA','a disconnected panel stops calling retained ticks live');
+ assert.equal(h.el('autoScanCoverage').textContent,'0 / 0');
+ assert.match(h.el('autoScanRings').innerHTML,/No fresh data/);
+ assert.match(h.el('autoScanMarkets').innerHTML,/Connect to Deriv/);
+ assert.equal(h.el('marketEmpty').hidden,false);
+ assert.equal(h.el('marketEmptyConnect').hidden,false,'a disconnected empty state offers the connect action');
+}
+
 // Selected-market freshness is independent of other live markets; percentages
 // are computed from actual consecutive movements, including flat observations.
 {
