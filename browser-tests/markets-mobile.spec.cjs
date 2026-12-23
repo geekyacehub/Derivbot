@@ -24,15 +24,17 @@ test('Market Monitor controls and chart fit a narrow phone viewport',async({page
  });
  const layout=await page.evaluate(()=>{
   const rect=element=>{const box=element.getBoundingClientRect();return {top:box.top,bottom:box.bottom,left:box.left,right:box.right,height:box.height};};
-  const controls=['.toolbar .search','#tfSelect','#chartTypeSel','.toolbar>.btn'].map(selector=>rect(document.querySelector('#view-markets '+selector)));
+  const controls=['.toolbar .search','#tfSelect','#chartTypeSel'].map(selector=>rect(document.querySelector('#view-markets '+selector)));
+  const rules=rect(document.querySelector('#view-markets details.rules-fold>summary'));
   const cards=[...document.querySelectorAll('#watchlistGrid>.sym-card')].map(rect);
-  return {width:window.innerWidth,scrollWidth:document.documentElement.scrollWidth,controls,cards,chart:rect(document.getElementById('mainChart')),title:rect(document.getElementById('chartTitle'))};
+  return {width:window.innerWidth,scrollWidth:document.documentElement.scrollWidth,controls,rules,cards,chart:rect(document.getElementById('mainChart')),title:rect(document.getElementById('chartTitle'))};
  });
  expect(layout.scrollWidth).toBeLessThanOrEqual(layout.width);
  expect(layout.controls.every(control=>control.height>=44&&control.left>=0&&control.right<=layout.width+1)).toBe(true);
  expect(layout.controls[0].top).toBeLessThan(layout.controls[1].top);
  expect(layout.controls[1].top).toBe(layout.controls[2].top);
- expect(layout.controls[3].top).toBeGreaterThan(layout.controls[2].bottom);
+ expect(layout.rules.height).toBeGreaterThanOrEqual(44);
+ expect(layout.rules.top).toBeGreaterThan(layout.controls[2].bottom);
  expect(layout.cards).toHaveLength(2);expect(layout.cards.every(card=>card.left>=0&&card.right<=layout.width+1)).toBe(true);
  expect(layout.chart.left).toBeGreaterThanOrEqual(0);expect(layout.chart.right).toBeLessThanOrEqual(layout.width+1);
  expect(layout.title.right).toBeLessThanOrEqual(layout.width+1);

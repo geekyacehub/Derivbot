@@ -136,13 +136,19 @@
 
     <!-- ============ MARKETS ============ -->
     <section class="view" id="view-markets">
+      <div class="workspace-intro"><div><div class="overline">LIVE MARKETS</div><h2>Market Monitor</h2><p>Every market this account can see, and a tick-grouped chart for the one you pick.</p></div><span class="workspace-status">TICKS, NOT TIME CANDLES</span></div>
       <div class="toolbar">
         <input id="marketSearch" class="input search" type="search" aria-label="Search markets by name or symbol" placeholder="🔍 Search symbol… e.g. Boom, Volatility, Step" data-csp-input="renderWatchlist(this.value)">
         <select class="select" id="tfSelect" aria-label="Tick grouping" data-csp-change="changeTF(this.value)"><option value="60">10 ticks / candle</option><option value="300">30 ticks / candle</option><option value="900">60 ticks / candle</option><option value="3600">120 ticks / candle</option><option value="86400">300 ticks / candle</option></select>
         <select class="select" data-csp-change="changeChartType(this.value)" id="chartTypeSel" aria-label="Chart type"><option value="candles">Candlestick</option><option value="line">Line</option><option value="area">Area</option></select>
-        <button class="btn btn-outline btn-sm" data-csp-click="renderWatchlist()">↻ Refresh</button>
       </div>
-      <p class="muted small market-hint">Markets come from the latest Deriv list; missing status does not prove availability, and contract support requires a quote. If your selection becomes unavailable, choose another explicitly. Charts group ticks, not time candles.</p><div class="cards-grid wide" id="watchlistGrid"></div>
+      <details class="rules-fold">
+        <summary>Rules &amp; limits</summary>
+        <div class="rules-body">
+          <p class="muted small">Markets come from the latest Deriv list; missing status does not prove availability, and contract support requires a quote. If your selection becomes unavailable, choose another explicitly. Charts group ticks, not time candles.</p>
+        </div>
+      </details>
+      <div class="cards-grid wide" id="watchlistGrid"></div>
       <div class="card chart-card">
         <div class="card-head">
           <h4 id="chartTitle">Volatility 75 Index — Live Chart</h4>
