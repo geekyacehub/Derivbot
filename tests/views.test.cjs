@@ -288,6 +288,18 @@ assert.ok(digitsView.includes('id="digitFreqChart"'),'the frequency chart stays'
 assert.ok(digitsView.includes('id="digitLegend"'),'the per-digit percentages stay beside it');
 assert.ok(digitsView.includes('id="dcircles"'),'the circle-size view stays');
 
+// The Connect page's disclosures must be tellable apart, its retry must not wait
+// on screen before anything failed, and nothing else may be called "Bot settings".
+const cnAt=html.indexOf('id="view-connect"');
+const cnView=html.slice(cnAt,html.indexOf('<dialog',cnAt));
+for(const kind of ['trade permission','reconnect','App ID &amp; callback','local settings']){
+  assert.ok(cnView.indexOf(`<summary>Rules &amp; limits — ${kind}</summary>`)>0,`the ${kind} disclosure names what it covers`);
+}
+assert.ok(cnView.indexOf('<h4>Settings export &amp; import</h4>')>0,'export and import are named for what they move');
+assert.equal(cnView.includes('<h4>Bot settings</h4>'),false,'the live bot settings live on Auto-Trader');
+assert.ok(cnView.indexOf('id="retryDiscoveryBtn" class="btn btn-outline btn-sm" data-csp-click="retryMarketDiscovery()" hidden')>0,'the retry waits until a discovery has failed');
+assert.ok(src.includes("if($('retryDiscoveryBtn')) $('retryDiscoveryBtn').hidden=false;"),'the failure path reveals the retry');
+
 // The Auto-Trader page must not head a panel with its own name, and its three
 // disclosures must be tellable apart when a screen reader lists them.
 const bsAt=html.indexOf('id="view-autotrader"');
