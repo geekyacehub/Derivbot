@@ -1026,6 +1026,17 @@ for(const kind of ['new','legacy']){
  h.run("S.token='private-token'; S.accountId='PRIVATE'; S.monitor.records=[{quoteTime:100000,observedTime:105000,symbol:'R_75',type:'DIGITOVER',barrier:1,score:70,currency:'USD',ask:1,payout:1.63,exitPrice:100.01,digit:1,matched:false}]; exportQuoteMonitor()");
  assert.equal(clicked,true);assert.match(csv,/Quoted break-even % \(full-loss model\)/);assert.match(csv,/61\.349/);assert.doesNotMatch(csv,/private-token|PRIVATE/);
 }
+// A connected account waiting for its first tick is not told to connect.
+{
+ const h=harness();
+ h.run("S.connected=false; S.feed='simulation'; renderMarketEmpty(false)");
+ assert.match(h.el('marketEmptyHint').textContent,/Connect your Deriv account/);
+ assert.equal(h.el('marketEmptyConnect').hidden,false);
+ h.run("S.connected=true; S.feed='deriv'; renderMarketEmpty(false)");
+ assert.match(h.el('marketEmptyHint').textContent,/No ticks from this market yet/);
+ assert.equal(h.el('marketEmptyConnect').hidden,true,'no connect prompt once connected');
+ h.run('renderMarketEmpty(true)');assert.equal(h.el('marketEmpty').hidden,true,'the empty state yields to a tick');
+}
 // Chronological digit comparison uses only the completed, accepted recording.
 {
  const {h,ws}=pairHarness();h.run("S.ticks.R_75=[]; S.candles.R_75=[]; S.tickCounts.R_75=0; startDigitRecorder(); for(let i=0;i<40;i++) receiveDerivTick({symbol:'R_75',quote:i<20?100:100.01,pip_size:2,epoch:i+1},S.ws)");
