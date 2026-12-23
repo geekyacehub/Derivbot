@@ -54,29 +54,22 @@
       <div class="nav-label">TERMINAL</div>
       <button class="nav-item active" aria-current="page" data-view="dashboard" data-csp-click="showView('dashboard')"><span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg></span> Overview</button>
       <button class="nav-item" data-view="markets" data-csp-click="showView('markets')"><span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 17l5-5 4 3 8-9"/><path d="M15 6h5v5"/></svg></span> Market Monitor <em class="pill">LIVE</em></button>
-      <button class="nav-item" data-view="digits" data-csp-click="showView('digits')"><span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3"/></svg></span> Digit Analysis</button>
-      <button class="nav-item" data-view="signals" data-csp-click="showView('signals')"><span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12h4l3-7 4 14 3-7h4"/></svg></span> Observed Frequencies <em class="pill red" id="signalPill">0</em></button>
-
-      <div class="nav-label">WORKSPACES</div>
-      <button class="nav-item" data-view="digit-workspace" data-csp-click="showView('digit-workspace')"><span class="nav-icon" aria-hidden="true">◉</span> Digit Workspace</button>
-      <button class="nav-item" data-view="bot-workspace" data-csp-click="showView('bot-workspace')"><span class="nav-icon" aria-hidden="true">◇</span> Bot Workspace</button>
-
-      <div class="nav-label">TRADING</div>
       <button class="nav-item" data-view="trade" data-csp-click="showView('trade')"><span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h15m-4-4 4 4-4 4M20 16H5m4-4-4 4 4 4"/></svg></span> Manual Trade</button>
-      <button class="nav-item" data-view="bots" data-csp-click="showView('bots')"><span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="7" width="16" height="12" rx="3"/><path d="M12 3v4M8 13h.01M16 13h.01M9 16h6"/></svg></span> Bot Library </button>
-      <button class="nav-item" data-view="builder" data-csp-click="showView('builder')"><span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v18M3 12h18"/><rect x="5" y="5" width="14" height="14" rx="3"/></svg></span> Bot Builder</button>
       <button class="nav-item" data-view="autotrader" data-csp-click="showView('autotrader')"><span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m10 8 6 4-6 4z"/></svg></span> Auto-Trader <em class="pill green" id="autoPill">OFF</em></button>
-      <button hidden class="nav-item" data-view="copy" data-csp-click="showView('copy')"><span>⧉</span> Copy Trading</button>
-
-      <div class="nav-label">INSIGHTS</div>
-      <button class="nav-item" data-view="ai" data-csp-click="showView('ai')"><span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v18M8 5a3 3 0 0 0-3 3 3 3 0 0 0-1 5 3 3 0 0 0 4 5l4 2M16 5a3 3 0 0 1 3 3 3 3 0 0 1 1 5 3 3 0 0 1-4 5l-4 2"/></svg></span> AI Prediction</button>
-      <button hidden class="nav-item" data-view="backtest" data-csp-click="showView('backtest')"><span>◐</span> Backtester</button>
+      <div class="nav-label">RISK &amp; ACCOUNT</div>
       <button class="nav-item" data-view="risk" data-csp-click="showView('risk')"><span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 4 6v5c0 5 3 8 8 10 5-2 8-5 8-10V6z"/><path d="m9 12 2 2 4-4"/></svg></span> Risk Manager</button>
-      <button hidden class="nav-item" data-view="journal" data-csp-click="showView('journal')"><span>▤</span> Trading Journal</button>
-
-      <div class="nav-label">ACCOUNT</div>
-      <button hidden class="nav-item" data-view="academy" data-csp-click="showView('academy')"><span>🎓</span> Academy · 30 Ch.</button>
       <button class="nav-item" data-view="connect" data-csp-click="showView('connect')"><span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a4 4 0 0 0 6 0l3-3a4 4 0 0 0-6-6l-2 2M14 11a4 4 0 0 0-6 0l-3 3a4 4 0 0 0 6 6l2-2"/></svg></span> Connect Deriv</button>
+      <details class="nav-advanced" id="navAdvanced">
+        <summary class="nav-advanced-toggle"><span class="nav-icon" aria-hidden="true">⋯</span> Advanced<span class="nav-chevron" aria-hidden="true">⌄</span></summary>
+        <div class="nav-advanced-body">
+          <button class="nav-item" data-view="signals" data-csp-click="showView('signals')"><span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12h4l3-7 4 14 3-7h4"/></svg></span> Observed Frequencies <em class="pill red" id="signalPill">0</em></button>
+          <button class="nav-item" data-view="digits" data-csp-click="showView('digits')"><span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3"/></svg></span> Digit Analysis</button>
+          <button class="nav-item" data-view="digit-workspace" data-csp-click="showView('digit-workspace')"><span class="nav-icon" aria-hidden="true">◉</span> Digit Workspace</button>
+          <button class="nav-item" data-view="bot-workspace" data-csp-click="showView('bot-workspace')"><span class="nav-icon" aria-hidden="true">◇</span> Bot Workspace</button>
+          <button class="nav-item" data-view="bots" data-csp-click="showView('bots')"><span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="7" width="16" height="12" rx="3"/><path d="M12 3v4M8 13h.01M16 13h.01M9 16h6"/></svg></span> Bot Library </button>
+          <button class="nav-item" data-view="builder" data-csp-click="showView('builder')"><span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v18M3 12h18"/><rect x="5" y="5" width="14" height="14" rx="3"/></svg></span> Bot Builder</button>
+        </div>
+      </details>
     </nav>
 
     <div class="sidebar-foot">
@@ -132,7 +125,7 @@
       <div class="section-title"><div><div class="overline">MARKET WATCH</div><h3>Market snapshot</h3></div><button class="text-link" data-csp-click="showView('markets')">View all markets <span>→</span></button></div>
       <div class="cards-grid snapshot-grid" id="snapshotGrid"></div>
       <div class="dashboard-bottom card"><div class="dashboard-card-head"><div><div class="overline">OBSERVED DATA</div><h3>Recent frequencies</h3></div><button class="text-link" data-csp-click="showView('signals')">View analysis <span>→</span></button></div><div id="dashSignals"></div><p class="muted small">Past frequencies are not forecasts.</p></div>
-      <div id="featureGrid" hidden></div><div id="reviewsGrid" hidden></div><span id="statTicks" hidden>0</span>
+      <span id="statTicks" hidden>0</span>
     </section>
 
     <!-- ============ MARKETS ============ -->
@@ -154,7 +147,12 @@
       </div>
       <div class="card">
         <div class="card-head"><h4>📊 Available Indicators — Experimental</h4><span id="indicatorFreshness" class="muted" role="status">Waiting for Deriv data.</span></div>
-        <p class="muted small">Approximate browser calculations on observed ticks; RSI uses simple averages. Stochastic and ATR use tick-grouped candles, not time candles. Not broker indicators or forecasts.</p>
+        <details class="rules-fold">
+          <summary>Rules &amp; limits</summary>
+          <div class="rules-body">
+            <p class="muted small">Approximate browser calculations on observed ticks; RSI uses simple averages. Stochastic and ATR use tick-grouped candles, not time candles. Not broker indicators or forecasts.</p>
+          </div>
+        </details>
         <div class="ind-table" id="indicatorTable"></div>
       </div>
     </section>
@@ -218,13 +216,23 @@
           <button class="btn btn-outline btn-sm" data-csp-click="requestManualQuotePreview()">Preview quote without buying</button><p id="manualPreviewStatus" class="muted small" role="status">No read-only quote requested.</p><div id="manualPreviewResult" class="workspace-preflight" hidden></div>
           <details><summary>Recent quote snapshots</summary><p class="muted small">Up to 10 past previews in this tab. Quotes were requested at different times, may already be invalid and cannot be bought. Net at payout is conditional, not profit earned or a forecast.</p><p id="manualQuoteHistoryStatus" class="muted small" role="status">No quote snapshots in this tab.</p><div id="manualQuoteHistoryRows" class="log-box workspace-pair-results"></div><button class="btn btn-ghost btn-sm" data-csp-click="clearManualQuoteHistory()">Clear snapshots</button></details>
           <button class="btn btn-red btn-lg btn-block" id="buyBtn" data-csp-click="buyContract()">CONNECT TO REQUEST QUOTE</button>
-          <p class="muted small">The static app sends proposal and purchase requests directly from this browser to Deriv. A fresh quote and explicit confirmation are required; Real-account trades can lose the full stake. If the last balance is over 30 seconds old, the app refreshes it before buying. Browser-local checks do not cover other devices or total account activity.</p>
+          <details class="rules-fold">
+            <summary>Rules &amp; limits</summary>
+            <div class="rules-body">
+              <p class="muted small">The static app sends proposal and purchase requests directly from this browser to Deriv. A fresh quote and explicit confirmation are required; Real-account trades can lose the full stake. If the last balance is over 30 seconds old, the app refreshes it before buying. Browser-local checks do not cover other devices or total account activity.</p>
+            </div>
+          </details>
         </div>
         <div>
           <div class="card"><div class="card-head"><h4>Open contracts</h4><span class="muted" id="openCount"></span><button class="btn btn-outline btn-sm" data-csp-click="fetchPortfolio()">Refresh</button></div><p class="muted small">Deriv snapshot; refresh to update. It does not resolve uncertain orders.</p><div id="openContracts"></div><div class="portfolio-compare"><b>Snapshot vs local tracking</b><p class="muted small">ID comparison only. A snapshot can be incomplete or out of date; it cannot confirm settlement or clear an uncertain purchase.</p><div id="portfolioComparison" class="muted small" role="status">Refresh open positions to compare.</div></div></div>
           <div class="card space-top-16"><div class="card-head"><h4>Portfolio</h4><button class="btn btn-outline btn-sm" data-csp-click="refreshAccountBalance()">Refresh balance</button></div><div id="portfolioBox"></div></div>
           <div class="card space-top-16" id="tradeHistoryPanel"><div class="card-head"><h4>Trade history</h4><button id="tradeHistoryLoadPage" class="btn btn-outline btn-sm" type="button" data-csp-click="fetchStatement()">Load Deriv transactions</button><button id="tradeHistoryNewerPage" class="btn btn-outline btn-sm" type="button" data-csp-click="pageStatement(-1)">Newer</button><button id="tradeHistoryOlderPage" class="btn btn-outline btn-sm" type="button" data-csp-click="pageStatement(1)">Older</button></div>
-            <p class="muted small">Demo and Real are shown separately: connect the account you want to review. The local manual/automated lists use browser records (up to 200 settled plus open contracts) and can be incomplete. Load all available Deriv pages for account-level buy/sell history, including trades made outside this app. Deriv history is read-only, held in this tab, and can be exported; verify completeness in Deriv.</p>
+            <details class="rules-fold">
+              <summary>Rules &amp; limits</summary>
+              <div class="rules-body">
+                <p class="muted small">Demo and Real are shown separately: connect the account you want to review. The local manual/automated lists use browser records (up to 200 settled plus open contracts) and can be incomplete. Load all available Deriv pages for account-level buy/sell history, including trades made outside this app. Deriv history is read-only, held in this tab, and can be exported; verify completeness in Deriv.</p>
+              </div>
+            </details>
             <div class="btn-row"><label class="lbl" for="tradeHistoryDate">Show transactions through date (UTC, optional)</label><input class="input" id="tradeHistoryDate" type="date"><button class="btn btn-outline btn-sm" type="button" data-csp-click="loadTradeHistoryDate()">Go to date</button></div><p class="muted small">The date applies to both a single-page request and the all-history scan. Leave it empty to use the current UTC time. Single-page requests can be browsed with Newer and Older.</p>
             <div class="btn-row"><button id="tradeHistoryLoadAll" class="btn btn-outline btn-sm" type="button" data-csp-click="loadAllDerivTradeHistory()">Load all available history</button><button id="tradeHistoryStopAll" class="btn btn-outline btn-sm" type="button" data-csp-click="stopAllDerivTradeHistory()" hidden disabled>Stop scan</button><button id="tradeHistoryExportAll" class="btn btn-outline btn-sm" type="button" data-csp-click="exportAllDerivTradeHistory()" disabled>Download loaded history CSV</button></div>
             <p id="tradeHistoryScanStatus" class="muted small" role="status">Load all available Deriv history. Requests are read-only; results stay in this tab until it is closed or reloaded.</p>
@@ -277,7 +285,12 @@
         <div class="card"><div class="card-head"><h4>Preparation check</h4></div><p id="bwPreflight" class="workspace-preflight" aria-live="polite">Checking settings…</p><p class="muted small">Read-only check; final validation and confirmation happen in Auto-Trader. Quotes and account-wide exposure are not checked here.</p><div class="card-head"><h4>Before you run</h4></div><div class="workspace-steps"><div><b>01</b><span>Choose a strategy and market</span></div><div><b>02</b><span>Review stake, limits and quote filters</span></div><div><b>03</b><span>Explicitly start a session or arm a demo session</span></div></div><p class="muted small">Strategy scores are not win probabilities. Stops cannot cancel an open contract. Local controls do not cover other devices.</p><button class="btn btn-outline btn-sm" data-csp-click="showView('bots')">Explore bot library</button></div>
       </div>
       <div class="card workspace-panels"><div class="card-head"><div><h4>Over/Under pair · quote check</h4><span class="muted small">Two actual Deriv proposals · no purchase</span></div></div>
-        <p class="muted small">Estimates below use two independently requested quotes and show a conditional same-digit scenario—not an executed hedge, settlement or forecast. Separate contracts may enter and settle on different ticks; refunds and adjustments are not modelled. Both legs can lose.</p>
+        <details class="rules-fold">
+          <summary>Rules &amp; limits</summary>
+          <div class="rules-body">
+            <p class="muted small">Estimates below use two independently requested quotes and show a conditional same-digit scenario—not an executed hedge, settlement or forecast. Separate contracts may enter and settle on different ticks; refunds and adjustments are not modelled. Both legs can lose.</p>
+          </div>
+        </details>
         <div class="form-grid"><div><label class="lbl" for="pairOver">Over barrier</label><input class="input full" id="pairOver" type="number" min="0" max="9" step="1" value="6" data-csp-input="invalidatePairQuote('Settings changed; request new quotes.')"></div><div><label class="lbl" for="pairUnder">Under barrier</label><input class="input full" id="pairUnder" type="number" min="0" max="9" step="1" value="3" data-csp-input="invalidatePairQuote('Settings changed; request new quotes.')"></div><div><label class="lbl" for="pairStake">Stake per leg (account currency)</label><input class="input full" id="pairStake" type="number" min="0" step="any" value="1" data-csp-input="invalidatePairQuote('Settings changed; request new quotes.')"></div><div><label class="lbl" for="pairDuration">Duration</label><select class="select full" id="pairDuration" data-csp-change="invalidatePairQuote('Settings changed; request new quotes.')"><option value="1">1 tick</option><option value="5" selected>5 ticks</option><option value="10">10 ticks</option><option value="15">15 ticks</option></select></div></div>
         <div class="btn-row"><button class="btn btn-outline" data-csp-click="requestPairQuotes()">Request read-only quotes</button></div><p class="muted small" id="pairStatus" role="status">No pair quotes requested.</p><div id="pairResult" class="workspace-pair-results"></div>
       </div>
@@ -327,11 +340,21 @@
     <section class="view" id="view-autotrader">
       <div class="auto-terminal">
         <div class="auto-terminal-head"><div><span class="scan-eyebrow">AUTOMATION</span><h2>Auto-Trader</h2><p>Live movement &amp; bot controls</p></div><span id="autoAccountMode" class="auto-demo-chip" role="status">DISCONNECTED</span></div>
-        <p class="muted small" id="autoSessionScope">Connected Demo and Real sessions send Deriv quote and buy requests directly from this browser. Starting the bot explicitly authorizes automatic buys for that session; Real mode can lose actual funds. Risk checks and same-origin coordination, where available, are browser-local—not server-enforced or account-wide. Verify orders and open contracts in Deriv.</p>
+        <details class="rules-fold">
+          <summary>Rules &amp; limits</summary>
+          <div class="rules-body">
+            <p class="muted small" id="autoSessionScope">Connected Demo and Real sessions send Deriv quote and buy requests directly from this browser. Starting the bot explicitly authorizes automatic buys for that session; Real mode can lose actual funds. Risk checks and same-origin coordination, where available, are browser-local—not server-enforced or account-wide. Verify orders and open contracts in Deriv.</p>
+          </div>
+        </details>
         <div class="auto-selectors">
           <div><label class="lbl" for="autoSymbol">BOT MARKET · one-market mode only</label><select class="select full" id="autoSymbol" data-csp-change="autoTraderMarketChanged()"></select></div>
           <div><label class="lbl" for="autoStrategy">STRATEGY</label><select class="select full" id="autoStrategy" data-csp-change="renderAutoVisualScanner()"></select></div>
-          <p class="scan-caption">The unified bot requires agreement on the same contract. Conflicts within a contract family wait; unrelated lone signals do not block agreement. Digit- and movement-conditioned methods use overlapping samples from the same feed; their agreement is not independent evidence or a forecast. A valid Custom Builder signal is included. Below-minimum Differs quotes pause all Differs barriers on that market, duration and stake for 30, 60 or 120 seconds after repeated low quotes; other types and markets remain eligible. Improved quotes may be missed during a pause. Different barriers may pay differently. Other low quotes and duration errors also trigger cooldowns.</p>
+          <details class="rules-fold">
+            <summary>Rules &amp; limits</summary>
+            <div class="rules-body">
+              <p class="scan-caption">The unified bot requires agreement on the same contract. Conflicts within a contract family wait; unrelated lone signals do not block agreement. Digit- and movement-conditioned methods use overlapping samples from the same feed; their agreement is not independent evidence or a forecast. A valid Custom Builder signal is included. Below-minimum Differs quotes pause all Differs barriers on that market, duration and stake for 30, 60 or 120 seconds after repeated low quotes; other types and markets remain eligible. Improved quotes may be missed during a pause. Different barriers may pay differently. Other low quotes and duration errors also trigger cooldowns.</p>
+            </div>
+          </details>
         </div>
         <div class="auto-market-head"><div><span class="scan-eyebrow">MARKET MOVEMENT</span><strong id="autoScanSymbol">Choose a bot market</strong></div><span class="scan-feed" id="autoScanFeed">WAITING FOR DATA</span></div>
         <div id="autoScanRings" class="scan-rings"></div>
@@ -346,10 +369,20 @@
         <div class="auto-signal"><div><span class="scan-eyebrow">BOT STATUS</span><div class="auto-status-head"><h3>Auto-Trader</h3><span class="badge" id="autoBadge">STOPPED</span></div><p id="autoRunStatus" role="status" aria-live="polite">Stopped. Start a session to begin.</p>
             <span id="autoRunStatusAge" class="auto-status-age"></span></div><span class="auto-status-note">Connected account</span></div>
         <div id="autoStartSummary" class="auto-start-summary" aria-label="Settings the start check will read"></div>
-        <p class="scan-caption">These are the settings above, read when you press Start — not a quote, and not a promise that a contract will be available. The start confirmation still applies every check.</p>
+        <details class="rules-fold">
+          <summary>Rules &amp; limits</summary>
+          <div class="rules-body">
+            <p class="scan-caption">These are the settings above, read when you press Start — not a quote, and not a promise that a contract will be available. The start confirmation still applies every check.</p>
+          </div>
+        </details>
         <div class="auto-action-row"><button class="btn btn-green btn-lg" id="autoStartBtn" data-csp-click="toggleAutoTrader()">▶ START AUTO-TRADER</button></div>
         <button class="btn btn-outline btn-sm" data-csp-click="fitAutoSettingsToAccount()">Fit bot settings to this account</button> <button class="btn btn-outline btn-sm" data-csp-click="allowOneDollarStake()">Set risk limit for $1 stake</button><p class="muted small">A manually confirmed Real bot session can use exactly $1 above the percentage limit; the start confirmation explains the risk. Larger stakes and manual trades still use the percentage limit. The button changes the shared browser setting only after confirmation.</p>
-        <p class="auto-important">Real automation stops when a browser timer delay over 10 seconds is detected. Interruptions cannot be prevented; submitted contracts may still settle. Local limits are not account-wide.</p>
+        <details class="rules-fold">
+          <summary>Rules &amp; limits</summary>
+          <div class="rules-body">
+            <p class="auto-important">Real automation stops when a browser timer delay over 10 seconds is detected. Interruptions cannot be prevented; submitted contracts may still settle. Local limits are not account-wide.</p>
+          </div>
+        </details>
         <section id="autoFeedIncident" class="auto-broker-events" aria-label="Last bot feed interruption" hidden>
           <strong>Last bot feed interruption</strong><p id="autoFeedIncidentText" class="auto-broker-events-note"></p>
         </section>
@@ -407,46 +440,16 @@
       </div>
     </section>
 
-    <!-- ============ COPY ============ -->
-    <section class="view" id="view-copy">
-      <div class="card"><div class="card-head"><h4>⧉ Copy Trading</h4><span class="muted">Not implemented</span></div>
-        <p id="followerList" class="muted">Copy trading is not implemented. Do not share follower tokens with the app.</p>
-      </div>
-    </section>
-
-    <!-- ============ AI ============ -->
-    <section class="view" id="view-ai">
-      <div class="alert-banner">🧠 <b>AI Prediction Engine</b> — Runs entirely in your browser. A smoothed transition model based on recent ticks. Scores are uncalibrated estimates, not guaranteed probabilities.</div>
-      <div class="grid-3">
-        <div class="card"><div class="card-head"><h4>Next-Tick Prediction</h4></div><div id="aiPrediction"></div></div>
-        <div class="card"><div class="card-head"><h4>Probability Distribution</h4></div><canvas id="aiDistChart" height="180" role="img" aria-label="AI model score distribution across digits zero through nine; shown only when a current prediction is available"></canvas><div class="digit-legend" id="aiDistLegend"></div></div>
-        <div class="card"><div class="card-head"><h4>Model Features</h4></div><div id="aiFeatures"></div></div>
-      </div>
-      <div class="card"><div class="card-head"><h4>📊 Model Evaluation</h4></div><div id="aiCalibration" class="bt-grid"></div></div>
-      <div class="card"><div class="card-head"><h4>📓 Next-Tick Prediction Log</h4><div class="btn-row"><button class="btn btn-ghost btn-sm" data-csp-click="aiPredict(true)">Predict Now</button><button class="btn btn-ghost btn-sm" data-csp-click="clearPredictionLog()">Clear Log</button></div></div><p class="muted small ai-log-scroll-hint">Swipe horizontally to review every prediction field.</p><div class="table-wrap" role="region" aria-label="Next-tick prediction log; scroll horizontally to view all columns" tabindex="0"><table class="table" id="aiLogTable"></table></div></div>
-    </section>
-
-    <!-- ============ BACKTEST ============ -->
-    <section class="view" id="view-backtest">
-      <div class="card">
-        <div class="card-head"><h4>◐ Backtester — Experimental local tick replay</h4></div>
-        <div class="toolbar">
-          <select class="select" id="btBot" aria-label="Backtest strategy"></select>
-          <select class="select" id="btSymbol" aria-label="Backtest market"></select>
-          <input class="input input-width-100" type="number" id="btStake" value="1" aria-label="Illustrative backtest stake in USD">
-          <button class="btn btn-red" data-csp-click="runBacktest()">▶ Run Replay</button>
-          <label class="muted small"><input type="checkbox" id="btHoldout"> Compare chronological halves</label>
-        </div>
-        <p class="muted small">Uses the available local tick buffer and each strategy’s tick duration, plus the Auto-Trader score, recovery, trade limit and TP/SL, maximum stake percentage and loss streak. Multi-market replay requires aligned simulated data. Daily and timer limits are not replayed. Payouts are illustrative, not Deriv prices.</p><div id="btResults"></div>
-        <canvas id="btChart" height="200" role="img" aria-label="Equity curve for the local backtest replay, when available"></canvas>
-      </div>
-    </section>
-
     <!-- ============ RISK ============ -->
     <section class="view" id="view-risk">
       <div class="grid-3">
         <div class="card"><div class="card-head"><h4>🛡 Session Guards</h4></div>
-          <p class="muted small">Bots use session loss, stake, streak and timer limits; a confirmed Real bot session may use exactly $1 above the stake percentage limit. Manual account orders check only maximum stake %. Account-wide loss and other devices are not tracked. Limits cannot guarantee protection.</p>
+          <details class="rules-fold">
+            <summary>Rules &amp; limits</summary>
+            <div class="rules-body">
+              <p class="muted small">Bots use session loss, stake, streak and timer limits; a confirmed Real bot session may use exactly $1 above the stake percentage limit. Manual account orders check only maximum stake %. Account-wide loss and other devices are not tracked. Limits cannot guarantee protection.</p>
+            </div>
+          </details>
           <label class="lbl" for="riskDailyLoss">Bot session loss limit</label><input class="input full" type="number" id="riskDailyLoss" value="20">
           <label class="lbl" for="riskMaxStakePct">Max Stake % of Balance</label><input class="input full" type="number" id="riskMaxStakePct" value="5">
           <label class="lbl" for="riskMaxLossStreak">Max Consecutive Losses</label><input class="input full" type="number" id="riskMaxLossStreak" value="5">
@@ -466,31 +469,16 @@
       </div>
     </section>
 
-    <!-- ============ JOURNAL ============ -->
-    <section class="view" id="view-journal">
-      <div class="toolbar">
-        <button class="btn btn-outline btn-sm" data-csp-click="exportJournal()">⬇ Export CSV</button>
-        <button class="btn btn-ghost btn-sm" data-csp-click="clearJournal()">Clear Journal</button>
-        <span class="muted" id="journalInfo"></span>
-      </div>
-      <div class="cards-grid" id="journalStats"></div>
-      <div class="card"><div class="card-head"><h4>▤ Settled Contracts</h4></div><p class="muted small journal-scroll-hint">Swipe horizontally to review every journal column.</p><div class="table-wrap journal-results-wrap" role="region" aria-label="Settled contracts journal; scroll horizontally to view all columns" tabindex="0"><table class="table" id="journalTable"></table></div></div>
-    </section>
-
-    <!-- ============ ACADEMY ============ -->
-    <section class="view" id="view-academy">
-      <div class="hero small">
-        <div><div class="eyebrow">🎓 COMPLETE FREE COURSE</div><h2>Introduction to Deriv</h2><p>From beginner to advanced — 30 chapters covering digit trading, risk management & bot building. Progress is saved in your browser.</p></div>
-        <div class="progress-wrap"><b id="coursePct">0%</b><div class="progress"><div id="courseBar"></div></div><span id="courseCount">0 / 30 chapters</span></div>
-      </div>
-      <div id="courseList"></div>
-    </section>
-
     <!-- ============ CONNECT ============ -->
     <section class="view" id="view-connect">
       <div class="card" id="googleIdentityPanel" data-enabled="false" hidden>
         <div class="card-head"><h4>DerivBot identity</h4><span class="badge">Google · identity only</span></div>
-        <p class="muted small">Google sign-in identifies you to DerivBot on this device. It does not authorize Deriv, connect a trading account, grant trading permissions, or sync local settings. Deriv authorization remains separate.</p>
+        <details class="rules-fold">
+          <summary>Rules &amp; limits</summary>
+          <div class="rules-body">
+            <p class="muted small">Google sign-in identifies you to DerivBot on this device. It does not authorize Deriv, connect a trading account, grant trading permissions, or sync local settings. Deriv authorization remains separate.</p>
+          </div>
+        </details>
         <p id="googleIdentityStatus" class="muted small" role="status">Google sign-in unavailable.</p>
         <p id="googleIdentityMessage" class="muted small" role="status"></p>
         <div class="btn-row">
@@ -501,7 +489,12 @@
       </div>
       <div class="card" id="sharedAccountPanel" data-enabled="false" hidden>
         <div class="card-head"><h4>Shared account</h4><span class="badge">Test only</span></div>
-        <p class="muted small">Google sign-in identifies your DerivBot account. Deriv requires separate authorization. The optional socket below is read-only market data and never sends orders; it does not connect the trading terminal.</p>
+        <details class="rules-fold">
+          <summary>Rules &amp; limits</summary>
+          <div class="rules-body">
+            <p class="muted small">Google sign-in identifies your DerivBot account. Deriv requires separate authorization. The optional socket below is read-only market data and never sends orders; it does not connect the trading terminal.</p>
+          </div>
+        </details>
         <p id="sharedAccountStatus" class="muted small" role="status">Shared sign-in unavailable.</p>
         <p id="sharedAccountMessage" class="muted small" role="status"></p>
         <ul id="sharedAccountList"></ul>
@@ -525,7 +518,12 @@
         </div>
         <p id="sharedHistoryStatus" class="muted small" role="status">Open the read-only connection before requesting history.</p>
         <ol id="sharedHistoryList" class="log-box workspace-pair-results"></ol>
-        <p class="muted small">Read-only Deriv account statement page for the selected Demo or Real account. Pages may be incomplete; CSV export includes only the currently loaded page. Statement action names are shown as returned; they do not reliably identify manual versus automated trades, and this panel does not classify them. Local terminal history remains separate.</p>
+        <details class="rules-fold">
+          <summary>Rules &amp; limits</summary>
+          <div class="rules-body">
+            <p class="muted small">Read-only Deriv account statement page for the selected Demo or Real account. Pages may be incomplete; CSV export includes only the currently loaded page. Statement action names are shown as returned; they do not reliably identify manual versus automated trades, and this panel does not classify them. Local terminal history remains separate.</p>
+          </div>
+        </details>
         <div class="btn-row">
           <form id="sharedSigninForm" method="get" action="/shared/prepare/google"><button id="sharedSignin" class="btn btn-outline btn-sm" type="submit" disabled>Sign in with Google</button></form>
           <form id="sharedLinkForm" method="get" action="/shared/prepare/deriv"><button id="sharedLink" class="btn btn-outline btn-sm" type="submit" disabled>Authorize Deriv</button></form>
@@ -536,7 +534,12 @@
       </div>
       <div id="serverOAuthTestPanel" class="card staging-oauth-panel" hidden>
         <h4>Secure Deriv connection test</h4>
-        <p class="muted small"><strong>Demo-only staging test.</strong> Deriv's consent grants trade-capable permission to place trades; it is not read-only. The staging server filters out real accounts and rejects orders. This does not connect the main trading terminal. Do not use a real account or place an order.</p>
+        <details class="rules-fold">
+          <summary>Rules &amp; limits</summary>
+          <div class="rules-body">
+            <p class="muted small"><strong>Demo-only staging test.</strong> Deriv's consent grants trade-capable permission to place trades; it is not read-only. The staging server filters out real accounts and rejects orders. This does not connect the main trading terminal. Do not use a real account or place an order.</p>
+          </div>
+        </details>
         <label class="check"><input id="serverOAuthConsent" type="checkbox"> I understand Deriv will grant trade-capable access. Continue only with an authorized demo test.</label>
         <button id="serverOAuthStart" class="btn btn-red btn-sm" type="button" disabled>Continue to Deriv sign-in</button>
         <p id="serverOAuthStatus" role="status">No Deriv sign-in request has been made.</p>
@@ -558,10 +561,20 @@
           <p class="muted small">Sign in with Deriv to connect the selected Demo or Real account to this terminal. OAuth tokens and one-time socket URLs stay on the server.</p>
           <label class="lbl" for="appIdInput" data-oauth-legacy>Deriv App ID</label>
           <input class="input full mono" id="appIdInput" value="" placeholder="Enter the App ID from your Deriv Developer app" maxlength="64" pattern="[A-Za-z0-9][A-Za-z0-9_-]*" autocomplete="off" data-oauth-legacy>
-          <p class="muted small" data-oauth-legacy>Enter the App ID for the app you registered in Deriv Developer. Do not use 1089 unless that is the ID registered for this site. The value is sent as entered; format checks do not confirm provider registration. Never enter an API token or client secret.</p>
+          <details class="rules-fold">
+            <summary>Rules &amp; limits</summary>
+            <div class="rules-body">
+              <p class="muted small" data-oauth-legacy>Enter the App ID for the app you registered in Deriv Developer. Do not use 1089 unless that is the ID registered for this site. The value is sent as entered; format checks do not confirm provider registration. Never enter an API token or client secret.</p>
+            </div>
           <p class="muted small" data-oauth-legacy>Server callback: <code id="derivOAuthRedirectUri">https://oauth.derivbot.geekyacedigitalhub.com/auth/callback</code>. Register this exact URL in the Deriv OAuth app. The OAuth client ID and Deriv App ID are separate values.</p>
+          </details>
           <label class="check" data-oauth-legacy><input id="mainOAuthConsent" type="checkbox"> I understand this OAuth permission can place trades on my Deriv account.</label>
-          <p class="muted small" data-oauth-legacy>Review the trade-capable permission before continuing. Signing in does not place an order; connecting the selected account enables manual and automated trading subject to server-enforced limits.</p>
+          <details class="rules-fold">
+            <summary>Rules &amp; limits</summary>
+            <div class="rules-body">
+              <p class="muted small" data-oauth-legacy>Review the trade-capable permission before continuing. Signing in does not place an order; connecting the selected account enables manual and automated trading subject to server-enforced limits.</p>
+            </div>
+          </details>
           <button type="button" class="btn btn-red btn-lg btn-block" id="oauthLink" data-csp-click="startDerivOAuth()" data-oauth-legacy>Sign in with Deriv</button>
           <p id="mainOAuthStatus" class="muted small" role="status">Secure Deriv sign-in has not been checked.</p>
           <button id="mainOAuthRetry" class="btn btn-outline btn-sm" type="button" hidden>Retry secure session check</button>
@@ -576,7 +589,12 @@
           </div>
           <button id="mainOAuthLogout" class="btn btn-outline btn-sm" type="button" hidden>Sign out of secure Deriv session</button>
           <p id="oauthTradingLimits" class="muted small" role="status" data-oauth-legacy>Each OAuth order is limited to 1.00 account-currency units and 10.00 gross buy exposure per UTC day. The server reports usage only after it verifies a connected account.</p>
-          <p class="muted small" data-oauth-legacy>OAuth credentials stay on the server. Both Demo and Real accounts support manual orders and Auto-Trader. The server limits each OAuth order to 1.00 account-currency units and routed buy exposure to 10.00 per UTC day; this conservative gross-stake budget does not include trades placed elsewhere.</p>
+          <details class="rules-fold">
+            <summary>Rules &amp; limits</summary>
+            <div class="rules-body">
+              <p class="muted small" data-oauth-legacy>OAuth credentials stay on the server. Both Demo and Real accounts support manual orders and Auto-Trader. The server limits each OAuth order to 1.00 account-currency units and routed buy exposure to 10.00 per UTC day; this conservative gross-stake budget does not include trades placed elsewhere.</p>
+            </div>
+          </details>
           <p class="muted small" data-oauth-legacy>Or connect with a Deriv API token using the separate legacy method below. For automatic reconnect, enable the option before connecting.</p>
           <label class="lbl" for="tokenInput" data-oauth-legacy>Deriv API Token (from app.deriv.com → API Token)</label>
           <input class="input full mono" id="tokenInput" type="password" placeholder="Paste your Deriv API token here…" data-oauth-legacy>
@@ -606,7 +624,12 @@
           </div>
           <div class="card space-top-16"><div class="card-head"><h4>Bot settings</h4></div>
             <p class="muted small">Export or import bot configurations only. Account tokens and orders are not included. Review the JSON before sharing; importing replaces local bot settings.</p>
-            <p class="muted small">Bot settings are local to this browser. Supported browsers coordinate participating tabs; without Web Locks, simultaneous changes can overwrite each other. Avoid editing in multiple tabs.</p>
+            <details class="rules-fold">
+              <summary>Rules &amp; limits</summary>
+              <div class="rules-body">
+                <p class="muted small">Bot settings are local to this browser. Supported browsers coordinate participating tabs; without Web Locks, simultaneous changes can overwrite each other. Avoid editing in multiple tabs.</p>
+              </div>
+            </details>
             <textarea class="input full mono" id="botConfigText" rows="7" placeholder="Export settings here or paste settings JSON…"></textarea>
             <div class="btn-row btn-row-space-top-10">
               <button class="btn btn-outline btn-sm" data-csp-click="exportBotSettings()">Export bot settings</button>

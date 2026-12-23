@@ -5,7 +5,18 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
 const src=fs.readFileSync('app.js','utf8'),html=fs.readFileSync('index.html','utf8');
 const navViews=[...new Set([...html.matchAll(/data-view="([a-z-]+)"/g)].map(match=>match[1]))].sort();
-assert.ok(navViews.length>=15,`expected the navigation to list every view, found ${navViews.length}`);
+const coreSections=['dashboard','markets','trade','autotrader','risk','connect'];
+const advancedSections=['signals','digits','digit-workspace','bot-workspace','bots','builder'];
+assert.ok(navViews.length>=12,`expected the navigation to list every view, found ${navViews.length}`);
+// Core sections stay one click away; everything secondary lives behind Advanced.
+const advancedStart=html.indexOf('<details class="nav-advanced"');
+assert.ok(advancedStart>0,'the secondary sections must be grouped in one collapsible Advanced block');
+const advancedBlock=html.slice(advancedStart,html.indexOf('</details>',advancedStart));
+const advancedViews=[...advancedBlock.matchAll(/data-view="([a-z-]+)"/g)].map(match=>match[1]).sort();
+assert.deepEqual(advancedViews,advancedSections.slice().sort(),'Advanced groups exactly the secondary sections');
+const mainBlock=html.slice(html.indexOf('id="mainNav"'),advancedStart);
+const mainViews=[...mainBlock.matchAll(/data-view="([a-z-]+)"/g)].map(match=>match[1]);
+assert.deepEqual(mainViews,coreSections,'the main navigation is the six core sections, in workflow order');
 
 function makeElement(id){
   return {
@@ -41,12 +52,10 @@ const ctx=vm.createContext({console,URL,URLSearchParams,localStorage:storage,ses
   ResizeObserver:class{observe(){}disconnect(){}},getComputedStyle:()=>({getPropertyValue:()=>''})});
 vm.runInContext(src,ctx);
 const run=code=>vm.runInContext(code,ctx);
+const VIEW_TITLE=vm.runInContext("VIEW_META.markets[0]",ctx);
 
-// REAL_DATA_ONLY refuses these four outright; they must say why rather than
-// silently showing a grid built from unverified data.
-const refused=['backtest','copy','journal','academy'].filter(view=>navViews.includes(view));
-const allowed=navViews.filter(view=>!refused.includes(view));
-assert.ok(allowed.length>=12,`expected most views to open, found ${allowed.length}`);
+const allowed=navViews;
+assert.ok(allowed.length>=12,`expected every listed section to open, found ${allowed.length}`);
 
 for(const view of allowed){
   assert.ok(elements.has('view-'+view),`the navigation offers '${view}' but no view-${view} element exists`);
@@ -61,18 +70,33 @@ for(const view of allowed){
   assert.doesNotThrow(()=>run(`showView('${view}')`),`reopening '${view}' must be harmless`);
 }
 
-assert.deepEqual(refused,['backtest','copy','journal','academy'],'the four data-dependent views are still gated');
-for(const view of refused){
-  run(`showView('${view}')`);
-  assert.match(el('toast').textContent,/unavailable until it uses verified data/,"a refused view explains why instead of opening");
-  assert.equal(viewElements.filter(element=>element.classList.contains('active')).length,1,'a refused view leaves the previous view in place');
-  const marked=navElements.filter(element=>element.getAttribute('aria-current')==='page');
-  assert.equal(marked.length,1,'a refused view does not steal the current-section marker');
-  assert.notEqual(marked[0].dataset.view,view,'the refusal is not announced as a view change');
+// Retired views are deleted, not hidden: an old bookmark must be a no-op that
+// keeps the current section intact instead of painting a blank screen.
+const retired=['backtest','copy','journal','academy','ai'];
+run("showView('markets')");
+for(const view of retired){
+  assert.equal(navViews.includes(view),false,`the retired ${view} view must not appear in the navigation`);
+  assert.equal(html.includes(`id="view-${view}"`),false,`no markup may remain for the retired ${view} view`);
+  assert.doesNotThrow(()=>run(`showView('${view}')`),`a stale link to ${view} must not throw`);
+  assert.equal(el('viewTitle').textContent,VIEW_TITLE,`a stale link to ${view} must not rename the current section`);
+  const activeNow=viewElements.filter(element=>element.classList.contains('active'));
+  assert.deepEqual(activeNow.map(element=>element.id),['view-markets'],'a stale link leaves the previous view in place');
+  const markedNow=navElements.filter(element=>element.getAttribute('aria-current')==='page');
+  assert.deepEqual(markedNow.map(element=>element.dataset.view),['markets'],'a stale link does not steal the current-section marker');
 }
 
 // Every literal showView('…') target in app.js is a known view, so no button
 // can navigate to a screen that does not exist.
 const targets=[...new Set([...src.matchAll(/showView\('([a-z-]+)'\)/g)].map(match=>match[1]))].sort();
 for(const target of targets)assert.ok(navViews.includes(target),`showView('${target}') has no matching view element`);
-console.log('View navigation, gating, current-section and title checks passed');
+// A view that writes to an id no markup declares throws at startup, and the
+// stub elements used above would hide it, so the ids are checked directly.
+const declaredIds=new Set([...html.matchAll(/id="([A-Za-z0-9_-]+)/g)].map(match=>match[1])
+  .concat([...src.matchAll(/id="([A-Za-z0-9_-]+)/g)].map(match=>match[1]))
+  .concat([...src.matchAll(/id='([A-Za-z0-9_-]+)'/g)].map(match=>match[1])));
+const directWrites=[...new Set([...src.matchAll(/\$\('([A-Za-z0-9_-]+)'\)\./g)].map(match=>match[1]))];
+const orphanIds=directWrites.filter(id=>!declaredIds.has(id));
+assert.deepEqual(orphanIds,[],`app.js writes to ids that no markup creates: ${orphanIds.join(', ')}`);
+// Startup runs once, so a throw here is a blank screen for every new user.
+assert.doesNotThrow(()=>run('init()'),'the app must finish starting up without throwing');
+console.log('View navigation, core/advanced grouping, current-section and title checks passed');

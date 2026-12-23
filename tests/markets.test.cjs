@@ -191,8 +191,6 @@ for(const kind of ['new','legacy']){
  assert.match(h.el('parityPanel').innerHTML,/Rise \(non-flat moves\)<\/span><b class="up">—/);
  assert.match(h.el('parityPanel').innerHTML,/Fall \(non-flat moves\)<\/span><b class="down">—/);
  assert.match(h.el('transitionMatrix').innerHTML,/<th>0 \(49\)<\/th>/);assert.match(h.el('transitionMatrix').innerHTML,/<th>1 \(0\)<\/th><td class="matrix-value">—<\/td>/);
- h.run(`var pred={digit:0,sym:'R_75',time:'12:00',source:'deriv',transitions:0,dist:Array(10).fill(10),resolved:null}; renderAI(pred)`);
- assert.match(h.el('aiFeatures').innerHTML,/Rise \/ Fall \(non-flat\)<\/span><b>—/);
  h.run(`S.ticks.R_75=[...Array(51).fill(100),...Array.from({length:9},(_,i)=>100+(i+1)/100)]; renderSignals()`);
  assert.match(h.el('signalCards').innerHTML,/9 non-flat moves · 50 unchanged excluded/);
  assert.match(h.el('signalTable').innerHTML,/9 non-flat moves · 50 unchanged excluded/);
@@ -800,9 +798,9 @@ for(const failure of ['low','error','invalid','timeout','account','expired']){
  assert.equal(h.run('computeSignals().some(x=>x.sym===\'R_75\')'),true);
  assert.equal(h.run('computeSignals().some(x=>x.sym===\'R_50\')'),false,'stale other market excluded');
  assert.equal(h.run('S.aiLog[0].resolved'),null);
- h.run('Date.now=()=>110001; refreshMarketFreshness(); renderAI(); renderDigits()');
+ h.run('Date.now=()=>110001; refreshMarketFreshness(); renderDigits()');
  assert.equal(h.run('computeSignals().length'),0);assert.match(h.el('feedStatus').textContent,/NO RECENT/);
- assert.match(h.el('digitFreshness').textContent,/historical/);assert.match(h.el('aiPrediction').textContent,/No recent tick/);
+ assert.match(h.el('digitFreshness').textContent,/historical/);
  assert.equal(h.run('S.aiLog[0].expired'),'Tick feed stale');assert.equal(h.run('aiPredict(true)'),null);
  assert.match(h.el('marketIndicator').innerHTML,/stale/);assert.equal(h.el('heroAI').textContent,'—');
  ws.message({req_id:ws.sent.find(x=>x.ticks==='R_75').req_id,tick:{symbol:'R_75',quote:100.03,pip_size:2,epoch:10}});

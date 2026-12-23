@@ -78,10 +78,9 @@ const S = {
   ticks:{}, tickCounts:{}, tickTimes:{}, tickEpochs:{}, tickEpochPresent:{}, precisionKnown:{}, activeMarkets:null, marketRequest:null, tickRequests:{}, tickSubscriptions:new Map(), tickCorrelationWarned:false, tickDiagnostics:null, candles:{}, history:{}, feed:'simulation', feedGeneration:0, simulationState:null, // per symbol arrays
   openContracts:[], journal: readJournal(),
   bots: readLocalJSON('dbx_bots',null),
-  builderBlocks:[], followers:[],
+  builderBlocks:[],
   auto:{running:false, strategy:'over_under', symbol:'R_75', stake:1, maxTrades:20, tp:10, sl:10, conf:55, recovery:'martingale', trades:0, wins:0, losses:0, pnl:0, curStake:1, lossStreak:0, log:[]},
   aiLog: readLocalJSON('dbx_ai',[]),
-  courseDone: readArray('dbx_course').filter(i=>Number.isInteger(i) && i>=0 && i<30).filter((v,i,a)=>a.indexOf(v)===i),
   risk: readRisk(),
   simDaily:readLocalJSON('dbx_sim_daily',null),
   alerts:[], tickCount:0, startTime:Date.now(), equity:[10000],
@@ -102,7 +101,7 @@ function pnlClass(value){ return Number(value)>=0?'value-positive':'value-negati
 // it never evaluates arbitrary source text.
 const CSP_ACTION_DATA_KEYS=new Set(['sym']);
 const CSP_ACTION_NAMES=new Set([
-  'acknowledgeUncertainOrder','addBlock','aiPredict','allowOneDollarStake','approveLiveTradeConfirmation','armDemoAutoStart','autoTraderMarketChanged','backtestBot','buyContract','calcPosition','cancelLiveTradeConfirmation','cancelReadOnlyQuoteComparison','changeChartType','changeTF','checkContractAvailability','clearAlerts','clearAutoBrokerEvents','clearMarketSearch','copySessionReport','fitAutoSettingsToAccount','clearAutoLog','clearBuilder','clearDigitRecorder','clearJournal','clearManualQuoteHistory','clearPredictionLog','clearQuoteMonitor','connectDeriv','deleteWorkspaceBot','disarmDemoAutoStart','disconnectDeriv','dismissStartGuide','editWorkspaceBot','enterDemoMode','exportAllAutoContractHistory','exportAllDerivTradeHistory','exportAutoSessionContracts','exportBotSettings','exportCurrentAutoContractHistory','exportDigitRecorder','exportDigitWorkspace','exportJournal','exportLocalAutoHistory','exportQuoteMonitor','exportTradeStatementPage','fetchPortfolio','fetchStatement','importBotSettings','installBot','invalidatePairQuote','listLocalAutoSessions','loadAllDerivTradeHistory','loadTradeHistoryDate','loginWithToken','moveTradeHistoryResults','pageStatement','prepareBotWorkspace','prepareObservedBarrier','prepareObservedQuote','probeRejectedDemoQuote','refreshAccountBalance','refreshSavedBots','refreshTrackedContracts','removeBlock','renderAutoVisualScanner','renderBotObservedConditions','renderBotWorkspace','renderBuilder','renderDigitWorkspace','renderLocalAutoHistory','renderSignals','renderWatchlist','requestManualQuotePreview','requestPairQuotes','resetAutoStats','retryMarketDiscovery','runBacktest','runBot','runBuilderBot','saveBuilderBot','saveRisk','saveWorkspaceBot','scanSignals','selectSymbol','showView','startDigitRecorder','startQuoteMonitor','startReadOnlyQuoteComparison','startDerivOAuth','stopAllDerivTradeHistory','stopDigitRecorder','stopQuoteMonitor','switchAccountMode','toggleAlerts','toggleAutoTrader','toggleCourse','topConnectAction','updateProposal','updateTabReconnect'
+  'acknowledgeUncertainOrder','addBlock','aiPredict','allowOneDollarStake','approveLiveTradeConfirmation','armDemoAutoStart','autoTraderMarketChanged','buyContract','calcPosition','cancelLiveTradeConfirmation','cancelReadOnlyQuoteComparison','changeChartType','changeTF','checkContractAvailability','clearAlerts','clearAutoBrokerEvents','clearMarketSearch','copySessionReport','fitAutoSettingsToAccount','clearAutoLog','clearBuilder','clearDigitRecorder','clearManualQuoteHistory','clearQuoteMonitor','connectDeriv','deleteWorkspaceBot','disarmDemoAutoStart','disconnectDeriv','dismissStartGuide','editWorkspaceBot','enterDemoMode','exportAllAutoContractHistory','exportAllDerivTradeHistory','exportAutoSessionContracts','exportBotSettings','exportCurrentAutoContractHistory','exportDigitRecorder','exportDigitWorkspace','exportLocalAutoHistory','exportQuoteMonitor','exportTradeStatementPage','fetchPortfolio','fetchStatement','importBotSettings','installBot','invalidatePairQuote','listLocalAutoSessions','loadAllDerivTradeHistory','loadTradeHistoryDate','loginWithToken','moveTradeHistoryResults','pageStatement','prepareBotWorkspace','prepareObservedBarrier','prepareObservedQuote','probeRejectedDemoQuote','refreshAccountBalance','refreshSavedBots','refreshTrackedContracts','removeBlock','renderAutoVisualScanner','renderBotObservedConditions','renderBotWorkspace','renderBuilder','renderDigitWorkspace','renderLocalAutoHistory','renderSignals','renderWatchlist','requestManualQuotePreview','requestPairQuotes','resetAutoStats','retryMarketDiscovery','runBot','runBuilderBot','saveBuilderBot','saveRisk','saveWorkspaceBot','scanSignals','selectSymbol','showView','startDigitRecorder','startQuoteMonitor','startReadOnlyQuoteComparison','startDerivOAuth','stopAllDerivTradeHistory','stopDigitRecorder','stopQuoteMonitor','switchAccountMode','toggleAlerts','toggleAutoTrader','topConnectAction','updateProposal','updateTabReconnect'
 ]);
 function splitCspActionParts(source,separator){
   const parts=[];let start=0,quote='',escaped=false,depth=0;
@@ -308,7 +307,7 @@ function retryMarketDiscovery(){
 function renderMarketSelectors(){
   const supported=S.feed==='deriv' && Array.isArray(S.activeMarkets)?SYMBOLS.filter(s=>S.activeMarkets.includes(s.sym)):SYMBOLS;
   const options='<option value="" disabled>Select an available market</option>'+supported.map(s=>`<option value="${htmlEscape(s.sym)}">${htmlEscape(s.name)} (${htmlEscape(s.sym)})</option>`).join('');
-  for(const id of ['symbolSelect','builderSymbol','autoSymbol','btSymbol']){
+  for(const id of ['symbolSelect','builderSymbol','autoSymbol']){
     const el=$(id); if(!el) continue;
     const old=id==='symbolSelect'?S.selected:el.value;
     el.innerHTML=options;
@@ -437,9 +436,9 @@ function updateFeedUI(){
   if($('heroDigit')) $('heroDigit').textContent='—';
   if($('marketEmpty')) $('marketEmpty').hidden=false;
   if($('marketIndicator')){ $('marketIndicator').classList.remove('has-ticks'); $('marketIndicator').innerHTML='<i></i> Awaiting feed'; }
-  ['snapshotGrid','watchlistGrid','tickerTrack','indicatorStrip','indicatorTable','lastDigits','dashSignals','signalCards','signalTable','btResults'].forEach(id=>{ if($(id)) $(id).innerHTML=''; });
+  ['snapshotGrid','watchlistGrid','tickerTrack','indicatorStrip','indicatorTable','lastDigits','dashSignals','signalCards','signalTable'].forEach(id=>{ if($(id)) $(id).innerHTML=''; });
   renderDigitWorkspace(); renderBotObservedConditions();
-  ['mainChart','heroChart','distChart','aiDistChart','btChart'].forEach(id=>{ const cv=$(id); if(cv && cv.getContext){ const ctx=cv.getContext('2d'); if(ctx) ctx.clearRect(0,0,cv.width,cv.height); } });
+  ['mainChart','heroChart','distChart','aiDistChart'].forEach(id=>{ const cv=$(id); if(cv && cv.getContext){ const ctx=cv.getContext('2d'); if(ctx) ctx.clearRect(0,0,cv.width,cv.height); } });
 }
 const MARKET_FRESH_MS=10000;
 function marketHasRecentTick(sym){
@@ -630,7 +629,6 @@ function refreshMarketFreshness(){
   if(active==='view-digit-workspace') renderDigitWorkspace();
   if(active==='view-bot-workspace') renderBotWorkspace();
   if(active==='view-autotrader') renderAutoVisualScanner();
-  if(active==='view-ai') renderAI();
 }
 // A parsed number must fit its advertised precision and safe integer scaling.
 // This cannot recover decimal digits already lost during JSON parsing.
@@ -3336,7 +3334,7 @@ function settleMock(){
       S.openContracts=S.openContracts.filter(x=>x.id!==c.id);
       addAlert(`${win?'✅ WIN':'❌ LOSS'} ${c.type} ${c.symbol} — ${profit>=0?'+':''}$${fmt(profit)}`);
       if(c.auto) onAutoSettle(entry);
-      renderOpenContracts(); renderJournal(); updateConnUI();
+      renderOpenContracts(); updateConnUI();
     }
   });
 }
@@ -3447,7 +3445,7 @@ function savedFlowPreview(bot){
 }
 function renderBots(){
   const bots=(S.bots||defaultBots()).filter(b=>!REAL_DATA_ONLY || (b.strategy!=='multi_market' && b.recovery!=='kelly'));
-  $('botGrid').innerHTML=bots.map(b=>`<div class="bot-card"><div class="ic">${htmlEscape(b.icon)}</div><h4>${htmlEscape(b.name)}</h4><p>${htmlEscape(b.unavailable?'Not implemented yet; this card cannot run an unrelated fallback strategy.':b.desc)}${REAL_DATA_ONLY && (b.strategy==='multi_market' || b.recovery==='kelly')?' Not available in real-data mode.':''}</p><div class="bot-meta">${(b.tags||[]).map(t=>`<span>${htmlEscape(t)}</span>`).join('')}</div>${savedFlowPreview(b)}<div class="btn-row">${b.unavailable?'<span class="muted">Not implemented</span>':`<button class="btn ${b.installed?'btn-outline':'btn-red'} btn-sm" data-csp-click="installBot('${b.id}')">${b.installed?'✓ Installed':'Install Bot'}</button><button class="btn btn-ghost btn-sm" data-csp-click="runBot('${b.id}')">Review in Auto-Trader</button>${b.strategy==='custom' && /^custom-\d+$/.test(b.id)?`<button class="btn btn-ghost btn-sm" data-csp-click="editWorkspaceBot('${b.id}')">✎ Edit flow</button><button class="btn btn-ghost btn-sm" data-csp-click="deleteWorkspaceBot('${b.id}')">Delete flow</button>`:''}${REAL_DATA_ONLY?'':`<button class="btn btn-ghost btn-sm" data-csp-click="backtestBot('${b.id}')">◐ Backtest</button>`}`}</div></div>`).join('');
+  $('botGrid').innerHTML=bots.map(b=>`<div class="bot-card"><div class="ic">${htmlEscape(b.icon)}</div><h4>${htmlEscape(b.name)}</h4><p>${htmlEscape(b.unavailable?'Not implemented yet; this card cannot run an unrelated fallback strategy.':b.desc)}${REAL_DATA_ONLY && (b.strategy==='multi_market' || b.recovery==='kelly')?' Not available in real-data mode.':''}</p><div class="bot-meta">${(b.tags||[]).map(t=>`<span>${htmlEscape(t)}</span>`).join('')}</div>${savedFlowPreview(b)}<div class="btn-row">${b.unavailable?'<span class="muted">Not implemented</span>':`<button class="btn ${b.installed?'btn-outline':'btn-red'} btn-sm" data-csp-click="installBot('${b.id}')">${b.installed?'✓ Installed':'Install Bot'}</button><button class="btn btn-ghost btn-sm" data-csp-click="runBot('${b.id}')">Review in Auto-Trader</button>${b.strategy==='custom' && /^custom-\d+$/.test(b.id)?`<button class="btn btn-ghost btn-sm" data-csp-click="editWorkspaceBot('${b.id}')">✎ Edit flow</button><button class="btn btn-ghost btn-sm" data-csp-click="deleteWorkspaceBot('${b.id}')">Delete flow</button>`:''}`}</div></div>`).join('');
 }
 function installBot(id){
   withBotSettingsLock(()=>{
@@ -3511,14 +3509,6 @@ function runBot(id){
   showView('autotrader'); setAutoRunStatus('Prepared from Bot Library. Quote search is off. Review all settings before starting or arming.');
   toast('Loaded for review. No bot was started.');
 }
-function backtestBot(id){
-  if(REAL_DATA_ONLY) return toast('Backtesting is unavailable in real-data mode.');
-  if(botHandoffBlocked()) return;
-  const b=(S.bots||defaultBots()).find(x=>x.id===id);
-  if(b?.strategy==='custom' && S.builderBlocks.length && JSON.stringify(S.builderBlocks)!==JSON.stringify(b.blocks) && !window.confirm('Replace the current visual flow? Unsaved changes will be lost.')) return;
-  const loaded=loadBot(id); if(!loaded) return toast('This bot is not implemented.'); $('btBot').value=loaded.strategy; $('btSymbol').value=loaded.symbol||S.selected; if(loaded.stake>0) $('btStake').value=loaded.stake; showView('backtest'); runBacktest();
-}
-
 /* ================= BUILDER ================= */
 const BLOCKS={digit_over:{label:'IF Last Digit > 5',type:'cond'},digit_under:{label:'IF Last Digit < 5',type:'cond'},even:{label:'IF Digit is Even',type:'cond'},odd:{label:'IF Digit is Odd',type:'cond'},streak:{label:'IF same digit ≥ 3 in a row',type:'cond'},rsi:{label:'IF simple RSI(14) < 30 or > 70',type:'cond'},buy_over:{label:'THEN Buy OVER',type:'act'},buy_under:{label:'THEN Buy UNDER',type:'act'},buy_even:{label:'THEN Buy EVEN',type:'act'},buy_odd:{label:'THEN Buy ODD',type:'act'},martingale:{label:'Martingale ×2 on loss',type:'risk'},stop:{label:'Stop after 3 losses',type:'risk'}};
 function addBlock(k){ if(!Object.hasOwn(BLOCKS,k)) return; S.builderBlocks.push(k); renderBuilder(); }
@@ -4972,8 +4962,6 @@ function renderAutoStats(){
 }
 
 /* ================= COPY TRADING ================= */
-function renderFollowers(){ if($('followerList')) $('followerList').textContent='Copy trading is not implemented. Do not share follower tokens with the app.'; }
-
 /* ================= AI PREDICTION ================= */
 const AI_MODEL_VERSION=3;
 function saveAILog(){ try{localStorage.setItem('dbx_ai',JSON.stringify(S.aiLog));}catch(e){ /* evaluation continues in memory */ } }
@@ -4988,10 +4976,6 @@ function expireSymbolPredictions(sym,reason){
   let changed=false;
   S.aiLog.forEach(p=>{if(p && p.sym===sym && p.source===S.feed && p.feedGeneration===S.feedGeneration && p.resolved==null && !p.expired){p.expired=reason;changed=true;}});
   if(changed) saveAILog();
-}
-function clearPredictionLog(){
-  if(!window.confirm('Clear the locally stored prediction log and evaluation metrics?')) return;
-  S.aiLog=[]; saveAILog(); renderAI(); toast('Prediction log cleared.');
 }
 function predictDistribution(sym,ticks){
   if(!Array.isArray(ticks) || ticks.length<20) return null;
@@ -5014,12 +4998,11 @@ function aiPredict(manual){
   if(REAL_DATA_ONLY && (S.feed!=='deriv' || S.precisionKnown[sym]===undefined || !marketHasRecentTick(sym))){ if(manual) toast('Waiting for a recent Deriv tick with verified precision.'); return null; }
   if(!Array.isArray(S.aiLog)) S.aiLog=[];
   const existing=S.aiLog.find(p=>p && p.modelVersion===AI_MODEL_VERSION && p.source===S.feed && p.feedGeneration===S.feedGeneration && p.sym===sym && p.createdTick===currentTick && p.resolved==null && !p.expired);
-  if(existing){ if(manual){renderAI(existing); toast('Prediction already recorded for this tick.');} return existing; }
+  if(existing){ if(manual) toast('Prediction already recorded for this tick.'); return existing; }
   const model=predictDistribution(sym,ticks);
   if(!model){ if(manual) toast('At least 20 ticks are required for a prediction.'); return null; }
   const pred={sym,digit:model.digit,conf:model.conf,dist:model.dist,transitions:model.transitions,sample:model.sample,time:new Date().toLocaleTimeString(),source:S.feed,modelVersion:AI_MODEL_VERSION,createdTick:currentTick,feedGeneration:S.feedGeneration,resolved:null,actual:null};
   S.aiLog.unshift(pred); if(S.aiLog.length>200) S.aiLog.length=200; saveAILog();
-  renderAI(pred);
   if(manual) toast(`Model selected digit ${model.digit}; the score is not a guarantee.`);
   return pred;
 }
@@ -5047,29 +5030,6 @@ function aiCalibration(log,sym,source){
   const brier=valid.reduce((sum,p)=>sum+p.dist.reduce((v,prob,i)=>v+(prob/100-(i===p.actual?1:0))**2,0),0)/valid.length;
   return {count:valid.length,hits,hitRate:hits/valid.length*100,avgScore,brier,brierSkill:1-brier/0.9};
 }
-function renderAI(pred){
-  if(!Array.isArray(S.aiLog)) S.aiLog=[];
-  pred=pred||S.aiLog.find(p=>p && p.modelVersion===AI_MODEL_VERSION && p.sym===S.selected && p.source===S.feed && p.feedGeneration===S.feedGeneration && p.createdTick===(S.tickCounts[S.selected]||0) && p.resolved==null && !p.expired);
-  const metrics=aiCalibration(S.aiLog,S.selected,S.feed);
-  if($('aiCalibration')) $('aiCalibration').innerHTML=`<div class="big-stat"><span>Resolved predictions</span><b>${metrics.count}</b></div><div class="big-stat"><span>Hit rate</span><b>${metrics.count?metrics.hitRate.toFixed(1)+'%':'—'}</b></div><div class="big-stat"><span>Average top score</span><b>${metrics.count?metrics.avgScore.toFixed(1)+'%':'—'}</b></div><div class="big-stat"><span>Multiclass Brier score</span><b>${metrics.count?metrics.brier.toFixed(3):'—'}</b></div><div class="big-stat"><span>Skill vs uniform</span><b>${metrics.count?(metrics.brierSkill*100).toFixed(1)+'%':'—'}</b></div><p class="muted small">${S.feed==='deriv'?'Deriv':'Simulated'} ticks for ${htmlEscape(S.selected)} only; up to 200 log entries across all markets. Predictions are logged only when this tab evaluates the selected market; accepted ticks may be incomplete. Results are not trades or settlement. Lower Brier is better; uniform scores 0.900. Positive skill means lower Brier than uniform on these logged outcomes, not proof of future performance. Previous model versions are excluded; small samples are unreliable.</p>`;
-  const validPred=(!REAL_DATA_ONLY || marketHasRecentTick(S.selected)) && pred && pred.resolved==null && !pred.expired && Number.isInteger(pred.digit) && pred.digit>=0 && pred.digit<=9 && Array.isArray(pred.dist) && pred.dist.length===10 && pred.dist.every(v=>Number.isFinite(v) && v>=0 && v<=100);
-  if(validPred){
-    const score=Math.max(...pred.dist);
-    $('aiPrediction').innerHTML=`<div class="ai-prediction-content"><div class="big-digit">${pred.digit}</div><div class="muted">Selected digit · ${htmlEscape(pred.sym)}</div><div class="ai-prediction-score">${score.toFixed(1)}% model score</div><div class="edge-bar"><i class="${percentClass(score)}"></i></div><div class="muted small">${htmlEscape(pred.time)} · ${htmlEscape(pred.source)} · ${Number(pred.transitions)||0} matching transitions · Not a guarantee</div></div>`;
-    drawBars($('aiDistChart'), ['0','1','2','3','4','5','6','7','8','9'], pred.dist, null);
-    if($('aiDistLegend')) $('aiDistLegend').textContent=pred.dist.map((v,i)=>`${i}: ${v.toFixed(1)}%`).join(' · ');
-    const st=digitStats(S.selected), ticks=S.ticks[S.selected]||[], r=rsi(ticks);
-    $('aiFeatures').innerHTML=`<div class="big-stat"><span>Last digit</span><b>${st.digits.at(-1)??'—'}</b></div><div class="big-stat"><span>Sample size</span><b>${st.n} ticks</b></div><div class="big-stat"><span>Even / Odd</span><b>${st.evenPct.toFixed(0)}% / ${st.oddPct.toFixed(0)}%</b></div><div class="big-stat"><span>Rise / Fall (non-flat)</span><b>${st.movements?st.risePct.toFixed(0)+'% / '+st.fallPct.toFixed(0)+'%':'—'}</b></div><div class="big-stat"><span>RSI(14)</span><b>${r==null?'—':r.toFixed(1)}</b></div>`;
-  } else {
-    $('aiPrediction').textContent=REAL_DATA_ONLY && S.feed==='deriv' && !marketHasRecentTick(S.selected)?'No recent tick; waiting for the feed.':'Waiting for a current prediction with at least 20 ticks.';
-    $('aiFeatures').textContent='No model data available.';
-    if($('aiDistLegend')) $('aiDistLegend').textContent='Waiting for model data.';
-    const cv=$('aiDistChart'); if(cv && cv.getContext){ const ctx=cv.getContext('2d'); if(ctx) ctx.clearRect(0,0,cv.width,cv.height); }
-  }
-  const rows=S.aiLog.filter(p=>p && p.modelVersion===AI_MODEL_VERSION && p.sym===S.selected && p.source===S.feed).slice(0,15);
-  $('aiLogTable').innerHTML=`<tr><th>Time</th><th>Symbol</th><th>Predicted</th><th>Model score</th><th>Actual</th><th>Result</th></tr>`+rows.map(p=>`<tr><td>${htmlEscape(p.time)}</td><td>${htmlEscape(p.sym)}</td><td><b>${htmlEscape(p.digit)}</b></td><td>${Number.isFinite(Number(p.conf))?Number(p.conf).toFixed(1)+'%':'—'}</td><td>${htmlEscape(p.actual??'—')}</td><td>${p.expired?'Expired':p.resolved==null?'⏳ Pending':p.resolved?'✅ Hit':'❌ Miss'}</td></tr>`).join('');
-}
-
 /* ================= BACKTESTER ================= */
 // Decisions use only ticks available at entry; one contract at a time.
 function simulateBacktest({ticks,sym,strategy,stake,confidence=55,recovery='none',maxTrades=20,tp=10,sl=10,blocks=[],maxStakePct=100,maxLossStreak=Infinity,markets=null}){
@@ -5123,31 +5083,6 @@ function replaySummary(result){
   const n=result.trades.length;
   return `${n} trades · ${n?(result.wins/n*100).toFixed(1)+'%':'—'} wins · P/L ${result.pnl>=0?'+':''}$${fmt(result.pnl)} · max drawdown ${result.maxDD.toFixed(2)}% · ${result.stopReason}`;
 }
-function runBacktest(){
-  if(REAL_DATA_ONLY) return toast('Backtesting is unavailable: verified historical contract prices are required.');
-  const strategy=$('btBot').value, sym=$('btSymbol').value, stake=+$('btStake').value;
-  const ticks=[...(S.ticks[sym]||[])];
-  if(strategy==='multi_market' && (S.feed!=='simulation' || !alignedSimulationMarkets(S.ticks,S.tickCounts))) return toast('Multi-market replay needs aligned simulated tick buffers.');
-  if(ticks.length<101) return toast('At least 101 ticks are required.');
-  if(!Number.isFinite(stake)||stake<=0) return toast('Enter a positive backtest stake.');
-  const confidence=+$('autoConf').value, maxTrades=+$('autoMaxTrades').value, tp=+$('autoTP').value, sl=+$('autoSL').value;
-  if(!Number.isFinite(confidence)||confidence<0||confidence>100||!Number.isInteger(maxTrades)||maxTrades<1||!Number.isFinite(tp)||tp<=0||!Number.isFinite(sl)||sl<=0) return toast('Check Auto-Trader confidence, trade limit, take profit and stop loss settings.');
-  if(!validRiskSettings(S.risk)) return toast('Save valid risk settings before replaying.');
-  const recovery=strategy==='custom' && S.builderBlocks.includes('martingale')?'martingale':$('autoRecovery').value;
-  const options={ticks,sym,strategy,stake,confidence,recovery,maxTrades,tp,sl,blocks:[...S.builderBlocks],maxStakePct:S.risk.maxStakePct,maxLossStreak:Math.min(AUTO_MAX_CONSECUTIVE_LOSSES,S.risk.maxLossStreak),markets:strategy==='multi_market'?Object.fromEntries(SYMBOLS.map(m=>[m.sym,[...S.ticks[m.sym]]])):null};
-  const result=simulateBacktest(options);
-  const total=result.trades.length, wr=total?result.wins/total*100:0, pnl=result.pnl;
-  $('btResults').innerHTML=`<div class="bt-grid"><div><b>${total}</b><span>Trades</span></div><div><b>${wr.toFixed(1)}%</b><span>Win Rate</span></div><div><b class="${pnlClass(pnl)}">${pnl>=0?'+':''}$${fmt(pnl)}</b><span>Net P/L</span></div><div><b>${result.maxDD.toFixed(1)}%</b><span>Max Drawdown</span></div></div><p class="muted">${STRATEGIES[strategy]||'Unknown strategy'} on ${strategy==='multi_market'?'all simulated markets':sym} · ${ticks.length} ${S.feed==='deriv'?'Deriv live':'simulated'} ticks · strategy-specific tick durations · Auto-Trader confidence, TP/SL, trade limit, ${recovery} recovery, maximum stake % and loss-streak limit. Daily and timer limits are not replayed. Fixed illustrative payouts are not Deriv quotes and ignore barrier-specific pricing. Live history is only collected while connected; results are not evidence of profitability.</p>`;
-  const rows=result.trades.slice(0,30).map((t,i)=>`<tr><td>${i+1}</td><td>${t.entryIndex} → ${t.exitIndex}</td><td>${htmlEscape(t.symbol)} · ${htmlEscape(t.type)}${['DIGITOVER','DIGITUNDER','DIGITMATCH','DIGITDIFF'].includes(t.type)?' '+t.barrier:''}</td><td>$${fmt(t.stake)}</td><td>${t.win?'Win':'Loss'}</td><td>${t.profit>=0?'+':''}$${fmt(t.profit)}</td></tr>`).join('');
-  $('btResults').innerHTML+=`<p class="muted small">Replay stopped: ${htmlEscape(result.stopReason)}. Showing ${Math.min(total,30)} of ${total} trades.</p><p class="muted small backtest-scroll-hint">Swipe horizontally to review every replay column.</p><div class="table-wrap backtest-results-wrap" role="region" aria-label="Backtest trade results; scroll horizontally to view all columns" tabindex="0"><table class="table"><tr><th>#</th><th>Tick indices</th><th>Symbol / Contract</th><th>Stake</th><th>Outcome</th><th>P/L</th></tr>${rows||'<tr><td colspan="6">No trades matched the selected settings.</td></tr>'}</table></div>`;
-  if($('btHoldout') && $('btHoldout').checked){
-    const comparison=replayHoldout(options);
-    $('btResults').innerHTML+=comparison?`<div class="card"><h4>Chronological split comparison</h4><p>First half (ticks 0–${comparison.split-1}): ${htmlEscape(replaySummary(comparison.first))}</p><p>Second half (ticks ${comparison.split}–${ticks.length-1}): ${htmlEscape(replaySummary(comparison.second))}</p><p class="muted small">Each half starts with a fresh $10,000 balance and needs 100 warm-up ticks; the second half does not use earlier ticks. Same settings, no parameter tuning. Results may be sparse and are not evidence of an edge.</p></div>`:'<p class="muted">Split comparison needs at least 202 ticks (101 per half).</p>';
-  }
-  drawLineChart($('btChart'),result.equity,pnl>=0?'#00d09c':'#ff444f');
-  toast('◐ Backtest complete');
-}
-
 /* ================= RISK ================= */
 // Do not offer the simulator-only scanner in the real-data trading selector.
 function autoStrategyOptions(){
@@ -5278,32 +5213,13 @@ function calcPosition(){
 
 /* ================= JOURNAL ================= */
 function saveJournal(){ localStorage.setItem('dbx_journal',JSON.stringify(S.journal.slice(0,200))); }
-function renderJournal(){
-  const j=S.journal; const wins=j.filter(x=>x.win).length; const pnl=j.reduce((a,x)=>a+x.profit,0);
-  $('journalStats').innerHTML=`<div class="sym-card"><div class="name">Total Trades</div><div class="price">${j.length}</div></div><div class="sym-card"><div class="name">Win Rate</div><div class="price">${j.length?(wins/j.length*100).toFixed(1)+'%':'—'}</div></div><div class="sym-card"><div class="name">Net P/L</div><div class="price ${pnlClass(pnl)}">${pnl>=0?'+':''}$${fmt(pnl)}</div></div><div class="sym-card"><div class="name">Best Win</div><div class="price">${j.length?'$'+fmt(Math.max(...j.map(x=>x.profit))):'—'}</div></div>`;
-  $('journalTable').innerHTML=`<tr><th>Time</th><th>Type</th><th>Symbol</th><th>Stake</th><th>Entry</th><th>Exit</th><th>Digit</th><th>Result</th><th>P/L</th></tr>`+(j.slice(0,30).map(x=>`<tr><td>${htmlEscape(x.time)}</td><td>${htmlEscape(x.type)}</td><td>${htmlEscape(x.symbol)}</td><td>$${fmt(x.stake)}</td><td>${fmtPrice(x.entry)}</td><td>${fmtPrice(x.exit)}</td><td>${htmlEscape(x.digit)}</td><td><span class="${x.win?'pill-win':'pill-loss'}">${x.win?'WIN':'LOSS'}</span></td><td class="${pnlClass(x.profit)}">${x.profit>=0?'+':''}$${fmt(x.profit)}</td></tr>`).join('')||'<tr><td colspan="9" class="muted">No settled trades yet — place a trade to start your journal.</td></tr>');
-  $('journalInfo').textContent=`${j.length} trades · stored locally in your browser`;
-}
 // Quote every cell and neutralize spreadsheet formulas from untrusted stored values.
 function csvCell(value){
   let text=String(value??'');
   if (typeof value !== 'number' && /^[\s\x00-\x1f]*[=+\-@]/.test(text)) text="'"+text;
   return '"'+text.replace(/"/g,'""')+'"';
 }
-function exportJournal(){
-  const rows=[['Time','Type','Symbol','Stake','Entry','Exit','Digit','Win','Profit'],...S.journal.map(j=>[j.time,j.type,j.symbol,j.stake,j.entry,j.exit,j.digit,j.win,j.profit])];
-  const csv=rows.map(r=>r.map(csvCell).join(',')).join('\r\n'); const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'})); a.download='derivbot-journal.csv'; a.click(); toast('⬇ Journal exported');
-}
-function clearJournal(){ S.journal=[]; saveJournal(); renderJournal(); }
-
 /* ================= ACADEMY ================= */
-const COURSES=['What is Deriv?','Basic Financial Market Concepts','Types of Accounts on Deriv','Overview of Deriv Platforms','Understanding Synthetic Indices','Volatility Indices Explained','Boom & Crash Indices','Step Index & Range Break','Jump Indices','Forex, Crypto & Commodities','Binary Options Fundamentals','Digit Trading: Over/Under','Digit Trading: Even/Odd','Digit Trading: Matches/Differs','Rise/Fall & Multipliers','Reading Tick Charts','Candlesticks & Timeframes','Technical Indicators Masterclass','Support, Resistance & Trends','Risk Management Essentials','Money Management & Kelly Criterion','Martingale & Recovery Systems','D\'Alembert & Flat Staking','Building Your First Bot','Bot Builder Deep-Dive','Backtesting Strategies','Copy Trading Setup','Trading Psychology','Demo-to-Live Transition','Advanced: AI & Probability Edges'];
-function renderCourses(){
-  $('courseList').innerHTML=COURSES.map((c,i)=>{ const done=S.courseDone.includes(i); return `<div class="course-item ${i===0?'open':''}"><button class="course-head" data-csp-toggle-parent="open"><span class="num">CH ${String(i+1).padStart(2,'0')}</span><span class="course-title">${htmlEscape(c)}</span><span class="done">${done?'✓ Done':''}</span></button><div class="course-body"><p>Chapter ${i+1}: ${htmlEscape(c)}. This lesson covers the core concepts, practical examples on live Deriv synthetic indices, and a short quiz at the end. Mark it complete when you finish.</p><button class="btn ${done?'btn-outline':'btn-green'} btn-sm course-completion" data-csp-click="toggleCourse(${i})">${done?'↩ Mark incomplete':'✓ Mark complete'}</button></div></div>`; }).join('');
-  const pct=Math.round(S.courseDone.length/COURSES.length*100); $('coursePct').textContent=pct+'%'; $('courseBar').className=percentClass(pct); $('courseCount').textContent=`${S.courseDone.length} / ${COURSES.length} chapters`;
-}
-function toggleCourse(i){ const idx=S.courseDone.indexOf(i); idx>=0? S.courseDone.splice(idx,1):S.courseDone.push(i); localStorage.setItem('dbx_course',JSON.stringify(S.courseDone)); renderCourses(); }
-
 /* ================= ALERTS ================= */
 // Alerts are tab-local notices. They render in one place so the drawer, the
 // count in the top bar and the empty state cannot disagree.
@@ -5705,7 +5621,7 @@ function prepareBotWorkspace(){
 }
 
 /* ================= VIEWS / NAV ================= */
-const VIEW_META={'digit-workspace':['Digit Workspace','Observed digit windows and transitions.'],'bot-workspace':['Bot Workspace','Prepare and review a demo strategy.'],dashboard:['Overview','Your trading workspace'],markets:['Market Monitor','Deriv ticks and tick-grouped charts; not time-based candles.'],digits:['Digit Analysis','Frequency, transitions, streaks, D-Circles & distributions.'],signals:['Observed Frequencies','Past tick frequencies, not future win rates.'],trade:['Manual Trade','Place digit & Rise/Fall contracts on your Deriv account.'],bots:['Bot Library','Experimental strategies using observed data.'],builder:['Bot Builder','Select blocks to prepare a demo strategy.'],autotrader:['Auto-Trader','Experimental automation with session guards and logging.'],copy:['Copy Trading','Not implemented.'],ai:['AI Prediction','In-browser Markov model with calibration log.'],backtest:['Backtester','Replay supported strategies on available tick history.'],risk:['Risk Manager','Browser-local session and stake controls.'],journal:['Trading Journal','Locally stored simulated settlements, exportable as CSV.'],academy:['Academy','Introduction to Deriv — 30 free chapters.'],connect:['Connect Deriv','Official Deriv API — your token, your account.']};
+const VIEW_META={'digit-workspace':['Digit Workspace','Observed digit windows and transitions.'],'bot-workspace':['Bot Workspace','Prepare and review a demo strategy.'],dashboard:['Overview','Your trading workspace'],markets:['Market Monitor','Deriv ticks and tick-grouped charts; not time-based candles.'],digits:['Digit Analysis','Frequency, transitions, streaks, D-Circles & distributions.'],signals:['Observed Frequencies','Past tick frequencies, not future win rates.'],trade:['Manual Trade','Place digit & Rise/Fall contracts on your Deriv account.'],bots:['Bot Library','Experimental strategies using observed data.'],builder:['Bot Builder','Select blocks to prepare a demo strategy.'],autotrader:['Auto-Trader','Experimental automation with session guards and logging.'],risk:['Risk Manager','Browser-local session and stake controls.'],connect:['Connect Deriv','Official Deriv API — your token, your account.']};
 function setMobileNavigation(open,restoreFocus=false){
   const sidebar=$('sidebar'),toggle=$('navToggle'),backdrop=$('sidebarBackdrop'),main=document.querySelector?.('.main');
   if(!sidebar) return false;
@@ -5732,7 +5648,11 @@ window.addEventListener?.('resize',()=>{if(window.innerWidth>820&&$('sidebar')?.
 // The current section is said out loud, not only coloured: the nav item is
 // marked aria-current, the tab title names the view and a polite live region
 // announces it. Every lookup is guarded so a minimal DOM cannot break routing.
+const ADVANCED_VIEWS=['signals','digits','digit-workspace','bot-workspace','bots','builder'];
 function syncViewIdentity(v){
+  // An advanced section is never a dead end: opening one reveals the group.
+  const advanced=$('navAdvanced');
+  if(advanced && advanced.tagName==='DETAILS' && ADVANCED_VIEWS.includes(v)) advanced.open=true;
   const navs=document.querySelectorAll?.('.nav-item');
   if(navs) navs.forEach(el=>{
     const isCurrent=el.dataset?.view===v;
@@ -5750,7 +5670,7 @@ function syncViewIdentity(v){
 }
 function showView(v){
   if(window.__DERIV_OAUTH_STAGING_MODE===true && v!=='connect') return toast('The legacy terminal is hidden during the demo-only staging test.');
-  if(REAL_DATA_ONLY && ['backtest','journal','academy','copy'].includes(v)) return toast('This feature is unavailable until it uses verified data.');
+  if(!Object.prototype.hasOwnProperty.call(VIEW_META,v)) return;
   const navigationWasOpen=$('sidebar')?.classList.contains('open');
   document.querySelectorAll('.view').forEach(el=>el.classList.remove('active'));
   $('view-'+v)?.classList.add('active');
@@ -5767,11 +5687,7 @@ function showView(v){
   if(v==='bots') renderBots();
   if(v==='builder') renderBuilder();
   if(v==='autotrader'){ renderAutoStats(); renderDemoScanMetrics(); renderAutoVisualScanner(); try{ renderAutoStartSummary(); }catch(e){ /* summary only */ } }
-  if(v==='copy') renderFollowers();
-  if(v==='ai') renderAI();
-  if(v==='journal') renderJournal();
   if(v==='risk') renderRisk();
-  if(v==='academy') renderCourses();
   if(v==='connect') renderTickDiagnostics();
   if(navigationWasOpen) $('viewTitle')?.focus({preventScroll:true});
   window.scrollTo({top:0,behavior:'smooth'});
@@ -5891,42 +5807,12 @@ function renderTicker(){
   $('tickerTrack').innerHTML=items+items;
 }
 
-/* ================= FEATURES & REVIEWS ================= */
-const FEATURES=[
-  ['🤖','Free Bot Library','Dozens of proven strategies, ready to load in one click. No coding required.','TRADERSCHEME','bots'],
-  ['🧠','Smart AI Recovery','Adaptive logic that responds to live conditions to protect your position.','TRADERSCHEME ×10','autotrader'],
-  ['◉','Digit Analysis','Digit patterns, tick analysis & live signals to time your entries.','EXPERT + PROCORTEX','digits'],
-  ['🚀','Speedbot','Ultra-fast execution that reacts the instant a signal fires.','TRADERSCHEME','autotrader'],
-  ['📊','Pro Charts · 50+ Indicators','Full technical analysis suite right in your workspace.','PROCORTEX ×10','markets'],
-  ['🧩','Bot Builder','Visual drag-and-drop builder for shipping your own strategies fast.','TRADERSCHEME','builder'],
-  ['⚡','Live Win-Rate Signals','Over/Under, Even/Odd, Matches/Differs & Rise/Fall — computed live.','EXPERT ANALYSIS','signals'],
-  ['🔀','Transition Matrix','See what follows what — full digit transition probabilities.','PROCORTEX','digits'],
-  ['⧉','Copy Trading','One trade, many Deriv accounts, per-token limits.','ALL THREE','copy'],
-  ['📓','Trading Journal','Every settled contract logged with entry, exit & outcome.','PROCORTEX','journal'],
-  ['◐','Backtester','Test any bot on 1,000 historical ticks before going live.','×10 NEW','backtest'],
-  ['🛡','Risk Manager','Daily loss limits, Kelly sizing, drawdown guards & equity curve.','×10 NEW','risk'],
-];
-const REVIEWS=[
-  ['J','James Ochieng','Verified Trader','This platform completely changed how I trade. Everything in one place.','#ff444f'],
-  ['A','Amina Hassan','Verified Trader','The Smart AI recovery bot is absolutely insane. It pulled me out of a losing streak twice this week.','#2e9bff'],
-  ['D','David Mwangi','Verified Trader','Copy Trader is a game changer. I copy the top performer and just let it run.','#00d09c'],
-  ['F','Fatima Al-Rashid','Verified Trader','The analysis tools are on another level. D-Circles gives me exact entry points.','#ffb020'],
-  ['P','Peter Kamau','Verified Trader','Speedbot catches signals faster than I can manually click. Transformed my V75 strategy.','#b388ff'],
-  ['G','Grace Njeri','Verified Trader','Complete beginner — the free course + bot builder had me running my first bot in 2 hours.','#ff7a45'],
-  ['E','Emmanuel Owusu','Verified Trader','Apex Bot 2026 adapts, recovers and profits. Best bot I have ever used on Deriv.','#00d09c'],
-  ['M','Mercy Wanjiku','Verified Trader','Live charts with full indicators make me feel like a professional.','#2e9bff'],
-];
-const REVIEW_AVATAR_CLASS={'#ff444f':'avatar-tone-red','#2e9bff':'avatar-tone-blue','#00d09c':'avatar-tone-green','#ffb020':'avatar-tone-amber','#b388ff':'avatar-tone-violet','#ff7a45':'avatar-tone-orange'};
-function renderFeatures(){
-  if(REAL_DATA_ONLY){ $('featureGrid').textContent='Connect to Deriv for live ticks and account quotes. Calculated indicators and model outputs are estimates, not guarantees.'; $('reviewsGrid').textContent=''; return; }
-  $('featureGrid').innerHTML=FEATURES.map(([ic,t,d,tag,v])=>`<div class="feature" data-csp-click="showView('${v}')"><div class="tag">${tag}</div><div class="ic">${ic}</div><b>${t}</b><p>${d}</p></div>`).join('');
-  $('reviewsGrid').innerHTML=REVIEWS.map(([a,n,r,q,c])=>`<div class="review"><div class="who"><div class="avatar ${REVIEW_AVATAR_CLASS[c]||'avatar-tone-red'}">${a}</div><div><b>${n}</b><small>${r} ✓</small></div><span class="stars">★★★★★</span></div><p>“${q}”</p></div>`).join('');
-}
-
 /* ================= TICK LOOP ================= */
 let lastRender=0;
 function onTick(sym){
-  // hero + chip (cheap)
+  // hero + chip (cheap). The model only scores ticks it is allowed to trust.
+  const freshTick=!REAL_DATA_ONLY || marketHasRecentTick(sym);
+  if(sym===S.selected && freshTick) aiPredict();
   if(sym===S.selected){ updatePriceChip(); $('heroAI').textContent='—'; }
   const now=Date.now();
   if(now-lastRender>1200){
@@ -5941,7 +5827,6 @@ function onTick(sym){
     $('heroEdge').textContent=st.n?best.label+' '+best.win.toFixed(0)+'%':'—';
     $('heroParity').textContent=st.n?st.evenPct.toFixed(0)+'% / '+st.oddPct.toFixed(0)+'%':'—';
     $('heroClock').textContent=S.tickTimes[S.selected]?new Date(S.tickTimes[S.selected]).toLocaleTimeString():'--:--:--';
-    if(fresh && sym===S.selected) aiPredict();
     const pred=fresh && Array.isArray(S.aiLog) && S.aiLog.find(p=>p && p.modelVersion===AI_MODEL_VERSION && p.sym===S.selected && p.source===S.feed && p.feedGeneration===S.feedGeneration && p.createdTick===(S.tickCounts[S.selected]||0) && p.resolved==null && !p.expired && Number.isInteger(p.digit) && p.digit>=0 && p.digit<=9 && Number.isFinite(p.conf) && p.conf>=0 && p.conf<=100 && Array.isArray(p.dist) && p.dist.length===10 && p.dist.every(v=>typeof v==='number' && Number.isFinite(v) && v>=0 && v<=100) && Math.abs(p.dist.reduce((a,b)=>a+b,0)-100)<0.01 && Math.abs(p.conf-Math.max(...p.dist))<0.01 && p.dist[p.digit]===Math.max(...p.dist));
     $('heroAI').textContent=pred?pred.digit+' ('+pred.conf.toFixed(1)+'%)':'—';
     // view-specific refresh
@@ -5950,12 +5835,9 @@ function onTick(sym){
     if(active==='view-digits') renderDigits();
     if(active==='view-digit-workspace') renderDigitWorkspace();
     if(active==='view-dashboard'){ renderSnapshot(); }
-    if(active==='view-ai') renderAI();
     if(active==='view-risk') renderRisk();
     settleMock(); autoTick();
     if(active==='view-autotrader') renderAutoVisualScanner();
-    // copy trading on settle
-    S.openContracts.forEach(c=>{ if(c.auto) return; });
   }
 }
 
@@ -5982,9 +5864,8 @@ function init(){
   // selects
   const opts=SYMBOLS.map(s=>`<option value="${s.sym}">${s.name} (${s.sym})</option>`).join('');
   $('symbolSelect').innerHTML=opts; $('symbolSelect').value=S.selected;
-  $('builderSymbol').innerHTML=opts; $('autoSymbol').innerHTML=opts; $('btSymbol').innerHTML=opts;
+  $('builderSymbol').innerHTML=opts; $('autoSymbol').innerHTML=opts;
   $('autoStrategy').innerHTML=autoStrategyOptions();
-  $('btBot').innerHTML=Object.entries(STRATEGIES).filter(([k])=>k!=='unified').map(([k,v])=>`<option value="${k}">${v}</option>`).join('');
   // Risk limits fail closed when persisted data is damaged or invalid.
   applyRiskSettingsToForm(S.risk);
   restoreAutoSettings();
@@ -5994,7 +5875,7 @@ function init(){
   try{ renderAlerts(); }catch(e){ /* alerts only */ }
   S.bots=normalizeBots(S.bots);
   syncViewIdentity('dashboard');
-  renderAccountTracking(); renderFeatures(); renderBots(); renderBuilder(); renderFollowers(); renderCourses(); renderJournal(); renderAutoStats(); renderOpenContracts(); updateConnUI(); updateProposal(); updateHeroChartAccessibleText(); renderTicker(); renderSnapshot(); renderSession(); renderSignals(); renderAI(); renderRisk();
+  renderAccountTracking(); renderBots(); renderBuilder(); renderAutoStats(); renderOpenContracts(); updateConnUI(); updateProposal(); updateHeroChartAccessibleText(); renderTicker(); renderSnapshot(); renderSession(); renderSignals(); renderRisk();
   addAlert('Connect to Deriv for market data and account trading.');
   // mock feed loop (2s ticks, like Deriv synthetic indices)
   if(!REAL_DATA_ONLY) setInterval(mockTick, 2000);

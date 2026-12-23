@@ -61,10 +61,6 @@ assert.match(element('signalCards').innerHTML,/class="percent-61"/);
 assert.match(element('signalCards').innerHTML,/class="signal-description"/);
 assert.match(element('signalCards').innerHTML,/class="btn btn-red btn-sm btn-block signal-quote-button"/);
 
-run("S.courseDone=[0]; renderCourses()");
-assert.match(element('courseList').innerHTML,/class="btn btn-green btn-sm course-completion"/);
-assert.equal(element('courseBar').className,'percent-3');
-
 run(`S.feed='deriv'; S.connected=true; S.activeMarkets=['R_75']; S.tickRequests={test:'R_75'}; S.auto.running=false; $('autoSymbol').value='R_75';
 autoScanSnapshot=()=>({moves:10,up:4,flat:2,down:4,upPct:40,flatPct:20,downPct:40,n:50});
 renderAutoScanResets=()=>{}; renderAutoDigitInsight=()=>{}; renderAutoVisualScanner()`);
@@ -72,5 +68,5 @@ assert.match(element('autoScanProgress').innerHTML,/class="percent-100"/);
 assert.match(element('autoScanRings').innerHTML,/class="scan-ring percent-40 scan-ring-up"/);
 assert.match(element('autoScanRings').innerHTML,/class="scan-ring percent-20 scan-ring-flat"/);
 assert.match(element('autoScanMarkets').innerHTML,/class="percent-40"/);
-for(const id of ['signalCards','courseList','autoScanProgress','autoScanRings','autoScanMarkets'])assert.doesNotMatch(element(id).innerHTML,/\sstyle\s*=/i,`${id} must not emit inline style attributes`);
+for(const id of ['signalCards','autoScanProgress','autoScanRings','autoScanMarkets'])assert.doesNotMatch(element(id).innerHTML,/\sstyle\s*=/i,`${id} must not emit inline style attributes`);
 console.log('Inline-style migration, stylesheet percentage classes, and strict style CSP checks passed');
