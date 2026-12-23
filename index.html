@@ -184,13 +184,15 @@
 
     <!-- ============ SIGNALS ============ -->
     <section class="view" id="view-signals">
+      <div class="workspace-intro"><div><div class="overline">PAST TICKS</div><h2>Observed Frequencies</h2><p>What each loaded market's recent ticks did. Not a forecast, a payout or a win rate.</p></div><span class="workspace-status">BROWSER-OBSERVED TICKS</span></div>
       <p class="muted small market-hint">These describe past ticks, not contract win rates. Rise/fall excludes unchanged prices; different conditions use different denominators. Payouts are not considered.</p><div class="toolbar">
         <button class="btn btn-red btn-sm" data-csp-click="scanSignals(true)">⚡ Scan loaded markets</button>
         <label class="check"><input type="checkbox" id="onlyEdge" data-csp-change="renderSignals()"> Only observed frequency above 55%</label>
         <span class="muted" id="scanInfo">Scanning live ticks…</span>
       </div>
       <div class="cards-grid" id="signalCards"></div>
-      <div class="card"><div class="card-head"><h4>Scanner — Ranked by observed frequency</h4></div><p class="muted small signal-scroll-hint">Swipe horizontally to review all result columns.</p><div class="table-wrap" role="region" aria-label="Observed frequencies table; scroll horizontally to view all columns" tabindex="0"><table class="table" id="signalTable"></table></div></div>
+      <details class="card"><summary class="card-head"><h4>Scanner — Ranked by observed frequency</h4></summary>
+        <p class="muted small signal-scroll-hint">Swipe horizontally to review all result columns.</p><div class="table-wrap" role="region" aria-label="Observed frequencies table; scroll horizontally to view all columns" tabindex="0"><table class="table" id="signalTable"></table></div></details>
     </section>
 
     <!-- ============ TRADE ============ -->

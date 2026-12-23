@@ -232,6 +232,18 @@ assert.ok(src.includes('aria-pressed="${b.installed?'),'the card toggle exposes 
 assert.equal(renderer.includes("'Install Bot'"),false,'the button no longer claims to install something');
 assert.equal(src.includes("'Install Bot'"),false,'no renderer still offers an install action');
 
+// Observed Frequencies: the ranked table repeated the cards above it, so it folds.
+const sigStart=html.indexOf('id="view-signals"');
+const sigView=html.slice(sigStart,html.indexOf('<section class="view',sigStart+10));
+assert.ok(sigView.indexOf('<h2>Observed Frequencies</h2>')>0,'the page names itself, matching the navigation label');
+assert.ok(sigView.indexOf('Not a forecast, a payout or a win rate')>0,'it says what the numbers are not');
+assert.ok(sigView.indexOf('id="signalCards"')>0,'the actionable cards stay on the page');
+const scannerFold=sigView.indexOf('<details class="card"><summary class="card-head"><h4>Scanner');
+assert.ok(scannerFold>0,'the ranked table starts collapsed');
+assert.ok(sigView.indexOf('id="signalTable"')>scannerFold,'the table stays reachable inside the disclosure');
+assert.ok(sigView.indexOf('Swipe horizontally to review all result columns')>scannerFold,'its scroll hint travels with it');
+assert.ok(sigView.indexOf('data-csp-click="scanSignals(true)"')<scannerFold,'the scan control stays open above it');
+
 // Digit Analysis draws the observed frequency once: the second chart of the same
 // numbers was removed, and its percentages live in the legend beside the first.
 const digitsStart=html.indexOf('id="view-digits"');
