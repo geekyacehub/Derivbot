@@ -3870,7 +3870,11 @@ function scannableMarkets(){
 }
 function applyAutoScope(){
   const box=$('autoScanTrade'); if(!box) return false;
-  if(!autoScanningStrategy()) box.checked=false;
+  // A select that has not been populated yet is not a reason to uncheck this box:
+  // the uncheck is permanent, so an early render used to clear the default for the
+  // whole session. Only a known non-scanning strategy clears it.
+  const strategy=String($('autoStrategy')?.value||'');
+  if(strategy && !autoScanningStrategy()) box.checked=false;
   return Boolean(box.checked);
 }
 function autoSettingsFromForm(){
