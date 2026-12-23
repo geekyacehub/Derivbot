@@ -93,10 +93,9 @@ run('disconnectDeriv()');
 assert.equal(run('S.token'),'');
 assert.equal(el('tokenInput').value,'');
 assert.equal(store.has('dbx_token'),false);
-// Stored journal fields and alert text must never be interpreted as HTML.
-run(`S.journal=[{time:'<img src=x onerror=alert(1)>',type:'<script>',symbol:'<svg>',stake:1,entry:1,exit:2,digit:'<b>',win:true,profit:1}]; renderJournal(); addAlert('<img src=x onerror=alert(1)>')`);
-assert.ok(!el('journalTable').innerHTML.includes('<script>'));
-assert.ok(el('journalTable').innerHTML.includes('&lt;script&gt;'));
+// Stored rows and alert text must never be interpreted as HTML by a live renderer.
+run(`S.journal=[{time:'<img src=x onerror=alert(1)>',type:'<script>',symbol:'<svg>',stake:1,entry:1,exit:2,digit:'<b>',win:true,profit:1}]; renderSession(); addAlert('<img src=x onerror=alert(1)>')`);
+assert.ok(!el('sessionStats').innerHTML.includes('<script>'));
 assert.ok(!el('alertsList').innerHTML.includes('<img'));
 run(`S.connected=true; S.currency='<img>'; renderSession()`);
 assert.ok(!el('sessionStats').innerHTML.includes('<img'));

@@ -229,7 +229,7 @@ assert.equal(run("autoDecision('R_75','digit_ensemble',[...Array(59).fill(100),1
 assert.equal(run("defaultBots().find(b=>b.id==='v100_turbo').symbol"),'1HZ100V');
 console.log('One-tick and ensemble checks passed');
 // Evaluation resolves against the immediately following tick of the same symbol.
-run("renderAI=()=>{}; S.aiLog=[]; S.feed='simulation'; S.feedGeneration=80; S.selected='R_75'; S.ticks.R_75=[...Array(19).fill(100),100.09]; S.tickCounts.R_75=10;");
+run("S.aiLog=[]; S.feed='simulation'; S.feedGeneration=80; S.selected='R_75'; S.ticks.R_75=[...Array(19).fill(100),100.09]; S.tickCounts.R_75=10;");
 run('aiPredict(false); aiPredict(true)');
 assert.equal(run('S.aiLog.length'),1,'one prediction per symbol tick');
 assert.ok(Math.abs(run('S.aiLog[0].dist.reduce((a,b)=>a+b,0)')-100)<1e-9,'scores must sum to 100');

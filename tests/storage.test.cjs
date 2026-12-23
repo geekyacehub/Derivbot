@@ -12,9 +12,8 @@ function setup(entries,unavailable=false){
   vm.runInContext(source,ctx);
   return {run:s=>vm.runInContext(s,ctx),store,get};
 }
-let t=setup({dbx_journal:'{bad',dbx_bots:'[oops',dbx_course:'null',dbx_uncertain_order:'{bad',dbx_account_contracts:'[]'});
+let t=setup({dbx_journal:'{bad',dbx_bots:'[oops',dbx_uncertain_order:'{bad',dbx_account_contracts:'[]'});
 assert.equal(t.run('S.journal.length'),0);
-assert.equal(t.run('S.courseDone.length'),0);
 assert.equal(t.run('S.uncertainOrder.trackingDamaged'),true);
 t.run('renderAccountTracking()');
 assert.match(t.get('accountOrderStatus').textContent,/DAMAGED/);
@@ -28,21 +27,20 @@ t=setup({},true);
 assert.equal(t.run('S.uncertainOrder.trackingDamaged'),true);
 t.run('acknowledgeUncertainOrder()');
 assert.equal(t.run('S.uncertainOrder.trackingDamaged'),true);
-t=setup({dbx_journal:JSON.stringify([null,{stake:1,entry:2,exit:3,profit:1}, {stake:'bad'}]),dbx_course:'[1,1,3,200]'});
+t=setup({dbx_journal:JSON.stringify([null,{stake:1,entry:2,exit:3,profit:1}, {stake:'bad'}])});
 assert.equal(t.run('S.journal.length'),1);
-assert.equal(t.run('S.courseDone.length'),2);
 t=setup({dbx_risk:'{bad'});
 assert.equal(t.run('validRiskSettings(S.risk)'),false);
 assert.match(t.run('checkSimulationRisk(1)'),/valid risk settings/);
 console.log('Corrupt and unavailable storage recovery checks passed');
-// Production policy: no synthetic orders, bot runs, or hypothetical replays;
-// account quote requests remain available.
+// Production policy: no synthetic orders or unattended bot runs; account
+// quote requests remain available.
 t=setup({});
 t.get('contractType').value='DIGITEVEN';
-t.run("S.connected=false; buyContract(); startAutoTrader(); runBacktest()");
+t.run("S.connected=false; buyContract(); startAutoTrader()");
 assert.equal(t.run('S.openContracts.length'),0);
 assert.equal(t.run('S.auto.running'),false);
-assert.match(t.get('toast').textContent,/historical contract prices/);
+assert.match(t.get('toast').textContent,/Connect a Deriv account/);
 assert.match(t.get('proposalBox').textContent,/Connect to Deriv/);
 t.get('contractType').value='DIGITEVEN';t.get('barrier').value='5';t.get('stake').value='1';t.get('duration').value='5';
 t.run("var sent=[]; S.connected=true; S.activeMarkets=['R_75']; S.accountId='VRTC123'; S.ws={readyState:1,send:s=>sent.push(JSON.parse(s))}; buyContract()");
@@ -115,7 +113,7 @@ assert.equal(t.run('firstBot.installed===previous'),true,'failed settings write 
  const get=id=>{if(!elems.has(id))elems.set(id,{value:'',textContent:'',innerHTML:'',style:{},classList:{add(){},remove(){},toggle(){}},appendChild(){}});return elems.get(id)};
  const ctx=vm.createContext({console,URL,URLSearchParams,location:{search:'',hash:'',pathname:'/',origin:'https://example.test'},history:{replaceState(){}},localStorage:storage,sessionStorage:storage,document:{getElementById:get,addEventListener(name,cb){callbacks[name]=cb}},window:{addEventListener(){}},setTimeout(){},clearTimeout(){},setInterval(){}});
  vm.runInContext(source,ctx);
- vm.runInContext("updateFeedUI=()=>{}; restoreTabConnection=()=>{}; renderDemoAutoStart=()=>{}; normalizeBots=()=>[]; renderAccountTracking=renderFeatures=renderBots=renderBuilder=renderFollowers=renderCourses=renderJournal=renderAutoStats=renderOpenContracts=updateConnUI=updateProposal=renderTicker=renderSnapshot=renderSession=renderSignals=renderAI=renderRisk=addAlert=()=>{}",ctx);
+ vm.runInContext("updateFeedUI=()=>{}; restoreTabConnection=()=>{}; renderDemoAutoStart=()=>{}; normalizeBots=()=>[]; renderAccountTracking=renderBots=renderBuilder=renderAutoStats=renderOpenContracts=updateConnUI=renderStartGuide=updateProposal=renderTicker=renderSnapshot=renderSession=renderSignals=renderRisk=addAlert=()=>{}",ctx);
  assert.doesNotThrow(()=>callbacks.DOMContentLoaded());
  assert.equal(vm.runInContext('S.uncertainOrder.trackingDamaged',ctx),true);
 }
