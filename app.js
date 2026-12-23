@@ -902,8 +902,20 @@ function smallBalanceExposureNote(){
   const dayText=dayShare>100?`about ${fmtPercent(dayShare)}% of the account, more than the balance itself`:`about ${fmtPercent(dayShare)}% of the account`;
   return ` Small-balance warning: at the last received ${risk.currency} ${fmtAccountAmount(balance)} balance, one routed order of ${risk.currency} ${risk.maxOrderStake} is about ${fmtPercent(orderShare)}%, and a full day at the ${risk.currency} ${risk.dailyLossCap} cap is ${dayText}.`;
 }
+// The order card described one connection method whichever one was live: a token
+// connection talks to Deriv straight from the browser, but a verified terminal
+// routes every proposal and purchase through the server, which is where the caps
+// are enforced. Say which path this session actually uses.
+function renderManualOrderScope(){
+  const el=$('manualOrderScope'); if(!el) return;
+  const routed=S.connected && S.connectionMethod==='oauth';
+  el.textContent=routed
+    ? 'This verified terminal sends proposal and purchase requests through the server, which caps each routed order and the daily gross buy exposure. A fresh quote and explicit confirmation are required; Real-account trades can lose the full stake. If the last balance is over 30 seconds old, the app refreshes it before buying. Trades placed elsewhere are outside that budget.'
+    : 'The static app sends proposal and purchase requests directly from this browser to Deriv. A fresh quote and explicit confirmation are required; Real-account trades can lose the full stake. If the last balance is over 30 seconds old, the app refreshes it before buying. Browser-local checks do not cover other devices or total account activity.';
+}
 function renderOAuthTradingStatus(){
   renderAutoSessionScope();
+  renderManualOrderScope();
   const el=$('oauthTradingLimits'); if(!el) return;
   if(!S.connected || S.connectionMethod!=='oauth'){
     const caps=oauthCapCopy(); el.textContent=`Each OAuth order is limited to ${caps.order} account-currency units and ${caps.day} gross buy exposure per UTC day. The server reports usage only after it verifies a connected account.`;

@@ -1824,3 +1824,16 @@ for(const kind of ['new','legacy']){
  assert.equal(h.run("S.feed"),'simulation');
  assert.match(h.el('toast').textContent,/Deriv connection closed/,'the feed reset withdraws the success message');
 }
+// The order card must describe the path this session actually uses: a token
+// connection talks to Deriv from the browser, a verified terminal goes through
+// the server, which is where the caps live.
+{
+ const h=harness();
+ h.run("S.connected=false; S.connectionMethod=''; renderManualOrderScope()");
+ assert.match(h.el('manualOrderScope').textContent,/directly from this browser/);
+ h.run("S.connected=true; S.connectionMethod='token'; renderManualOrderScope()");
+ assert.match(h.el('manualOrderScope').textContent,/directly from this browser/,'a token connection is still browser-direct');
+ h.run("S.connected=true; S.connectionMethod='oauth'; renderManualOrderScope()");
+ assert.match(h.el('manualOrderScope').textContent,/through the server/);
+ assert.doesNotMatch(h.el('manualOrderScope').textContent,/directly from this browser/,'a routed session is not described as browser-direct');
+}

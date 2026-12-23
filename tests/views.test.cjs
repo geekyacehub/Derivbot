@@ -312,6 +312,15 @@ assert.equal(cnView.includes('<h4>Bot settings</h4>'),false,'the live bot settin
 assert.ok(cnView.indexOf('id="retryDiscoveryBtn" class="btn btn-outline btn-sm" data-csp-click="retryMarketDiscovery()" hidden')>0,'the retry waits until a discovery has failed');
 assert.ok(src.includes("if($('retryDiscoveryBtn')) $('retryDiscoveryBtn').hidden=false;"),'the failure path reveals the retry');
 
+// Manual Trade's order rule names the path this session uses, so it cannot claim
+// browser-direct buying while a verified terminal routes every order.
+const mtoAt=html.indexOf('id="view-trade"');
+const mtoView=html.slice(mtoAt,html.indexOf('<section class="view',mtoAt+10));
+assert.ok(mtoView.indexOf('id="manualOrderScope"')>0,'the order rule is addressable');
+assert.ok(mtoView.indexOf('The static app sends proposal and purchase requests directly from this browser')>0,'the static default is browser-direct');
+assert.ok(src.indexOf('function renderManualOrderScope(')>0,'one renderer owns the wording');
+assert.ok(src.indexOf('through the server, which caps each routed order')>0,'the routed path is described with its caps');
+
 // The Auto-Trader page must not head a panel with its own name, and its three
 // disclosures must be tellable apart when a screen reader lists them.
 const bsAt=html.indexOf('id="view-autotrader"');
