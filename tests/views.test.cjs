@@ -173,6 +173,26 @@ for(const action of ['startDigitRecorder()','stopDigitRecorder(','exportDigitRec
 assert.equal(dwView.split('digit-workspace-scroll-hint').length-1,2,'both scroll hints stay');
 assert.ok(dwView.indexOf('id="digitSplitTable"')<recFold,'the split table stays outside the disclosure so it still lays out and scrolls');
 
+// Bot Workspace: the live check leads, the checklist folds, saving has a heading.
+const bwStart=html.indexOf('id="view-bot-workspace"');
+const bwView=html.slice(bwStart,html.indexOf('<section class="view',bwStart+10));
+const preflightAt=bwView.indexOf('id="bwPreflight"');
+assert.ok(preflightAt>0,'the preparation readout stays');
+const stepsFold=bwView.indexOf('<details class="panel-fold">',preflightAt);
+assert.ok(stepsFold>preflightAt,'the onboarding checklist folds below the live readout');
+assert.ok(bwView.indexOf('Before you run')>stepsFold,'the checklist keeps its label');
+assert.ok(bwView.indexOf('Choose a strategy and market')>stepsFold,'the three steps live inside the disclosure');
+assert.ok(bwView.indexOf('Strategy scores are not win probabilities')<stepsFold,'the caveat about the check stays visible above it');
+const saveHead=bwView.indexOf('<h4>Save this flow</h4>');
+assert.ok(saveHead>bwView.indexOf('<h4>Visual flow</h4>'),'saving gets its own card heading');
+assert.ok(bwView.indexOf('id="bwName"')>saveHead,'the flow name sits in the save card');
+assert.ok(bwView.indexOf('data-csp-click="saveWorkspaceBot()"')>saveHead,'the save button sits in the save card');
+assert.ok(bwView.indexOf('id="bwSaveStatus"')>saveHead,'the save status sits in the save card');
+assert.ok(bwView.indexOf('id="bwObservedSize"')<saveHead,'the observed window stays with the flow it inspects');
+assert.equal((bwView.match(/class="input|class="select/g)||[]).length,8,'the eight controls are all still here');
+assert.equal((bwView.match(/class="btn /g)||[]).length,6,'no action was lost');
+assert.equal((bwView.match(/class="block /g)||[]).length,12,'the twelve palette blocks stay');
+
 // Digit Analysis draws the observed frequency once: the second chart of the same
 // numbers was removed, and its percentages live in the legend beside the first.
 const digitsStart=html.indexOf('id="view-digits"');

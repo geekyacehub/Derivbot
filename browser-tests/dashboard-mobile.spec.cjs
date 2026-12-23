@@ -25,7 +25,10 @@ test('dashboard phone layout keeps important actions touch-sized and within the 
  const layout=await page.evaluate(()=>{
   const controls=[...new Set([...document.querySelectorAll('.topbar-right>.select,.topbar-right>button,#view-dashboard .dashboard-intro>button,#view-dashboard .text-link,#view-dashboard .quick-action,#view-dashboard .chart-empty .btn')])].filter(element=>!element.hidden&&element.getClientRects().length);
   const snapshotButtons=[...document.querySelectorAll('#snapshotGrid>button.sym-card')];
-  return {width:window.innerWidth,scrollWidth:document.documentElement.scrollWidth,short:controls.filter(element=>element.getBoundingClientRect().height<44).map(element=>({label:element.textContent.trim()||element.id,height:Math.round(element.getBoundingClientRect().height*10)/10,classes:element.className,minHeight:getComputedStyle(element).minHeight})),offscreen:controls.filter(element=>{const box=element.getBoundingClientRect();return box.left<0||box.right>window.innerWidth+1;}).map(element=>element.textContent.trim()||element.id),snapshotButtons:snapshotButtons.length,snapshotButtonHeights:snapshotButtons.map(element=>element.getBoundingClientRect().height)};
+  // Chromium reports fractional rects, so a 44px touch target can measure 43.96.
+  // Compare the value at one decimal instead of a raw float, or the check flakes.
+  const height=element=>Math.round(element.getBoundingClientRect().height*10)/10;
+  return {width:window.innerWidth,scrollWidth:document.documentElement.scrollWidth,short:controls.filter(element=>height(element)<44).map(element=>({label:element.textContent.trim()||element.id,height:height(element),classes:element.className,minHeight:getComputedStyle(element).minHeight})),offscreen:controls.filter(element=>{const box=element.getBoundingClientRect();return box.left<0||box.right>window.innerWidth+1;}).map(element=>element.textContent.trim()||element.id),snapshotButtons:snapshotButtons.length,snapshotButtonHeights:snapshotButtons.map(element=>element.getBoundingClientRect().height)};
  });
  expect(layout.scrollWidth).toBeLessThanOrEqual(layout.width);expect(layout.short).toEqual([]);expect(layout.offscreen).toEqual([]);
  expect(layout.snapshotButtons).toBeGreaterThan(0);expect(layout.snapshotButtonHeights.every(height=>height>=44)).toBe(true);
