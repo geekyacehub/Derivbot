@@ -2430,7 +2430,7 @@ function renderAutoVisualScanner(){
   const fresh=rows.filter(r=>r.data).length;
   renderAutoScanResets();
   const scanningAll=Boolean($('autoScanTrade')?.checked) && autoScanningStrategy();
-  $('autoScanSymbol').textContent=scanningAll&&markets.length?`All markets · ${markets.length}`:(sym||'Choose a bot market');
+  $('autoScanSymbol').textContent=sym||(scanningAll&&markets.length?`All markets · ${markets.length}`:'Choose a bot market');
   renderAutoDigitInsight(sym);
   $('autoScanFeed').textContent=selected?'LIVE OBSERVATIONS':'WAITING FOR DATA';
   $('autoScanCoverage').textContent=`${fresh} / ${rows.length}`;

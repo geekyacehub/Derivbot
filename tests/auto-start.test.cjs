@@ -155,10 +155,13 @@ for(const change of ["S.isDemo=false", "S.accountId='VRTC2'", "S.currency='EUR'"
 {
  const h=scanHarness();
  h.run('renderAutoVisualScanner()');
- assert.match(h.el('autoScanSymbol').textContent,/All markets · 2/,'the movement panel names the whole scan');
+ assert.equal(h.el('autoScanSymbol').textContent,'R_75','a chosen market is still named on the movement panel');
+ h.el('autoSymbol').value='';
+ h.run('renderAutoVisualScanner()');
+ assert.match(h.el('autoScanSymbol').textContent,/All markets · 2/,'with no market picked the panel names the whole scan');
  h.el('autoScanTrade').checked=false;
  h.run('renderAutoVisualScanner()');
- assert.match(h.el('autoScanSymbol').textContent,/R_75|Choose a bot market/,'without scanning the panel names the one market');
+ assert.equal(h.el('autoScanSymbol').textContent,'Choose a bot market','without scanning and without a pick it asks for one');
 }
 console.log('One-session demo auto-start checks passed');
 // The production tick handler triggers auto-start after verified data is collected.
