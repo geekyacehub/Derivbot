@@ -279,18 +279,21 @@ function restoreSimulationFeed(){
   if(!SYMBOLS.some(s=>s.sym===S.selected)) S.selected=SYMBOLS[0].sym;
   S.simulationState=null; S.feed='simulation'; S.feedGeneration++; S.activeMarkets=null; S.marketRequest=null; S.tickRequests={}; S.tickSubscriptions=new Map(); S.tickCorrelationWarned=false; S.tickDiagnostics=null; renderTickDiagnostics();
   if($('marketDiscoveryStatus')) $('marketDiscoveryStatus').textContent='Connect to Deriv to load the market list.';
+  if($('retryDiscoveryBtn')) $('retryDiscoveryBtn').hidden=true;
   if(REAL_DATA_ONLY) renderMarketSelectors();
   updateFeedUI();
 }
 function marketDiscoveryFailed(message){
   S.marketRequest=null; S.activeMarkets=[]; renderMarketSelectors();
   if($('marketDiscoveryStatus')) $('marketDiscoveryStatus').textContent=message+' Account orders remain blocked; retry or check Deriv.';
+  if($('retryDiscoveryBtn')) $('retryDiscoveryBtn').hidden=false;
   if($('feedStatus')) $('feedStatus').textContent='DATA: MARKET DISCOVERY UNAVAILABLE';
   logConn(message+' Retry market discovery or check Deriv.');
 }
 function requestMarketDiscovery(ws){
   const req=++S.orderSeq; S.marketRequest=req;
   if($('marketDiscoveryStatus')) $('marketDiscoveryStatus').textContent='Requesting market list; availability is not yet verified.';
+  if($('retryDiscoveryBtn')) $('retryDiscoveryBtn').hidden=true;
   try{ws.send(JSON.stringify({active_symbols:'brief',req_id:req}));}
   catch(e){marketDiscoveryFailed('Could not request the market list.');return;}
   setTimeout(()=>{if(S.ws===ws && S.feed==='deriv' && S.marketRequest===req) marketDiscoveryFailed('Market list request timed out.');},15000);

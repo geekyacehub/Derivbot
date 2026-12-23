@@ -1780,3 +1780,12 @@ for(const kind of ['new','legacy']){
  assert.match(h.el('autoScanMetrics').innerHTML,/No account session yet/);
  assert.match(h.el('autoScanMetrics').innerHTML,/class="empty-state compact"/);
 }
+// A retry button on screen before anything has failed promises an action there is
+// nothing to take; it appears when discovery fails and goes while one is running.
+{
+ const h=harness();
+ h.run('S.marketRequest=null; S.activeMarkets=[]; marketDiscoveryFailed("Market list request timed out.")');
+ assert.equal(h.el('retryDiscoveryBtn').hidden,false,'a failed discovery offers the retry');
+ h.run('S.ws={readyState:1,send(){}}; requestMarketDiscovery(S.ws)');
+ assert.equal(h.el('retryDiscoveryBtn').hidden,true,'a retry in flight takes the button away');
+}
