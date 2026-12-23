@@ -68,5 +68,10 @@ if(tracked){
   assert.equal(stated(/for (\d+) tracked JavaScript\/CommonJS files/),scriptsOnDisk.length,'the stated tracked-script count is the number of tracked JS/CJS files');
   for(const name of scripts) assert.ok(tracked.includes(`tests/${name}`),`${name} is tracked, so CI runs it`);
   for(const name of specs) assert.ok(tracked.includes(`browser-tests/${name}`),`${name} is tracked, so CI runs it`);
+  // The syntax check derives its list from git, so it cannot fall behind the tree
+  // the way a hand-maintained list did twice.
+  assert.ok(workflow.includes(`git ls-files -z '*.js' '*.cjs' | while IFS= read -r -d '' f; do node --check "$f"; done`),
+    'the syntax check derives its list from git and checks every tracked script');
+  assert.equal(/for f in app\.js /.test(workflow),false,'the hand-maintained syntax-check list is gone');
 }
 console.log('Audit snapshot counts match the repository.');
