@@ -288,6 +288,18 @@ assert.ok(digitsView.includes('id="digitFreqChart"'),'the frequency chart stays'
 assert.ok(digitsView.includes('id="digitLegend"'),'the per-digit percentages stay beside it');
 assert.ok(digitsView.includes('id="dcircles"'),'the circle-size view stays');
 
+// Every risk disclosure names its subject: a screen reader listing a page's
+// disclosures must never show two identical entries, or the bare label.
+assert.equal(html.includes('<summary>Rules &amp; limits</summary>'),false,'no disclosure keeps the bare label');
+const sectionStarts=[...html.matchAll(/<section class="view" id="([a-z-]+)">/g)].map(match=>({view:match[1],at:match.index}));
+sectionStarts.push({view:'end',at:html.length});
+for(let index=0;index<sectionStarts.length-1;index++){
+  const from=sectionStarts[index].at, to=sectionStarts[index+1].at;
+  const names=[...html.slice(from,to).matchAll(/<summary>(Rules &amp; limits[^<]*)<\/summary>/g)].map(match=>match[1]);
+  assert.equal(new Set(names).size,names.length,`${sectionStarts[index].view} repeats a disclosure name`);
+  assert.ok(names.every(name=>name.startsWith('Rules &amp; limits')),`${sectionStarts[index].view} keeps the disclosure convention`);
+}
+
 // The Connect page's disclosures must be tellable apart, its retry must not wait
 // on screen before anything failed, and nothing else may be called "Bot settings".
 const cnAt=html.indexOf('id="view-connect"');

@@ -143,7 +143,7 @@
         <select class="select" data-csp-change="changeChartType(this.value)" id="chartTypeSel" aria-label="Chart type"><option value="candles">Candlestick</option><option value="line">Line</option><option value="area">Area</option></select>
       </div>
       <details class="rules-fold">
-        <summary>Rules &amp; limits</summary>
+        <summary>Rules &amp; limits — market availability</summary>
         <div class="rules-body">
           <p class="muted small">Markets come from the latest Deriv list; missing status does not prove availability, and contract support requires a quote. If your selection becomes unavailable, choose another explicitly. Charts group ticks, not time candles.</p>
         </div>
@@ -161,7 +161,7 @@
         <summary class="card-head"><h4>📊 Available Indicators — Experimental</h4><span id="indicatorFreshness" class="muted" role="status">Waiting for Deriv data.</span></summary>
         <div class="space-top-12">
         <details class="rules-fold">
-          <summary>Rules &amp; limits</summary>
+          <summary>Rules &amp; limits — indicators</summary>
           <div class="rules-body">
             <p class="muted small">Approximate browser calculations on observed ticks; RSI uses simple averages. Stochastic and ATR use tick-grouped candles, not time candles. Not broker indicators or forecasts.</p>
           </div>
@@ -233,7 +233,7 @@
           <button class="btn btn-outline btn-sm" data-csp-click="requestManualQuotePreview()">Preview quote without buying</button><p id="manualPreviewStatus" class="muted small" role="status">No read-only quote requested.</p><div id="manualPreviewResult" class="workspace-preflight" hidden></div>
           <details><summary>Recent quote snapshots</summary><p class="muted small">Up to 10 past previews in this tab. Quotes were requested at different times, may already be invalid and cannot be bought. Net at payout is conditional, not profit earned or a forecast.</p><p id="manualQuoteHistoryStatus" class="muted small" role="status">No quote snapshots in this tab.</p><div id="manualQuoteHistoryRows" class="log-box workspace-pair-results"></div><button class="btn btn-ghost btn-sm" data-csp-click="clearManualQuoteHistory()">Clear snapshots</button></details>
           <details class="rules-fold">
-            <summary>Rules &amp; limits</summary>
+            <summary>Rules &amp; limits — order limits</summary>
             <div class="rules-body">
               <p class="muted small">The static app sends proposal and purchase requests directly from this browser to Deriv. A fresh quote and explicit confirmation are required; Real-account trades can lose the full stake. If the last balance is over 30 seconds old, the app refreshes it before buying. Browser-local checks do not cover other devices or total account activity.</p>
             </div>
@@ -245,7 +245,7 @@
           <div class="card space-top-16"><div class="card-head"><h4>Portfolio</h4><button class="btn btn-outline btn-sm" data-csp-click="refreshAccountBalance()">Refresh balance</button></div><div id="portfolioBox"></div></div>
           <div class="card space-top-16" id="tradeHistoryPanel"><div class="card-head"><h4>Trade history</h4><button id="tradeHistoryLoadPage" class="btn btn-outline btn-sm" type="button" data-csp-click="fetchStatement()">Load Deriv transactions</button><button id="tradeHistoryNewerPage" class="btn btn-outline btn-sm" type="button" data-csp-click="pageStatement(-1)">Newer</button><button id="tradeHistoryOlderPage" class="btn btn-outline btn-sm" type="button" data-csp-click="pageStatement(1)">Older</button></div>
             <details class="rules-fold">
-              <summary>Rules &amp; limits</summary>
+              <summary>Rules &amp; limits — trade history</summary>
               <div class="rules-body">
                 <p class="muted small">Demo and Real are shown separately: connect the account you want to review. The local manual/automated lists use browser records (up to 200 settled plus open contracts) and can be incomplete. Load all available Deriv pages for account-level buy/sell history, including trades made outside this app. Deriv history is read-only, held in this tab, and can be exported; verify completeness in Deriv.</p>
               </div>
@@ -317,7 +317,7 @@
       </div>
       <div class="card workspace-panels"><div class="card-head"><div><h4>Over/Under pair · quote check</h4><span class="muted small">Two actual Deriv proposals · no purchase</span></div></div>
         <details class="rules-fold">
-          <summary>Rules &amp; limits</summary>
+          <summary>Rules &amp; limits — quote checks</summary>
           <div class="rules-body">
             <p class="muted small">Estimates below use two independently requested quotes and show a conditional same-digit scenario—not an executed hedge, settlement or forecast. Separate contracts may enter and settle on different ticks; refunds and adjustments are not modelled. Both legs can lose.</p>
           </div>
@@ -482,7 +482,7 @@
       <div class="grid-3">
         <div class="card"><div class="card-head"><h4>🛡 Session Guards</h4></div>
           <details class="rules-fold">
-            <summary>Rules &amp; limits</summary>
+            <summary>Rules &amp; limits — guards</summary>
             <div class="rules-body">
               <p class="muted small">Bots use session loss, stake, streak and timer limits; a confirmed Real bot session may use exactly $1 above the stake percentage limit. Manual account orders check only maximum stake %. Account-wide loss and other devices are not tracked. Limits cannot guarantee protection.</p>
               <p class="muted small">Stop the bot and cancel armed auto-start before changing these settings in this tab. Same-origin storage changes in another tab stop this tab's automation when observed; pending quotes are cancelled, but submitted or open contracts can still settle. Limits are browser-local and not account-wide.</p>
@@ -505,7 +505,7 @@
       <div class="card" id="googleIdentityPanel" data-enabled="false" hidden>
         <div class="card-head"><h4>DerivBot identity</h4><span class="badge">Google · identity only</span></div>
         <details class="rules-fold">
-          <summary>Rules &amp; limits</summary>
+          <summary>Rules &amp; limits — Google identity</summary>
           <div class="rules-body">
             <p class="muted small">Google sign-in identifies you to DerivBot on this device. It does not authorize Deriv, connect a trading account, grant trading permissions, or sync local settings. Deriv authorization remains separate.</p>
           </div>
@@ -521,7 +521,7 @@
       <div class="card" id="sharedAccountPanel" data-enabled="false" hidden>
         <div class="card-head"><h4>Shared account</h4><span class="badge">Test only</span></div>
         <details class="rules-fold">
-          <summary>Rules &amp; limits</summary>
+          <summary>Rules &amp; limits — shared account</summary>
           <div class="rules-body">
             <p class="muted small">Google sign-in identifies your DerivBot account. Deriv requires separate authorization. The optional socket below is read-only market data and never sends orders; it does not connect the trading terminal.</p>
           </div>
@@ -550,7 +550,7 @@
         <p id="sharedHistoryStatus" class="muted small" role="status">Open the read-only connection before requesting history.</p>
         <ol id="sharedHistoryList" class="log-box workspace-pair-results"></ol>
         <details class="rules-fold">
-          <summary>Rules &amp; limits</summary>
+          <summary>Rules &amp; limits — shared statement</summary>
           <div class="rules-body">
             <p class="muted small">Read-only Deriv account statement page for the selected Demo or Real account. Pages may be incomplete; CSV export includes only the currently loaded page. Statement action names are shown as returned; they do not reliably identify manual versus automated trades, and this panel does not classify them. Local terminal history remains separate.</p>
           </div>
@@ -566,7 +566,7 @@
       <div id="serverOAuthTestPanel" class="card staging-oauth-panel" hidden>
         <h4>Secure Deriv connection test</h4>
         <details class="rules-fold">
-          <summary>Rules &amp; limits</summary>
+          <summary>Rules &amp; limits — staging test</summary>
           <div class="rules-body">
             <p class="muted small"><strong>Demo-only staging test.</strong> Deriv's consent grants trade-capable permission to place trades; it is not read-only. The staging server filters out real accounts and rejects orders. This does not connect the main trading terminal. Do not use a real account or place an order.</p>
           </div>
