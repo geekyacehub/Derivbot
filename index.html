@@ -469,22 +469,15 @@
             <summary>Rules &amp; limits</summary>
             <div class="rules-body">
               <p class="muted small">Bots use session loss, stake, streak and timer limits; a confirmed Real bot session may use exactly $1 above the stake percentage limit. Manual account orders check only maximum stake %. Account-wide loss and other devices are not tracked. Limits cannot guarantee protection.</p>
+              <p class="muted small">Stop the bot and cancel armed auto-start before changing these settings in this tab. Same-origin storage changes in another tab stop this tab's automation when observed; pending quotes are cancelled, but submitted or open contracts can still settle. Limits are browser-local and not account-wide.</p>
             </div>
           </details>
           <label class="lbl" for="riskDailyLoss">Bot session loss limit</label><input class="input full" type="number" id="riskDailyLoss" value="20">
           <label class="lbl" for="riskMaxStakePct">Max Stake % of Balance</label><input class="input full" type="number" id="riskMaxStakePct" value="5">
           <label class="lbl" for="riskMaxLossStreak">Max Consecutive Losses</label><input class="input full" type="number" id="riskMaxLossStreak" value="5">
           <label class="lbl" for="riskTimer">Session Timer (minutes, 0 = off)</label><input class="input full" type="number" id="riskTimer" value="0">
-          <button class="btn btn-green btn-block" data-csp-click="saveRisk()">💾 Save Risk Settings</button><p class="muted small">Stop the bot and cancel armed auto-start before changing these settings in this tab. Same-origin storage changes in another tab stop this tab's automation when observed; pending quotes are cancelled, but submitted or open contracts can still settle. Limits are browser-local and not account-wide.</p>
+          <button class="btn btn-green btn-block" data-csp-click="saveRisk()">💾 Save Risk Settings</button>
           <div id="riskStatus" class="space-top-12"></div>
-        </div>
-        <div class="card" hidden><div class="card-head"><h4>🧮 Position Size Calculator</h4></div>
-          <label class="lbl" for="calcBalance">Balance</label><input class="input full" type="number" id="calcBalance" value="1000">
-          <label class="lbl" for="calcRiskPct">Risk % per trade</label><input class="input full" type="number" id="calcRiskPct" value="2">
-          <label class="lbl" for="calcWinRate">Win Rate % (est.)</label><input class="input full" type="number" id="calcWinRate" value="55">
-          <label class="lbl" for="calcPayout">Avg Payout %</label><input class="input full" type="number" id="calcPayout" value="90">
-          <button class="btn btn-outline btn-block" data-csp-click="calcPosition()">Calculate</button>
-          <div id="calcOut" class="space-top-12"></div>
         </div>
         <div class="card"><div class="card-head"><h4>📈 Account Statistics</h4></div><canvas id="riskEquity" height="200" role="img" aria-label="Local simulated equity curve" hidden></canvas><div id="riskStats"></div></div>
       </div>
