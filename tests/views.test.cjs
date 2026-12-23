@@ -97,6 +97,18 @@ const declaredIds=new Set([...html.matchAll(/id="([A-Za-z0-9_-]+)/g)].map(match=
 const directWrites=[...new Set([...src.matchAll(/\$\('([A-Za-z0-9_-]+)'\)\./g)].map(match=>match[1]))];
 const orphanIds=directWrites.filter(id=>!declaredIds.has(id));
 assert.deepEqual(orphanIds,[],`app.js writes to ids that no markup creates: ${orphanIds.join(', ')}`);
+// The Manual Trade page ends with one read-only disclosure instead of two open panels.
+const tradeStart=html.indexOf('id="view-trade"');
+const tradeView=html.slice(tradeStart,html.indexOf('</section>',tradeStart));
+const extrasAt=tradeView.indexOf('<details class="card space-top-16">');
+assert.ok(extrasAt>0,'the statement and tracking panels share one disclosure card');
+const extrasEnd=tradeView.indexOf('</details>',extrasAt);
+for(const id of ['accountStatement','accountContracts','accountOrderStatus','orderCoordination','recoveryStatus','ackOrderBtn']){
+  const at=tradeView.indexOf(`id="${id}"`);
+  assert.ok(at>extrasAt&&at<extrasEnd,`${id} must stay reachable inside the shared disclosure`);
+}
+assert.equal(tradeView.includes('<h4>Recent account transactions</h4></div>'),false,'the statement is no longer its own always-open card');
+
 // Startup runs once, so a throw here is a blank screen for every new user.
 assert.doesNotThrow(()=>run('init()'),'the app must finish starting up without throwing');
 console.log('View navigation, core/advanced grouping, current-section and title checks passed');
