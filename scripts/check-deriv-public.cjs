@@ -1,5 +1,6 @@
 'use strict';
 // Public, read-only connectivity smoke test. Never send tokens or account orders.
+const {sameRequestId}=require('../server/request-id.cjs');
 const appId=process.env.DERIV_APP_ID || '1089';
 const symbol=process.env.DERIV_SYMBOL || 'R_75';
 if (!/^\d+$/.test(appId) || !/^[A-Za-z0-9_]+$/.test(symbol)) {
@@ -21,7 +22,9 @@ try {
   ws.addEventListener('open',()=>ws.send(JSON.stringify({ticks:symbol,subscribe:1,req_id:101})));
   ws.addEventListener('message',event=>{
     let data; try { data=JSON.parse(event.data); } catch { return finish(false,'Invalid JSON received from Deriv.'); }
-    if(data.req_id!==101) return;
+    // Deriv may echo the request id as a number or a decimal string; a reply that
+    // is neither form, or belongs to another request, is not this tick stream.
+    if(!sameRequestId(data.req_id,101)) return;
     if(data.error) return finish(false,`Deriv rejected the public tick request: ${data.error.code||'error'}: ${data.error.message||''}`);
     const tick=data.tick;
     if(!tick) return;

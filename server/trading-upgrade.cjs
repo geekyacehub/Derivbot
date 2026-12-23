@@ -20,9 +20,9 @@ const FAILURE_TAGS=new Set(['invalid','expired','selection','otp','socket-url','
 const MAX_SELECTION_BYTES=4096,MAX_BROKER_BYTES=256*1024;
 const SELECTION_TIMEOUT_MS=45_000,UPSTREAM_TIMEOUT_MS=12_000;
 const sessionKey=session=>crypto.createHash('sha256').update(session,'ascii').digest('hex');
-// Deriv has echoed request IDs as either JSON numbers or decimal strings. Both
-// forms identify the same request, so compare them canonically.
-const sameRequestId=(value,reqId)=>value===reqId||(typeof value==='string'&&/^[1-9][0-9]{0,19}$/.test(value)&&value===String(reqId));
+// The request-id echo rule lives in one place so the trading path and the public
+// smoke test cannot disagree about what identifies a reply.
+const {sameRequestId}=require('./request-id.cjs');
 
 function decodeText(data,maxBytes){
   try{
