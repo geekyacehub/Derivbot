@@ -90,9 +90,17 @@ assert.match(run('autoStrategyOptions()'),/^<option value="unified">/);
 assert.match(run('autoStrategyOptions()'),/value="over_under" hidden/);
 assert.doesNotMatch(run('autoStrategyOptions()'),/value="multi_market"/);
 run('S.bots=normalizeBots([]); renderBots()');
+// Two kinds of card, labelled apart; an empty library says where a flow comes from.
+assert.match(el('botGrid').innerHTML,/Saved flows <span>0 in this browser/);
+assert.match(el('botGrid').innerHTML,/No saved flows yet/);
+assert.match(el('botGrid').innerHTML,/Built-in presets <span>\d+ · shipped with the app/);
+assert.ok(el('botGrid').innerHTML.indexOf('Saved flows <span>')<el('botGrid').innerHTML.indexOf('Built-in presets <span>'),'saved flows are listed before presets');
+assert.match(el('botGrid').innerHTML,/Open the Bot Builder/);
 assert.doesNotMatch(el('botGrid').innerHTML,/Half-Kelly Simulator|Multi-Market Scanner/);
 assert.match(el('botGrid').innerHTML,/Over\/Under Sniper/);
 run("S.bots=normalizeBots([{id:'custom-55',strategy:'custom',name:'Draft',symbol:'R_75',stake:2.5,blocks:['even','odd','buy_even','martingale']}]); S.builderBlocks=['buy_odd']; S.connected=true; S.feed='deriv'; S.activeMarkets=['R_75']; renderBots()");
+assert.match(el('botGrid').innerHTML,/Saved flows <span>1 in this browser/);
+assert.doesNotMatch(el('botGrid').innerHTML,/No saved flows yet/);
 let preview=el('botGrid').innerHTML;
 assert.match(preview,/Review saved flow/);assert.match(preview,/R_75/);assert.match(preview,/2\.5/);assert.match(preview,/IF Digit is Even/);assert.match(preview,/IF Digit is Odd/);assert.match(preview,/contradict each other/);assert.match(preview,/Martingale increases/);assert.doesNotMatch(preview,/THEN Buy ODD/);
 assert.match(preview,/Available in current market list/);assert.match(preview,/Session limits and recovery settings are configured separately/);

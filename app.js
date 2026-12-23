@@ -3442,9 +3442,22 @@ function savedFlowPreview(bot){
   const notes=valid?builderFlowDiagnostics(blocks):['Unsupported block detected; review this flow before use.'];
   return `<details class="saved-flow-preview"><summary>Review saved flow</summary><div class="saved-flow-body"><div><strong>Market:</strong> ${htmlEscape(market)} · ${htmlEscape(availability)}</div><div><strong>Base stake:</strong> ${htmlEscape(stake)} (account currency)</div><ol>${list}</ol><div class="saved-flow-notes">${htmlEscape(notes.length?notes.join(' '):'Add blocks to inspect the flow.')}</div><div>Session limits and recovery settings are configured separately. This check does not predict results.</div></div></details>`;
 }
+// One card shape for both kinds of entry, so a saved flow and a preset differ
+// only by their tags, actions and the section they are rendered under.
+function botCardMarkup(b){
+  return `<div class="bot-card"><div class="ic">${htmlEscape(b.icon)}</div><h4>${htmlEscape(b.name)}</h4><p>${htmlEscape(b.unavailable?'Not implemented yet; this card cannot run an unrelated fallback strategy.':b.desc)}${REAL_DATA_ONLY && (b.strategy==='multi_market' || b.recovery==='kelly')?' Not available in real-data mode.':''}</p><div class="bot-meta">${(b.tags||[]).map(t=>`<span>${htmlEscape(t)}</span>`).join('')}</div>${savedFlowPreview(b)}<div class="btn-row">${b.unavailable?'<span class="muted">Not implemented</span>':`<button class="btn ${b.installed?'btn-outline':'btn-red'} btn-sm" data-csp-click="installBot('${b.id}')">${b.installed?'✓ Installed':'Install Bot'}</button><button class="btn btn-ghost btn-sm" data-csp-click="runBot('${b.id}')">Review in Auto-Trader</button>${b.strategy==='custom' && /^custom-\d+$/.test(b.id)?`<button class="btn btn-ghost btn-sm" data-csp-click="editWorkspaceBot('${b.id}')">✎ Edit flow</button><button class="btn btn-ghost btn-sm" data-csp-click="deleteWorkspaceBot('${b.id}')">Delete flow</button>`:''}`}</div></div>`;
+}
+// The grid holds two kinds of card: flows saved in this browser and the
+// presets that ship with the app. They are labelled apart so a saved flow is
+// never read as a preset, and an empty library says where a flow comes from
+// instead of showing presets with no explanation.
 function renderBots(){
   const bots=(S.bots||defaultBots()).filter(b=>!REAL_DATA_ONLY || (b.strategy!=='multi_market' && b.recovery!=='kelly'));
-  $('botGrid').innerHTML=bots.map(b=>`<div class="bot-card"><div class="ic">${htmlEscape(b.icon)}</div><h4>${htmlEscape(b.name)}</h4><p>${htmlEscape(b.unavailable?'Not implemented yet; this card cannot run an unrelated fallback strategy.':b.desc)}${REAL_DATA_ONLY && (b.strategy==='multi_market' || b.recovery==='kelly')?' Not available in real-data mode.':''}</p><div class="bot-meta">${(b.tags||[]).map(t=>`<span>${htmlEscape(t)}</span>`).join('')}</div>${savedFlowPreview(b)}<div class="btn-row">${b.unavailable?'<span class="muted">Not implemented</span>':`<button class="btn ${b.installed?'btn-outline':'btn-red'} btn-sm" data-csp-click="installBot('${b.id}')">${b.installed?'✓ Installed':'Install Bot'}</button><button class="btn btn-ghost btn-sm" data-csp-click="runBot('${b.id}')">Review in Auto-Trader</button>${b.strategy==='custom' && /^custom-\d+$/.test(b.id)?`<button class="btn btn-ghost btn-sm" data-csp-click="editWorkspaceBot('${b.id}')">✎ Edit flow</button><button class="btn btn-ghost btn-sm" data-csp-click="deleteWorkspaceBot('${b.id}')">Delete flow</button>`:''}`}</div></div>`).join('');
+  const saved=bots.filter(b=>b.strategy==='custom'), presets=bots.filter(b=>b.strategy!=='custom');
+  const savedBody=saved.length?saved.map(botCardMarkup).join('')
+    :emptyStateMarkup({compact:true,icon:'🧩',title:'No saved flows yet',hint:'A block flow saved in the Bot Builder or the Bot Workspace appears here. The presets below need no saving.',action:`<button class="btn btn-outline btn-sm" type="button" data-csp-click="showView('builder')">Open the Bot Builder <span aria-hidden="true">↗</span></button>`});
+  $('botGrid').innerHTML=`<h5 class="grid-section">Saved flows <span>${saved.length} in this browser</span></h5>`+savedBody
+    +(presets.length?`<h5 class="grid-section">Built-in presets <span>${presets.length} · shipped with the app</span></h5>`+presets.map(botCardMarkup).join(''):'');
 }
 function installBot(id){
   withBotSettingsLock(()=>{
