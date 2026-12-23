@@ -551,25 +551,11 @@
         <button id="serverOAuthExit" class="btn btn-ghost btn-sm" type="button" hidden>Exit test mode</button>
       </div>
       <div class="grid-2" data-oauth-legacy>
-        <div class="card">
-          <div class="card-head"><h4>Sign in or connect with Deriv</h4><span class="badge">Official Deriv API</span></div>
-          <p class="muted small">Sign in with Deriv to connect the selected Demo or Real account to this terminal. OAuth tokens and one-time socket URLs stay on the server.</p>
-          <label class="lbl" for="appIdInput" data-oauth-legacy>Deriv App ID</label>
-          <input class="input full mono" id="appIdInput" value="" placeholder="Enter the App ID from your Deriv Developer app" maxlength="64" pattern="[A-Za-z0-9][A-Za-z0-9_-]*" autocomplete="off" data-oauth-legacy>
-          <details class="rules-fold">
-            <summary>Rules &amp; limits</summary>
-            <div class="rules-body">
-              <p class="muted small" data-oauth-legacy>Enter the App ID for the app you registered in Deriv Developer. Do not use 1089 unless that is the ID registered for this site. The value is sent as entered; format checks do not confirm provider registration. Never enter an API token or client secret.</p>
-            </div>
-          <p class="muted small" data-oauth-legacy>Server callback: <code id="derivOAuthRedirectUri">https://oauth.derivbot.geekyacedigitalhub.com/auth/callback</code>. Register this exact URL in the Deriv OAuth app. The OAuth client ID and Deriv App ID are separate values.</p>
-          </details>
+        <div>
+          <div class="card" data-oauth-legacy>
+            <div class="card-head"><h4>Connect with Deriv</h4><span class="badge">Official Deriv API</span></div>
+            <p class="muted small">Sign in with Deriv to connect the selected Demo or Real account to this terminal. OAuth tokens and one-time socket URLs stay on the server.</p>
           <label class="check" data-oauth-legacy><input id="mainOAuthConsent" type="checkbox"> I understand this OAuth permission can place trades on my Deriv account.</label>
-          <details class="rules-fold">
-            <summary>Rules &amp; limits</summary>
-            <div class="rules-body">
-              <p class="muted small" data-oauth-legacy>Review the trade-capable permission before continuing. Signing in does not place an order; connecting the selected account enables manual and automated trading subject to server-enforced limits.</p>
-            </div>
-          </details>
           <button type="button" class="btn btn-red btn-lg btn-block" id="oauthLink" data-csp-click="startDerivOAuth()" data-oauth-legacy>Sign in with Deriv</button>
           <p id="mainOAuthStatus" class="muted small" role="status">Secure Deriv sign-in has not been checked.</p>
           <button id="mainOAuthRetry" class="btn btn-outline btn-sm" type="button" hidden>Retry secure session check</button>
@@ -584,17 +570,31 @@
           </div>
           <button id="mainOAuthLogout" class="btn btn-outline btn-sm" type="button" hidden>Sign out of secure Deriv session</button>
           <p id="oauthTradingLimits" class="muted small" role="status" data-oauth-legacy>Each OAuth order is limited to 1.00 account-currency units and 10.00 gross buy exposure per UTC day. The server reports usage only after it verifies a connected account.</p>
-          <details class="rules-fold">
-            <summary>Rules &amp; limits</summary>
-            <div class="rules-body">
-              <p class="muted small" data-oauth-legacy>OAuth credentials stay on the server. Both Demo and Real accounts support manual orders and Auto-Trader. The server limits each OAuth order to 1.00 account-currency units and routed buy exposure to 10.00 per UTC day; this conservative gross-stake budget does not include trades placed elsewhere.</p>
-            </div>
-          </details>
-          <p class="muted small" data-oauth-legacy>Or connect with a Deriv API token using the separate legacy method below. For automatic reconnect, enable the option before connecting.</p>
+            <details class="rules-fold">
+              <summary>Rules &amp; limits</summary>
+              <div class="rules-body">
+                <p class="muted small" data-oauth-legacy>Review the trade-capable permission before continuing. Signing in does not place an order; connecting the selected account enables manual and automated trading subject to server-enforced limits.</p>
+                <p class="muted small" data-oauth-legacy>OAuth credentials stay on the server. Both Demo and Real accounts support manual orders and Auto-Trader. The server limits each OAuth order to 1.00 account-currency units and routed buy exposure to 10.00 per UTC day; this conservative gross-stake budget does not include trades placed elsewhere.</p>
+              </div>
+            </details>
+          </div>
+          <div class="card space-top-16" data-oauth-legacy>
+            <div class="card-head"><h4>Or connect with an API token</h4><span class="badge">Legacy method</span></div>
+            <p class="muted small" data-oauth-legacy>Prefer a token you create yourself? Enable the option below before connecting if this tab should reconnect after a refresh.</p>
+            <ol class="steps">
+              <li>Log in to <b>app.deriv.com</b></li>
+              <li>Go to <b>API Token</b> → create a token with <i>Trade</i> and <i>Accounts read</i> permissions</li>
+              <li>Paste the token here and click <b>Connect &amp; Authorize</b></li>
+            </ol>
           <label class="lbl" for="tokenInput" data-oauth-legacy>Deriv API Token (from app.deriv.com → API Token)</label>
           <input class="input full mono" id="tokenInput" type="password" placeholder="Paste your Deriv API token here…" data-oauth-legacy>
           <label class="check reconnect-option" data-oauth-legacy><input type="checkbox" id="rememberTab" data-csp-change="updateTabReconnect()" data-oauth-legacy> Reconnect after refresh or connection loss in this tab</label>
-          <p class="muted small" data-oauth-legacy>Retries up to three times after a disconnect; the bot and monitor do not restart. Scripts or extensions may access the stored token; disconnect to clear it.</p>
+            <details class="rules-fold">
+              <summary>Rules &amp; limits</summary>
+              <div class="rules-body">
+                <p class="muted small" data-oauth-legacy>Retries up to three times after a disconnect; the bot and monitor do not restart. Scripts or extensions may access the stored token; disconnect to clear it.</p>
+              </div>
+            </details>
           <div class="btn-row" data-oauth-legacy>
             <button class="btn btn-red btn-lg" id="connectBtn" data-csp-click="connectDeriv()" data-oauth-legacy>Connect & authorize</button>
             <button class="btn btn-outline" data-csp-click="disconnectDeriv()" data-oauth-legacy>Disconnect</button>
@@ -602,20 +602,26 @@
           <div class="btn-row" data-oauth-legacy>
             <a class="btn btn-ghost btn-sm" href="https://app.deriv.com/api-token" target="_blank" rel="noopener">↗ Get an API Token</a>
           </div>
+          </div>
+        </div>
+        <div>
+          <div class="card" data-oauth-legacy>
+            <div class="card-head"><h4>App ID &amp; connection</h4><span class="badge">Setup &amp; diagnostics</span></div>
+          <label class="lbl" for="appIdInput" data-oauth-legacy>Deriv App ID</label>
+          <input class="input full mono" id="appIdInput" value="" placeholder="Enter the App ID from your Deriv Developer app" maxlength="64" pattern="[A-Za-z0-9][A-Za-z0-9_-]*" autocomplete="off" data-oauth-legacy>
+            <details class="rules-fold">
+              <summary>Rules &amp; limits</summary>
+              <div class="rules-body">
+                <p class="muted small" data-oauth-legacy>Enter the App ID for the app you registered in Deriv Developer. Do not use 1089 unless that is the ID registered for this site. The value is sent as entered; format checks do not confirm provider registration. Never enter an API token or client secret.</p>
+                <p class="muted small" data-oauth-legacy>Server callback: <code id="derivOAuthRedirectUri">https://oauth.derivbot.geekyacedigitalhub.com/auth/callback</code>. Register this exact URL in the Deriv OAuth app. The OAuth client ID and Deriv App ID are separate values.</p>
+              </div>
+            </details>
           <h4 class="space-top-16">Market discovery</h4>
           <p id="marketDiscoveryStatus" class="muted small" role="status">Connect to Deriv to load the market list.</p>
           <button class="btn btn-outline btn-sm" data-csp-click="retryMarketDiscovery()">Retry unavailable market list</button>
           <h4 class="space-top-16">Tick diagnostics</h4>
           <p id="tickDiagnostics" class="muted small" role="status">Connect to Deriv to see tick diagnostics for this connection.</p>
           <div id="connectLog" class="log-box space-top-12"></div>
-        </div>
-        <div>
-          <div class="card"><div class="card-head"><h4>How to Connect</h4></div>
-            <ol class="steps">
-              <li>Log in to <b>app.deriv.com</b></li>
-              <li>Go to <b>API Token</b> → create a token with <i>Trade</i> and <i>Accounts read</i> permissions</li>
-              <li>Paste the token here and click <b>Connect & Authorize</b></li>
-            </ol>
           </div>
           <div class="card space-top-16"><div class="card-head"><h4>Bot settings</h4></div>
             <p class="muted small">Export or import bot configurations only. Account tokens and orders are not included. Review the JSON before sharing; importing replaces local bot settings.</p>

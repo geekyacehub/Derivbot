@@ -22,6 +22,20 @@ assert.match(connectView,/Server callback: <code id="derivOAuthRedirectUri">http
 assert.match(connectView,/Register this exact URL in the Deriv OAuth app/);
 assert.match(connectView,/<button type="button" class="btn btn-red btn-lg btn-block" id="oauthLink" data-csp-click="startDerivOAuth\(\)" data-oauth-legacy>Sign in with Deriv<\/button>/);
 assert.match(connectView,/Both Demo and Real accounts support manual orders and Auto-Trader/);
+
+// The Connect page is three labelled sections, in the order someone needs them,
+// with the token steps beside the token field they explain.
+const connectOrder=['Connect with Deriv','Or connect with an API token','App ID &amp; connection'];
+let previousAt=-1;
+for(const heading of connectOrder){
+  const at=connectView.indexOf(`<h4>${heading}</h4>`);
+  assert.ok(at>previousAt,`Connect view must present '${heading}' after the previous section`);
+  previousAt=at;
+}
+assert.ok(connectView.indexOf('Go to <b>API Token</b>')>connectView.indexOf('Or connect with an API token'),'the token steps sit in the token card');
+assert.ok(connectView.indexOf('Go to <b>API Token</b>')<connectView.indexOf('App ID &amp; connection'),'developer setup comes after the two sign-in paths');
+assert.ok(connectView.indexOf('id="appIdInput"')>connectView.indexOf('id="oauthLink"'),'the App ID field follows the primary sign-in action');
+
 assert.match(html,/<button type="button" class="btn btn-red btn-lg btn-block login-gate-action" id="gateOAuthBtn" data-csp-click="startDerivOAuth\(\)">/);
 assert.match(html,/id="topConnectBtn" data-csp-click="topConnectAction\(\)">Sign in with Deriv<\/button>/,'the dashboard must provide a direct login entry');
 assert.match(app,/function topConnectAction\(\)/);
