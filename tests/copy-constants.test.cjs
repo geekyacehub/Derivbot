@@ -1,0 +1,56 @@
+'use strict';
+// Interface copy quotes numbers that the code owns: the 50-tick window, the
+// 1,000-page statement cap, the reconnect budget. A literal in a sentence cannot
+// notice when the constant moves, so this recomputes each claim from the source
+// and fails when a sentence and the code disagree.
+const assert=require('node:assert/strict'),fs=require('node:fs');
+const html=fs.readFileSync('index.html','utf8');
+const src=fs.readFileSync('app.js','utf8');
+
+function constant(name){
+  const match=src.match(new RegExp(`\\b${name}=(\\d[\\d_]*)`));
+  assert.ok(match,`${name} must be declared as a plain number`);
+  return Number(match[1].replace(/_/g,''));
+}
+function claim(text,pattern,label){
+  assert.ok(text.includes(pattern),`the copy must state ${label}`);
+}
+
+// 1. The auto-scan window: one constant, four sentences.
+const ticks=constant('AUTO_SCAN_TICKS');
+assert.equal(ticks,50,'the auto-scan window is the 50-tick window the copy quotes');
+claim(html,`Up / flat / down · last ${ticks} ticks`,'the movement window');
+claim(html,`collecting the ${ticks} ticks needed for strategy checks`,'the collection minimum');
+assert.ok(src.includes('slice(-AUTO_SCAN_TICKS)'),'the snapshot reads the same constant');
+assert.ok(src.includes('data.n>=AUTO_SCAN_TICKS'),'the per-market status reads it');
+assert.ok(src.includes('selected.n<AUTO_SCAN_TICKS'),'the collection note reads it');
+for(const stale of ['slice(-50)','/50 ticks','data.n>=50','selected.n<50']){
+  assert.equal(src.includes(stale),false,`the auto-scan path must not hard-code ${stale}`);
+}
+
+// 2. The statement scan: pages times records per page.
+const pages=constant('TRADE_HISTORY_MAX_PAGES'),perPage=constant('DERIV_STATEMENT_LIMIT');
+assert.equal(pages,1000);
+assert.equal(perPage,100);
+claim(html,`up to ${pages.toLocaleString('en-US')} pages / ${(pages*perPage).toLocaleString('en-US')} statement records`,'the scan bounds');
+assert.ok(src.includes('${TRADE_HISTORY_MAX_PAGES.toLocaleString()}-page local safety cap'),'the stop message derives from the same constant');
+
+// 3. The reconnect budget, stated as a word.
+const delays=(src.match(/const OAUTH_RECONNECT_DELAYS=\[([^\]]*)\]/)||[])[1];
+assert.ok(delays,'OAUTH_RECONNECT_DELAYS must be a literal list');
+const attempts=delays.split(',').filter(part=>part.trim()).length;
+const words={1:'once',2:'twice',3:'three times',4:'four times'};
+claim(html,`Retries up to ${words[attempts]} after a disconnect`,`${attempts} reconnect attempts`);
+
+// 4. Balance freshness, quoted in seconds from a millisecond constant.
+const balance=constant('BALANCE_MAX_AGE_MS');
+claim(html,`over ${balance/1000} seconds old`,'the balance age');
+claim(src,`over \${BALANCE_MAX_AGE_MS/1000} seconds old`,'the same age on the routed path');
+assert.ok(src.includes('age<=BALANCE_MAX_AGE_MS'),'the balance check reads the same constant');
+
+// 5. The market scope, quoted as a count.
+const markets=constant('AUTO_SCAN_MARKET_LIMIT');
+claim(html,`Up to ${markets} subscribed markets`,'the scan scope');
+assert.ok(src.includes('AUTO_SCAN_MARKET_LIMIT'),'the limit is applied in code');
+
+console.log('Interface copy matches the constants it quotes.');
