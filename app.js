@@ -201,7 +201,17 @@ function amountTolerance(...values){ return Number.EPSILON*8*Math.max(Number.MIN
 const displayMarketPrice = (n,sym)=> S.feed==='deriv' && S.precisionKnown[sym]===undefined ? String(n) : fmtPrice(n,symByCode(sym).pip);
 const lastDigit = (p, sym=S.selected) => Math.abs(Math.round(Number(p) * 10 ** symByCode(sym).pip)) % 10;
 const rand = (a,b)=> a+Math.random()*(b-a);
-function toast(msg){ const t=$('toast'); t.textContent=msg; t.classList.add('show'); setTimeout(()=>t.classList.remove('show'),3200); }
+let _toastTimer=null,_toastConnectionClaim=false;
+function toast(msg,options={}){ const t=$('toast'); if(!t) return; clearTimeout(_toastTimer); t.textContent=msg; t.classList.add('show'); _toastConnectionClaim=options.connection===true; _toastTimer=setTimeout(()=>{ t.classList.remove('show'); _toastConnectionClaim=false; },3200); }
+// A toast that announced a live connection must not outlive it: a socket that
+// drops inside the three-second window used to leave "Connected to Deriv — USD
+// 8,443.23 (Demo)" on screen above a page that reads DISCONNECTED.
+function withdrawConnectionToast(replacement){
+  if(!_toastConnectionClaim) return;
+  const t=$('toast'); _toastConnectionClaim=false; clearTimeout(_toastTimer); if(!t) return;
+  t.textContent=replacement; t.classList.add('show');
+  _toastTimer=setTimeout(()=>t.classList.remove('show'),3200);
+}
 function logConn(msg){
   const el=$('connectLog'); if(!el) return;
   const line=document.createElement('div'); line.textContent=`${new Date().toLocaleTimeString()} — ${msg}`; el.appendChild(line);
@@ -270,6 +280,7 @@ function activateLiveFeed(ws){
 function restoreSimulationFeed(){
   clearRejectedDemoDurations();
   if(S.feed!=='deriv') return;
+  withdrawConnectionToast('Deriv connection closed — the terminal is disconnected.');
   expirePendingPredictions('Feed changed');
   const saved=S.simulationState;
   S.ticks=saved.ticks; S.candles=saved.candles; S.tickCounts=saved.tickCounts;
@@ -968,7 +979,7 @@ function activateOAuthTerminal(ws,ready){
   try{ window.__DERIV_OAUTH_TERMINAL_CONNECTED=true; window.__DERIV_OAUTH_TERMINAL_CONNECTING=false; }catch(e){}
   updateConnUI(); resumeAccountTracking(ws); renderOAuthTradingStatus();
   logConn(`✅ OAuth ${ready.mode==='demo'?'demo':'real'} account ${ready.accountId} verified by the server. Balance: ${ready.currency} ${fmtAccountAmount(ready.balance)}.`);
-  toast(`Connected to Deriv — ${ready.currency} ${fmtAccountAmount(ready.balance)}${ready.mode==='demo'?' (Demo)':' (Real)'}`);
+  toast(`Connected to Deriv — ${ready.currency} ${fmtAccountAmount(ready.balance)}${ready.mode==='demo'?' (Demo)':' (Real)'}`,{connection:true});
   oauthTerminalStatus(`Connected to ${ready.mode==='demo'?'Demo':'Real'} account ${ready.accountId} (${ready.currency} ${fmtAccountAmount(ready.balance)}). Manual orders and Auto-Trader use this verified connection; the server enforces its limits.`);
 }
 // Automatic recovery for an established OAuth terminal that drops without the
@@ -1249,7 +1260,7 @@ function openNewDerivWS(wsUrl, acc){
     S.isDemo=isVerifiedDemoAccount(acc); S.accountId=String(acc.account_id||acc.loginid||acc.id||''); verifiedRealConnection=isVerifiedRealAccount(acc)?{ws,accountId:S.accountId,currency:S.currency}:null; S.accountName=S.accountId||'Deriv';
     updateConnUI(); resumeAccountTracking(ws); saveTabConnection();
     logConn(`✅ Connected & Authorized! Balance: ${S.currency} ${fmtAccountAmount(S.balance)} (${S.isDemo?'Demo':'Real'})`);
-    toast(`Connected to Deriv — ${S.currency} ${fmtAccountAmount(S.balance)}`);
+    toast(`Connected to Deriv — ${S.currency} ${fmtAccountAmount(S.balance)}`,{connection:true});
     subscribeAccountBalance(ws);
     fetchPortfolio(false);
   };
