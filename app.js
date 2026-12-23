@@ -438,7 +438,7 @@ function updateFeedUI(){
   if($('marketIndicator')){ $('marketIndicator').classList.remove('has-ticks'); $('marketIndicator').innerHTML='<i></i> Awaiting feed'; }
   ['snapshotGrid','watchlistGrid','tickerTrack','indicatorStrip','indicatorTable','lastDigits','dashSignals','signalCards','signalTable'].forEach(id=>{ if($(id)) $(id).innerHTML=''; });
   renderDigitWorkspace(); renderBotObservedConditions();
-  ['mainChart','heroChart','distChart','aiDistChart'].forEach(id=>{ const cv=$(id); if(cv && cv.getContext){ const ctx=cv.getContext('2d'); if(ctx) ctx.clearRect(0,0,cv.width,cv.height); } });
+  ['mainChart','heroChart'].forEach(id=>{ const cv=$(id); if(cv && cv.getContext){ const ctx=cv.getContext('2d'); if(ctx) ctx.clearRect(0,0,cv.width,cv.height); } });
 }
 const MARKET_FRESH_MS=10000;
 function marketHasRecentTick(sym){
@@ -2468,7 +2468,7 @@ function renderDigits(){
   const sym=S.selected, st=digitStats(sym);
   $('digitSample').textContent=st.n; $('digitSymLabel').textContent=symByCode(sym).name;
   if($('digitFreshness')) $('digitFreshness').textContent=REAL_DATA_ONLY && S.feed==='deriv' && !marketHasRecentTick(sym)?'No recent tick; these are historical observations.':'';
-  if(!st.n){ ['lastDigits','digitLegend','overUnderTable','parityPanel','transitionMatrix','streakPanel'].forEach(id=>{ $(id).textContent='Waiting for ticks and verified Deriv precision.'; }); ['digitFreqChart','distChart','dcircles'].forEach(id=>{ const cv=$(id); if(cv && cv.getContext){const c=cv.getContext('2d'); if(c) c.clearRect(0,0,cv.width,cv.height);} }); return; }
+  if(!st.n){ ['lastDigits','digitLegend','overUnderTable','parityPanel','transitionMatrix','streakPanel'].forEach(id=>{ $(id).textContent='Waiting for ticks and verified Deriv precision.'; }); ['digitFreqChart','dcircles'].forEach(id=>{ const cv=$(id); if(cv && cv.getContext){const c=cv.getContext('2d'); if(c) c.clearRect(0,0,cv.width,cv.height);} }); return; }
   const extremes=observedDigitExtremes(st.freq,st.n);
   const last20=st.digits.slice(-20).reverse();
   $('lastDigits').innerHTML=last20.map(d=>`<div class="digit-ball ${d%2===0?'even':'odd'}" title="${d%2===0?'Even':'Odd'}">${d}</div>`).join('');
@@ -2521,7 +2521,6 @@ function renderDigits(){
     st.freq.forEach((f,i)=>{ const ang=(i/10)*Math.PI*2-Math.PI/2; const x=cx+Math.cos(ang)*R, y=cy+Math.sin(ang)*R; const pct=f/(st.n||1); ctx.beginPath(); ctx.arc(x,y,10+pct*22,0,7); ctx.fillStyle=`hsl(${i*36},80%,55%)`; ctx.globalAlpha=.85; ctx.fill(); ctx.globalAlpha=1; ctx.fillStyle='#fff'; ctx.font='bold 11px JetBrains Mono'; ctx.textAlign='center'; ctx.fillText(i,x,y+4); });
     ctx.fillStyle='#8aa0b8'; ctx.font='11px Inter'; ctx.fillText('D-Circles — size = frequency',cx,cy+4);
   }
-  drawBars($('distChart'), ['0','1','2','3','4','5','6','7','8','9'], st.freq.map(v=>+(v/(st.n||1)*100).toFixed(1)), null);
 }
 
 /* ================= SIGNALS ================= */
