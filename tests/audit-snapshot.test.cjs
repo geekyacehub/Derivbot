@@ -35,6 +35,11 @@ assert.equal(stated(/runs (\d+) Playwright specs/),specs.length,'the stated spec
 const testsStated=Number(snapshot.match(/holding (\d+) tests/)?.[1]);
 assert.equal(testsStated,specTests,'the stated test count is the number of test blocks');
 assert.ok(workflow.includes('playwright test'),'the preview job runs Playwright');
+// The snapshot used to say the preview job "serves the built site". Most specs
+// serve the source files directly and only one builds and drives dist/, so the
+// sentence is now pinned to how many specs actually touch the build.
+const builtSpecs=specs.filter(name=>/['"]dist['"]|dist\//.test(fs.readFileSync(path.join('browser-tests',name),'utf8'))).length;
+assert.ok(snapshot.includes(`(${builtSpecs}/${specs.length} drive \`dist/\`,`),`the snapshot states how many specs drive the build (${builtSpecs}/${specs.length})`);
 assert.ok(snapshot.includes('ledger-postgres')&&snapshot.includes('browser-preview'),'the snapshot names every job it counts');
 
 // The closing note names the guards that hold the pass together, and the item
