@@ -1,0 +1,49 @@
+'use strict';
+// The audit states how much was verified. A number that drifts silently makes the
+// whole snapshot decorative, so this recomputes each count from the repository and
+// fails when the paragraph and the code disagree.
+const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
+const {execFileSync}=require('node:child_process');
+
+const audit=fs.readFileSync('AUDIT.md','utf8');
+const start=audit.indexOf('### Verification snapshot');
+assert.ok(start>0,'the audit must carry a verification snapshot');
+const snapshot=audit.slice(start,audit.indexOf('\n### ',start+5));
+assert.ok(snapshot.length>200,'the snapshot paragraph must be present');
+
+const stated=pattern=>{
+  const match=snapshot.match(pattern);
+  assert.ok(match,`the snapshot must state ${pattern}`);
+  return Number(match[1]);
+};
+
+const scripts=fs.readdirSync('tests').filter(name=>name.endsWith('.test.cjs'));
+const postgres=scripts.filter(name=>name.includes('postgres'));
+assert.equal(stated(/All (\d+) Node test scripts passed/),scripts.length,'the stated test-script count is the number of test files');
+assert.equal(stated(/the (\d+) PostgreSQL-dependent checks/),postgres.length,'the stated PostgreSQL count is the number of PostgreSQL test files');
+
+// The ledger job is the only place those twenty run against a real server.
+const workflow=fs.readFileSync('.github/workflows/checks.yml','utf8');
+const ciPostgres=[...workflow.matchAll(/node tests\/([A-Za-z0-9-]+\.test\.cjs)/g)].map(match=>match[1]).sort();
+assert.deepEqual(ciPostgres,postgres.slice().sort(),'the ledger job runs every PostgreSQL test, and nothing else');
+
+// The preview job is the only place the pages are opened in a browser.
+const specs=fs.readdirSync('browser-tests').filter(name=>name.endsWith('.spec.cjs'));
+const specTests=specs.reduce((total,name)=>total+fs.readFileSync(path.join('browser-tests',name),'utf8')
+  .split('\n').filter(line=>/^\s*test\(/.test(line)).length,0);
+assert.equal(stated(/runs (\d+) Playwright specs/),specs.length,'the stated spec count is the number of spec files');
+const testsStated=Number(snapshot.match(/holding (\d+) tests/)?.[1]);
+assert.equal(testsStated,specTests,'the stated test count is the number of test blocks');
+assert.ok(workflow.includes('playwright test'),'the preview job runs Playwright');
+assert.ok(snapshot.includes('ledger-postgres')&&snapshot.includes('browser-preview'),'the snapshot names every job it counts');
+
+// Tracked scripts, when the checkout carries its history (CI does; a tarball need not).
+let tracked=null;
+try{ tracked=execFileSync('git',['ls-files'],{encoding:'utf8'}).split('\n').filter(Boolean); }catch{ tracked=null; }
+if(tracked){
+  const scriptsOnDisk=tracked.filter(file=>/\.(c|m)?js$/.test(file));
+  assert.equal(stated(/for (\d+) tracked JavaScript\/CommonJS files/),scriptsOnDisk.length,'the stated tracked-script count is the number of tracked JS/CJS files');
+  for(const name of scripts) assert.ok(tracked.includes(`tests/${name}`),`${name} is tracked, so CI runs it`);
+  for(const name of specs) assert.ok(tracked.includes(`browser-tests/${name}`),`${name} is tracked, so CI runs it`);
+}
+console.log('Audit snapshot counts match the repository.');
