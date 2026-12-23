@@ -11,15 +11,15 @@ jobs:
         with:
           node-version: '22'
       - run: npm ci --ignore-scripts --no-audit --no-fund
-      # Every shipped and server script, not a hand-maintained list: 22 files
-      # (including order-ledger.cjs and worker-lease.cjs) previously escaped
-      # this check, so a syntax error could only surface at runtime.
-      - name: Syntax-check every shipped and server script
+      # Every tracked JavaScript/CommonJS file, derived from git rather than a
+      # hand-maintained list: a list previously left 22 files (including
+      # order-ledger.cjs and worker-lease.cjs) unchecked, and later still missed
+      # playwright.config.cjs and the shared test helpers. A new file cannot escape.
+      - name: Syntax-check every tracked script
         run: |
           set -eu
-          for f in app.js main-oauth-client.js oauth-main-client.js oauth-return-bootstrap.js server/*.js server/*.cjs scripts/*.cjs browser-tests/*.cjs; do
-            node --check "$f"
-          done
+          git ls-files -z '*.js' '*.cjs' | while IFS= read -r -d '' f; do node --check "$f"; done
+          printf 'Checked %s tracked scripts\n' "$(git ls-files '*.js' '*.cjs' | wc -l)"
       - run: |
           set -eu
           for f in tests/*.test.cjs; do node "$f"; done
