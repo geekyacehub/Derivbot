@@ -3893,7 +3893,29 @@ function restoreAutoSettings(){
   try{ renderAutoVisualScanner(); }catch(e){ /* Visual refresh only. */ }
   return !!saved;
 }
-function setAutoRunStatus(message){ if($('autoRunStatus')) $('autoRunStatus').textContent=message; }
+function setAutoRunStatus(message){
+  if($('autoRunStatus')) $('autoRunStatus').textContent=message;
+  if(S.auto) S.auto.statusAt=Date.now();
+  try{ renderAutoStatusAge(); }catch(e){ /* the age line is display only */ }
+}
+// A running bot may sit silent while it waits for ticks, so the age of the last
+// status write is shown beside it: proof the loop is alive, or a warning that it
+// is not. It describes the tab, not the broker.
+function renderAutoStatusAge(){
+  const el=$('autoRunStatusAge'); if(!el) return;
+  const at=Number(S.auto && S.auto.statusAt), now=Date.now();
+  if(!Number.isFinite(at) || at<=0 || !Number.isFinite(now)){ if(el.textContent) el.textContent=''; return; }
+  const age=Math.max(0,Math.floor((now-at)/1000));
+  const running=S.auto && S.auto.running===true;
+  const stale=running && age>=15;
+  const text=age<2?'Updated just now':`Updated ${age}s ago`;
+  if(el.textContent!==text) el.textContent=text;
+  if(typeof el.classList?.toggle==='function') el.classList.toggle('stale',stale);
+  const title=stale
+    ?`No bot status write for ${age} seconds. The session may be waiting for ticks, or this browser may be slowing its timers. Open contracts are unaffected by this line.`
+    :'Time since the bot last wrote a status line in this tab.';
+  if(el.title!==title) el.title=title;
+}
 function autoStartError(message){ setAutoRunStatus('Not started: '+message); toast(message); }
 // Session-local operational counters; never inferred from price movements or
 // written as broker trade/settlement data.
@@ -5854,6 +5876,7 @@ function init(){
   feedHeartbeat();
   setInterval(feedHeartbeat, 1000);
   setInterval(checkAutoTimer, 1000);
+  setInterval(renderAutoStatusAge, 1000);
   setInterval(refreshMarketFreshness, 5000);
   setInterval(()=>{ if(S.ws&&S.ws.readyState===1){ try{S.ws.send(JSON.stringify({ping:1}));}catch(e){} } }, 25000);
   window.addEventListener('resize',()=>{ renderMainChart(); });
