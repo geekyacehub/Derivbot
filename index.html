@@ -124,7 +124,13 @@
       </div>
       <div class="section-title"><div><div class="overline">MARKET WATCH</div><h3>Market snapshot</h3></div><button class="text-link" data-csp-click="showView('markets')">View all markets <span>→</span></button></div>
       <div class="cards-grid snapshot-grid" id="snapshotGrid"></div>
-      <div class="dashboard-bottom card"><div class="dashboard-card-head"><div><div class="overline">OBSERVED DATA</div><h3>Recent frequencies</h3></div><button class="text-link" data-csp-click="showView('signals')">View analysis <span>→</span></button></div><div id="dashSignals"></div><p class="muted small">Past frequencies are not forecasts.</p></div>
+      <div class="dashboard-bottom card"><div class="dashboard-card-head"><div><div class="overline">OBSERVED DATA</div><h3>Recent frequencies</h3></div><button class="text-link" data-csp-click="showView('signals')">View analysis <span>→</span></button></div>
+        <details class="panel-fold">
+          <summary>Show observed frequencies for every market</summary>
+          <div id="dashSignals"></div>
+          <p class="muted small">Past frequencies are not forecasts.</p>
+        </details>
+      </div>
       <span id="statTicks" hidden>0</span>
     </section>
 
@@ -145,8 +151,9 @@
         <canvas role="img" aria-label="Tick-grouped market chart; current values follow below" id="mainChart" height="340"></canvas>
         <div class="indicator-strip" id="indicatorStrip"></div>
       </div>
-      <div class="card">
-        <div class="card-head"><h4>📊 Available Indicators — Experimental</h4><span id="indicatorFreshness" class="muted" role="status">Waiting for Deriv data.</span></div>
+      <details class="card">
+        <summary class="card-head"><h4>📊 Available Indicators — Experimental</h4><span id="indicatorFreshness" class="muted" role="status">Waiting for Deriv data.</span></summary>
+        <div class="space-top-12">
         <details class="rules-fold">
           <summary>Rules &amp; limits</summary>
           <div class="rules-body">
@@ -154,7 +161,8 @@
           </div>
         </details>
         <div class="ind-table" id="indicatorTable"></div>
-      </div>
+        </div>
+      </details>
     </section>
 
     <!-- ============ DIGITS ============ -->

@@ -99,7 +99,7 @@ const orphanIds=directWrites.filter(id=>!declaredIds.has(id));
 assert.deepEqual(orphanIds,[],`app.js writes to ids that no markup creates: ${orphanIds.join(', ')}`);
 // The Manual Trade page ends with one read-only disclosure instead of two open panels.
 const tradeStart=html.indexOf('id="view-trade"');
-const tradeView=html.slice(tradeStart,html.indexOf('</section>',tradeStart));
+const tradeView=html.slice(tradeStart,html.indexOf('<section class="view',tradeStart+10));
 const extrasAt=tradeView.indexOf('<details class="card space-top-16">');
 assert.ok(extrasAt>0,'the statement and tracking panels share one disclosure card');
 const extrasEnd=tradeView.indexOf('</details>',extrasAt);
@@ -108,6 +108,21 @@ for(const id of ['accountStatement','accountContracts','accountOrderStatus','ord
   assert.ok(at>extrasAt&&at<extrasEnd,`${id} must stay reachable inside the shared disclosure`);
 }
 assert.equal(tradeView.includes('<h4>Recent account transactions</h4></div>'),false,'the statement is no longer its own always-open card');
+
+// Derived analysis starts collapsed on the two most-visited pages.
+const dashStart=html.indexOf('id="view-dashboard"');
+const dashView=html.slice(dashStart,html.indexOf('<section class="view',dashStart+10));
+const freqAt=dashView.indexOf('<details class="panel-fold">');
+assert.ok(freqAt>0,'the Overview frequency table must sit behind a disclosure');
+assert.ok(dashView.indexOf('id="dashSignals"')>freqAt,'the frequency table stays reachable inside it');
+assert.ok(dashView.indexOf('Show observed frequencies')>0,'the disclosure says what it opens');
+
+const marketsStart=html.indexOf('id="view-markets"');
+const marketsView=html.slice(marketsStart,html.indexOf('<section class="view',marketsStart+10));
+const indicatorsAt=marketsView.indexOf('<details class="card">');
+assert.ok(indicatorsAt>0,'the experimental indicator card must be a disclosure');
+assert.ok(marketsView.indexOf('id="indicatorTable"')>indicatorsAt,'the indicator table stays reachable inside it');
+assert.ok(marketsView.indexOf('id="indicatorStrip"')>0,'the always-visible indicator strip above the chart stays');
 
 // Startup runs once, so a throw here is a blank screen for every new user.
 assert.doesNotThrow(()=>run('init()'),'the app must finish starting up without throwing');

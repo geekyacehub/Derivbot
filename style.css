@@ -977,3 +977,12 @@ details.card>summary.card-head h4::before{content:"\25B8";display:inline-block;m
 details.card[open]>summary.card-head h4::before{transform:rotate(90deg);color:var(--txt)}
 details.card>summary.card-head:focus-visible{outline:2px solid var(--blue);outline-offset:4px;border-radius:var(--ui-r-sm)}
 @media(max-width:820px){details.card>summary.card-head{min-height:48px;align-items:center}}
+
+/* ---------- Derived analysis sits behind a disclosure until it is asked for ---------- */
+.panel-fold{margin-top:2px}
+.panel-fold>summary{display:flex;align-items:center;gap:8px;cursor:pointer;list-style:none;font-size:12px;font-weight:700;letter-spacing:.02em;color:var(--mut);min-height:44px;padding:2px 0}
+.panel-fold>summary::-webkit-details-marker{display:none}
+.panel-fold>summary::before{content:"\25B8";display:inline-block;color:var(--mut);transition:transform var(--ui-fast, .18s) ease}
+.panel-fold[open]>summary::before{transform:rotate(90deg);color:var(--txt)}
+.panel-fold>summary:hover,.panel-fold[open]>summary{color:var(--txt)}
+.panel-fold>summary:focus-visible{outline:2px solid var(--blue);outline-offset:4px;border-radius:var(--ui-r-sm)}
