@@ -458,6 +458,9 @@ function updateFeedUI(){
   try{ renderAutoVisualScanner(); }catch(e){ /* Visual refresh only. */ }
 }
 const MARKET_FRESH_MS=10000;
+// Copy in the interface quotes these numbers; the copy-constants test keeps the
+// two in step, so a change here cannot leave a stale claim on screen.
+const AUTO_SCAN_TICKS=50, BALANCE_MAX_AGE_MS=30000;
 function marketHasRecentTick(sym){
   if(!REAL_DATA_ONLY) return true;
   const last=S.tickTimes[sym], age=Date.now()-last;
@@ -910,7 +913,7 @@ function renderManualOrderScope(){
   const el=$('manualOrderScope'); if(!el) return;
   const routed=S.connected && S.connectionMethod==='oauth';
   el.textContent=routed
-    ? 'This verified terminal sends proposal and purchase requests through the server, which caps each routed order and the daily gross buy exposure. A fresh quote and explicit confirmation are required; Real-account trades can lose the full stake. If the last balance is over 30 seconds old, the app refreshes it before buying. Trades placed elsewhere are outside that budget.'
+    ? `This verified terminal sends proposal and purchase requests through the server, which caps each routed order and the daily gross buy exposure. A fresh quote and explicit confirmation are required; Real-account trades can lose the full stake. If the last balance is over ${BALANCE_MAX_AGE_MS/1000} seconds old, the app refreshes it before buying. Trades placed elsewhere are outside that budget.`
     : 'The static app sends proposal and purchase requests directly from this browser to Deriv. A fresh quote and explicit confirmation are required; Real-account trades can lose the full stake. If the last balance is over 30 seconds old, the app refreshes it before buying. Browser-local checks do not cover other devices or total account activity.';
 }
 function renderOAuthTradingStatus(){
@@ -2101,7 +2104,7 @@ function digitStats(sym, ticks=S.ticks[sym]||[]){
 // are used; rendering never subscribes, requests quotes, or submits orders.
 function autoScanSnapshot(sym){
   if(S.feed!=='deriv' || !marketHasRecentTick(sym)) return null;
-  const ticks=(S.ticks[sym]||[]).slice(-50);
+  const ticks=(S.ticks[sym]||[]).slice(-AUTO_SCAN_TICKS);
   let up=0,down=0,flat=0;
   for(let i=1;i<ticks.length;i++){
     if(ticks[i]>ticks[i-1]) up++; else if(ticks[i]<ticks[i-1]) down++; else flat++;
@@ -2444,7 +2447,7 @@ function renderAutoDigitInsight(sym){
   const ticks=S.ticks[sym]||[], stats=digitStats(sym,ticks);
   sample.textContent=`${stats.n} observed ticks · ${sym}`;
   chart.innerHTML=stats.n?stats.freq.map((n,d)=>`<div class="auto-digit-column" aria-label="Digit ${d}: ${n} of ${stats.n}"><span class="auto-digit-count">${n}</span><div class="auto-digit-track"><i class="${percentClass(n/stats.n*100)}"></i></div><b>${d}</b></div>`).join(''):'';
-  if(stats.n<50){preview.textContent=`Collecting verified ticks: ${stats.n}/50. No order requested by this snapshot.`;return;}
+  if(stats.n<AUTO_SCAN_TICKS){preview.textContent=`Collecting verified ticks: ${stats.n}/${AUTO_SCAN_TICKS}. No order requested by this snapshot.`;return;}
   const strategy=S.auto.running?S.auto.strategy:$('autoStrategy')?.value;
   if(strategy!=='over_under'){preview.textContent='Over/Under snapshot is available when that strategy is selected. Digit counts remain read-only.';return;}
   const decision=autoDecision(sym,'over_under',ticks), raw=$('autoConf')?.value;
@@ -2478,19 +2481,19 @@ function renderAutoVisualScanner(){
   }
   const ring=(name,count,pct,colorClass)=>`<div class="scan-ring ${percentClass(selected && selected.moves?pct:0)} ${colorClass}"><div><span>${name}</span><strong>${selected && selected.moves?pct.toFixed(1)+'%':'—'}</strong><small>${selected?count+' moves':'No fresh data'}</small></div></div>`;
   $('autoScanRings').innerHTML=ring('↑ Up',selected?.up,selected?.upPct,'scan-ring-up')+ring('→ Flat',selected?.flat,selected?.flatPct,'scan-ring-flat')+ring('↓ Down',selected?.down,selected?.downPct,'scan-ring-down');
-  $('autoScanSample').textContent=selected?`${selected.n} / 50 ticks · ${selected.moves} observed moves${selected.n<50?' · collecting':''}`:'Waiting for fresh ticks on the bot market.';
+  $('autoScanSample').textContent=selected?`${selected.n} / ${AUTO_SCAN_TICKS} ticks · ${selected.moves} observed moves${selected.n<AUTO_SCAN_TICKS?' · collecting':''}`:'Waiting for fresh ticks on the bot market.';
   $('autoScanMarkets').innerHTML=rows.length?rows.map(({m,data})=>{
     const title=htmlEscape(m.name), code=htmlEscape(m.sym);
     if(!data) return `<div class="scan-market is-waiting"><div class="scan-market-name"><b>${title}</b><span>WAITING / STALE</span></div><small>${code} · no recent tick</small><div class="scan-bars"><i></i></div></div>`;
     const detail=data.moves?`${data.upPct.toFixed(0)}% / ${data.flatPct.toFixed(0)}% / ${data.downPct.toFixed(0)}%`:'Waiting for a second tick';
     const approved=S.auto.running && S.auto.scanTrade && S.auto.scanSymbols.includes(m.sym);
     const busy=!!(S.manualOrder || S.uncertainOrder || (S.accountContracts||[]).some(c=>c.accountId===S.accountId && c.status==='OPEN'));
-    const scanStatus=approved?(busy?'PAUSED':data.n>=50 && S.precisionKnown[m.sym]!==undefined?'SCANNING':'COLLECTING'):'LIVE';
+    const scanStatus=approved?(busy?'PAUSED':data.n>=AUTO_SCAN_TICKS && S.precisionKnown[m.sym]!==undefined?'SCANNING':'COLLECTING'):'LIVE';
     const evaluation=approved?S.auto.scanEvaluations?.[m.sym]:null;
     const lastCheck=evaluation && Number.isFinite(evaluation.at)
       ?`<div class="scan-evaluation"><span>LAST CHECK · ${evaluation.durationBlocked?'DURATION SKIPPED':evaluation.cooldown?'QUOTE COOLDOWN':evaluation.passed?(S.auto.strategy==='unified'?'SIGNAL MET':'FILTER MET'):(Number.isFinite(evaluation.score)?'BELOW FILTER':'NO QUALIFYING SIGNAL')}</span>${Number.isFinite(evaluation.score)?`<b>${evaluation.type==='DIGITOVER'?'Over':evaluation.type==='DIGITUNDER'?'Under':htmlEscape(evaluation.type)}${['DIGITOVER','DIGITUNDER','DIGITDIFF','DIGITMATCH'].includes(evaluation.type)?' '+evaluation.barrier:''} · ${evaluation.score.toFixed(1)}%</b>`:''}${!evaluation.passed && evaluation.explanation?`<small>${htmlEscape(evaluation.explanation)} ${Number.isFinite(evaluation.below) && Number.isFinite(evaluation.minimum)?`${evaluation.below} group(s) below ${evaluation.minimum}% filter.`:''}</small>`:''}<small>${evaluation.sample} observed ticks · ${new Date(evaluation.at).toLocaleTimeString()}</small></div>`
       :approved?'<div class="scan-evaluation"><span>NO STRATEGY CHECK YET</span></div>':'';
-    return `<div class="scan-market${m.sym===sym?' is-selected':''}"><div class="scan-market-name"><b>${title}</b><span>${scanStatus}</span></div><small>${code} · ${data.n}/50 ticks · ${detail}</small><div class="scan-bars" role="img" aria-label="${data.up} up, ${data.flat} flat, ${data.down} down moves"><i class="${percentClass(data.upPct)}"></i><i class="${percentClass(data.flatPct)}"></i><i class="${percentClass(data.downPct)}"></i></div>${lastCheck}</div>`;
+    return `<div class="scan-market${m.sym===sym?' is-selected':''}"><div class="scan-market-name"><b>${title}</b><span>${scanStatus}</span></div><small>${code} · ${data.n}/${AUTO_SCAN_TICKS} ticks · ${detail}</small><div class="scan-bars" role="img" aria-label="${data.up} up, ${data.flat} flat, ${data.down} down moves"><i class="${percentClass(data.upPct)}"></i><i class="${percentClass(data.flatPct)}"></i><i class="${percentClass(data.downPct)}"></i></div>${lastCheck}</div>`;
   }).join(''):'<p class="scan-caption">Connect to Deriv and wait for market subscriptions.</p>';
 }
 // Keep equal observed frequencies together; a tie is not a unique leader.
@@ -3119,7 +3122,7 @@ function submitCoordinatedBuy(order,ws,quote,ask,quoteReceivedAt){
 }
 function balanceIsRecent(){
   const age=Date.now()-S.balanceReceivedAt;
-  return S.balanceReceivedAt!==null && Number.isFinite(age) && age>=0 && age<=30000;
+  return S.balanceReceivedAt!==null && Number.isFinite(age) && age>=0 && age<=BALANCE_MAX_AGE_MS;
 }
 function coordinateAccountBuy(order,ws,quote,ask,quoteReceivedAt){
   if(S.manualOrder!==order) return;
