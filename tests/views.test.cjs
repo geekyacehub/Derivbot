@@ -152,6 +152,27 @@ for(const id of ['riskDailyLoss','riskMaxStakePct','riskMaxLossStreak','riskTime
 assert.ok(riskView.indexOf('Stop the bot and cancel armed auto-start')<guardsEnd,'the long caution sits inside the rules disclosure');
 assert.ok(riskView.indexOf('Stop the bot and cancel armed auto-start')>guardsAt,'the caution stays reachable when the rules are opened');
 
+// Digit Workspace: the three observation windows come first, the specialist
+// recorder last, and its caveats sit in one disclosure instead of three lines.
+const dwStart=html.indexOf('id="view-digit-workspace"');
+const dwView=html.slice(dwStart,html.indexOf('<section class="view',dwStart+10));
+const recorderAt=dwView.indexOf('<div class="card workspace-recorder">');
+assert.ok(recorderAt>0,'the tick recorder card still exists');
+assert.ok(dwView.indexOf('aria-label="Observation windows"')<recorderAt,'the windows come before the recorder');
+assert.ok(dwView.indexOf('id="dwWindows"')<recorderAt,'the window cards come before the recorder');
+assert.ok(dwView.indexOf('id="dwAgreement"')<recorderAt,'the recorder follows the page\'s analysis, not precedes it');
+const recFold=dwView.indexOf('<details class="panel-fold">',recorderAt);
+assert.ok(recFold>recorderAt,'the recorder caveats live in one disclosure');
+assert.ok(dwView.indexOf('What these recordings can and cannot show')>recFold,'the disclosure is labelled');
+assert.ok(dwView.indexOf('Export before refresh; it is not complete broker history')>recFold,'the export caveat is inside it');
+assert.ok(dwView.indexOf('Descriptive comparison of recorded digits only')>recFold,'the split caveat is inside it');
+assert.ok(dwView.indexOf('Records accepted ticks only while this tab runs. Stops on feed interruption or precision change.')<recFold,'the rule stays visible above the disclosure');
+assert.equal(dwView.indexOf('Export before refresh; it is not complete broker history')<recFold,false,'the export caveat is no longer inline');
+for(const action of ['startDigitRecorder()','stopDigitRecorder(','exportDigitRecorder()','clearDigitRecorder()','exportDigitWorkspace()'])
+  assert.ok(dwView.indexOf(`data-csp-click="${action}`)>0,`${action} stays available`);
+assert.equal(dwView.split('digit-workspace-scroll-hint').length-1,2,'both scroll hints stay');
+assert.ok(dwView.indexOf('id="digitSplitTable"')<recFold,'the split table stays outside the disclosure so it still lays out and scrolls');
+
 // Digit Analysis draws the observed frequency once: the second chart of the same
 // numbers was removed, and its percentages live in the legend beside the first.
 const digitsStart=html.indexOf('id="view-digits"');
