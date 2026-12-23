@@ -41,6 +41,21 @@ The test server rejects HTTP and WebSocket handshake request bodies, closes body
 
 If and only if these prerequisites are satisfied in the hosting environment, run `node server/preview-entry.cjs` as a separate service. Configure the ID and origin in the host's environment, not in repository files or chat. In-memory sessions are lost on restart and are not suitable for multiple instances. A read-only demo connection should be the first live check; do not use an order as a connectivity test. The preview requests only `trade`, which the current Deriv docs specify for account listing and OTP/WebSocket bootstrap. The preview still rejects purchases, but its OAuth token has `trade` scope and must be treated as sensitive. Mock tests do not confirm live provider compatibility.
 
+## Running the PostgreSQL-backed suites
+
+Twenty suites under `tests/` are backed by a real PostgreSQL database; each one self-skips when its variable is absent, and CI's `ledger-postgres` job runs all twenty against an isolated PostgreSQL 16 service with `POSTGRES_TESTS_REQUIRED=1` so a missing database fails instead of skipping. To run them yourself, point both variables at a disposable database and use the required flag:
+
+```bash
+export ORDER_LEDGER_TEST_DATABASE_URL=postgres://user:pass@127.0.0.1:5432/scratch
+export MAIN_OAUTH_TEST_DATABASE_URL=$ORDER_LEDGER_TEST_DATABASE_URL
+export POSTGRES_TESTS_REQUIRED=1
+for f in tests/*postgres*.test.cjs; do node "$f"; done
+```
+
+The suites create and drop their own schemas, and `main-oauth-postgres` creates and drops the fixed `main_oauth` schema and `derivbot_main_oauth_runtime` role, so the database must be disposable and not shared. Nothing here is a substitute for that CI job: it runs the pinned `pg` client against PostgreSQL 16, which is the version those suites are written for.
+
+**One local experiment (2026-11-26), recorded because it is evidence and not because it is a supported path:** fifteen of the twenty suites passed against a WASM PostgreSQL 19 server (one fresh in-memory database per suite) reached over the wire protocol, with no dependency added to this repository. The five that did not are blocked by that server's model rather than by a defect in this code: it ignores the connection's `search_path` startup option, which several suites rely on to keep their tables in a scratch schema, and it is single-user, so a suite that creates a role and checks that the runtime connects as it cannot pass. Those five remain verified only in CI.
+
 ## Main-site service and remaining verification work
 
 `main-trading-entry.cjs` accepts only the configured production backend and UI origins. The separate Render service definition is operator-managed; deployment, environment settings and exact Deriv callback registration cannot be verified by repository tests. The service always mounts the OAuth terminal WebSocket: there is no environment flag that disables Demo or Real terminal support, and `OAUTH_MAIN_TRADING_ENABLE` is no longer read. Its callback is fixed to `https://oauth.derivbot.geekyacedigitalhub.com/auth/callback`, then redirects to `https://derivbot.geekyacedigitalhub.com/`. It requires `OAUTH_MAIN_CLIENT_ID` (the Deriv OAuth app ID). Its account/OTP REST requests use the OAuth Bearer token and omit `Deriv-App-ID` per Deriv's authentication guide; a generated API-schema snapshot lists that header as required, so live compatibility remains unconfirmed. `OAUTH_MAIN_DERIV_APP_ID` adds that header to both calls. **Live observation (Demo, 2026-12-21):** the account list succeeded without the header, but the terminal connection failed at the ticket bootstrap until the header was configured and the service redeployed; with it set, the Demo account connected and reported its broker balance. Treat the variable as required for terminal connections and keep it configured in the host secret manager. One live account is not proof for Real accounts, other app registrations or future Deriv API revisions. `main-oauth-client.js` calls `/auth/start`, verifies `/auth/session`, fetches `/auth/accounts`, connects the selected account through `window.connectDerivOAuth` in `app.js`, and supports `/auth/logout`. The old implicit browser-token OAuth return is scrubbed and rejected. The separate `oauth-main-client.js` staging panel remains demo-only and isolated.
