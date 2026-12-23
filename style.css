@@ -884,3 +884,10 @@ details[open]>.saved-flow-preview summary,details[open] summary{color:#fff}
   .auto-start-summary{gap:5px}
   .start-chip{flex:1 1 auto;padding:7px 10px}
 }
+
+/* Bot status heartbeat: how long ago the loop last wrote a line. Muted by
+   default, amber (an existing token) only when a running loop has gone quiet. */
+.auto-status-age{display:block;margin-top:4px;font-size:11px;letter-spacing:.02em;
+  color:var(--mut);font-variant-numeric:tabular-nums}
+.auto-status-age:empty{display:none}
+.auto-status-age.stale{color:var(--amber)}

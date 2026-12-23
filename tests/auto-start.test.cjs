@@ -110,6 +110,27 @@ for(const change of ["S.isDemo=false", "S.accountId='VRTC2'", "S.currency='EUR'"
  assert.match(h.el('autoStartSummary').innerHTML,/&lt;img src=x onerror=alert\(1\)&gt;/,'strategy text is escaped');
  assert.equal(/<img/.test(h.el('autoStartSummary').innerHTML),false,'no raw markup reaches the panel');
 }
+// The status line carries the age of its last write, so a silent loop is
+// visible instead of looking hung. It is a tab-local clock, not broker state.
+{
+ const h=harness(); h.run('Date.now=()=>100000');
+ h.run('renderAutoStatusAge()');
+ assert.equal(h.el('autoRunStatusAge').textContent,'','nothing is claimed before a status exists');
+ h.run("setAutoRunStatus('Checking R_75 contract durations…')");
+ assert.equal(h.run('S.auto.statusAt'),100000,'writing a status stamps the clock');
+ assert.equal(h.el('autoRunStatusAge').textContent,'Updated just now');
+ h.run('Date.now=()=>105000; renderAutoStatusAge()');
+ assert.equal(h.el('autoRunStatusAge').textContent,'Updated 5s ago');
+ assert.doesNotMatch(h.el('autoRunStatusAge').title,/No bot status write/,'five seconds is not stale');
+ h.run('S.auto.running=true; Date.now=()=>120000; renderAutoStatusAge()');
+ assert.equal(h.el('autoRunStatusAge').textContent,'Updated 20s ago');
+ assert.match(h.el('autoRunStatusAge').title,/No bot status write for 20 seconds/,'a quiet running loop says so');
+ assert.match(h.el('autoRunStatusAge').title,/Open contracts are unaffected/);
+ h.run('S.auto.running=false; renderAutoStatusAge()');
+ assert.doesNotMatch(h.el('autoRunStatusAge').title,/No bot status write/,'a stopped bot is not described as stalled');
+ h.run('Date.now=()=>30000; renderAutoStatusAge()');
+ assert.equal(h.el('autoRunStatusAge').textContent,'Updated just now','a clock earlier than the stamp cannot show negative time');
+}
 console.log('One-session demo auto-start checks passed');
 // The production tick handler triggers auto-start after verified data is collected.
 {
