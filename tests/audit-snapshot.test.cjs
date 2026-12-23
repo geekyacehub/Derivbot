@@ -37,6 +37,18 @@ assert.equal(testsStated,specTests,'the stated test count is the number of test 
 assert.ok(workflow.includes('playwright test'),'the preview job runs Playwright');
 assert.ok(snapshot.includes('ledger-postgres')&&snapshot.includes('browser-preview'),'the snapshot names every job it counts');
 
+// The closing note names the guards that hold the pass together, and the item
+// list stays contiguous: a new entry must take the next number, not a new one.
+const closing=audit.slice(audit.indexOf('### What this audit covered'));
+assert.ok(closing.length>500,'the audit must close with what the pass covered');
+for(const guard of ['tests/views.test.cjs','tests/copy-constants.test.cjs','tests/audit-snapshot.test.cjs']){
+  assert.ok(closing.includes(guard),`the closing note names ${guard}`);
+}
+const pass=audit.slice(audit.indexOf('### Fixed in this pass'),audit.indexOf('### Cap change'));
+const numbers=[...pass.matchAll(/^(\d+)\. \*\*/gm)].map(match=>Number(match[1]));
+assert.ok(numbers.length>0,'the item list must exist');
+assert.deepEqual(numbers,numbers.map((_,index)=>index+1),'the item list is numbered 1..n with no gaps');
+
 // Tracked scripts, when the checkout carries its history (CI does; a tarball need not).
 let tracked=null;
 try{ tracked=execFileSync('git',['ls-files'],{encoding:'utf8'}).split('\n').filter(Boolean); }catch{ tracked=null; }
