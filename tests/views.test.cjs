@@ -123,6 +123,13 @@ const indicatorsAt=marketsView.indexOf('<details class="card">');
 assert.ok(indicatorsAt>0,'the experimental indicator card must be a disclosure');
 assert.ok(marketsView.indexOf('id="indicatorTable"')>indicatorsAt,'the indicator table stays reachable inside it');
 assert.ok(marketsView.indexOf('id="indicatorStrip"')>0,'the always-visible indicator strip above the chart stays');
+assert.ok(marketsView.indexOf('<h2>Market Monitor</h2>')>0,'the page names itself');
+assert.ok(marketsView.indexOf('tick-grouped chart for the one you pick')>0,'it says what the page shows');
+assert.equal(marketsView.includes('data-csp-click="renderWatchlist()"'),false,'the inert refresh button is gone; the list re-renders on every tick');
+const mkRules=marketsView.indexOf('<details class="rules-fold">');
+assert.ok(mkRules>marketsView.indexOf('id="chartTypeSel"'),'the availability caveat no longer sits between the toolbar and the list');
+assert.ok(marketsView.indexOf('missing status does not prove availability')>mkRules,'its text is kept, one click away');
+assert.ok(marketsView.indexOf('id="watchlistGrid"')>mkRules,'the market list follows the disclosure');
 
 // Auto-Trader: one rule line beside the selectors, mechanics behind a disclosure.
 const autoStart=html.indexOf('id="view-autotrader"');
