@@ -109,6 +109,17 @@ for(const id of ['accountStatement','accountContracts','accountOrderStatus','ord
 }
 assert.equal(tradeView.includes('<h4>Recent account transactions</h4></div>'),false,'the statement is no longer its own always-open card');
 
+// The landing page names itself, and its empty state does not assume disconnection.
+const ovStart=html.indexOf('id="view-dashboard"');
+const ovView=html.slice(ovStart,html.indexOf('<section class="view',ovStart+10));
+assert.ok(ovView.indexOf('<h2>Overview<span class="accent-dot">.</span></h2>')>0,'the landing page is headed by its own name');
+assert.ok(ovView.indexOf('Trade with clarity')>0,'the tagline survives as the subtitle');
+assert.equal(ovView.includes('Connected account'),false,'a quick action may not claim an account state');
+assert.ok(ovView.indexOf('id="marketEmptyHint"')>0,'the empty state copy is addressable');
+assert.ok(ovView.indexOf('id="marketEmptyConnect"')>0,'its connect action is addressable');
+assert.ok(src.includes('function renderMarketEmpty('),'one renderer owns the empty state');
+assert.ok(src.indexOf('renderMarketEmpty(last!=null)')>0,'the price path drives it');
+
 // Derived analysis starts collapsed on the two most-visited pages.
 const dashStart=html.indexOf('id="view-dashboard"');
 const dashView=html.slice(dashStart,html.indexOf('<section class="view',dashStart+10));

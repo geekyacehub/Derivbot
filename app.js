@@ -5794,9 +5794,21 @@ function updateHeroChartAccessibleText(){
   if(canvas?.setAttribute) canvas.setAttribute('aria-label',label);
   if(summary) summary.textContent=label;
 }
+// The hero's empty state is the first thing a new tab shows. It must not tell a
+// connected account to connect, and must not offer a button that is already done.
+function renderMarketEmpty(hasTicks){
+  const box=$('marketEmpty'); if(!box) return;
+  box.hidden=hasTicks;
+  if(hasTicks) return;
+  const connected=S.connected && S.feed==='deriv';
+  const hint=$('marketEmptyHint');
+  if(hint) hint.textContent=connected?'No ticks from this market yet in this tab. If it stays empty, choose another market.':'Connect your Deriv account to see live ticks.';
+  const action=$('marketEmptyConnect');
+  if(action) action.hidden=connected;
+}
 function updatePriceChip(){
   updateHeroChartAccessibleText();
-  const ticks=S.ticks[S.selected]||[]; const last=ticks[ticks.length-1]; if($('marketEmpty')) $('marketEmpty').hidden=last!=null; if($('marketIndicator')){ const fresh=last!=null && marketHasRecentTick(S.selected); $('marketIndicator').classList.toggle('has-ticks',fresh); $('marketIndicator').innerHTML=last==null?'<i></i> Awaiting feed':fresh?'<i></i> Tick received':'<i></i> Last tick stale'; } if(last==null){ $('priceChip').textContent='Waiting for price…'; return; }
+  const ticks=S.ticks[S.selected]||[]; const last=ticks[ticks.length-1]; renderMarketEmpty(last!=null); if($('marketIndicator')){ const fresh=last!=null && marketHasRecentTick(S.selected); $('marketIndicator').classList.toggle('has-ticks',fresh); $('marketIndicator').innerHTML=last==null?'<i></i> Awaiting feed':fresh?'<i></i> Tick received':'<i></i> Last tick stale'; } if(last==null){ $('priceChip').textContent='Waiting for price…'; return; }
   $('priceChip').innerHTML=`${S.selected}${REAL_DATA_ONLY && !marketHasRecentTick(S.selected)?' · stale':''} ${S.feed==='deriv' && S.precisionKnown[S.selected]===undefined?htmlEscape(String(last)):fmtPrice(last,symByCode(S.selected).pip)} ${formatTenTickChange(ticks)}`;
   $('heroSymbol').textContent=symByCode(S.selected).name;
 }
