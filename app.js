@@ -589,6 +589,24 @@ function recordAutoFeedInterruption(sym,phase,oldEpoch=null,newEpoch=null){
   panel.hidden=false;
   out.textContent=`${sym} · ${phase==='arrival'?'gap detected when a new tick arrived':'no recent tick at the last check'} · browser receipt gap: ${age} (limit ${(MARKET_FRESH_MS/1000).toFixed(0)} seconds). Tab: ${visibility}; socket: ${socket}. ${broker} The cause is unknown. The bot stopped; it will not restart automatically. Check Deriv for any submitted or open contracts.`;
 }
+// The stop above is a claim about every watched market, so its incident says how
+// many were watched, how many were fresh and which ticked most recently. Naming
+// the first watched market (as this did) attributed a fourteen-market stop to
+// whichever symbol happened to be listed first, with that one's gap.
+function recordAutoFeedStopIncident(){
+  const watched=autoWatchedMarkets(), now=Date.now();
+  const rows=watched.map(sym=>({sym,age:Number.isFinite(S.tickTimes[sym])&&Number.isFinite(now)?now-S.tickTimes[sym]:null}));
+  const fresh=rows.filter(r=>marketHasRecentTick(r.sym)).length;
+  const recent=rows.filter(r=>r.age!==null && r.age>=0).sort((a,b)=>a.age-b.age)[0]||null;
+  const panel=$('autoFeedIncident'),out=$('autoFeedIncidentText');
+  if(!panel || !out) return;
+  const visibility=typeof document!=='undefined' && ['visible','hidden'].includes(document.visibilityState)?document.visibilityState:'unknown';
+  const socket=S.ws?.readyState===1?'open':'not open';
+  const counted=`${fresh} of ${watched.length} watched market(s) had a tick in the last ${(MARKET_FRESH_MS/1000).toFixed(0)} seconds`;
+  const newest=recent?`; the most recent was ${recent.sym}, ${(recent.age/1000).toFixed(1)} seconds ago`:`; none of them has a recorded tick`;
+  panel.hidden=false;
+  out.textContent=`${counted}${newest}. Tab: ${visibility}; socket: ${socket}. Broker timestamp gap unavailable. The cause is unknown. The bot stopped; it will not restart automatically. Check Deriv for any submitted or open contracts.`;
+}
 // Diagnostic timer only: a delayed callback can indicate browser scheduling or
 // main-thread load, but cannot identify its cause. Never influences trading.
 let feedHeartbeatLast=null, feedHeartbeatDelay=null, feedHeartbeatObserved=null;
@@ -686,7 +704,9 @@ function refreshMarketFreshness(){
   if(S.auto.running && S.auto.mode==='account'){
     const feedStop=autoFeedStopReason();
     if(feedStop){
-      recordAutoFeedInterruption(autoPendingOrderMarket()||autoWatchedMarkets()[0]||S.auto.symbol,'stale');
+      const pendingMarket=autoPendingOrderMarket();
+      if(pendingMarket) recordAutoFeedInterruption(pendingMarket,'stale');
+      else recordAutoFeedStopIncident();
       autoLog(feedStop,'warn'); stopAutoTrader(feedStop);
     }else{
       const quiet=autoQuietPendingMarket();
