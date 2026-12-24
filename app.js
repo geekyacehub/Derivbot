@@ -3882,7 +3882,8 @@ function sessionReportText(){
   if(m){
     const best=Number.isFinite(m.bestBelowProfit)&&m.bestBelowProfit>=0?` (best ${S.auto.currency} ${fmtApproxAmount(m.bestBelowProfit)}${m.bestBelowTerms?' for '+m.bestBelowTerms:''})`:'';
     const priced=Number.isSafeInteger(m.noEdge)&&m.noEdge>0?` · refused on price: ${m.noEdge} (closest ${m.bestEdgeTerms||'not recorded'}, ${fmtPercent(Number(m.bestEdgeHave)||0)}% supported against ${fmtPercent(Number(m.bestEdgeNeed)||0)}% needed)`:'';
-    lines.push(`Strategy checks: ${m.evaluations} · quote requests: ${m.requests} · below minimum: ${m.below}${best}${priced} · contract unavailable: ${m.unavailable}`);
+    const evidential=Number.isSafeInteger(m.evidence)&&m.evidence>0?` · refused on evidence: ${m.evidence} (closest ${m.bestEvidenceTerms||'not recorded'}, ${fmtPercent(Number(m.bestEvidenceHave)||0)}% supported against your ${fmtPercent(Number(m.bestEvidenceNeed)||0)}% bar on ${Number(m.bestEvidenceTests)||0} check(s))`:'';
+    lines.push(`Strategy checks: ${m.evaluations} · quote requests: ${m.requests} · below minimum: ${m.below}${best}${priced}${evidential} · contract unavailable: ${m.unavailable}`);
   }
   const budget=oauthBudgetOrders(S.auto.curStake);
   if(budget) lines.push(`Server budget today (UTC): ${budget.risk.currency} ${fmtAccountAmount(budget.risk.dailyRemaining)} of ${budget.risk.currency} ${fmtAccountAmount(budget.risk.dailyLossCap)} left · per-order limit ${budget.risk.currency} ${fmtAccountAmount(budget.risk.maxOrderStake)}`);
@@ -4166,12 +4167,12 @@ function renderAutoStatusAge(){
 function autoStartError(message){ setAutoRunStatus('Not started: '+message); toast(message); }
 // Session-local operational counters; never inferred from price movements or
 // written as broker trade/settlement data.
-function newDemoScanMetrics(){return {evaluations:0,offerings:0,unavailable:0,offeringsChanged:0,requests:0,below:0,meets:0,rechecks:0,changed:0,noEdge:0,bestBelowProfit:-1,bestBelowTerms:'',bestEdgeHave:0,bestEdgeNeed:0,bestEdgeTerms:''};}
+function newDemoScanMetrics(){return {evaluations:0,offerings:0,unavailable:0,offeringsChanged:0,requests:0,below:0,meets:0,rechecks:0,changed:0,noEdge:0,bestBelowProfit:-1,bestBelowTerms:'',bestEdgeHave:0,bestEdgeNeed:0,bestEdgeTerms:'',evidence:0,bestEvidenceHave:0,bestEvidenceNeed:0,bestEvidenceTests:0,bestEvidenceTerms:''};}
 function renderDemoScanMetrics(){
   const out=$('autoScanMetrics'); if(!out) return;
   const m=S.auto.mode==='account' && S.auto.sessionId?S.auto.scanMetrics:null;
   if(!m){out.innerHTML=emptyStateMarkup({compact:true,icon:'◇',title:'No account session yet',hint:'Start the auto-trader to count strategy checks, quote requests and trades in this tab.'});return;}
-  const fields=[['evaluations','Strategy checks'],['offerings','Contract checks'],['unavailable','Contract unavailable'],['offeringsChanged','Signal changed before quote'],['requests','Quote requests'],['below','Below minimum'],['meets','Met profit minimum'],['noEdge','Refused on price'],['rechecks','Pre-buy rechecks'],['changed','Condition changed']];
+  const fields=[['evaluations','Strategy checks'],['offerings','Contract checks'],['unavailable','Contract unavailable'],['offeringsChanged','Signal changed before quote'],['requests','Quote requests'],['below','Below minimum'],['meets','Met profit minimum'],['noEdge','Refused on price'],['evidence','Refused on evidence'],['rechecks','Pre-buy rechecks'],['changed','Condition changed']];
   out.innerHTML=fields.map(([key,label])=>`<div><strong>${Number.isSafeInteger(m[key]) && m[key]>=0?m[key].toLocaleString():'—'}</strong><span>${label}</span></div>`).join('');
   // "Below minimum: 12" says nothing about how far off the quotes were, which is
   // the one number that tells the user whether a session can ever trade.
@@ -4186,7 +4187,14 @@ function renderDemoScanMetrics(){
   const edgeNote=m.noEdge>0 && Number.isFinite(m.bestEdgeNeed) && m.bestEdgeNeed>0 && Number.isFinite(m.bestEdgeHave) && m.bestEdgeHave>=0
     ? `${belowNote?' ':''}Closest price refusal: ${m.bestEdgeTerms} needed a ${fmtPercent(m.bestEdgeNeed)}% win rate and the held ticks supported ${fmtPercent(m.bestEdgeHave)}%; the quote is skipped and no order is sent.`
     : '';
-  note.textContent=belowNote+edgeNote;
+  // A score the ticks cannot support is a third refusal, and the one most likely
+  // to end a session with no order, so it is named with the count it was judged on.
+  const evidenceNote=m.evidence>0
+    ? `${belowNote||edgeNote?' ':''}${m.bestEvidenceNeed>0
+      ? `Closest evidence refusal: ${m.bestEvidenceTerms||'an unnamed contract'} supported ${fmtPercent(Number(m.bestEvidenceHave)||0)}% against your ${fmtPercent(Number(m.bestEvidenceNeed)||0)}% bar once ${Number(m.bestEvidenceTests)||0} check(s) were counted; the contract was skipped and no order was sent.`
+      : `${m.evidence.toLocaleString()} contract(s) the ticks could not be counted for were skipped; no order was sent.`}`
+    : '';
+  note.textContent=belowNote+edgeNote+evidenceNote;
 }
 // Remember the best quote that fell below the minimum so the session can report
 // how close it came; a quote that qualifies is not recorded here.
@@ -4209,6 +4217,18 @@ function recordNoEdgeRefusal(order,havePct,needPct){
   const gap=havePct-needPct;
   if(m.bestEdgeNeed>0 && gap<=m.bestEdgeHave-m.bestEdgeNeed) return;
   m.bestEdgeHave=havePct; m.bestEdgeNeed=needPct; m.bestEdgeTerms=autoOrderTerms(order);
+}
+// Remember the evidence refusal that came closest to clearing the bar, so a
+// session that never quoted can say how short it was and on how many checks.
+function recordEvidenceRefusal(order,havePct,needPct,tests,sessionId){
+  const m=S.auto.scanMetrics;
+  if(!S.auto.running || S.auto.mode!=='account' || !m || S.auto.sessionId!==sessionId) return;
+  if(!Number.isFinite(havePct) || !Number.isFinite(needPct) || needPct<=0) return;
+  const gap=havePct-needPct;
+  if(m.bestEvidenceNeed>0 && gap<=m.bestEvidenceHave-m.bestEvidenceNeed) return;
+  m.bestEvidenceHave=havePct; m.bestEvidenceNeed=needPct;
+  m.bestEvidenceTests=Number.isFinite(tests)?tests:0;
+  m.bestEvidenceTerms=order?autoOrderTerms(order):'';
 }
 function recordDemoScanMetric(key,sessionId){
   const m=S.auto.scanMetrics;
@@ -5064,6 +5084,10 @@ function autoTick(){
       const eligibleCandidate=!!candidate && !durationBlocked && !cooldown && Number.isFinite(candidate.win) && candidate.win>=S.auto.conf && certain && lower*100>=S.auto.conf;
       if(candidate && !durationBlocked && !cooldown && Number.isFinite(candidate.win) && candidate.win>=S.auto.conf && !(certain && lower*100>=S.auto.conf)){
         evidenceRefused++; evidenceSample=evidence?evidence.n:0;
+        // The pass reported this refusal in a status line that the next pass
+        // overwrites; count it, and keep the closest one for the panel.
+        recordEvidenceRefusal({symbol,type:candidate.type,barrier:candidate.barrier,dur:Number.isInteger(candidate.duration)?candidate.duration:(Number.isInteger(candidate.dur)?candidate.dur:null)},certain?lower*100:null,S.auto.conf,tests,S.auto.sessionId);
+        recordDemoScanMetric('evidence',S.auto.sessionId);
       }
       // Do not consume a competing qualified observation until it is selected.
       // Re-evaluate it against current data after another market's preflight;
@@ -5096,6 +5120,8 @@ function autoTick(){
     const tests=autoHypothesisCount(S.auto.strategy);
     const lower=evidence?wilsonLowerBound(evidence.hits,evidence.n,evidenceZ(tests)):null;
     if(!Number.isFinite(lower) || lower*100<S.auto.conf){
+      recordEvidenceRefusal({symbol:sym,type:dec.type,barrier:dec.barrier,dur:Number.isInteger(dec.duration)?dec.duration:(Number.isInteger(dec.dur)?dec.dur:null)},Number.isFinite(lower)?lower*100:null,S.auto.conf,tests,S.auto.sessionId);
+      recordDemoScanMetric('evidence',S.auto.sessionId);
       const observed=evidence?`${evidence.rate.toFixed(1)}% on ${evidence.n} ticks is ${(lower*100).toFixed(1)}% at ${Math.round(EDGE_CONFIDENCE*100)}% confidence`:'not countable from the ticks held';
       setAutoRunStatus(`Waiting: ${dec.type}${Number.isInteger(dec.barrier)?' barrier '+dec.barrier:''} observed ${observed}, once ${tests} check(s) are counted; below your ${S.auto.conf}% bar. No order sent.`);
       return;
