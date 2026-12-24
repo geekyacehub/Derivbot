@@ -3762,11 +3762,19 @@ function autoRecoveryCapNote(c,currency){
 // A plain-text recap of the last session, built only from values this tab
 // observed. It exists so a session can be explained without reading the log,
 // and it never contains broker text.
+// A session timestamp is null until the session ends, and null must not go
+// through Number(): Number(null) is 0, which is finite, so a running session
+// reported "ended: 12/31/1969, 4:00:00 PM" (the epoch in a western timezone) on
+// the same report that said "Stop reason: still running". Only a real number is
+// a time; a missing one is reported as unknown.
+function sessionTime(value){
+  return typeof value==='number'&&Number.isFinite(value)?value:Number.NaN;
+}
 function sessionReportText(){
   if(!S.auto.sessionId) return '';
   const m=S.auto.mode==='account'?S.auto.scanMetrics:null;
   const lines=['Auto-Trader session report'];
-  const started=Number(S.auto.startedAt), ended=Number(S.auto.endedAt);
+  const started=sessionTime(S.auto.startedAt), ended=sessionTime(S.auto.endedAt);
   const stamp=value=>Number.isFinite(value)?new Date(value).toLocaleString():'—';
   const elapsed=Number.isFinite(ended)&&Number.isFinite(started)&&ended>=started?` (${Math.max(0,Math.round((ended-started)/1000))} s)`:'';
   lines.push(`Started: ${stamp(started)} · ended: ${stamp(ended)}${elapsed}`);
@@ -3993,7 +4001,7 @@ function startGuideState(){
   const ticks=Array.isArray(S.ticks?.[S.selected])?S.ticks[S.selected]:[];
   const selectedName=(SYMBOLS.find(item=>item.sym===S.selected)||{}).name||S.selected||'';
   const marketReady=S.feed==='deriv' && ticks.length>0;
-  const sessionStarted=S.auto?.running===true || Number.isFinite(Number(S.auto?.endedAt));
+  const sessionStarted=S.auto?.running===true || Number.isFinite(sessionTime(S.auto?.endedAt));
   return [
     {done:Boolean(S.connected),label:'Connect your Deriv account',
      hint:S.connected?`Connected${S.accountId?` as ${S.accountId}`:''}${S.isDemo?' · Demo':' · Real'}.`:'Sign in with your own account; the session stays in this tab.',
