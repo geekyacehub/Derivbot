@@ -1,6 +1,7 @@
 'use strict';
 const assert=require('node:assert/strict');
 const http=require('node:http');
+const net=require('node:net');
 const {readConfig,createMainTradingService,accountServiceOptions}=require('../server/main-trading-entry.cjs');
 const {createMainOAuthManager}=require('../server/main-oauth-pg.cjs');
 const {createOAuthManager}=require('../server/oauth.cjs');
@@ -154,6 +155,90 @@ assert.throws(()=>createMainTradingService({...config,origin:'https://other.exam
   const signedOut=await request('/auth/session',{headers:{Origin:UI,'Sec-Fetch-Site':'same-site',Cookie:sessionCookie}});
   assert.equal(signedOut.status,200);assert.deepEqual(await signedOut.json(),{authenticated:false});
   assert.equal(accountRequests,3,'logout never starts a trading or account socket');
-  console.log('Main-site OAuth client/backend contract, CORS, HttpOnly cookie lifecycle, and mocked account-list checks passed');
+
+  // Everything above is a well-formed request. These are the paths a hostile or
+  // broken client reaches, and each one is a rejection that has to happen before
+  // any OAuth state is created or Deriv is contacted.
+  const tokensBeforeRejections=tokenRequests,accountsBeforeRejections=accountRequests;
+  const bodyRejected=await request('/auth/start',{method:'POST',headers:{Origin:UI,'Sec-Fetch-Site':'same-site',Accept:'application/json'},body:'{"code":"x"}'});
+  assert.equal(bodyRejected.status,413,'a request with a body is refused');
+  assert.equal(bodyRejected.headers.get('connection'),'close','the refused connection is not reused');
+  assert.deepEqual(await bodyRejected.json(),{error:'Request body not accepted.'});
+  assert.equal(bodyRejected.headers.get('cache-control'),'no-store','an error is never cacheable');
+  assert.equal(bodyRejected.headers.get('x-content-type-options'),'nosniff');
+  assert.match(bodyRejected.headers.get('content-security-policy')||'',/default-src 'none'/);
+  const chunkedRejected=await new Promise((resolve,reject)=>{
+    const socket=net.connect(port,'127.0.0.1',()=>{
+      socket.write(`POST /auth/start HTTP/1.1\r\nHost: ${new URL(BACKEND).host}\r\nOrigin: ${UI}\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n\r\n`);
+    });
+    let text='';socket.on('data',chunk=>{text+=chunk;});socket.on('end',()=>resolve(text));socket.on('close',()=>resolve(text));socket.on('error',reject);
+  });
+  assert.match(chunkedRejected,/^HTTP\/1\.1 413 /,'a chunked body is refused too, before it is read');
+  assert.equal(tokensBeforeRejections,tokenRequests,'a refused body never starts a sign-in');
+  assert.equal(accountsBeforeRejections,accountRequests,'a refused body never lists accounts');
+  const unknownPath=await request('/not-a-route',{headers:{Origin:UI,'Sec-Fetch-Site':'same-site'}});
+  assert.equal(unknownPath.status,404);assert.deepEqual(await unknownPath.json(),{error:'Not found.'});
+  assert.equal(unknownPath.headers.get('access-control-allow-origin'),UI,'the 404 stays inside the CORS contract');
+  assert.equal(unknownPath.headers.get('cache-control'),'no-store');
+  const expectation=await request('/auth/start',{method:'POST',headers:{Origin:UI,'Sec-Fetch-Site':'same-site',Expect:'100-continue'}});
+  assert.equal(expectation.status,417,'an expectation is refused rather than answered');
+  assert.deepEqual(await expectation.json(),{error:'Expectation not supported.'});
+  assert.equal(tokensBeforeRejections,tokenRequests);
+
+  // The limits are per peer and per kind, and a rejection must cost nothing: the
+  // first sign-in above already spent one of the eight, and the three account
+  // reads above spent three of the thirty. The session from that first sign-in was
+  // logged out, so a fresh one is minted here for the account limit; it spends a
+  // second sign-in.
+  const LOGIN_LIMIT=8,ACCOUNTS_LIMIT=30;
+  const freshStart=await request('/auth/start',{method:'POST',headers:{Origin:UI,'Sec-Fetch-Site':'same-site',Accept:'application/json'}});
+  assert.equal(freshStart.status,200);
+  const freshAuthorization=new URL((await freshStart.json()).authorizationUrl);
+  const freshPending=cookieValue(freshStart,'__Host-deriv_oauth');assert.ok(freshPending);
+  const freshCallback=await request('/auth/callback?'+new URLSearchParams({state:freshAuthorization.searchParams.get('state'),code:'mock-main-code'}),{headers:{Cookie:freshPending,'Sec-Fetch-Site':'cross-site'}});
+  assert.equal(freshCallback.status,303);
+  const liveCookie=cookieValue(freshCallback,'__Host-deriv_session');assert.ok(liveCookie,'the fresh session is signed in');
+  const spendsBeforeLimits=tokenRequests;
+  let loginsAllowed=0,loginRejection=null;
+  for(let attempt=0;attempt<LOGIN_LIMIT+2;attempt++){
+    const started=await request('/auth/start',{method:'POST',headers:{Origin:UI,'Sec-Fetch-Site':'same-site',Accept:'application/json'}});
+    if(started.status===429){loginRejection=started;break;}
+    assert.equal(started.status,200,`sign-in ${attempt+1} is still allowed`);
+    loginsAllowed++;
+  }
+  assert.ok(loginRejection,'the ninth sign-in in one window is refused');
+  assert.deepEqual(await loginRejection.json(),{error:'Too many requests. Try again later.'});
+  assert.equal(loginRejection.headers.get('cache-control'),'no-store');
+  assert.equal(spendsBeforeLimits+loginsAllowed,LOGIN_LIMIT,'the sign-in limit is eight per window; a refused body or a refused sign-in spends nothing');
+  let accountsAllowed=0,accountsRejection=null;
+  for(let attempt=0;attempt<ACCOUNTS_LIMIT+2;attempt++){
+    const read=await request('/auth/accounts',{headers:{Origin:UI,'Sec-Fetch-Site':'same-site',Cookie:liveCookie}});
+    if(read.status===429){accountsRejection=read;break;}
+    assert.equal(read.status,200,`account read ${attempt+1} is still allowed`);
+    accountsAllowed++;
+  }
+  assert.ok(accountsRejection,'the account reads are capped in the same window');
+  assert.deepEqual(await accountsRejection.json(),{error:'Too many requests. Try again later.'});
+  assert.equal(3+accountsAllowed,ACCOUNTS_LIMIT,'the account limit is thirty per window');
+  assert.equal(accountsBeforeRejections+accountsAllowed,accountRequests,'a refusal never reaches Deriv');
+  assert.equal(tokenRequests,spendsBeforeLimits,'starting a sign-in never exchanges a code, and a refused one never touches the token endpoint');
+  // Last, because it breaks the storage for one call: an unexpected failure has to
+  // become a 503 with no detail, not a dropped connection or a stack trace.
+  db.failNext(sql=>/oauth_session/.test(sql),Error('synthetic storage failure while ours'));
+  const routeFailure=await request('/auth/session',{headers:{Origin:UI,'Sec-Fetch-Site':'same-site',Cookie:liveCookie}});
+  assert.equal(routeFailure.status,503,'a storage failure on the OAuth routes is reported, not leaked');
+  assert.deepEqual(await routeFailure.json(),{error:'Authentication temporarily unavailable.'});
+  assert.doesNotMatch(await routeFailure.text(),/synthetic storage failure/,'the internal error text never reaches the client');
+  assert.equal(routeFailure.headers.get('cache-control'),'no-store');
+  // The account path has no inner handling, so the same failure reaches the
+  // handler's own catch — the last line of defence before a dropped socket.
+  db.failNext(sql=>/oauth_session/.test(sql),Error('synthetic handler failure while ours'));
+  const handlerFailure=await request('/auth/accounts',{headers:{Origin:UI,'Sec-Fetch-Site':'same-site',Cookie:liveCookie}});
+  assert.equal(handlerFailure.status,503);
+  assert.deepEqual(await handlerFailure.json(),{error:'Service unavailable.'});
+  assert.doesNotMatch(await handlerFailure.text(),/synthetic handler failure/);
+  assert.equal(handlerFailure.headers.get('cache-control'),'no-store');
+  const recovered=await request('/health');assert.equal(recovered.status,200,'the service keeps serving after a failed request');
+  console.log('Main-site OAuth client/backend contract, CORS, HttpOnly cookie lifecycle, mocked account-list, body/expectation rejection, request-limit and storage-failure checks passed');
  }finally{await new Promise(resolve=>server.close(resolve));}
 })().catch(error=>{console.error(error);process.exitCode=1;});
