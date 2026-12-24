@@ -888,6 +888,17 @@ for(const variant of ['bad-echo','error','changed-signal','cancelled']){
  assert.match(status,/^Waiting: DIGITOVER barrier \d+ observed 76\.0% on 50 ticks is \d+\.\d% at 95% confidence/,'the refusal quotes the count it used: '+status);
  assert.match(status,/below your 70% bar/,'the refusal names the bar it missed');
  assert.equal(h.run('S.auto.running'),true,'a weak score waits; it does not stop the session');
+ // The refusal used to live only in a status line the next pass overwrites, so a
+ // session that never quoted could not say this is what stopped it.
+ assert.equal(h.run('S.auto.scanMetrics.evidence'),1,'a score the ticks do not support is counted as a refusal');
+ assert.equal(h.run('S.auto.scanMetrics.below'),0,'it is not counted as a below-minimum quote');
+ assert.equal(h.run('S.auto.scanMetrics.noEdge'),0,'it is not counted as a price refusal');
+ assert.match(h.el('autoScanNote').textContent,/^Closest evidence refusal: R_75 DIGITOVER barrier \d+ supported 56\.3% against your 70% bar once 20 check\(s\) were counted; the contract was skipped and no order was sent\.$/,'the note says how far short the count was and on how many checks: '+h.el('autoScanNote').textContent);
+ assert.match(h.el('autoScanMetrics').innerHTML,/Refused on evidence/,'the panel has a bucket for it');
+ assert.match(h.run('sessionReportText()'),/refused on evidence: 1 \(closest R_75 DIGITOVER barrier \d+, 56\.3% supported against your 70% bar on 20 check\(s\)\)/,'the copied report carries it too');
+ h.run("stopAutoTrader('test cleanup'); resetAutoStats()");
+ assert.equal(h.run('S.auto.scanMetrics.evidence'),0,'a reset forgets the evidence refusals');
+ assert.equal(h.run('S.auto.scanMetrics.bestEvidenceNeed'),0,'a reset forgets the closest one');
 }
 // The same session quotes when the evidence is there.
 {
@@ -913,6 +924,15 @@ for(const variant of ['bad-echo','error','changed-signal','cancelled']){
  const card=h.el('autoScanMarkets').innerHTML;
  assert.match(card,/EVIDENCE SHORT/,'the card names the evidence bar as the reason');
  assert.match(card,/Over 0 · 76\.0% · 54\.7% at 95%/,'the card shows the count and the rate it still supports: '+card.slice(0,400));
+ // Both markets were refused on the same corrected bar, and the panel keeps the
+ // closest one with the pass-wide check count that produced it.
+ assert.equal(h.run('S.auto.scanMetrics.evidence'),2,'each refused market is counted once');
+ assert.equal(h.run('S.auto.scanMetrics.bestEvidenceTests'),40,'the count kept is the one the pass used');
+ assert.match(h.el('autoScanNote').textContent,/^Closest evidence refusal: R_75 DIGITOVER barrier \d+ supported 54\.7% against your 70% bar once 40 check\(s\) were counted/,'the note names the same bar the status line did: '+h.el('autoScanNote').textContent);
+ assert.match(h.run('sessionReportText()'),/refused on evidence: 2 \(closest R_75 DIGITOVER barrier \d+, 54\.7% supported against your 70% bar on 40 check\(s\)\)/,'the report agrees with the panel');
+ // A refusal with no countable sample names no contract rather than inventing one.
+ h.run("S.auto.scanMetrics.evidence=0; S.auto.scanMetrics.bestEvidenceNeed=0; S.auto.scanMetrics.bestEvidenceHave=0; S.auto.scanMetrics.bestEvidenceTerms=''; recordEvidenceRefusal(null,null,70,20,S.auto.sessionId); recordDemoScanMetric('evidence',S.auto.sessionId)");
+ assert.match(h.el('autoScanNote').textContent,/^1 contract\(s\) the ticks could not be counted for were skipped; no order was sent\.$/,'an uncountable refusal does not claim a rate: '+h.el('autoScanNote').textContent);
 }
 // A contract with no tick-level definition is not a pass.
 {
