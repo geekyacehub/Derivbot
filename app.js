@@ -4368,7 +4368,18 @@ function recordDemoScanMetric(key,sessionId){
   try{renderDemoScanMetrics();}catch(e){ /* Diagnostics must never affect order flow. */ }
 }
 function autoLog(msg,cls='info'){ S.auto.latestMessage=msg; if(S.auto.running) setAutoRunStatus(msg); const logClass=['info','win','loss','warn'].includes(cls)?cls:'info'; S.auto.log.unshift(`<div class="${logClass}">[${new Date().toLocaleTimeString()}] ${htmlEscape(msg)}</div>`); if(S.auto.log.length>120)S.auto.log.pop(); $('autoLog').innerHTML=S.auto.log.join(''); }
-function clearAutoLog(){ S.auto.log=[]; $('autoLog').innerHTML=''; }
+function clearAutoLog(){ S.auto.log=[]; if($('autoLog')) $('autoLog').innerHTML=''; }
+// The log is one list for every session this tab has run, and nothing marked
+// where one started: after a restart the previous session's lines sat above the
+// new ones and a pasted log read as a single run whose counters belong only to
+// the last session. A divider names the session, its strategy, its scope and its
+// stake, and it is not a status message - it never becomes the line the user reads.
+let autoSessionCount=0;
+function autoLogDivider(text){
+  S.auto.log.unshift(`<div class="divider">${htmlEscape(text)}</div>`);
+  if(S.auto.log.length>120) S.auto.log.pop();
+  const out=$('autoLog'); if(out) out.innerHTML=S.auto.log.join('');
+}
 function toggleAutoTrader(){ S.auto.running? stopAutoTrader('Stopped by user.') : startAutoTrader(); }
 function startAutoTrader(permit){
   if(window.__DERIV_OAUTH_STAGING_MODE===true) return toast('Legacy automated trading is disabled in the demo-only staging test.');
@@ -4463,6 +4474,10 @@ function startAutoTraderAttempt(permit,revision){
   // sentence: it read ", stake 1, recovery none" and then ran straight into the
   // budget note, which the log box renders on the same line as one sentence.
   autoLog(`▶ ${accountMode?(S.isDemo?'DERIV DEMO':'DERIV REAL MONEY'):'SIMULATOR'} Auto-Trader started — ${STRATEGIES[S.auto.strategy]} on ${S.auto.scanTrade?'approved markets '+S.auto.scanSymbols.join(', '):S.auto.symbol}, stake ${S.auto.currency||'USD'} ${fmtAccountAmount(S.auto.stake)}, recovery ${S.auto.recovery||'none'}.${oauthBudgetNote(c.stake)}`,'warn');
+  // The list is newest-first, so this lands above the start line it belongs to:
+  // every session in the one log begins at a visible edge.
+  autoSessionCount++;
+  autoLogDivider(`Session ${autoSessionCount} started`);
   setAutoRunStatus('Running: waiting for recent verified ticks and a qualifying signal.');
   toast(accountMode?(S.isDemo?'▶ Deriv demo Auto-Trader running':'▶ Real-money Auto-Trader running'):'▶ Simulated Auto-Trader running');
 }
@@ -5379,7 +5394,10 @@ function onAutoSettle(entry){
 function resetAutoStats(){
   if(S.auto.running || S.uncertainOrder || S.openContracts.some(c=>c.auto) || (S.manualOrder && S.manualOrder.kind==='auto') || (Array.isArray(S.accountContracts) && S.accountContracts.some(c=>c.botSessionId && c.botSessionId===S.auto.sessionId && c.status==='OPEN'))) return toast('Stop the bot and wait for settlement before resetting.');
   S.auto={...S.auto,trades:0,wins:0,losses:0,breakEven:0,grossWins:0,grossLosses:0,pnl:0,totalStake:0,totalPayout:0,recoveryState:{},scanMetrics:S.auto.mode==='account'?newDemoScanMetrics(S.auto.sessionId):null,lossStreak:0,startBalance:S.balance,curStake:S.auto.stake||0.35,statsResetAt:Date.now()};
-  if($('autoLog')) $('autoLog').innerHTML='';
+  // Clearing the display without the list let the next log line paste the cleared
+  // history back, so the reset now clears both and says that it did.
+  clearAutoLog();
+  autoLogDivider(`Counters reset · session ${autoSessionCount||'—'} ended; trades settled before the reset stay in the contract list`);
   renderAutoStats(); renderDemoScanMetrics(); renderSessionReport();
   toast('Auto-Trader stats reset');
 }

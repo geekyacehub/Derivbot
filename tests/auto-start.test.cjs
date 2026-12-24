@@ -2121,3 +2121,29 @@ for(const phase of ['proposal','buy']){
  const stalledOver=h.run("contractEvidence('R_75',S.ticks.R_75,{type:'DIGITOVER',barrier:2})");
  assert.equal(stalledOver.rate,0,'and denies the over that the frozen digit cannot beat');
 }
+// The Session log had no boundaries: a restart's lines ran straight on from the
+// previous session's, and a statistics reset cleared the display but not the
+// stored list, so the next log line pasted the cleared history back.
+{
+ const h=harness();h.el('autoStrategy').value='even_odd'; h.el('autoConf').value='70'; h.el('autoScanTrade').checked=false;
+ h.run("S.balanceReceivedAt=Date.now(); S.ticks.R_75=Array(50).fill(100.01); S.tickCounts.R_75=50; S.tickTimes.R_75=Date.now(); S.tickEpochs.R_75=Math.floor(Date.now()/1000); S.tickEpochPresent.R_75=true; S.precisionKnown.R_75=2; startAutoTrader()");
+ const first=h.el('autoLog').innerHTML;
+ assert.match(first,/^<div class="divider">Session 1 started<\/div>/,'the log opens with a divider naming the session');
+ assert.match(first,/Auto-Trader started — Even\/Odd Hunter on R_75, stake USD 1\.00/,'the start line it belongs to is right below it');
+ assert.doesNotMatch(h.run('S.auto.latestMessage'),/Session 1 started/,'a divider never becomes the line the user reads');
+ assert.equal(h.run('S.auto.log.length'),2,'the divider and the start line it belongs to');
+ h.run("stopAutoTrader('test stop')");
+ assert.match(h.el('autoLog').innerHTML,/■ Auto-Trader stopped: test stop/,'the stop keeps its own line');
+ h.run("stopAutoTrader('test stop'); S.balanceReceivedAt=Date.now(); S.tickCounts.R_75++; S.tickTimes.R_75=Date.now(); S.tickEpochPresent.R_75=true; S.auto={...S.auto,running:false}; startAutoTrader()");
+ assert.match(h.el('autoLog').innerHTML,/Session 2 started/,'a restart is marked as a second session');
+ assert.equal((h.el('autoLog').innerHTML.match(/class="divider"/g)||[]).length,2,'one divider per session, no more');
+ // A reset clears both the list and the display, and leaves one line saying so.
+ h.run("stopAutoTrader('reset check'); resetAutoStats()");
+ const afterReset=h.el('autoLog').innerHTML;
+ assert.doesNotMatch(afterReset,/Session 1 started|Session 2 started/,'a reset does not leave earlier sessions on screen');
+ assert.match(afterReset,/^<div class="divider">Counters reset · session \d+ ended; trades settled before the reset stay in the contract list<\/div>$/,'the reset says what it cleared and what it kept');
+ assert.equal(h.run('S.auto.log.length'),1,'the stored list was cleared too, not only the display');
+ h.run("autoLog('after reset')");
+ assert.doesNotMatch(h.el('autoLog').innerHTML,/Session 1 started|Session 2 started/,'the next log line does not resurrect the cleared history');
+ assert.match(h.el('autoLog').innerHTML,/after reset/);
+}
