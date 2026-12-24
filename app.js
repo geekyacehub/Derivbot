@@ -3844,9 +3844,12 @@ function sessionReportText(){
   lines.push(`Started: ${stamp(started)} · ended: ${stamp(ended)}${elapsed}`);
   if(S.auto.mode==='account') lines.push(`Account: ${S.auto.accountId||'—'} · ${S.auto.confirmedReal?'REAL money':'Demo'} · ${S.auto.currency||'—'}`);
   lines.push(`Strategy: ${STRATEGIES[S.auto.strategy]||S.auto.strategy||'—'} · ${S.auto.scanTrade?`markets: ${(S.auto.scanSymbols||[]).join(', ')||'—'}`:`market: ${S.auto.symbol||'—'}`}`);
-  lines.push(`Stake: ${fmtAccountAmount(S.auto.stake)} · minimum quoted profit: ${fmtAccountAmount(S.auto.minProfit)} · score filter: ${fmtPercent(Number(S.auto.conf))}% · recovery: ${S.auto.recovery||'none'}`);
+  // The stake and the minimum are money, like every other figure here; a report
+  // copied out of the app read "Stake: 1.00" with no unit at all.
+  const currency=S.auto.currency||'USD';
+  lines.push(`Stake: ${currency} ${fmtAccountAmount(S.auto.stake)} · minimum quoted profit: ${currency} ${fmtAccountAmount(S.auto.minProfit)} · score filter: ${fmtPercent(Number(S.auto.conf))}% · recovery: ${S.auto.recovery||'none'}`);
   lines.push(`Stop reason: ${S.auto.stopReason||'still running'}`);
-  lines.push(`Trades opened: ${Number(S.auto.trades)||0} · won: ${Number(S.auto.wins)||0} · lost: ${Number(S.auto.losses)||0} · session P/L: ${signedPnl(Number(S.auto.pnl)||0,S.auto.currency||'USD')}`);
+  lines.push(`Trades opened: ${Number(S.auto.trades)||0} · won: ${Number(S.auto.wins)||0} · lost: ${Number(S.auto.losses)||0} · session P/L: ${signedPnl(Number(S.auto.pnl)||0,currency)}`);
   // The figures above are this tab's settled records only. Anything still live is
   // named, so the report cannot be read as a final account state.
   const outstanding=autoSessionOutstanding();
