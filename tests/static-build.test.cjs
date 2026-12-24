@@ -36,7 +36,8 @@ assert.ok(html.includes(`name="derivbot-build" content="${shortSha} · ${commitD
 assert.equal((html.match(/name="derivbot-build"/g)||[]).length,1,'exactly one build stamp');
 const builtApp=fs.readFileSync('dist/app.js','utf8');
 assert.ok(builtApp.includes('function pageBuildStamp(){'),'the built app reads the stamp');
-assert.ok(builtApp.includes('Page build: ${pageBuildStamp().text||pageBuildStamp().detail}'),'the built app puts the stamp in the copied report');
+assert.ok(builtApp.includes('Page build: ${buildStampText()}'),'the built app puts the stamp in the copied report');
+assert.ok(builtApp.includes(`let BUILD_STAMP='${shortSha} · ${commitDate} · audit items ${auditItems}';`),'the built script carries the same stamp as its page');
 assert.match(builtApp,/DOMContentLoaded',\(\)=>\{\s*renderPageBuild\(\);/, 'the built app renders the stamp on load');
 
 assert.doesNotMatch(builtApp,/<[^>]*\sstyle\s*=/i,'generated markup must not create inline style attributes');

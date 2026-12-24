@@ -1572,28 +1572,50 @@ for(const mode of ['demo','real']){
  assert.ok(!/is still open|was sent without a confirmed answer|is still waiting on Deriv/.test(h.el('autoRunStatus').textContent),'an unblocked tick does not repeat a hold message: '+h.el('autoRunStatus').textContent);
 }
 
-// A page that names its own build: the commit, its date and the number of audit
-// items travel from the build script into the panel and the copied report, so a
-// deployed copy can be compared with the repository instead of guessed at.
+// A page that names its own build, and a script that names the same one: the
+// commit, its date and the audit count travel from the build script into both, so a
+// page served beside a stale script says so instead of leaving the reader to guess.
 {
  const h=harness();
+ h.run("BUILD_STAMP='abc1234 · 2026-11-26 · audit items 98'");
  h.run("document.querySelector=()=>({getAttribute:()=>'abc1234 · 2026-11-26 · audit items 98'})");
  h.run('renderPageBuild()');
- assert.equal(h.el('pageBuild').textContent,'Page build abc1234 · 2026-11-26 · audit items 98. Compare it with the repository to see whether this deployment is current.','the panel names the exact build');
- assert.equal(h.run("JSON.stringify(pageBuildStamp())"),'{"text":"abc1234 · 2026-11-26 · audit items 98","label":"Build abc1234 · 2026-11-26 · audit items 98","detail":""}','the stamp is read whole');
+ assert.equal(h.el('pageBuild').textContent,'Page build abc1234 · 2026-11-26 · audit items 98. Compare it with the repository to see whether this deployment is current.','a page and script from one build name that build');
+ assert.equal(h.run("JSON.stringify(pageBuildStamp())"),'{"text":"abc1234 · 2026-11-26 · audit items 98","script":"abc1234 · 2026-11-26 · audit items 98","page":"abc1234 · 2026-11-26 · audit items 98","mismatch":false,"label":"Build abc1234 · 2026-11-26 · audit items 98","detail":""}','the stamp is read whole, from both witnesses');
  h.run('startAutoTrader()');
  assert.match(h.run('sessionReportText()'),/^Page build: abc1234 · 2026-11-26 · audit items 98$/m,'a pasted report names the build that measured it');
- // A page built before the stamp existed says so rather than pretending.
+ // A page from one build beside a script from another is a partial upload.
+ const mix=harness();
+ mix.run("BUILD_STAMP='def5678 · 2026-11-26 · audit items 97'");
+ mix.run("document.querySelector=()=>({getAttribute:()=>'abc1234 · 2026-11-26 · audit items 98'})");
+ mix.run('renderPageBuild()');
+ assert.equal(mix.el('pageBuild').textContent,'Page build check failed: the page is from build abc1234 · 2026-11-26 · audit items 98 but the script running it is from build def5678 · 2026-11-26 · audit items 97, so only part of the upload landed; reload and re-upload every file from dist/.','a mismatch names both builds: '+mix.el('pageBuild').textContent);
+ assert.equal(mix.run('pageBuildStamp().mismatch'),true,'the mismatch is flagged, not smoothed over');
+ assert.equal(mix.run("pageBuildStamp().text"),'','a mismatch is never reported as a build string');
+ assert.match(mix.run("buildStampText()"),/^the page is from build abc1234.*only part of the upload landed/,'the report carries the mismatch sentence');
+ // A page that names a build while the script carries none cannot vouch for the script.
+ const pageOnly=harness();
+ pageOnly.run("document.querySelector=()=>({getAttribute:()=>'abc1234 · 2026-11-26 · audit items 98'})");
+ pageOnly.run('renderPageBuild()');
+ assert.equal(pageOnly.el('pageBuild').textContent,'Page build check failed: the page names build abc1234 · 2026-11-26 · audit items 98 but the script carries no stamp, so the running script may be an older file.','a page with no script stamp warns');
+ // The running script is the better witness when the meta tag is gone.
+ const scriptOnly=harness();
+ scriptOnly.run("BUILD_STAMP='abc1234 · 2026-11-26 · audit items 98'");
+ scriptOnly.run('renderPageBuild()');
+ assert.equal(scriptOnly.el('pageBuild').textContent,'Page build abc1234 · 2026-11-26 · audit items 98. Compare it with the repository to see whether this deployment is current.','the script can name the build on its own');
+ // Neither witness: say so, in the panel and in the report.
  const old=harness();
  old.run("document.querySelector=()=>({getAttribute:()=>'not stamped'})");
  old.run('renderPageBuild()');
- assert.equal(old.el('pageBuild').textContent,'Page build stamp missing: this page was built without a recorded commit, so the deployed files may be older than the repository.','an unstamped page warns instead of showing a blank');
- assert.equal(old.run('pageBuildStamp()').text, '','an unstamped page has no stamp to compare');
+ assert.equal(old.el('pageBuild').textContent,'Page build check failed: this page was built without a recorded commit, so the deployed files may be older than the repository.','an unstamped page warns instead of showing a blank');
  old.run('startAutoTrader()');
  assert.match(old.run('sessionReportText()'),/^Page build: this page was built without a recorded commit/m,'the report repeats the warning');
- // A browser without querySelector (or without the meta) must not throw.
  const bare=harness(); bare.run('renderPageBuild()');
- assert.match(bare.el('pageBuild').textContent,/^Page build stamp missing/,'a missing element lookup is a warning, not an error');
+ assert.match(bare.el('pageBuild').textContent,/^Page build check failed: this page was built without a recorded commit/,'a browser without querySelector is a warning, not an error');
+ // Every field the panel shows must be a key the metrics object counts: a label
+ // added without a counter would render as an em dash for the whole session.
+ assert.equal(h.run('JSON.stringify(DEMO_SCAN_FIELDS.map(([k])=>k).filter(k=>!(k in newDemoScanMetrics())))'),'[]','every panel field has a counter behind it');
+ assert.equal(h.run('DEMO_SCAN_FIELDS.length'),12,'the panel still shows twelve fields');
 }
 // The risk check returns one sentence per limit instead of one label for five.
 {
