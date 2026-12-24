@@ -575,6 +575,27 @@ function refreshFeedStatus(){
   const status=$('feedStatus'); if(!status || S.feed!=='deriv' || !Array.isArray(S.activeMarkets) || !S.activeMarkets.length) return;
   status.textContent=!Number.isFinite(S.tickTimes[S.selected])?'DATA: WAITING FOR SELECTED MARKET':marketHasRecentTick(S.selected)?'DATA: DERIV LIVE':'DATA: NO RECENT SELECTED TICK';
 }
+// The page already measures its own timer-callback delay and socket callback
+// timing for a tick-arrival gap. A stop for a stale feed reported neither, so a
+// browser that stalled for eleven seconds and a market that went quiet read the
+// same: "the cause is unknown". Both stop incidents now carry what was measured.
+// A failure here must never delay the stop, so every call is guarded.
+function feedTimingNote(){
+  const parts=[];
+  try{
+    const hb=feedHeartbeatEvidence();
+    if(Number.isFinite(hb) && hb>0) parts.push(`browser timer callbacks were delayed ${(hb/1000).toFixed(1)} seconds at the last check`);
+  }catch(e){ /* Diagnostics must never affect the stop. */ }
+  try{
+    const t=feedTimingSnapshot();
+    if(t){
+      if(Number.isFinite(t.longGap) && t.longGap>0) parts.push(`a socket callback gap of ${(t.longGap/1000).toFixed(1)} seconds ended within the last 5 seconds`);
+      if(Number.isFinite(t.slow) && t.slow>0) parts.push(`a completed socket handler took ${(t.slow/1000).toFixed(2)} seconds in the last 30 seconds`);
+    }
+  }catch(e){ /* Diagnostics must never affect the stop. */ }
+  if(!parts.length) return '';
+  return ` Local timing: ${parts.join('; ')}. That is a browser-side symptom, not a measurement of what the broker sent, and it does not identify the cause.`;
+}
 // Local timing is diagnostic only: it cannot identify the cause of a gap or
 // prove that every broker tick arrived. Never use it to restart a bot.
 function recordAutoFeedInterruption(sym,phase,oldEpoch=null,newEpoch=null){
@@ -587,7 +608,7 @@ function recordAutoFeedInterruption(sym,phase,oldEpoch=null,newEpoch=null){
   const panel=$('autoFeedIncident'),out=$('autoFeedIncidentText');
   if(!panel || !out) return;
   panel.hidden=false;
-  out.textContent=`${sym} · ${phase==='arrival'?'gap detected when a new tick arrived':'no recent tick at the last check'} · browser receipt gap: ${age} (limit ${(MARKET_FRESH_MS/1000).toFixed(0)} seconds). Tab: ${visibility}; socket: ${socket}. ${broker} The cause is unknown. The bot stopped; it will not restart automatically. Check Deriv for any submitted or open contracts.`;
+  out.textContent=`${sym} · ${phase==='arrival'?'gap detected when a new tick arrived':'no recent tick at the last check'} · browser receipt gap: ${age} (limit ${(MARKET_FRESH_MS/1000).toFixed(0)} seconds). Tab: ${visibility}; socket: ${socket}. ${broker}${feedTimingNote()} The cause is unknown. The bot stopped; it will not restart automatically. Check Deriv for any submitted or open contracts.`;
 }
 // The stop above is a claim about every watched market, so its incident says how
 // many were watched, how many were fresh and which ticked most recently. Naming
@@ -605,7 +626,7 @@ function recordAutoFeedStopIncident(){
   const counted=`${fresh} of ${watched.length} watched market(s) had a tick in the last ${(MARKET_FRESH_MS/1000).toFixed(0)} seconds`;
   const newest=recent?`; the most recent was ${recent.sym}, ${(recent.age/1000).toFixed(1)} seconds ago`:`; none of them has a recorded tick`;
   panel.hidden=false;
-  out.textContent=`${counted}${newest}. Tab: ${visibility}; socket: ${socket}. Broker timestamp gap unavailable. The cause is unknown. The bot stopped; it will not restart automatically. Check Deriv for any submitted or open contracts.`;
+  out.textContent=`${counted}${newest}. Tab: ${visibility}; socket: ${socket}. Broker timestamp gap unavailable.${feedTimingNote()} The cause is unknown. The bot stopped; it will not restart automatically. Check Deriv for any submitted or open contracts.`;
 }
 // Diagnostic timer only: a delayed callback can indicate browser scheduling or
 // main-thread load, but cannot identify its cause. Never influences trading.
