@@ -1541,6 +1541,17 @@ for(const scenario of ['confirmed','declined','balance-changed','identity-change
  h.run('Date.now=()=>190002');assert.equal(h.run(reason),'');h.run("rememberQuoteCooldown(order,'below');Date.now=()=>310001");assert.match(h.run(reason),/below-minimum/);
  h.run('Date.now=()=>310003');assert.equal(h.run(reason),'');h.run('Date.now=()=>800003;rememberQuoteCooldown(order,\'below\')');assert.equal(h.run('S.auto.quoteCooldowns[0].count'),1);assert.equal(h.socket.sent.length,0);
 }
+// A stop caused by the message it reports does not replay that message as its own
+// last event: in one line, "Stopped: X … Last event: X" reads as two events.
+{
+ const h=harness();
+ const reason='Deriv order error: TradingDurationNotAllowed. Check Deriv. Quote rejected; no purchase sent. This exact contract will be skipped until reconnect.';
+ h.run(`S.auto.running=true; S.auto.mode='account'; autoLog(${JSON.stringify(reason)},'warn'); stopAutoTrader(${JSON.stringify(reason)})`);
+ const status=h.el('autoRunStatus').textContent;
+ assert.equal(status,'Stopped: '+reason,'the reason is stated once');
+ assert.doesNotMatch(status,/Last event:/,'a stop reason is not replayed as its own last event');
+ assert.match(h.el('autoLog').innerHTML,/■ Auto-Trader stopped: /,'the log still records the stop');
+}
 // Stop reasons distinguish explicit user action from an unrelated last quote.
 {
  const h=harness();h.run("startAutoTrader();autoLog('Quote below minimum; no purchase sent.','info');toggleAutoTrader()");assert.match(h.el('autoRunStatus').textContent,/Stopped: Stopped by user/);assert.match(h.el('autoRunStatus').textContent,/Last event: Quote below minimum/);
