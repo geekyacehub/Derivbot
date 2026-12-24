@@ -1195,7 +1195,11 @@ for(const variant of ['valid','account-change','socket-change','wrong-duration',
 }
 {
  const h=harness();h.run("S.ticks.R_75=Array(50).fill(100.01);S.tickCounts.R_75=50;S.tickTimes.R_75=100000;S.precisionKnown.R_75=2;startAutoTrader();Date.now=()=>110001;updatePriceChip=renderSignals=renderTicker=()=>{};document.querySelector=()=>null;refreshMarketFreshness()");
- assert.equal(h.run('S.auto.running'),false);assert.match(h.el('autoFeedIncidentText').textContent,/no recent tick at the last check/);assert.match(h.el('autoFeedIncidentText').textContent,/Broker timestamp gap unavailable/);assert.equal(h.socket.sent.some(x=>x.buy),false);
+ assert.equal(h.run('S.auto.running'),false);
+ // A stop because nothing watched is fresh reports how many were watched and
+ // which ticked most recently, instead of naming one market by position.
+ assert.match(h.el('autoFeedIncidentText').textContent,/^0 of 1 watched market\(s\) had a tick in the last 10 seconds; the most recent was R_75, 10\.0 seconds ago\. Tab: unknown; socket: (open|not open)\./,h.el('autoFeedIncidentText').textContent);
+ assert.match(h.el('autoFeedIncidentText').textContent,/Broker timestamp gap unavailable/);assert.equal(h.socket.sent.some(x=>x.buy),false);
 }
 // Different contract families can coexist, but disagreement within a family
 // still blocks that family and multiple complete agreements are not ranked.
@@ -2435,4 +2439,29 @@ function scanDemo(){
  assert.equal(h.run('S.auto.scanMetrics.bestAgreementOtherSame'),1,'and that it was the same family');
  assert.equal(h.run('S.auto.scanMetrics.agreementSame'),2,'both refusals were same-family near misses');
  assert.match(h.run('sessionReportText()'),/refused on agreement: 2 \(closest R_[0-9]+ DIGITOVER barrier 0 · 5 ticks, 1 of 2 groups; next nearest R_[0-9]+ DIGITOVER barrier 6 · 5 ticks, same family; 2 of them had their second group on the same family, 0 on another\)/,'the scan report splits them too: '+h.run('sessionReportText()'));
+}
+// A scan session stops only when no watched market is fresh, which is a claim
+// about all of them. The incident used to name whichever market was listed
+// first, with that one's gap, so a fourteen-market stop read as one market's
+// fault (audit 115).
+{
+ const h=harness(); h.el('autoScanTrade').checked=true;
+ h.run("S.activeMarkets=['R_75','R_50','R_25']; S.tickRequests={1:'R_75',2:'R_50',3:'R_25'}; "+
+  "['R_75','R_50','R_25'].forEach(s=>{S.ticks[s]=Array(60).fill(100.01);S.tickCounts[s]=60;S.precisionKnown[s]=2;S.tickEpochs[s]=100;S.tickEpochPresent[s]=true;});"+
+  "S.tickTimes.R_75=40000; S.tickTimes.R_50=89000; S.tickTimes.R_25=70000; startAutoTrader()");
+ h.run("Date.now=()=>100000; updatePriceChip=renderSignals=renderTicker=()=>{}; document.querySelector=()=>null; refreshMarketFreshness()");
+ assert.equal(h.run('S.auto.running'),false,'no watched market is fresh, so the session stops');
+ const text=h.el('autoFeedIncidentText').textContent;
+ assert.match(text,/^0 of 3 watched market\(s\) had a tick in the last 10 seconds; the most recent was R_50, 11\.0 seconds ago\./,'the stop names the freshest market and how many were watched: '+text);
+ assert.doesNotMatch(text,/R_75/,'it does not blame whichever market is listed first');
+ assert.doesNotMatch(text,/no recent tick at the last check/,'a claim about every market is not reported as one market\'s check');
+ assert.match(text,/will not restart automatically/);
+ // One fresh market keeps the session: the stop is about all of them, not any.
+ const keep=harness(); keep.el('autoScanTrade').checked=true;
+ keep.run("S.activeMarkets=['R_75','R_50']; S.tickRequests={1:'R_75',2:'R_50'}; "+
+  "['R_75','R_50'].forEach(s=>{S.ticks[s]=Array(60).fill(100.01);S.tickCounts[s]=60;S.precisionKnown[s]=2;S.tickEpochs[s]=100;S.tickEpochPresent[s]=true;});"+
+  "S.tickTimes.R_75=40000; S.tickTimes.R_50=99500; startAutoTrader()");
+ keep.run("Date.now=()=>100000; updatePriceChip=renderSignals=renderTicker=()=>{}; document.querySelector=()=>null; refreshMarketFreshness()");
+ assert.equal(keep.run('S.auto.running'),true,'a fresh watched market keeps the scan alive');
+ assert.equal(keep.el('autoFeedIncidentText').textContent,'','no incident is written when nothing stopped');
 }
