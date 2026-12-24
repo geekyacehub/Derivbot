@@ -3861,6 +3861,9 @@ function sessionReportText(){
   const stamp=value=>Number.isFinite(value)?new Date(value).toLocaleString():'—';
   const elapsed=Number.isFinite(ended)&&Number.isFinite(started)&&ended>=started?` (${Math.max(0,Math.round((ended-started)/1000))} s)`:'';
   lines.push(`Started: ${stamp(started)} · ended: ${stamp(ended)}${elapsed}`);
+  // Which build produced this report: a pasted report that cannot name its own
+  // commit leaves the reader guessing which version of the page measured it.
+  lines.push(`Page build: ${pageBuildStamp().text||pageBuildStamp().detail}`);
   if(S.auto.mode==='account') lines.push(`Account: ${S.auto.accountId||'—'} · ${S.auto.confirmedReal?'REAL money':'Demo'} · ${S.auto.currency||'—'}`);
   lines.push(`Strategy: ${STRATEGIES[S.auto.strategy]||S.auto.strategy||'—'} · ${S.auto.scanTrade?`markets: ${(S.auto.scanSymbols||[]).join(', ')||'—'}`:`market: ${S.auto.symbol||'—'}`}`);
   // The stake and the minimum are money, like every other figure here; a report
@@ -4169,6 +4172,22 @@ function autoStartError(message){ setAutoRunStatus('Not started: '+message); toa
 // Session-local operational counters; never inferred from price movements or
 // written as broker trade/settlement data.
 function newDemoScanMetrics(){return {evaluations:0,offerings:0,unavailable:0,offeringsChanged:0,requests:0,below:0,meets:0,rechecks:0,changed:0,noEdge:0,bestBelowProfit:-1,bestBelowTerms:'',bestEdgeHave:0,bestEdgeNeed:0,bestEdgeTerms:'',evidence:0,bestEvidenceHave:0,bestEvidenceNeed:0,bestEvidenceTests:0,bestEvidenceTerms:'',agreement:0,bestAgreementGroups:0,bestAgreementRequired:0,bestAgreementTerms:''};}
+// A page that names its own build. scripts/build-site.sh writes the commit, its
+// date and the number of audit items into the document, so a deployed copy can be
+// compared with the repository without guessing which version is live.
+function pageBuildStamp(){
+  let text='';
+  try{ const meta=typeof document!=='undefined' && document.querySelector?document.querySelector('meta[name="derivbot-build"]'):null; text=meta?String(meta.getAttribute('content')||'').trim():''; }catch(e){ text=''; }
+  if(!text || /^(not stamped|unknown)/.test(text)) return {text:'', label:'Build stamp missing', detail:'this page was built without a recorded commit, so the deployed files may be older than the repository'};
+  return {text, label:`Build ${text}`, detail:''};
+}
+function renderPageBuild(){
+  const out=$('pageBuild'); if(!out) return;
+  const stamp=pageBuildStamp();
+  out.textContent=stamp.text
+    ?`Page build ${stamp.text}. Compare it with the repository to see whether this deployment is current.`
+    :`Page build stamp missing: ${stamp.detail}.`;
+}
 function renderDemoScanMetrics(){
   const out=$('autoScanMetrics'); if(!out) return;
   const m=S.auto.mode==='account' && S.auto.sessionId?S.auto.scanMetrics:null;
@@ -6407,6 +6426,7 @@ function loginWithToken(){
   connectDeriv();
 }
 document.addEventListener('DOMContentLoaded',()=>{
+  renderPageBuild();
   init();
   initSharedAccountPanel();
   if(readLocalValue('dbx_entered')==='1' || S.token){

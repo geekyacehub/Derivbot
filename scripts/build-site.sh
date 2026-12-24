@@ -17,4 +17,15 @@ style_hash=$(sha256sum dist/style.css | cut -c1-16)
 [ "$(grep -o 'src="oauth-main-client.js"' dist/index.html | wc -l)" -eq 1 ]
 [ "$(grep -o 'src="oauth-return-bootstrap.js"' dist/index.html | wc -l)" -eq 1 ]
 [ "$(grep -o 'href="style.css"' dist/index.html | wc -l)" -eq 1 ]
+# The deployed page names the commit it was built from and how many audit items
+# that commit carries, so a live copy can be compared with the repository instead
+# of guessed at. Both values come from this checkout, not from the clock.
+build_sha=$(git rev-parse --short HEAD 2>/dev/null || echo unknown)
+build_date=$(git log -1 --format=%cs 2>/dev/null || echo unknown)
+# Count only the numbered entries between the pass heading and the cap-change
+# note, the same range tests/audit-snapshot.test.cjs counts, so the stamp cannot
+# claim more items than the audit contains.
+audit_items=$(awk '/^### Fixed in this pass/{f=1;next} /^### Cap change/{f=0} f && /^[0-9]+\. \*\*/{n++} END{print n+0}' AUDIT.md)
+sed -i "s|name=\"derivbot-build\" content=\"[^\"]*\"|name=\"derivbot-build\" content=\"${build_sha} · ${build_date} · audit items ${audit_items}\"|" dist/index.html
+grep -q "name=\"derivbot-build\" content=\"${build_sha} · ${build_date} · audit items ${audit_items}\"" dist/index.html
 sed -i "s|src=\"app.js\"|src=\"app.js?v=$app_hash\"|; s|src=\"main-oauth-client.js\"|src=\"main-oauth-client.js?v=$main_oauth_hash\"|; s|src=\"oauth-main-client.js\"|src=\"oauth-main-client.js?v=$oauth_hash\"|; s|src=\"oauth-return-bootstrap.js\"|src=\"oauth-return-bootstrap.js?v=$bootstrap_hash\"|; s|href=\"style.css\"|href=\"style.css?v=$style_hash\"|" dist/index.html

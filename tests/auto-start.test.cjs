@@ -1571,6 +1571,30 @@ for(const mode of ['demo','real']){
  h.run("S.manualOrder=null; S.uncertainOrder=null; S.accountContracts=[]; S.openContracts=[]; autoTick()");
  assert.ok(!/is still open|was sent without a confirmed answer|is still waiting on Deriv/.test(h.el('autoRunStatus').textContent),'an unblocked tick does not repeat a hold message: '+h.el('autoRunStatus').textContent);
 }
+
+// A page that names its own build: the commit, its date and the number of audit
+// items travel from the build script into the panel and the copied report, so a
+// deployed copy can be compared with the repository instead of guessed at.
+{
+ const h=harness();
+ h.run("document.querySelector=()=>({getAttribute:()=>'abc1234 · 2026-11-26 · audit items 98'})");
+ h.run('renderPageBuild()');
+ assert.equal(h.el('pageBuild').textContent,'Page build abc1234 · 2026-11-26 · audit items 98. Compare it with the repository to see whether this deployment is current.','the panel names the exact build');
+ assert.equal(h.run("JSON.stringify(pageBuildStamp())"),'{"text":"abc1234 · 2026-11-26 · audit items 98","label":"Build abc1234 · 2026-11-26 · audit items 98","detail":""}','the stamp is read whole');
+ h.run('startAutoTrader()');
+ assert.match(h.run('sessionReportText()'),/^Page build: abc1234 · 2026-11-26 · audit items 98$/m,'a pasted report names the build that measured it');
+ // A page built before the stamp existed says so rather than pretending.
+ const old=harness();
+ old.run("document.querySelector=()=>({getAttribute:()=>'not stamped'})");
+ old.run('renderPageBuild()');
+ assert.equal(old.el('pageBuild').textContent,'Page build stamp missing: this page was built without a recorded commit, so the deployed files may be older than the repository.','an unstamped page warns instead of showing a blank');
+ assert.equal(old.run('pageBuildStamp()').text, '','an unstamped page has no stamp to compare');
+ old.run('startAutoTrader()');
+ assert.match(old.run('sessionReportText()'),/^Page build: this page was built without a recorded commit/m,'the report repeats the warning');
+ // A browser without querySelector (or without the meta) must not throw.
+ const bare=harness(); bare.run('renderPageBuild()');
+ assert.match(bare.el('pageBuild').textContent,/^Page build stamp missing/,'a missing element lookup is a warning, not an error');
+}
 // The risk check returns one sentence per limit instead of one label for five.
 {
  const h=harness(); h.el('autoConf').value='70';
