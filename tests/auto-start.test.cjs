@@ -577,7 +577,8 @@ for(const [ask,payout] of [[1,1.02],[1,1.10],[1,1.49],[0.35,1]]){
  h.run("S.balanceReceivedAt=Date.now(); S.ticks.R_75=Array(50).fill(100.02); S.tickCounts.R_75=50; S.tickTimes.R_75=Date.now(); S.tickEpochs.R_75=Math.floor(Date.now()/1000); S.tickEpochPresent.R_75=true; S.precisionKnown.R_75=2; startAutoTrader(); autoTick()");
  assert.equal(h.socket.sent.find(x=>x.proposal).contract_type,'DIGITEVEN');
  h.run("S.ticks.R_75=Array(50).fill(100.01); S.tickCounts.R_75++; handleManualOrderMessage({req_id:S.manualOrder.req,proposal:{id:'changed',ask_price:1,payout:1.75}},socket)");
- assert.equal(h.socket.sent.some(x=>x.buy),false);assert.equal(h.run('S.auto.running'),true);assert.equal(h.run('S.manualOrder'),null);assert.match(h.el('autoRunStatus').textContent,/condition or score changed/);
+ assert.equal(h.socket.sent.some(x=>x.buy),false);assert.equal(h.run('S.auto.running'),true);assert.equal(h.run('S.manualOrder'),null);assert.match(h.el('autoRunStatus').textContent,/Not quoted: the selection moved from DIGITEVEN to DIGITODD\./,'the refusal names the check that failed');
+ assert.doesNotMatch(h.el('autoRunStatus').textContent,/condition or score changed/,'two causes in one sentence said neither');
  h.run('autoTick()');assert.equal(h.socket.sent.filter(x=>x.proposal).length,1);
  h.run('S.tickCounts.R_75++; autoTick()');assert.equal(h.socket.sent.filter(x=>x.proposal).length,2);assert.equal(h.socket.sent.filter(x=>x.proposal).at(-1).contract_type,'DIGITODD');
 }
@@ -764,6 +765,37 @@ for(const variant of ['bad-echo','error','changed-signal','cancelled']){
  handleAutoOfferingsMessage({req_id:pre.req,...(variant==='error'?{error:{code:'PermissionDenied'}}:{contracts_for:{available:[{underlying_symbol:'R_75',contract_type:'CALL',expiry_type:'tick',min_contract_duration:'1t',max_contract_duration:'10t'}]},...(variant==='bad-echo'?{echo_req:{contracts_for:'R_50'}}:{})})},socket)`);
  assert.equal(h.socket.sent.some(x=>x.proposal||x.buy),false,variant);
  assert.equal(h.run('S.auto.running'),variant==='changed-signal',variant);
+ if(variant==='changed-signal')assert.match(h.el('autoRunStatus').textContent,/Not quoted after the duration check: no contract is selected from the current ticks\./,'the log names the check that failed');
+}
+// The log is the only account of why a session did not trade. A selection that
+// cannot be quoted is refused with the check that failed, and every check has its
+// own sentence.
+{
+ const h=harness();h.el('autoStrategy').value='unified';
+ h.run("S.ticks.R_75=Array(50).fill(100.01);S.tickCounts.R_75=50;S.tickTimes.R_75=Date.now();S.tickEpochs.R_75=Math.floor(Date.now()/1000);S.tickEpochPresent.R_75=true;S.precisionKnown.R_75=2;autoDecision=()=>({type:'CALL',win:80,barrier:0});startAutoTrader();autoTick();globalThis.picked=S.manualOrder;globalThis.allTicks=S.ticks.R_75");
+ assert.ok(h.run('picked && picked.type'),'the harness holds a pending selection');
+ const issue=()=>h.run('demoOrderSignalIssue(picked)');
+ assert.equal(issue(),'','a selection that still matches has no issue');
+ h.run('S.tickTimes.R_75=Date.now()-60000');
+ assert.equal(issue(),'the market feed is stale','a stale feed says so');
+ h.run('S.tickTimes.R_75=Date.now(); delete S.precisionKnown.R_75');
+ assert.equal(issue(),'the market precision is not known yet');
+ h.run('S.precisionKnown.R_75=2; S.ticks.R_75=allTicks.slice(0,12)');
+ assert.equal(issue(),'only 12 of the 50 ticks needed are held','a short window reports its count');
+ h.run('S.ticks.R_75=allTicks; S.auto.conf=NaN');
+ assert.equal(issue(),'the score filter is not a usable number');
+ h.run('S.auto.conf=80; autoDecision=()=>null');
+ assert.equal(issue(),'no contract is selected from the current ticks');
+ h.run("autoDecision=()=>({type:'CALL',win:60,barrier:0})");
+ assert.equal(issue(),'the strategy score is 60.0%, below your 80% filter','a score below the filter names both numbers');
+ h.run("autoDecision=()=>({type:'PUT',win:90,barrier:0})");
+ assert.equal(issue(),'the selection moved from CALL to PUT');
+ h.run("autoDecision=()=>({type:'CALL',win:90,barrier:0,duration:10})");
+ assert.equal(issue(),'the duration moved from 5 to 10 ticks');
+ h.run("autoDecision=()=>({type:'DIGITDIFF',win:90,barrier:0}); picked.type='DIGITDIFF'; picked.dur=5; picked.barrier=1");
+ assert.equal(issue(),'barrier 1 now scores 0.0%, below your 80% filter','a barrier that fell below the filter names its score');
+ h.run('picked.barrier=0');
+ assert.equal(issue(),'','the barrier the strategy still selects passes');
 }
 // An unclear range requests a quote but never buys without complete exact terms.
 for(const variant of ['missing','partial','mismatch','below','valid']){
@@ -1517,8 +1549,8 @@ for(const phase of ['proposal','buy']){
 // pre-send check clears the unsent marker and never buys.
 {
  const h=scanHarness();h.run("S.isDemo=false;S.balance=4.41;S.balanceReceivedAt=Date.now();verifiedRealConnection={ws:socket,accountId:S.accountId,currency:S.currency};startAutoTrader();autoTick()");
- const q=h.socket.sent.find(x=>x.proposal);const save=h.ctx.localStorage.setItem;h.ctx.localStorage.setItem=(k,v)=>{save(k,v);if(k==='dbx_uncertain_order'&&v!=='null')h.run('demoOrderSignalStillValid=()=>false')};
- h.ctx.reply={req_id:q.req_id,proposal:{id:'fake-quote',ask_price:1,payout:1.95}};h.run('handleManualOrderMessage(reply,socket)');assert.equal(h.socket.sent.some(x=>x.buy),false);assert.equal(h.run('S.uncertainOrder'),null);assert.match(h.el('autoRunStatus').textContent,/Market condition changed before buy/);
+ const q=h.socket.sent.find(x=>x.proposal);const save=h.ctx.localStorage.setItem;h.ctx.localStorage.setItem=(k,v)=>{save(k,v);if(k==='dbx_uncertain_order'&&v!=='null')h.run("demoOrderSignalIssue=()=>'the ticks changed while the order marker was being saved'")};
+ h.ctx.reply={req_id:q.req_id,proposal:{id:'fake-quote',ask_price:1,payout:1.95}};h.run('handleManualOrderMessage(reply,socket)');assert.equal(h.socket.sent.some(x=>x.buy),false);assert.equal(h.run('S.uncertainOrder'),null);assert.match(h.el('autoRunStatus').textContent,/Not bought: the ticks changed while the order marker was being saved; no purchase sent\./,'the refusal names the check that failed, even when it is stubbed');
 }
 // Normal confirmed Real flow still passes the final checks and records a
 // correlated mocked settlement; this is not a live broker test.

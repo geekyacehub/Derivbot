@@ -1584,7 +1584,8 @@ for(const blocker of ['stale','tooFew','wrongSymbol','badBarrier','badDirection'
  h.run("S.ticks.R_75=Array(100).fill(100+barrierDigit/100); S.tickCounts.R_75++; S.tickTimes.R_75=Date.now(); S.auto.conf=1");
  ws.message({req_id:q.req_id,proposal:{id:'score-changed',ask_price:1,payout:1.75}});
  assert.equal(ws.sent.some(x=>x.buy),false);assert.equal(h.run('S.auto.running'),true);assert.equal(h.run('S.manualOrder'),null);
- assert.match(h.el('autoRunStatus').textContent,/condition or score changed/);
+ assert.match(h.el('autoRunStatus').textContent,/Not quoted: the selected contract is no longer among the candidates\./,'the refusal names the check that failed');
+ assert.doesNotMatch(h.el('autoRunStatus').textContent,/condition or score changed/,'two causes in one sentence said neither');
 }
 // Read-only offerings checks correlate request, account, market and connection;
 // they never issue a quote/buy or influence demo automation.
