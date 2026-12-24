@@ -1638,6 +1638,25 @@ for(const blocker of ['stale','tooFew','wrongSymbol','badBarrier','badDirection'
  assert.equal(ws.sent.length,before,'visual scanner never subscribes or requests quotes');assert.equal(ws.sent.some(x=>x.buy||x.proposal),false);
 }
 
+// One observed move is "1 move". The movement rings, their caption and the bars'
+// accessible label count the same observations, and a single unchanged tick used
+// to render as "1 moves" in all three places.
+{
+ const h=harness(); h.el('autoSymbol').value='R_75';
+ assert.equal(h.run("countLabel(0,'move')"),'0 moves');
+ assert.equal(h.run("countLabel(1,'move')"),'1 move');
+ assert.equal(h.run("countLabel(2,'move')"),'2 moves');
+ assert.equal(h.run("countLabel(1,'observed move')"),'1 observed move');
+ h.run("Date.now=()=>100000; S.connected=true; S.feed='deriv'; S.activeMarkets=['R_75']; S.tickRequests={1:'R_75'}; S.tickTimes.R_75=100000; S.ticks.R_75=[100,100]; renderAutoVisualScanner()");
+ assert.match(h.el('autoScanRings').innerHTML,/<small>1 move<\/small>/,'one unchanged tick is one move');
+ assert.doesNotMatch(h.el('autoScanRings').innerHTML,/1 moves/,'never "1 moves"');
+ assert.equal(h.el('autoScanSample').textContent,'2 / 50 ticks · 1 observed move · collecting');
+ assert.match(h.el('autoScanMarkets').innerHTML,/aria-label="Up 0 · flat 1 · down 0 · 1 move"/,'the bars count one move once');
+ h.run("S.ticks.R_75=[100,101,100]; renderAutoVisualScanner()");
+ assert.equal(h.el('autoScanSample').textContent,'3 / 50 ticks · 2 observed moves · collecting');
+ assert.equal((h.el('autoScanRings').innerHTML.match(/<small>1 move<\/small>/g)||[]).length,2,'an up move and a down move are each one move');
+ assert.doesNotMatch(h.el('autoScanRings').innerHTML+h.el('autoScanSample').textContent+h.el('autoScanMarkets').innerHTML,/\b1 (moves|observed moves)\b/);
+}
 // Disconnecting must not leave the movement panel claiming live observations:
 // the feed reset re-derives the panel, not only the tables.
 {
