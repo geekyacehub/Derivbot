@@ -225,18 +225,22 @@ function countLabel(count,singular,plural){
 }
 // Relative rounding allowance scales with the operands, never a fixed currency amount.
 function amountTolerance(...values){ return Number.EPSILON*8*Math.max(Number.MIN_VALUE,...values.map(Math.abs)); }
-const displayMarketPrice = (n,sym)=> S.feed==='deriv' && S.precisionKnown[sym]===undefined ? String(n) : fmtPrice(n,symByCode(sym).pip);
+// One rule for which decimal place a market is read and shown at: the precision
+// the broker verified, falling back to the table only before verification. A
+// readout at the table's two places showed a different last digit from the one
+// the bot traded, so the number on screen was not the number behind the trade.
+const displayPips = sym => {
+  const known=S.precisionKnown?.[sym];
+  return Number.isInteger(known) && known>=0 && known<=8 ? known : symByCode(sym).pip;
+};
+const displayMarketPrice = (n,sym)=> S.feed==='deriv' && S.precisionKnown[sym]===undefined ? String(n) : fmtPrice(n,displayPips(sym));
 // The digit a market prices is the last decimal place the broker quotes, not the
 // place this app's table once assumed. Reading a 4-decimal market at 2 places can
 // make every tick end in the same digit: uniform digits then look like a
 // 100%-supported match and a 0%-supported over, because the digit never moved.
 // The verified pip_size wins whenever it is known; the table is the fallback for
 // markets whose precision has not been verified yet.
-const lastDigit = (p, sym=S.selected) => {
-  const known=S.precisionKnown?.[sym];
-  const pips=Number.isInteger(known) && known>=0 && known<=8 ? known : symByCode(sym).pip;
-  return Math.abs(Math.round(Number(p) * 10 ** pips)) % 10;
-};
+const lastDigit = (p, sym=S.selected) => Math.abs(Math.round(Number(p) * 10 ** displayPips(sym))) % 10;
 const rand = (a,b)=> a+Math.random()*(b-a);
 let _toastTimer=null,_toastConnectionClaim=false;
 function toast(msg,options={}){ const t=$('toast'); if(!t) return; clearTimeout(_toastTimer); t.textContent=msg; t.classList.add('show'); _toastConnectionClaim=options.connection===true; _toastTimer=setTimeout(()=>{ t.classList.remove('show'); _toastConnectionClaim=false; },3200); }
@@ -2106,7 +2110,7 @@ function computeIndicators(sym){
   const bb=bollinger(ticks), m=macd(ticks), st=stochastic(candles), a=atr(candles);
   const show=value=>value==null?'—':fmtApproxAmount(value);
   return [
-    ['Price',last==null?'—':(S.feed==='deriv' && S.precisionKnown[sym]===undefined?String(last):fmtPrice(last,symByCode(sym).pip))],
+    ['Price',last==null?'—':(S.feed==='deriv' && S.precisionKnown[sym]===undefined?String(last):fmtPrice(last,displayPips(sym)))],
     ['SMA 20',show(mean20)],['SMA 50',show(mean50)],['EMA 12',show(e12)],['EMA 26',show(e26)],
     ['RSI 14 (simple)',relative!=null?relative.toFixed(1):'—'],['MACD',show(m?.macd)],['MACD Signal',show(m?.signal)],
     ['Bollinger Upper',show(bb?.upper)],['Bollinger Lower',show(bb?.lower)],
@@ -6382,7 +6386,7 @@ function renderMarketEmpty(hasTicks){
 function updatePriceChip(){
   updateHeroChartAccessibleText();
   const ticks=S.ticks[S.selected]||[]; const last=ticks[ticks.length-1]; renderMarketEmpty(last!=null); if($('marketIndicator')){ const fresh=last!=null && marketHasRecentTick(S.selected); $('marketIndicator').classList.toggle('has-ticks',fresh); $('marketIndicator').innerHTML=last==null?'<i></i> Awaiting feed':fresh?'<i></i> Tick received':'<i></i> Last tick stale'; } if(last==null){ $('priceChip').textContent='Waiting for price…'; return; }
-  $('priceChip').innerHTML=`${S.selected}${REAL_DATA_ONLY && !marketHasRecentTick(S.selected)?' · stale':''} ${S.feed==='deriv' && S.precisionKnown[S.selected]===undefined?htmlEscape(String(last)):fmtPrice(last,symByCode(S.selected).pip)} ${formatTenTickChange(ticks)}`;
+  $('priceChip').innerHTML=`${S.selected}${REAL_DATA_ONLY && !marketHasRecentTick(S.selected)?' · stale':''} ${S.feed==='deriv' && S.precisionKnown[S.selected]===undefined?htmlEscape(String(last)):fmtPrice(last,displayPips(S.selected))} ${formatTenTickChange(ticks)}`;
   $('heroSymbol').textContent=symByCode(S.selected).name;
 }
 function renderSession(){
