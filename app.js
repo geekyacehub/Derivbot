@@ -226,7 +226,17 @@ function countLabel(count,singular,plural){
 // Relative rounding allowance scales with the operands, never a fixed currency amount.
 function amountTolerance(...values){ return Number.EPSILON*8*Math.max(Number.MIN_VALUE,...values.map(Math.abs)); }
 const displayMarketPrice = (n,sym)=> S.feed==='deriv' && S.precisionKnown[sym]===undefined ? String(n) : fmtPrice(n,symByCode(sym).pip);
-const lastDigit = (p, sym=S.selected) => Math.abs(Math.round(Number(p) * 10 ** symByCode(sym).pip)) % 10;
+// The digit a market prices is the last decimal place the broker quotes, not the
+// place this app's table once assumed. Reading a 4-decimal market at 2 places can
+// make every tick end in the same digit: uniform digits then look like a
+// 100%-supported match and a 0%-supported over, because the digit never moved.
+// The verified pip_size wins whenever it is known; the table is the fallback for
+// markets whose precision has not been verified yet.
+const lastDigit = (p, sym=S.selected) => {
+  const known=S.precisionKnown?.[sym];
+  const pips=Number.isInteger(known) && known>=0 && known<=8 ? known : symByCode(sym).pip;
+  return Math.abs(Math.round(Number(p) * 10 ** pips)) % 10;
+};
 const rand = (a,b)=> a+Math.random()*(b-a);
 let _toastTimer=null,_toastConnectionClaim=false;
 function toast(msg,options={}){ const t=$('toast'); if(!t) return; clearTimeout(_toastTimer); t.textContent=msg; t.classList.add('show'); _toastConnectionClaim=options.connection===true; _toastTimer=setTimeout(()=>{ t.classList.remove('show'); _toastConnectionClaim=false; },3200); }
