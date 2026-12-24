@@ -2344,3 +2344,35 @@ function scanDemo(){
  assert.match(h.run("demoAutoStartSettingsError({strategy:'unified',symbol:'R_75',stake:1,maxTrades:5,tp:5,sl:2,conf:70,minProfit:0.5,edgeMargin:21,recovery:'none',quoteSearch:false},true)"),/whole number from 0 to 20/);
  assert.match(h.run("demoAutoStartSettingsError({strategy:'unified',symbol:'R_75',stake:1,maxTrades:5,tp:5,sl:2,conf:70,minProfit:0.5,edgeMargin:2.5,recovery:'none',quoteSearch:false},true)"),/whole number from 0 to 20/);
 }
+// The panel says these settings are kept in this browser and restored after a
+// reload, so the edge margin has to be one of them (audit 112).
+{
+ const local=new Map(), h=harness(new Map(),local);
+ for(const [id,v] of Object.entries({autoStake:'1',autoMaxTrades:'10',autoTP:'5',autoSL:'2',autoConf:'60',autoMinProfit:'0.09',autoRecovery:'none'})) h.el(id).value=v;
+ h.el('autoEdgeMargin').value='10';
+ assert.equal(h.run('saveAutoSettings()'),true,'the settings are stored');
+ const blob=JSON.parse(local.get([...local.keys()].find(k=>/auto_settings/.test(k))));
+ assert.equal(blob.values.edgeMargin,10,'the margin is part of what is stored');
+ const again=harness(new Map(),local);
+ again.el('autoEdgeMargin').value='';
+ assert.equal(again.run('restoreAutoSettings()'),true,'the saved settings are restored');
+ assert.equal(again.el('autoEdgeMargin').value,'10','into the margin field too');
+ // Changing the field is a save trigger, like every other control in the panel.
+ const changed=harness(new Map(),local);
+ changed.el('autoEdgeMargin').value='7'; changed.run('saveAutoSettings()');
+ const blob2=JSON.parse(local.get([...local.keys()].find(k=>/auto_settings/.test(k))));
+ assert.equal(blob2.values.edgeMargin,7,'a changed margin is stored');
+}
+{
+ // A blob written before the field existed leaves it alone instead of writing
+ // the string "undefined" into it.
+ const local=new Map(); local.set('dbx_auto_settings',JSON.stringify({version:1,savedAt:1000,accountId:'VRTC1',values:{stake:1,minProfit:0.09,conf:60,recovery:'none',maxTrades:5,tp:2,sl:2}}));
+ const h=harness(new Map(),local); h.el('autoEdgeMargin').value='0';
+ assert.equal(h.run('restoreAutoSettings()'),true,'an older blob still restores');
+ assert.equal(h.el('autoEdgeMargin').value,'0','and the unread field keeps its value');
+ // A stored margin outside 0..20 is not usable at all.
+ const bad=new Map(); bad.set('dbx_auto_settings',JSON.stringify({version:1,savedAt:1000,accountId:'VRTC1',values:{stake:1,minProfit:0.09,conf:60,recovery:'none',maxTrades:5,tp:2,sl:2,edgeMargin:21}}));
+ const b=harness(new Map(),bad);
+ assert.equal(b.run('readSavedAutoSettings()'),null,'an impossible margin invalidates the stored settings');
+ assert.equal(b.run('restoreAutoSettings()'),false);
+}

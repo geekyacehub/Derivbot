@@ -4086,7 +4086,7 @@ function fitAutoSettingsToAccount(){
 // Remember what this browser last used and restore it on load. Restoring is not
 // starting: it never connects, arms or buys.
 const AUTO_SETTINGS_KEY='dbx_auto_settings';
-const AUTO_SETTINGS_FIELDS={stake:'autoStake',minProfit:'autoMinProfit',conf:'autoConf',recovery:'autoRecovery',maxTrades:'autoMaxTrades',tp:'autoTP',sl:'autoSL'};
+const AUTO_SETTINGS_FIELDS={stake:'autoStake',minProfit:'autoMinProfit',conf:'autoConf',recovery:'autoRecovery',maxTrades:'autoMaxTrades',tp:'autoTP',sl:'autoSL',edgeMargin:'autoEdgeMargin'};
 const AUTO_RECOVERY_MODES=['none','dalembert','ai','martingale','fibonacci','oscar','paroli'];
 function autoSettingsValid(v){
   if(!v || typeof v!=='object' || Array.isArray(v)) return false;
@@ -4094,6 +4094,9 @@ function autoSettingsValid(v){
   if(!within(v.stake,1,1000000) || !within(v.minProfit,0.05,1000000) || !within(v.tp,0.01,1000000) || !within(v.sl,0.01,1000000)) return false;
   if(!Number.isInteger(v.conf) || v.conf<0 || v.conf>100) return false;
   if(!Number.isInteger(v.maxTrades) || v.maxTrades<1 || v.maxTrades>10000) return false;
+  // Stored settings written before the margin existed carry no value for it; a
+  // value that is present has to be one this build could have written.
+  if(v.edgeMargin!==undefined && (!Number.isInteger(v.edgeMargin) || v.edgeMargin<0 || v.edgeMargin>20)) return false;
   return AUTO_RECOVERY_MODES.includes(v.recovery);
 }
 function readSavedAutoSettings(){
@@ -4201,7 +4204,10 @@ function renderAutoSettingsSaved(){
 }
 function restoreAutoSettings(){
   const saved=readSavedAutoSettings();
-  if(saved){ for(const [key,id] of Object.entries(AUTO_SETTINGS_FIELDS)){ const el=$(id); if(el) el.value=String(saved.values[key]); } }
+  // Only values this browser actually stored are written back: a blob saved
+  // before a field existed must leave that field at its shipped value, not write
+  // the string "undefined" into it.
+  if(saved){ for(const [key,id] of Object.entries(AUTO_SETTINGS_FIELDS)){ const el=$(id); if(el && saved.values[key]!==undefined) el.value=String(saved.values[key]); } }
   renderAutoSettingsSaved();
   try{ renderAutoVisualScanner(); }catch(e){ /* Visual refresh only. */ }
   return !!saved;
