@@ -3142,6 +3142,8 @@ function submitCoordinatedBuy(order,ws,quote,ask,quoteReceivedAt){
     const pricedTests=Math.max(1,autoHypothesisCount(S.auto.strategy));
     const pricedLower=priced?wilsonLowerBound(priced.hits,priced.n,evidenceZ(pricedTests)):null;
     if(!Number.isFinite(pricedLower) || !(pricedLower>breakEven)){
+      recordDemoScanMetric('noEdge',order.botSessionId);
+      recordNoEdgeRefusal(order,pricedLower*100,breakEven*100);
       const counted=priced?`${priced.hits} of ${priced.n} held ticks (${priced.rate.toFixed(1)}%, ${(pricedLower*100).toFixed(1)}% at ${Math.round(EDGE_CONFIDENCE*100)}% confidence once ${pricedTests} check(s) are counted)`:'no tick-level evidence at all';
       return skipDemoBotQuote(order,`Quote refused: ${autoOrderTerms(order)} — ${counted} does not beat the ${(breakEven*100).toFixed(1)}% win rate this quote needs (${order.currency} ${fmtAccountAmount(ask)} for a payout of ${order.currency} ${fmtApproxAmount(quotedPayout)}).`);
     }
@@ -3879,7 +3881,8 @@ function sessionReportText(){
   if(Number.isFinite(resetAt) && (!Number.isFinite(started) || resetAt>=started)) lines.push(`Counters were reset at ${stamp(resetAt)} (browser time). Trades settled before the reset are not counted above; the session's local records and Deriv still list them.`);
   if(m){
     const best=Number.isFinite(m.bestBelowProfit)&&m.bestBelowProfit>=0?` (best ${S.auto.currency} ${fmtApproxAmount(m.bestBelowProfit)}${m.bestBelowTerms?' for '+m.bestBelowTerms:''})`:'';
-    lines.push(`Strategy checks: ${m.evaluations} · quote requests: ${m.requests} · below minimum: ${m.below}${best} · contract unavailable: ${m.unavailable}`);
+    const priced=Number.isSafeInteger(m.noEdge)&&m.noEdge>0?` · refused on price: ${m.noEdge} (closest ${m.bestEdgeTerms||'not recorded'}, ${fmtPercent(Number(m.bestEdgeHave)||0)}% supported against ${fmtPercent(Number(m.bestEdgeNeed)||0)}% needed)`:'';
+    lines.push(`Strategy checks: ${m.evaluations} · quote requests: ${m.requests} · below minimum: ${m.below}${best}${priced} · contract unavailable: ${m.unavailable}`);
   }
   const budget=oauthBudgetOrders(S.auto.curStake);
   if(budget) lines.push(`Server budget today (UTC): ${budget.risk.currency} ${fmtAccountAmount(budget.risk.dailyRemaining)} of ${budget.risk.currency} ${fmtAccountAmount(budget.risk.dailyLossCap)} left · per-order limit ${budget.risk.currency} ${fmtAccountAmount(budget.risk.maxOrderStake)}`);
@@ -4163,21 +4166,27 @@ function renderAutoStatusAge(){
 function autoStartError(message){ setAutoRunStatus('Not started: '+message); toast(message); }
 // Session-local operational counters; never inferred from price movements or
 // written as broker trade/settlement data.
-function newDemoScanMetrics(){return {evaluations:0,offerings:0,unavailable:0,offeringsChanged:0,requests:0,below:0,meets:0,rechecks:0,changed:0,bestBelowProfit:-1,bestBelowTerms:''};}
+function newDemoScanMetrics(){return {evaluations:0,offerings:0,unavailable:0,offeringsChanged:0,requests:0,below:0,meets:0,rechecks:0,changed:0,noEdge:0,bestBelowProfit:-1,bestBelowTerms:'',bestEdgeHave:0,bestEdgeNeed:0,bestEdgeTerms:''};}
 function renderDemoScanMetrics(){
   const out=$('autoScanMetrics'); if(!out) return;
   const m=S.auto.mode==='account' && S.auto.sessionId?S.auto.scanMetrics:null;
   if(!m){out.innerHTML=emptyStateMarkup({compact:true,icon:'◇',title:'No account session yet',hint:'Start the auto-trader to count strategy checks, quote requests and trades in this tab.'});return;}
-  const fields=[['evaluations','Strategy checks'],['offerings','Contract checks'],['unavailable','Contract unavailable'],['offeringsChanged','Signal changed before quote'],['requests','Quote requests'],['below','Below minimum'],['meets','Met profit minimum'],['rechecks','Pre-buy rechecks'],['changed','Condition changed']];
+  const fields=[['evaluations','Strategy checks'],['offerings','Contract checks'],['unavailable','Contract unavailable'],['offeringsChanged','Signal changed before quote'],['requests','Quote requests'],['below','Below minimum'],['meets','Met profit minimum'],['noEdge','Refused on price'],['rechecks','Pre-buy rechecks'],['changed','Condition changed']];
   out.innerHTML=fields.map(([key,label])=>`<div><strong>${Number.isSafeInteger(m[key]) && m[key]>=0?m[key].toLocaleString():'—'}</strong><span>${label}</span></div>`).join('');
   // "Below minimum: 12" says nothing about how far off the quotes were, which is
   // the one number that tells the user whether a session can ever trade.
   const note=$('autoScanNote'); if(!note) return;
   const minimum=Number(S.auto.minProfit), stake=Number(S.auto.stake);
   try{renderSessionReport();}catch(e){ /* Diagnostics must never affect order flow. */ }
-  note.textContent=m.below>0 && Number.isFinite(m.bestBelowProfit) && m.bestBelowProfit>=0 && Number.isFinite(minimum) && Number.isFinite(stake) && stake>0
+  const belowNote=m.below>0 && Number.isFinite(m.bestBelowProfit) && m.bestBelowProfit>=0 && Number.isFinite(minimum) && Number.isFinite(stake) && stake>0
     ? `Best below-minimum quote: ${S.auto.currency} ${fmtApproxAmount(m.bestBelowProfit)} for ${m.bestBelowTerms}. Your minimum is ${S.auto.currency} ${fmtAccountAmount(minimum)}, which needs a quote paying at least ${fmtPercent(minimum/stake*100)}% of the ${S.auto.currency} ${fmtAccountAmount(stake)} stake; lower quotes are skipped and no order is sent.`
     : '';
+  // A quote that pays but is not worth taking is a different refusal from a quote
+  // that pays too little, and the session used to count neither.
+  const edgeNote=m.noEdge>0 && Number.isFinite(m.bestEdgeNeed) && m.bestEdgeNeed>0 && Number.isFinite(m.bestEdgeHave) && m.bestEdgeHave>=0
+    ? `${belowNote?' ':''}Closest price refusal: ${m.bestEdgeTerms} needed a ${fmtPercent(m.bestEdgeNeed)}% win rate and the held ticks supported ${fmtPercent(m.bestEdgeHave)}%; the quote is skipped and no order is sent.`
+    : '';
+  note.textContent=belowNote+edgeNote;
 }
 // Remember the best quote that fell below the minimum so the session can report
 // how close it came; a quote that qualifies is not recorded here.
@@ -4190,6 +4199,16 @@ function noteBelowMinimumQuote(order,profit){
   // existence, not truthiness, and the duration is named with it.
   m.bestBelowProfit=value; m.bestBelowTerms=autoOrderTerms(order);
   try{renderDemoScanMetrics();}catch(e){ /* Diagnostics must never affect order flow. */ }
+}
+// Remember the price refusal that came closest to being worth taking, so the
+// session can say whether a payout was merely short or nowhere near.
+function recordNoEdgeRefusal(order,havePct,needPct){
+  const m=S.auto.scanMetrics;
+  if(!S.auto.running || S.auto.mode!=='account' || !m || S.auto.sessionId!==order.botSessionId) return;
+  if(!Number.isFinite(havePct) || !Number.isFinite(needPct) || needPct<=0) return;
+  const gap=havePct-needPct;
+  if(m.bestEdgeNeed>0 && gap<=m.bestEdgeHave-m.bestEdgeNeed) return;
+  m.bestEdgeHave=havePct; m.bestEdgeNeed=needPct; m.bestEdgeTerms=autoOrderTerms(order);
 }
 function recordDemoScanMetric(key,sessionId){
   const m=S.auto.scanMetrics;
