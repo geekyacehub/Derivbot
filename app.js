@@ -4,6 +4,10 @@
 'use strict';
 // Production UI accepts Deriv data only. Simulator code remains for isolated tests.
 const REAL_DATA_ONLY=true;
+// Rewritten by scripts/build-site.sh with this checkout's commit, its date and its
+// audit-item count. The page carries the same stamp in its <meta> tag, so a page
+// served beside a stale script can be detected instead of trusted.
+let BUILD_STAMP='';
 
 /* ================= SYMBOLS ================= */
 const SYMBOLS = [
@@ -3863,7 +3867,7 @@ function sessionReportText(){
   lines.push(`Started: ${stamp(started)} · ended: ${stamp(ended)}${elapsed}`);
   // Which build produced this report: a pasted report that cannot name its own
   // commit leaves the reader guessing which version of the page measured it.
-  lines.push(`Page build: ${pageBuildStamp().text||pageBuildStamp().detail}`);
+  lines.push(`Page build: ${buildStampText()}`);
   if(S.auto.mode==='account') lines.push(`Account: ${S.auto.accountId||'—'} · ${S.auto.confirmedReal?'REAL money':'Demo'} · ${S.auto.currency||'—'}`);
   lines.push(`Strategy: ${STRATEGIES[S.auto.strategy]||S.auto.strategy||'—'} · ${S.auto.scanTrade?`markets: ${(S.auto.scanSymbols||[]).join(', ')||'—'}`:`market: ${S.auto.symbol||'—'}`}`);
   // The stake and the minimum are money, like every other figure here; a report
@@ -4176,23 +4180,35 @@ function newDemoScanMetrics(){return {evaluations:0,offerings:0,unavailable:0,of
 // date and the number of audit items into the document, so a deployed copy can be
 // compared with the repository without guessing which version is live.
 function pageBuildStamp(){
-  let text='';
-  try{ const meta=typeof document!=='undefined' && document.querySelector?document.querySelector('meta[name="derivbot-build"]'):null; text=meta?String(meta.getAttribute('content')||'').trim():''; }catch(e){ text=''; }
-  if(!text || /^(not stamped|unknown)/.test(text)) return {text:'', label:'Build stamp missing', detail:'this page was built without a recorded commit, so the deployed files may be older than the repository'};
-  return {text, label:`Build ${text}`, detail:''};
+  let meta='';
+  try{ const el=typeof document!=='undefined' && document.querySelector?document.querySelector('meta[name="derivbot-build"]'):null; meta=el?String(el.getAttribute('content')||'').trim():''; }catch(e){ meta=''; }
+  const script=typeof BUILD_STAMP==='string'?BUILD_STAMP.trim():'';
+  const pageOk=!!meta && !/^(not stamped|unknown)/.test(meta);
+  const scriptOk=!!script && !/^(not stamped|unknown)/.test(script);
+  // A page and a script from different builds is the one case a reader must never
+  // have to infer: it means only part of the upload landed.
+  if(pageOk && scriptOk && meta!==script) return {text:'', script, page:meta, mismatch:true, label:'Build mismatch', detail:`the page is from build ${meta} but the script running it is from build ${script}, so only part of the upload landed; reload and re-upload every file from dist/`};
+  if(scriptOk) return {text:script, script, page:pageOk?meta:'', mismatch:false, label:`Build ${script}`, detail:''};
+  if(pageOk) return {text:'', script:'', page:meta, mismatch:false, label:'Build stamp unread', detail:`the page names build ${meta} but the script carries no stamp, so the running script may be an older file`};
+  return {text:'', script, page:meta, mismatch:false, label:'Build stamp missing', detail:'this page was built without a recorded commit, so the deployed files may be older than the repository'};
 }
+// One sentence for the panel and the report: the build, or why it cannot be named.
+function buildStampText(){ const s=pageBuildStamp(); return s.text||s.detail; }
 function renderPageBuild(){
   const out=$('pageBuild'); if(!out) return;
   const stamp=pageBuildStamp();
   out.textContent=stamp.text
     ?`Page build ${stamp.text}. Compare it with the repository to see whether this deployment is current.`
-    :`Page build stamp missing: ${stamp.detail}.`;
+    :`Page build check failed: ${stamp.detail}.`;
 }
+// The panel's fields and the counters behind them are one list: a label added here
+// without a key in newDemoScanMetrics() would render as an em dash forever.
+const DEMO_SCAN_FIELDS=[['evaluations','Strategy checks'],['offerings','Contract checks'],['unavailable','Contract unavailable'],['offeringsChanged','Signal changed before quote'],['requests','Quote requests'],['below','Below minimum'],['meets','Met profit minimum'],['noEdge','Refused on price'],['evidence','Refused on evidence'],['agreement','Refused on agreement'],['rechecks','Pre-buy rechecks'],['changed','Condition changed']];
 function renderDemoScanMetrics(){
   const out=$('autoScanMetrics'); if(!out) return;
   const m=S.auto.mode==='account' && S.auto.sessionId?S.auto.scanMetrics:null;
   if(!m){out.innerHTML=emptyStateMarkup({compact:true,icon:'◇',title:'No account session yet',hint:'Start the auto-trader to count strategy checks, quote requests and trades in this tab.'});return;}
-  const fields=[['evaluations','Strategy checks'],['offerings','Contract checks'],['unavailable','Contract unavailable'],['offeringsChanged','Signal changed before quote'],['requests','Quote requests'],['below','Below minimum'],['meets','Met profit minimum'],['noEdge','Refused on price'],['evidence','Refused on evidence'],['agreement','Refused on agreement'],['rechecks','Pre-buy rechecks'],['changed','Condition changed']];
+  const fields=DEMO_SCAN_FIELDS;
   out.innerHTML=fields.map(([key,label])=>`<div><strong>${Number.isSafeInteger(m[key]) && m[key]>=0?m[key].toLocaleString():'—'}</strong><span>${label}</span></div>`).join('');
   // "Below minimum: 12" says nothing about how far off the quotes were, which is
   // the one number that tells the user whether a session can ever trade.
