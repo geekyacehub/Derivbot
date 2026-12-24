@@ -855,6 +855,75 @@ for(const variant of ['bad-echo','error','changed-signal','cancelled']){
  assert.match(refused[0],/^R_75 CALL · 5 ticks: Not quoted after the duration check: no contract is selected from the current ticks\. No purchase sent; waiting for new observations\.$/,'the first refusal names its own market and duration');
  assert.match(refused[1],/^R_50 CALL · 5 ticks: Not quoted after the duration check: /,'the second refusal names its own market');
 }
+// ---- The score is a count, so it is gated as one ---------------------------
+// A percentage over fifty ticks is a description of those ticks. The bar is the
+// weakest rate the count still supports, divided over the checks a pass made.
+{
+ const h=harness();
+ const close=(x,want,tol,why)=>assert.ok(Math.abs(x-want)<=tol,why+' (got '+x+')');
+ close(h.run('normalQuantile(0.975)'),1.959964,1e-5,'the 95% point of the normal curve');
+ close(h.run('normalQuantile(0.995)'),2.575829,1e-5,'the 99% point');
+ close(h.run('normalQuantile(0.5)'),0,1e-9,'the median');
+ assert.equal(h.run('normalQuantile(0)'),null,'a probability of zero has no quantile');
+ assert.equal(h.run('normalQuantile(1)'),null,'a probability of one has no quantile');
+ close(h.run('wilsonLowerBound(50,50,1.6449)'),0.9486,0.001,'half a window of hits at 95% is not 100%');
+ assert.equal(h.run('wilsonLowerBound(0,50,1.6449)'),0,'no hits cannot bound above zero');
+ assert.ok(h.run('wilsonLowerBound(46,50,1.6449)')<h.run('wilsonLowerBound(48,50,1.6449)'),'more hits cannot lower the bound');
+ assert.ok(h.run('wilsonLowerBound(46,50,2.807)')<h.run('wilsonLowerBound(46,50,1.6449)'),'more checks cannot lower the bar');
+ assert.equal(h.run('wilsonLowerBound(51,50,1.6449)'),null,'more hits than ticks is not a sample');
+ assert.equal(h.run('wilsonLowerBound(5,0,1.6449)'),null,'no ticks is not a sample');
+ close(h.run('evidenceZ(1)'),1.6449,1e-3,'one check is the plain 95% bar');
+ close(h.run('evidenceZ(280)'),3.5699,1e-3,'280 checks tighten the same bar');
+ assert.ok(h.run('evidenceZ(2)>evidenceZ(1)') && h.run('evidenceZ(14)>evidenceZ(2)'),'the bar rises with the number of checks');
+ // 43 of 50 clears a 70% bar on its own and does not survive counting 280.
+ assert.ok(h.run('wilsonLowerBound(43,50,evidenceZ(1))*100')>=70,'43/50 is evidence when it is the only check');
+ assert.ok(h.run('wilsonLowerBound(43,50,evidenceZ(280))*100')<70,'43/50 is not evidence after 280 checks');
+}
+// The gate refuses a score the ticks do not support, and says so in numbers.
+{
+ const h=harness(); h.el('autoConf').value='70';
+ h.run("S.balanceReceivedAt=Date.now(); S.ticks.R_75=Array(38).fill(100.09).concat(Array(12).fill(100.00)); S.tickCounts.R_75=50; S.tickTimes.R_75=Date.now(); S.tickEpochs.R_75=Math.floor(Date.now()/1000); S.tickEpochPresent.R_75=true; S.precisionKnown.R_75=2; startAutoTrader(); autoTick()");
+ assert.equal(h.socket.sent.some(x=>x.proposal),false,'no quote for a score the ticks do not support');
+ const status=h.el('autoRunStatus').textContent;
+ assert.match(status,/^Waiting: DIGITOVER barrier \d+ observed 76\.0% on 50 ticks is \d+\.\d% at 95% confidence/,'the refusal quotes the count it used: '+status);
+ assert.match(status,/below your 70% bar/,'the refusal names the bar it missed');
+ assert.equal(h.run('S.auto.running'),true,'a weak score waits; it does not stop the session');
+}
+// The same session quotes when the evidence is there.
+{
+ const h=harness(); h.el('autoConf').value='70';
+ h.run("S.balanceReceivedAt=Date.now(); S.ticks.R_75=Array(50).fill(100.09); S.tickCounts.R_75=50; S.tickTimes.R_75=Date.now(); S.tickEpochs.R_75=Math.floor(Date.now()/1000); S.tickEpochPresent.R_75=true; S.precisionKnown.R_75=2; startAutoTrader(); autoTick()");
+ const q=h.socket.sent.find(x=>x.proposal);
+ assert.ok(q,'fifty ticks that all support the contract are evidence');
+ assert.match(q.contract_type,/^DIGIT(OVER|UNDER)$/,'the quote is for the contract the evidence counted');
+ assert.equal(h.socket.sent.some(x=>x.buy),false,'a quote is still not a purchase');
+}
+// A scan that examines several markets divides the same bar over all of them, so
+// two markets whose scores both clear the filter on their own can still be refused.
+{
+ const h=scanHarness(); h.el('autoConf').value='70';
+ h.run("S.ticks.R_75=Array(38).fill(100.09).concat(Array(12).fill(100.00)); S.ticks.R_50=Array(38).fill(100.009).concat(Array(12).fill(100.000)); S.tickCounts.R_75=50; S.tickCounts.R_50=50; startAutoTrader(); autoTick()");
+ assert.equal(h.socket.sent.some(x=>x.proposal),false,'no quote from the best of several weak scores');
+ const status=h.el('autoRunStatus').textContent;
+ assert.match(status,/did not survive the 70% evidence bar once \d+ checks were counted \(50 ticks held; 95% one-sided\)/,'the scan says which bar it applied and how many checks it counted: '+status);
+ assert.equal(h.run('S.auto.running'),true,'a scan that finds no evidence keeps scanning');
+ // The card says why: the raw score, the rate the count still supports, and the
+ // verdict, so a card that is not trading does not look like a mystery.
+ h.run('renderAutoVisualScanner()');
+ const card=h.el('autoScanMarkets').innerHTML;
+ assert.match(card,/EVIDENCE SHORT/,'the card names the evidence bar as the reason');
+ assert.match(card,/Over 0 · 76\.0% · 54\.7% at 95%/,'the card shows the count and the rate it still supports: '+card.slice(0,400));
+}
+// A contract with no tick-level definition is not a pass.
+{
+ const h=harness();
+ assert.equal(h.run("contractEvidence('R_75',Array(50).fill(100.01),{type:'BANANA'})"),null,'an unknown contract has no evidence');
+ assert.equal(h.run("contractEvidence('R_75',[100.01],{type:'DIGITEVEN',barrier:0})"),null,'one tick is not a sample');
+ const ev=h.run("contractEvidence('R_75',Array(10).fill(100.09).concat(Array(40).fill(100.00)),{type:'DIGITOVER',barrier:5})");
+ assert.deepEqual({n:ev.n,hits:ev.hits},{n:50,hits:10},'the count is the contract the score describes');
+ const rise=h.run("contractEvidence('R_75',[100.01,100.02,100.01,100.03],{type:'CALL',barrier:0})");
+ assert.deepEqual({n:rise.n,hits:rise.hits},{n:3,hits:2},'a directional contract counts moves, not ticks');
+}
 // The trade loop is not the paint loop. The bot's decision sat inside the 1.2 s
 // repaint block, so a qualifying signal waited for the next repaint and then for
 // that repaint's chart, ticker and digit counts to finish before the quote could
