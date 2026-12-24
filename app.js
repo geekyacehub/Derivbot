@@ -3894,7 +3894,7 @@ function sessionReportText(){
     lines.push(`Strategy checks: ${m.evaluations} · quote requests: ${m.requests} · below minimum: ${m.below}${best}${priced}${evidential}${agreeing} · contract unavailable: ${m.unavailable}`);
     // A report that ends with a wall of refusals should say whether the session's
     // own settings could ever be satisfied.
-    const floorVerdict=quoteFloorVerdict();
+    const floorVerdict=quoteFloorVerdict()||scoreFilterFloorConflict();
     if(floorVerdict) lines.push(floorVerdict);
   }
   const budget=oauthBudgetOrders(S.auto.curStake);
@@ -4233,10 +4233,35 @@ function quoteFloorVerdict(){
   const rate=breakEven===null?'':` A quote that clears it pays at least ${currency} ${fmtAccountAmount(payout)} on a ${currency} ${fmtAccountAmount(stake)} stake, a break-even win rate of ${fmtPercent(breakEven)}%; the ${filter} score filter only put forward contracts that paid less.`;
   return `No quote this session could meet your ${currency} ${fmtAccountAmount(floor)} minimum: all ${requests.toLocaleString()} quoted below it and the largest paid ${currency} ${fmtApproxAmount(best)} (${m.bestBelowTerms||'contract not recorded'}).${rate} Change the stake, the minimum or the score filter; the bot has not relaxed either.`;
 }
+// A score filter above the win rate the profit floor implies can only ever
+// select contracts that pay less than the floor. At fair pricing a contract that
+// wins x% of the time pays about 100/x - 1 per unit staked, so a floor needs a
+// filter at or below stake/(stake+floor). The panel used to leave the two
+// settings contradicting each other silently, which reads as a bot that scans
+// forever.
+function scoreFilterFloorConflict(){
+  const stake=Number(S.auto.stake), floor=Number(S.auto.minProfit), conf=Number(S.auto.conf);
+  if(!Number.isFinite(stake) || stake<=0) return '';
+  if(!Number.isFinite(floor) || floor<=0) return '';
+  if(!Number.isFinite(conf) || conf<=0 || conf>=100) return '';
+  const ceiling=stake/(stake+floor)*100;
+  if(conf<=ceiling+0.05) return '';
+  const currency=S.auto.currency||'USD';
+  // A modelled payout, not a broker quote: rounded to cents so it reads as an
+  // estimate rather than a price, which fmtAccountAmount would preserve verbatim.
+  const cents=value=>fmtAccountAmount(Math.round(value*100)/100);
+  const atFilter=cents(100/conf*stake), atFilterProfit=cents(100/conf*stake-stake);
+  return `Your ${fmtPercent(conf)}% score filter and your ${currency} ${fmtAccountAmount(floor)} minimum select different contracts: at fair pricing a contract that wins ${fmtPercent(conf)}% of the time pays about ${currency} ${atFilter} on a ${currency} ${fmtAccountAmount(stake)} stake, a profit of ${currency} ${atFilterProfit}, below your minimum. Any quote that clears ${currency} ${fmtAccountAmount(floor)} wins less than ${fmtPercent(ceiling)}% of the time, which the filter will not put forward. Lower the filter to ${fmtPercent(ceiling)}% or less, raise the stake, or lower the minimum.`;
+}
 function renderDemoScanMetrics(){
   const out=$('autoScanMetrics'); if(!out) return;
   const m=S.auto.mode==='account' && S.auto.sessionId?S.auto.scanMetrics:null;
   const note=$('autoScanNote');
+  // A settings conflict is not a refusal and does not depend on a session: it
+  // belongs on its own line, where a refusal sentence cannot be misread as its
+  // cause, and it is written before the session checks so it shows either way.
+  const settingsLine=$('autoScanSettingsNote');
+  if(settingsLine){ let settingsNote=''; try{settingsNote=scoreFilterFloorConflict();}catch(e){ settingsNote=''; } settingsLine.textContent=settingsNote; }
   // The grid and the sentence under it must always describe the same session. A
   // restart replaces the counters; if the panel still held the old object it would
   // print an old session's reasons beside this one's numbers.
