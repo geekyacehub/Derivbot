@@ -452,6 +452,17 @@ function searchHarness(){
  assert.match(h.el('autoStats').innerHTML,/USD 0\.00<\/b><span>Total profit\/loss/,'zero carries no sign');
  assert.match(h.run('sessionReportText()'),/session P\/L: USD 0\.00/,'the report agrees on zero');
 }
+// Quote snapshots are shown in browser time, like every other time in the panel,
+// and name the contract in the same terms shape the log uses.
+{
+ const {h}=searchHarness();
+ h.run("recordManualQuoteSnapshot({ws:S.ws,accountId:'VRTC1',currency:'USD',symbol:'R_75',type:'DIGITOVER',barrier:0,dur:5},1,1.6)");
+ const rows=h.el('manualQuoteHistoryRows').textContent;
+ assert.match(rows,/R_75 DIGITOVER barrier 0 · 5 ticks · ask USD 1\.00 · payout USD 1\.60 · net at payout ≈ USD 0\.60/,'a snapshot names the contract it was for');
+ assert.doesNotMatch(rows,/T\d\d:\d\d:\d\d\.\d\d\dZ/,'a snapshot time is browser time, not a UTC ISO stamp');
+ assert.doesNotMatch(rows,/undefined|NaN/);
+ assert.match(h.el('manualQuoteHistoryStatus').textContent,/1 past snapshot\(s\)/);
+}
 // A reset zeroes the counters but not the session. The report must say so, or it
 // reads as a session that opened no trades beside a list that holds a settled one.
 {
@@ -1213,7 +1224,11 @@ for(const kind of ['new','legacy']){
   if(i===10) ws.message({req_id:q.req_id,proposal:{id:'duplicate',ask_price:1,payout:2}});
  }
  assert.match(h.el('manualQuoteHistoryStatus').textContent,/10 past snapshot\(s\).*Not current or tradable/);assert.equal(h.ctx.localStorage.getItem('dbx_uncertain_order'),null);assert.equal(h.run('S.manualOrder'),null);
- const lines=h.el('manualQuoteHistoryRows').textContent.split('\n');assert.equal(lines.length,10);assert.match(lines[0],/1970-01-01T00:01:50\.000Z/);assert.match(lines[0],/payout USD 1\.60/);assert.match(lines[0],/net at payout ≈ USD 0\.60/);assert.doesNotMatch(lines.join('\n'),/quote-10|duplicate|VRTC1/);assert.doesNotMatch(lines.join('\n'),/00:01:40\.000Z/);
+ const lines=h.el('manualQuoteHistoryRows').textContent.split('\n');assert.equal(lines.length,10);
+ assert.match(lines[0],/(12:01:50|00:01:50)/,'the newest snapshot is stamped in browser time');
+ assert.doesNotMatch(lines[0],/T\d\d:\d\d:\d\d\.\d\d\dZ/,'a browser-time row carries no UTC ISO stamp');
+ assert.match(lines[0],/R_75 DIGITUNDER barrier 0 · 5 ticks/,'the snapshot names the contract, including a zero barrier');
+ assert.match(lines[0],/payout USD 1\.60/);assert.match(lines[0],/net at payout ≈ USD 0\.60/);assert.doesNotMatch(lines.join('\n'),/quote-10|duplicate|VRTC1/);assert.doesNotMatch(lines.join('\n'),/(12:01:40|00:01:40)/,'the bounded list dropped the oldest snapshot');
  h.el('stake').value='2';h.run('updateProposal()');assert.equal(h.el('manualQuoteHistoryRows').textContent.split('\n').length,10,'editing settings keeps past snapshots clearly labelled');
  h.run('clearManualQuoteHistory()');assert.equal(h.el('manualQuoteHistoryRows').textContent,'');assert.match(h.el('manualQuoteHistoryStatus').textContent,/No quote snapshots/);
  h.el('stake').value='1';h.run('requestManualQuotePreview()');const q=ws.sent.filter(x=>x.proposal).at(-1);ws.message({req_id:q.req_id,proposal:{id:'after-clear',ask_price:1,payout:1.63}});assert.match(h.el('manualQuoteHistoryRows').textContent,/1\.63/);
