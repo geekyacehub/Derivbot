@@ -867,13 +867,18 @@ function oauthBudgetOrders(stake){
   // no matter what the daily budget holds. The two zero cases are different
   // problems and must not be reported as the same one.
   if(value>max+amountTolerance(value,max)) return {orders:0,reason:'stake-above-cap',remaining,stake:value,risk};
-  if(remaining<value-amountTolerance(remaining,value)) return {orders:0,reason:'budget-exhausted',remaining,stake:value,risk};
+  // A budget that cannot cover this stake is not the same as one with nothing
+  // left in it: the first still has money the user can see, so saying it is
+  // "used up" next to a positive remainder contradicts itself.
+  if(remaining<=amountTolerance(remaining,value)) return {orders:0,reason:'budget-exhausted',remaining,stake:value,risk};
+  if(remaining<value-amountTolerance(remaining,value)) return {orders:0,reason:'budget-below-stake',remaining,stake:value,risk};
   return {orders:Math.floor(remaining/value+amountTolerance(remaining,value)),reason:'',remaining,stake:value,risk};
 }
 function oauthBudgetRefusal(budget){
   if(!budget || budget.orders>0) return '';
   if(budget.reason==='stake-above-cap') return `The next stake of ${budget.risk.currency} ${fmtAccountAmount(budget.stake)} is above the server's ${budget.risk.currency} ${fmtAccountAmount(budget.risk.maxOrderStake)} per-order limit, so it cannot be routed; no order is sent.`;
-  return `The server's daily exposure budget for today (UTC) is used up: ${budget.risk.currency} ${fmtAccountAmount(budget.risk.dailyRemaining)} of ${budget.risk.currency} ${fmtAccountAmount(budget.risk.dailyLossCap)} left, below the ${budget.risk.currency} ${fmtAccountAmount(budget.stake)} stake. No order can be routed until 00:00 UTC.`;
+  if(budget.reason==='budget-below-stake') return `Only ${budget.risk.currency} ${fmtAccountAmount(budget.remaining)} is left of the server's ${budget.risk.currency} ${fmtAccountAmount(budget.risk.dailyLossCap)} gross buy exposure for today (UTC), which cannot cover the ${budget.risk.currency} ${fmtAccountAmount(budget.stake)} stake, so no order is sent. The budget resets at 00:00 UTC.`;
+  return `The server's daily exposure budget for today (UTC) is used up: ${budget.risk.currency} ${fmtAccountAmount(budget.remaining)} left of the ${budget.risk.currency} ${fmtAccountAmount(budget.risk.dailyLossCap)} gross buy exposure allowed. No order can be routed until 00:00 UTC.`;
 }
 function oauthBudgetNote(stake){
   const budget=oauthBudgetOrders(stake);

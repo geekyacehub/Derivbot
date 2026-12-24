@@ -189,6 +189,35 @@ console.log('Manual confirmation reentrancy and freshness checks passed');
  assert.match(h.run("oauthBudgetRefusal(oauthBudgetOrders(1))"),/daily exposure budget for today \(UTC\) is used up/);
  assert.match(h.run("oauthBudgetRefusal(oauthBudgetOrders(1))"),/00:00 UTC/);
 }
+// A budget that cannot cover the next stake still holds money. Reporting that as
+// "used up" contradicts the remainder printed in the same sentence, so the two
+// zero-order cases are reported as themselves.
+{
+ const h=harness(true);
+ h.run(`S.connectionMethod='oauth'; S.oauthRisk={currency:'USD',maxOrderStake:'1',dailyLossCap:'10',dailyUsed:'9.50',dailyRemaining:'0.50',unit:'account-currency gross stake at risk'};`);
+ assert.equal(h.run("oauthBudgetOrders(1).orders"),0);
+ assert.equal(h.run("oauthBudgetOrders(1).reason"),'budget-below-stake','a partly spent budget is its own reason');
+ const partial=h.run("oauthBudgetRefusal(oauthBudgetOrders(1))");
+ assert.match(partial,/Only USD 0\.50 is left of the server's USD 10\.00 gross buy exposure for today \(UTC\)/,'the remainder and the cap are both named, remainder first');
+ assert.match(partial,/cannot cover the USD 1\.00 stake/);
+ assert.match(partial,/00:00 UTC/);
+ assert.doesNotMatch(partial,/used up/,'a budget with money left is not called used up');
+ assert.doesNotMatch(partial,/of USD 10\.00 left/,'the remainder is not written as a fraction of the cap');
+ h.run("S.oauthRisk={...S.oauthRisk,dailyUsed:'10.00',dailyRemaining:'0.00'}");
+ assert.equal(h.run("oauthBudgetOrders(1).reason"),'budget-exhausted');
+ const spent=h.run("oauthBudgetRefusal(oauthBudgetOrders(1))");
+ assert.match(spent,/is used up: USD 0\.00 left of the USD 10\.00 gross buy exposure allowed/,'an exhausted budget reports a zero remainder');
+ assert.doesNotMatch(spent,/USD 0\.50/);
+ // The boundary is the stake itself: 0.99 short is a refusal, 1.00 exactly is room.
+ h.run("S.oauthRisk={...S.oauthRisk,dailyUsed:'9.01',dailyRemaining:'0.99'}");
+ assert.equal(h.run("oauthBudgetOrders(1).reason"),'budget-below-stake');
+ h.run("S.oauthRisk={...S.oauthRisk,dailyUsed:'9.00',dailyRemaining:'1.00'}");
+ assert.equal(h.run("oauthBudgetOrders(1).orders"),1);assert.equal(h.run("oauthBudgetOrders(1).reason"),'');
+ // Both zero-order reasons must stay distinct, and neither may name the other's cause.
+ const capRefusal=h.run("oauthBudgetRefusal(oauthBudgetOrders(2))");
+ assert.match(capRefusal,/above the server's USD 1\.00 per-order limit/);
+ assert.doesNotMatch(capRefusal,/gross buy exposure|used up/);
+}
 // Recovery cannot escalate past the per-order cap; the dialog says so, and a
 // bot that somehow reaches such a stake stops with the right reason.
 {
