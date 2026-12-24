@@ -64,7 +64,18 @@ for(const change of ["S.isDemo=false", "S.accountId='VRTC2'", "S.currency='EUR'"
  const running=h.run('sessionReportText()');
  assert.match(running,/^Auto-Trader session report/);
  assert.match(running,/Started: .* ended: .* still running|Started: .*ended:/);
- assert.match(running,/Stake: 1\.00 · minimum quoted profit: 0\.50 · score filter: 0%/,'the harness leaves the score filter at its 0% default');
+ // The stake and the minimum are money: in a report copied out of the app they
+ // read "1.00" and "0.50" with no unit, beside a P/L that did name its currency.
+ assert.match(running,/Stake: USD 1\.00 · minimum quoted profit: USD 0\.50 · score filter: 0%/,'the harness leaves the score filter at its 0% default, and both figures state their currency');
+ assert.doesNotMatch(running,/Stake: 1\.00/,'no unitless stake in the copyable report');
+ {
+  const currency=h.run('S.auto.currency');
+  h.run("S.auto.currency='EUR'; renderSessionReport()");
+  const eur=h.run('sessionReportText()');
+  assert.match(eur,/Stake: EUR 1\.00 · minimum quoted profit: EUR 0\.50/,'the figures follow the session currency, not a fixed USD');
+  assert.match(eur,/session P\/L: EUR 0\.00/);
+  h.run(`S.auto.currency=${JSON.stringify(currency)}; renderSessionReport()`);
+ }
  assert.match(running,/Stop reason: still running/);
  assert.match(running,/Trades opened: 0 · won: 0 · lost: 0/);
  assert.doesNotMatch(running,/undefined|NaN|\[object/);
@@ -77,6 +88,18 @@ for(const change of ["S.isDemo=false", "S.accountId='VRTC2'", "S.currency='EUR'"
  assert.match(stopped,/Stop reason: Test stop\./);
  assert.doesNotMatch(stopped,/still running/);
  assert.match(h.el('autoSessionReport').textContent,/Stop reason: Test stop\./,'stopping refreshes the visible report');
+
+// A simulated session has no account line, so the report is the only place its
+// money appears; the figures still have to say which currency they are in.
+{
+ const h=harness();
+ h.run("S.auto={...S.auto,sessionId:'sim-1',mode:'simulation',currency:'USD',stake:1,minProfit:0.5,conf:0,recovery:'none',startedAt:Date.now(),endedAt:null,stopReason:'',pnl:0,trades:0,wins:0,losses:0,scanMetrics:null};");
+ const report=h.run('sessionReportText()');
+ assert.match(report,/Strategy: .* · market: R_75/,'a simulated session names its market, not an account');
+ assert.doesNotMatch(report,/^Account:/m,'a simulated session has no account line');
+ assert.match(report,/Stake: USD 1\.00 · minimum quoted profit: USD 0\.50/,'a simulated session is priced in the simulator currency');
+ assert.doesNotMatch(report,/Stake: 1\.00/);
+}
  let copied='';
  h.ctx.navigator={clipboard:{writeText:text=>{copied=text;}}};
  h.run('copySessionReport()');
