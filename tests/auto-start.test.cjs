@@ -2147,3 +2147,46 @@ for(const phase of ['proposal','buy']){
  assert.doesNotMatch(h.el('autoLog').innerHTML,/Session 1 started|Session 2 started/,'the next log line does not resurrect the cleared history');
  assert.match(h.el('autoLog').innerHTML,/after reset/);
 }
+// A user may choose to accept a quote that is a stated number of points below
+// break-even - on a demo account only, off by default, and named in the log.
+{
+ const fresh=()=>{const h=harness();h.el('autoStrategy').value='even_odd';h.el('autoConf').value='70';h.el('autoMinProfit').value='0.09';return h;};
+ // 44 of 50 held ticks are odd, so DIGITODD is supported 88% and the weakest
+ // rate the count still supports sits near 76%; a 1.10 payout breaks even at
+ // 90.9%, so the strict gate refuses it and only the margin can let it through.
+ const seed=h=>h.run("S.ticks.R_75=Array(44).fill(100.01).concat(Array(6).fill(100.02)); S.tickCounts.R_75=50; S.tickTimes.R_75=Date.now(); S.tickEpochs.R_75=Math.floor(Date.now()/1000); S.tickEpochPresent.R_75=true; S.precisionKnown.R_75=2; S.balanceReceivedAt=Date.now();");
+ const ask=h=>{h.run('startAutoTrader(); autoTick()'); const req=h.run('S.manualOrder && S.manualOrder.req'); assert.ok(req,'the bot asked for a quote'); h.run(`handleManualOrderMessage({req_id:${req},proposal:{id:'q1',ask_price:1,payout:1.10}},socket)`);};
+ {
+  const h=fresh(); seed(h); ask(h);
+  assert.equal(h.run('S.auto.edgeMargin'),0,'no concession unless the user asks for one');
+  assert.equal(h.run('S.auto.scanMetrics.noEdge'),1,'the quote is refused on price');
+  assert.equal(h.socket.sent.some(x=>x.buy),false,'nothing is bought without the margin');
+  assert.match(h.run('sessionReportText()'),/Edge margin: none \(a quote must beat break-even\)/,'the report states the strict rule');
+ }
+ {
+  const h=fresh(); h.el('autoEdgeMargin').value='20'; seed(h); ask(h);
+  assert.equal(h.run('S.auto.edgeMargin'),20,'the margin is read from the panel');
+  assert.equal(h.socket.sent.filter(x=>x.buy).length,1,'the quote inside the margin is bought');
+  assert.match(h.el('autoLog').innerHTML,/points below the [\d.]+% break-even this quote implies, inside the 20-point demo margin/,'the log names the concession it made');
+  assert.match(h.run('sessionReportText()'),/Edge margin: 20 point\(s\) below break-even accepted \(demo only\)/,'the report carries it');
+ }
+ {
+  const h=fresh(); h.el('autoEdgeMargin').value='1'; seed(h); ask(h);
+  assert.equal(h.socket.sent.some(x=>x.buy),false,'a one-point margin does not cover a twelve-point gap');
+  assert.equal(h.run('S.auto.scanMetrics.noEdge'),1,'it is still a price refusal');
+ }
+ {
+  const h=fresh(); seed(h);
+  for(const [raw,want] of [['99',20],['-5',0],['2.5',0],['abc',0],['',0]]){
+    h.el('autoEdgeMargin').value=raw; h.run('startAutoTrader()');
+    assert.equal(h.run('S.auto.edgeMargin'),want,`a margin of "${raw}" becomes ${want}`);
+    h.run("stopAutoTrader('test')");
+  }
+  assert.equal(h.run("edgeMarginStartError(true,10)"),'','a demo account may accept the concession');
+  assert.equal(h.run("edgeMarginStartError(false,0)"),'','a real account with no concession is unaffected');
+  assert.match(h.run("edgeMarginStartError(false,10)"),/demo-only concession/,'a real account may not');
+  const real=fresh(); real.el('autoEdgeMargin').value='10'; real.el('autoMinProfit').value='0.50';
+  real.run("S.isDemo=false; S.confirmedReal=true; startAutoTrader()");
+  assert.equal(real.run('S.auto.running'),false,'a real-money session cannot start with a concession');
+ }
+}
