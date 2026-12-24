@@ -3234,9 +3234,9 @@ function submitCoordinatedBuy(order,ws,quote,ask,quoteReceivedAt){
     const edgeFloor=breakEven-edgeMargin/100;
     if(!Number.isFinite(pricedLower) || !(pricedLower>edgeFloor)){
       recordDemoScanMetric('noEdge',order.botSessionId);
-      recordNoEdgeRefusal(order,pricedLower*100,breakEven*100);
+      recordNoEdgeRefusal(order,pricedLower*100,breakEven*100,edgeMargin);
       const counted=priced?`${priced.hits} of ${priced.n} held ticks (${priced.rate.toFixed(1)}%, ${(pricedLower*100).toFixed(1)}% at ${Math.round(EDGE_CONFIDENCE*100)}% confidence once ${pricedTests} check(s) are counted)`:'no tick-level evidence at all';
-      return skipDemoBotQuote(order,`Quote refused: ${autoOrderTerms(order)} — ${counted} does not beat the ${(breakEven*100).toFixed(1)}% win rate this quote needs (${order.currency} ${fmtAccountAmount(ask)} for a payout of ${order.currency} ${fmtApproxAmount(quotedPayout)}).`);
+      return skipDemoBotQuote(order,`Quote refused: ${autoOrderTerms(order)} — ${counted} does not beat the ${(breakEven*100).toFixed(1)}% win rate this quote needs${edgeMargin>0?`, nor the ${((breakEven-edgeMargin/100)*100).toFixed(1)}% the ${edgeMargin}-point demo margin already allows`:''} (${order.currency} ${fmtAccountAmount(ask)} for a payout of ${order.currency} ${fmtApproxAmount(quotedPayout)}).`);
     }
     // Demo-only, off by default: say plainly when the margin is what let this
     // quote through, and by how much the bet is below break-even.
@@ -3984,7 +3984,7 @@ function sessionReportText(){
   if(Number.isFinite(resetAt) && (!Number.isFinite(started) || resetAt>=started)) lines.push(`Counters were reset at ${stamp(resetAt)} (browser time). Trades settled before the reset are not counted above; the session's local records and Deriv still list them.`);
   if(m){
     const best=Number.isFinite(m.bestBelowProfit)&&m.bestBelowProfit>=0?` (best ${S.auto.currency} ${fmtApproxAmount(m.bestBelowProfit)}${m.bestBelowTerms?' for '+m.bestBelowTerms:''})`:'';
-    const priced=Number.isSafeInteger(m.noEdge)&&m.noEdge>0?` · refused on price: ${m.noEdge} (closest ${m.bestEdgeTerms||'not recorded'}, ${fmtPercent(Number(m.bestEdgeHave)||0)}% supported against ${fmtPercent(Number(m.bestEdgeNeed)||0)}% needed)`:'';
+    const priced=Number.isSafeInteger(m.noEdge)&&m.noEdge>0?` · refused on price: ${m.noEdge} (closest ${m.bestEdgeTerms||'not recorded'}, ${fmtPercent(Number(m.bestEdgeHave)||0)}% supported against ${fmtPercent(Number(m.bestEdgeNeed)||0)}% needed${Number(m.bestEdgeMargin)>0?`, after the ${Number(m.bestEdgeMargin)}-point demo margin`:''})`:'';
     const evidential=Number.isSafeInteger(m.evidence)&&m.evidence>0?` · refused on evidence: ${m.evidence} (closest ${m.bestEvidenceTerms||'not recorded'}, ${fmtPercent(Number(m.bestEvidenceHave)||0)}% supported against your ${fmtPercent(Number(m.bestEvidenceNeed)||0)}% bar on ${Number(m.bestEvidenceTests)||0} check(s))`:'';
     const agreeing=Number.isSafeInteger(m.agreement)&&m.agreement>0?` · refused on agreement: ${m.agreement} (closest ${m.bestAgreementTerms||'not recorded'}, ${Number(m.bestAgreementGroups)||0} of ${Number(m.bestAgreementRequired)||0} groups)`:'';
     lines.push(`Strategy checks: ${m.evaluations} · quote requests: ${m.requests} · below minimum: ${m.below}${best}${priced}${evidential}${agreeing} · contract unavailable: ${m.unavailable}`);
@@ -4293,7 +4293,7 @@ function renderAutoStatusAge(){
 function autoStartError(message){ setAutoRunStatus('Not started: '+message); toast(message); }
 // Session-local operational counters; never inferred from price movements or
 // written as broker trade/settlement data.
-function newDemoScanMetrics(sessionId){return {session:typeof sessionId==='string'?sessionId:'',evaluations:0,offerings:0,unavailable:0,offeringsChanged:0,requests:0,below:0,meets:0,rechecks:0,changed:0,noEdge:0,bestBelowProfit:-1,bestBelowTerms:'',bestEdgeHave:0,bestEdgeNeed:0,bestEdgeTerms:'',evidence:0,bestEvidenceHave:0,bestEvidenceNeed:0,bestEvidenceTests:0,bestEvidenceTerms:'',agreement:0,bestAgreementGroups:0,bestAgreementRequired:0,bestAgreementTerms:''};}
+function newDemoScanMetrics(sessionId){return {session:typeof sessionId==='string'?sessionId:'',evaluations:0,offerings:0,unavailable:0,offeringsChanged:0,requests:0,below:0,meets:0,rechecks:0,changed:0,noEdge:0,bestBelowProfit:-1,bestBelowTerms:'',bestEdgeHave:0,bestEdgeNeed:0,bestEdgeMargin:0,bestEdgeTerms:'',evidence:0,bestEvidenceHave:0,bestEvidenceNeed:0,bestEvidenceTests:0,bestEvidenceTerms:'',agreement:0,bestAgreementGroups:0,bestAgreementRequired:0,bestAgreementTerms:''};}
 // A page that names its own build. scripts/build-site.sh writes the commit, its
 // date and the number of audit items into the document, so a deployed copy can be
 // compared with the repository without guessing which version is live.
@@ -4420,7 +4420,7 @@ function renderDemoScanMetrics(){
     // A quote that pays but is not worth taking is a different refusal from a quote
     // that pays too little, and the session used to count neither.
     edgeNote=m.noEdge>0 && Number.isFinite(m.bestEdgeNeed) && m.bestEdgeNeed>0 && Number.isFinite(m.bestEdgeHave) && m.bestEdgeHave>=0
-      ? `${belowNote?' ':''}Closest price refusal: ${m.bestEdgeTerms} needed a ${fmtPercent(m.bestEdgeNeed)}% win rate and the held ticks supported ${fmtPercent(m.bestEdgeHave)}%; the quote is skipped and no order is sent.`
+      ? `${belowNote?' ':''}Closest price refusal: ${m.bestEdgeTerms} needed a ${fmtPercent(m.bestEdgeNeed)}% win rate and the held ticks supported ${fmtPercent(m.bestEdgeHave)}%${Number(m.bestEdgeMargin)>0?`; the ${Number(m.bestEdgeMargin)}-point demo margin was already applied, so the bar it had to clear was ${fmtPercent(Number(m.bestEdgeNeed)-Number(m.bestEdgeMargin))}%`:''}; the quote is skipped and no order is sent.`
       : '';
     // A score the ticks cannot support is a third refusal, and the one most likely
     // to end a session with no order, so it is named with the count it was judged on.
@@ -4457,13 +4457,16 @@ function noteBelowMinimumQuote(order,profit){
 }
 // Remember the price refusal that came closest to being worth taking, so the
 // session can say whether a payout was merely short or nowhere near.
-function recordNoEdgeRefusal(order,havePct,needPct){
+function recordNoEdgeRefusal(order,havePct,needPct,marginPts){
   const m=S.auto.scanMetrics;
   if(!S.auto.running || S.auto.mode!=='account' || !m || S.auto.sessionId!==order.botSessionId) return;
   if(!Number.isFinite(havePct) || !Number.isFinite(needPct) || needPct<=0) return;
   const gap=havePct-needPct;
   if(m.bestEdgeNeed>0 && gap<=m.bestEdgeHave-m.bestEdgeNeed) return;
   m.bestEdgeHave=havePct; m.bestEdgeNeed=needPct; m.bestEdgeTerms=autoOrderTerms(order);
+  // The demo edge margin lowers the bar the quote had to clear; a session that
+  // still refused on price has to be able to say the margin was already spent.
+  m.bestEdgeMargin=Number.isInteger(marginPts)&&marginPts>0?Math.min(20,marginPts):0;
 }
 // Remember the evidence refusal that came closest to clearing the bar, so a
 // session that never quoted can say how short it was and on how many checks.
