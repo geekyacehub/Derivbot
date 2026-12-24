@@ -436,7 +436,7 @@
             <div><label class="lbl" for="autoSL">Maximum session loss (currency units)</label><input class="input full" type="number" id="autoSL" value="2.00" step="0.1"></div>
             <div><label class="lbl" for="autoMinProfit">Minimum quoted profit per win (currency units)</label><input class="input full" type="number" id="autoMinProfit" value="0.50" min="0.09" step="0.01"></div>
             <div><label class="lbl" for="autoConf">Minimum strategy score %</label><input class="input full" type="number" id="autoConf" value="70" data-csp-input="renderAutoVisualScanner()"></div>
-            <div><label class="lbl" for="autoEdgeMargin">Accept up to N points below break-even (demo only)</label><input class="input full" type="number" id="autoEdgeMargin" value="0" min="0" max="20" step="1"></div>
+            <div><label class="lbl" for="autoEdgeMargin">Accept up to N points below break-even (demo and real; each point costs 1% of the payout per trade)</label><input class="input full" type="number" id="autoEdgeMargin" value="0" min="0" max="20" step="1"></div>
             <div><label class="lbl" for="autoRecovery">Recovery Mode</label><select class="select full" id="autoRecovery"><option value="none">None (Fixed Stake — Safest)</option><option value="dalembert">D'Alembert +1</option><option value="ai">Fixed 1.5× after loss</option><option value="martingale">Martingale ×2</option><option value="fibonacci">Fibonacci</option><option value="oscar">Oscar-style cycle</option><option value="paroli">Paroli (3-win cap)</option></select></div>
           </div>
           <p class="muted small" id="autoSettingsSaved">These settings are kept in this browser and restored after a reload. Restoring never connects, arms or buys.</p>
