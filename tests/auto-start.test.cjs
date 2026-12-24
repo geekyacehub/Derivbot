@@ -522,7 +522,7 @@ function scanHarness(){
 }
 {
  const h=harness();h.el('autoStrategy').value='unified';
- h.run(`S.balanceReceivedAt=Date.now(); S.ticks.R_75=Array(50).fill(100.01); S.tickCounts.R_75=50; S.tickTimes.R_75=Date.now(); S.tickEpochs.R_75=Math.floor(Date.now()/1000); S.tickEpochPresent.R_75=true; S.precisionKnown.R_75=2;
+ h.run(`S.balanceReceivedAt=Date.now(); S.ticks.R_75=Array(50).fill(100.09); S.tickCounts.R_75=50; S.tickTimes.R_75=Date.now(); S.tickEpochs.R_75=Math.floor(Date.now()/1000); S.tickEpochPresent.R_75=true; S.precisionKnown.R_75=2;
    const originalDecision=autoDecision; autoDecision=(sym,strat,ticks,blocks)=>strat==='unified'?{type:'DIGITOVER',barrier:1,win:80}:originalDecision(sym,strat,ticks,blocks);
    startAutoTrader(); autoTick();`);
  acceptUnifiedOfferings(h);
@@ -730,7 +730,7 @@ function acceptUnifiedOfferings(h){
 }
 {
  const h=harness();h.el('autoStrategy').value='unified';
- h.run(`S.balanceReceivedAt=Date.now(); S.ticks.R_75=Array(50).fill(100.01); S.tickCounts.R_75=50; S.tickTimes.R_75=Date.now(); S.tickEpochs.R_75=Math.floor(Date.now()/1000); S.tickEpochPresent.R_75=true; S.precisionKnown.R_75=2;
+ h.run(`S.balanceReceivedAt=Date.now(); S.ticks.R_75=Array(50).fill(100.09); S.tickCounts.R_75=50; S.tickTimes.R_75=Date.now(); S.tickEpochs.R_75=Math.floor(Date.now()/1000); S.tickEpochPresent.R_75=true; S.precisionKnown.R_75=2;
  const originalDecision=autoDecision; globalThis.agree=true;
  autoDecision=(sym,strat,ticks,blocks)=>strat==='unified'?originalDecision(sym,strat,ticks,blocks):(['over_under','over1_under8'].includes(strat)&&agree?{type:'DIGITOVER',barrier:1,win:80}:null);
  startAutoTrader();autoTick();`);
@@ -924,6 +924,31 @@ for(const variant of ['bad-echo','error','changed-signal','cancelled']){
  const rise=h.run("contractEvidence('R_75',[100.01,100.02,100.01,100.03],{type:'CALL',barrier:0})");
  assert.deepEqual({n:rise.n,hits:rise.hits},{n:3,hits:2},'a directional contract counts moves, not ticks');
 }
+// The quote states what a win pays; the ticks state the evidence. A fair-priced
+// contract is refused however hot the window looked, and a genuinely paying one
+// is bought. Same window, two payouts.
+{
+ const h=harness(); h.el('autoConf').value='70'; h.el('autoMinProfit').value='0.09';
+ h.run("S.balanceReceivedAt=Date.now(); S.ticks.R_75=Array(92).fill(100.09).concat(Array(8).fill(100.00)); S.tickCounts.R_75=100; S.tickTimes.R_75=Date.now(); S.tickEpochs.R_75=Math.floor(Date.now()/1000); S.tickEpochPresent.R_75=true; S.precisionKnown.R_75=2; startAutoTrader(); autoTick()");
+ const q=h.socket.sent.find(x=>x.proposal);
+ assert.ok(q,'the evidence bar is met, so a quote is asked for');
+ h.ctx.reply={req_id:q.req_id,proposal:{id:'fair',ask_price:1,payout:1.09}};
+ h.run('handleManualOrderMessage(reply,socket)');
+ assert.equal(h.socket.sent.some(x=>x.buy),false,'a quote that pays no more than the odds are worth is refused');
+ const status=h.el('autoRunStatus').textContent;
+ assert.match(status,/^Quote refused: R_75 DIGITOVER barrier 0 · 5 ticks — 92 of 100 held ticks \(92\.0%, 81\.0% at 95% confidence once 20 check\(s\) are counted\) does not beat the 91\.7% win rate this quote needs/,'the refusal prices the contract and the evidence together: '+status);
+ assert.equal(h.run('S.auto.running'),true,'a refusal to pay for nothing does not stop the session');
+}
+{
+ const h=harness(); h.el('autoConf').value='70'; h.el('autoMinProfit').value='0.09';
+ h.run("S.balanceReceivedAt=Date.now(); S.ticks.R_75=Array(92).fill(100.09).concat(Array(8).fill(100.00)); S.tickCounts.R_75=100; S.tickTimes.R_75=Date.now(); S.tickEpochs.R_75=Math.floor(Date.now()/1000); S.tickEpochPresent.R_75=true; S.precisionKnown.R_75=2; startAutoTrader(); autoTick()");
+ const q=h.socket.sent.find(x=>x.proposal);
+ h.ctx.reply={req_id:q.req_id,proposal:{id:'worth-it',ask_price:1,payout:1.95}};
+ h.run('handleManualOrderMessage(reply,socket)');
+ assert.equal(h.socket.sent.filter(x=>x.buy).length,1,'the same window at a payout that beats the odds is bought');
+ assert.equal(h.socket.sent.find(x=>x.buy).buy,'worth-it');
+ assert.match(h.el('autoLog').innerHTML,/Quote: R_75 DIGITOVER barrier 0 · 5 ticks/,'the quote line names the contract that was priced');
+}
 // The trade loop is not the paint loop. The bot's decision sat inside the 1.2 s
 // repaint block, so a qualifying signal waited for the next repaint and then for
 // that repaint's chart, ticker and digit counts to finish before the quote could
@@ -992,7 +1017,7 @@ for(const variant of ['bad-echo','error','changed-signal','cancelled']){
 // own sentence.
 {
  const h=harness();h.el('autoStrategy').value='unified';
- h.run("S.ticks.R_75=Array(50).fill(100.01);S.tickCounts.R_75=50;S.tickTimes.R_75=Date.now();S.tickEpochs.R_75=Math.floor(Date.now()/1000);S.tickEpochPresent.R_75=true;S.precisionKnown.R_75=2;autoDecision=()=>({type:'CALL',win:80,barrier:0});startAutoTrader();autoTick();globalThis.picked=S.manualOrder;globalThis.allTicks=S.ticks.R_75");
+ h.run("S.ticks.R_75=Array.from({length:50},(_,k)=>100.01+k*0.1);S.tickCounts.R_75=50;S.tickTimes.R_75=Date.now();S.tickEpochs.R_75=Math.floor(Date.now()/1000);S.tickEpochPresent.R_75=true;S.precisionKnown.R_75=2;autoDecision=()=>({type:'CALL',win:80,barrier:0});startAutoTrader();autoTick();globalThis.picked=S.manualOrder;globalThis.allTicks=S.ticks.R_75");
  assert.ok(h.run('picked && picked.type'),'the harness holds a pending selection');
  const issue=()=>h.run('demoOrderSignalIssue(picked)');
  assert.equal(issue(),'','a selection that still matches has no issue');
@@ -1020,7 +1045,7 @@ for(const variant of ['bad-echo','error','changed-signal','cancelled']){
 // An unclear range requests a quote but never buys without complete exact terms.
 for(const variant of ['missing','partial','mismatch','below','valid']){
  const h=harness();h.el('autoStrategy').value='unified';
- h.run("S.balanceReceivedAt=Date.now();S.ticks.R_75=Array(50).fill(100.01);S.tickCounts.R_75=50;S.tickTimes.R_75=Date.now(); S.tickEpochs.R_75=Math.floor(Date.now()/1000); S.tickEpochPresent.R_75=true;S.precisionKnown.R_75=2;autoDecision=()=>({type:'CALL',win:80,barrier:0});startAutoTrader();autoTick();handleAutoOfferingsMessage({req_id:S.manualOrder.req,contracts_for:{available:[]}},socket)");
+ h.run("S.balanceReceivedAt=Date.now();S.ticks.R_75=Array.from({length:50},(_,i)=>100+i/100);S.tickCounts.R_75=50;S.tickTimes.R_75=Date.now(); S.tickEpochs.R_75=Math.floor(Date.now()/1000); S.tickEpochPresent.R_75=true;S.precisionKnown.R_75=2;autoDecision=()=>({type:'CALL',win:80,barrier:0});startAutoTrader();autoTick();handleAutoOfferingsMessage({req_id:S.manualOrder.req,contracts_for:{available:[]}},socket)");
  const q=h.socket.sent.find(x=>x.proposal);assert.ok(q,variant);assert.equal(h.socket.sent.some(x=>x.buy),false);
  const echo=variant==='missing'?undefined:variant==='partial'?{req_id:q.req_id}:variant==='mismatch'?{...q,duration:1}:{...q};
  h.ctx.msg={req_id:q.req_id,...(echo?{echo_req:echo}:{}),proposal:{id:'test-quote',ask_price:1,payout:variant==='below'?1.1:2}};
@@ -1039,7 +1064,7 @@ for(const variant of ['missing','partial','mismatch','below','valid']){
 // Live sessions use the same full-term and account checks in the fallback path.
 for(const variant of ['valid','account-change','socket-change','wrong-duration','stopped']){
  const h=harness();h.el('autoStrategy').value='unified';
- h.run("S.isDemo=false;verifiedRealConnection={ws:socket,accountId:S.accountId,currency:S.currency};S.balanceReceivedAt=Date.now();S.ticks.R_75=Array(50).fill(100.01);S.tickCounts.R_75=50;S.tickTimes.R_75=Date.now(); S.tickEpochs.R_75=Math.floor(Date.now()/1000); S.tickEpochPresent.R_75=true;S.precisionKnown.R_75=2;autoDecision=()=>({type:'CALL',win:80,barrier:0});startAutoTrader();autoTick();handleAutoOfferingsMessage({req_id:S.manualOrder.req,contracts_for:{available:[]}},socket)");
+ h.run("S.isDemo=false;verifiedRealConnection={ws:socket,accountId:S.accountId,currency:S.currency};S.balanceReceivedAt=Date.now();S.ticks.R_75=Array.from({length:50},(_,k)=>100.01+k*0.1);S.tickCounts.R_75=50;S.tickTimes.R_75=Date.now(); S.tickEpochs.R_75=Math.floor(Date.now()/1000); S.tickEpochPresent.R_75=true;S.precisionKnown.R_75=2;autoDecision=()=>({type:'CALL',win:80,barrier:0});startAutoTrader();autoTick();handleAutoOfferingsMessage({req_id:S.manualOrder.req,contracts_for:{available:[]}},socket)");
  const q=h.socket.sent.find(x=>x.proposal);assert.ok(q,variant);
  if(variant==='account-change')h.run("S.accountId='other'");
  if(variant==='socket-change')h.run('verifiedRealConnection=null');
@@ -1280,7 +1305,7 @@ for(const variant of ['unlisted','missing-echo','empty','unknown-expiry','missin
 // fixed categories only, not arbitrary broker-provided content.
 for(const [rows,expected] of [[[],/empty or incomplete listing/],[[{underlying_symbol:'R_75',contract_type:'CALL',expiry_type:'intraday'}],/no matching tick type listed/],[[{underlying_symbol:'R_75',contract_type:'DIGITDIFF',expiry_type:'tick',min_contract_duration:'1',max_contract_duration:'10'}],/tick range unclear/]]){
  const h=harness();h.el('autoStrategy').value='unified';
- h.run("S.balanceReceivedAt=Date.now();S.ticks.R_75=Array(50).fill(100.01);S.tickCounts.R_75=50;S.tickTimes.R_75=Date.now(); S.tickEpochs.R_75=Math.floor(Date.now()/1000); S.tickEpochPresent.R_75=true;S.precisionKnown.R_75=2;autoDecision=()=>({type:'DIGITDIFF',barrier:3,win:80});startAutoTrader();autoTick()");
+ h.run("S.balanceReceivedAt=Date.now();S.ticks.R_75=Array.from({length:50},(_,i)=>100+i/100);S.tickCounts.R_75=50;S.tickTimes.R_75=Date.now(); S.tickEpochs.R_75=Math.floor(Date.now()/1000); S.tickEpochPresent.R_75=true;S.precisionKnown.R_75=2;autoDecision=()=>({type:'DIGITDIFF',barrier:3,win:80});startAutoTrader();autoTick()");
  const req=h.socket.sent.find(x=>x.contracts_for);h.ctx.pre={req_id:req.req_id,contracts_for:{available:rows}};h.run('handleAutoOfferingsMessage(pre,socket)');
  const q=h.socket.sent.find(x=>x.proposal);assert.ok(q);h.ctx.err={req_id:q.req_id,echo_req:q,error:{code:'TradingDurationNotAllowed',message:'PRIVATE'}};h.run('handleManualOrderMessage(err,socket)');
  assert.match(h.el('autoBrokerEventList').textContent,expected);assert.doesNotMatch(h.el('autoBrokerEventList').textContent,/PRIVATE/);assert.equal(h.socket.sent.some(x=>x.buy),false);
@@ -1289,7 +1314,7 @@ for(const [rows,expected] of [[[],/empty or incomplete listing/],[[{underlying_s
 // absent from an otherwise valid, matched nonempty offerings listing.
 {
  const h=harness();h.el('autoStrategy').value='unified';
- h.run("S.balanceReceivedAt=Date.now();S.ticks.R_75=Array(50).fill(100.01);S.tickCounts.R_75=50;S.tickTimes.R_75=Date.now(); S.tickEpochs.R_75=Math.floor(Date.now()/1000); S.tickEpochPresent.R_75=true;S.precisionKnown.R_75=2;autoDecision=()=>({type:'DIGITDIFF',barrier:3,win:80});startAutoTrader();autoTick()");
+ h.run("S.balanceReceivedAt=Date.now();S.ticks.R_75=Array.from({length:50},(_,i)=>100+i/100);S.tickCounts.R_75=50;S.tickTimes.R_75=Date.now(); S.tickEpochs.R_75=Math.floor(Date.now()/1000); S.tickEpochPresent.R_75=true;S.precisionKnown.R_75=2;autoDecision=()=>({type:'DIGITDIFF',barrier:3,win:80});startAutoTrader();autoTick()");
  const req=h.socket.sent.find(x=>x.contracts_for);h.ctx.pre={req_id:req.req_id,echo_req:req,contracts_for:{available:[{underlying_symbol:'R_75',contract_type:'CALL',expiry_type:'other'}]}};h.run('handleAutoOfferingsMessage(pre,socket)');
  assert.equal(h.socket.sent.some(x=>x.proposal||x.buy),false);assert.match(h.el('autoDurationBlocks').textContent,/tick contract not listed/);
 }
@@ -1335,7 +1360,7 @@ for(const scenario of ['below','changed','qualifies']){
 // account modes keep the USD 1 stake floor. Quotes shown here are mock data.
 for(const [profit,payout,expectBuy] of [['0.09',1.09,true],['0.09',1.08,false],['0.10',1.09,false],['0.50',1.09,false]]){
  const h=harness();h.el('autoMinProfit').value=profit;let prompt='';h.ctx.window.confirm=x=>(prompt=x,true);
- h.run("S.balanceReceivedAt=Date.now();S.ticks.R_75=Array(50).fill(100.01);S.tickCounts.R_75=50;S.tickTimes.R_75=Date.now(); S.tickEpochs.R_75=Math.floor(Date.now()/1000); S.tickEpochPresent.R_75=true;S.precisionKnown.R_75=2;startAutoTrader();autoTick()");
+ h.run("S.balanceReceivedAt=Date.now();S.ticks.R_75=Array(100).fill(100.09);S.tickCounts.R_75=100;S.tickTimes.R_75=Date.now(); S.tickEpochs.R_75=Math.floor(Date.now()/1000); S.tickEpochPresent.R_75=true;S.precisionKnown.R_75=2;startAutoTrader();autoTick()");
  assert.match(prompt,/minimum quoted win profit/);if(Number(profit)<0.5)assert.match(prompt,/12 wins/);
  h.ctx.reply={req_id:h.run('S.manualOrder.req'),proposal:{id:'test-demo-only',ask_price:1,payout}};h.run('handleManualOrderMessage(reply,socket)');
  assert.equal(h.socket.sent.some(x=>x.buy),expectBuy,`${profit} ${payout}`);
@@ -1623,7 +1648,7 @@ for(const quotedPayout of [1.09,2.00]){
 // confirmation. No network calls, live prices or real orders occur here.
 for(const scenario of ['valid','declined','wrong-account','low-profit','stale-broker']){
  const h=scanHarness();h.el('autoStrategy').value='unified';h.el('autoMinProfit').value='0.50';
- h.run("S.isDemo=false;verifiedRealConnection={ws:socket,accountId:S.accountId,currency:S.currency};S.balanceReceivedAt=Date.now();autoDecision=()=>({type:'PUT',barrier:0,duration:5,win:80})");
+ h.run("S.isDemo=false;verifiedRealConnection={ws:socket,accountId:S.accountId,currency:S.currency};S.balanceReceivedAt=Date.now();S.ticks.R_75=Array.from({length:50},(_,i)=>100+(50-i)/100);autoDecision=()=>({type:'PUT',barrier:0,duration:5,win:80})");
  let prompt='';h.ctx.window.confirm=message=>{prompt=message;return scenario!=='declined'};
  h.run('startAutoTrader();autoTick()');assert.match(prompt,/REAL-MONEY/);assert.match(prompt,/REAL MONEY IS AT RISK/);
  if(scenario==='declined'){assert.equal(h.run('S.auto.running'),false);assert.equal(h.socket.sent.some(x=>x.contracts_for||x.proposal||x.buy),false);continue;}

@@ -3133,6 +3133,18 @@ function submitCoordinatedBuy(order,ws,quote,ask,quoteReceivedAt){
     recordDemoScanMetric('rechecks',order.botSessionId);
     const quoteIssue=demoOrderSignalIssue(order);
     if(quoteIssue){recordDemoScanMetric('changed',order.botSessionId); return skipDemoBotQuote(order,`${autoOrderTerms(order)}: Not quoted: ${quoteIssue}.`);}
+    // The price side: the quote states what a win pays and the ticks state the
+    // evidence. A buy is only defensible when the weakest rate the held ticks
+    // support still beats the break-even rate this quote implies, so a fairly
+    // priced contract is refused instead of bought on a hot window.
+    const breakEven=ask/quotedPayout;
+    const priced=contractEvidence(order.symbol,S.ticks[order.symbol],order);
+    const pricedTests=Math.max(1,autoHypothesisCount(S.auto.strategy));
+    const pricedLower=priced?wilsonLowerBound(priced.hits,priced.n,evidenceZ(pricedTests)):null;
+    if(!Number.isFinite(pricedLower) || !(pricedLower>breakEven)){
+      const counted=priced?`${priced.hits} of ${priced.n} held ticks (${priced.rate.toFixed(1)}%, ${(pricedLower*100).toFixed(1)}% at ${Math.round(EDGE_CONFIDENCE*100)}% confidence once ${pricedTests} check(s) are counted)`:'no tick-level evidence at all';
+      return skipDemoBotQuote(order,`Quote refused: ${autoOrderTerms(order)} — ${counted} does not beat the ${(breakEven*100).toFixed(1)}% win rate this quote needs (${order.currency} ${fmtAccountAmount(ask)} for a payout of ${order.currency} ${fmtApproxAmount(quotedPayout)}).`);
+    }
   }else{
     const cap=Number(S.risk && S.risk.maxStakePct);
     const quoteAge=Date.now()-quoteReceivedAt;
@@ -3337,6 +3349,11 @@ function handleManualOrderMessage(d, ws){
         }
         return skipDemoBotQuote(order,`Quote skipped: ${autoOrderTerms(order)} — approximate potential profit ${order.currency} ${fmtApproxAmount(payout-ask)} is below your minimum ${order.currency} ${fmtAccountAmount(minimum)}.`);
       }
+      // A quote states a price; the ticks state the evidence. Buying is only
+      // defensible when the weakest rate the held ticks still support beats the
+      // break-even rate this quote implies — probability × payout above the stake
+      // — so a fairly priced contract is refused instead of being bought because
+      // one window happened to look hot.
       clearLowQuoteCooldown(order);
       recordDemoScanMetric('meets',order.botSessionId);
       autoLog(`Quote: ${autoOrderTerms(order)} — cost ${order.currency} ${fmtAccountAmount(ask)}, approximate potential profit ${order.currency} ${fmtApproxAmount(payout-ask)}, break-even win rate ${(ask/payout*100).toFixed(1)}%. Not a profit forecast.`, 'info');
