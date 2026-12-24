@@ -1549,6 +1549,28 @@ for(const mode of ['demo','real']){
  h=mk(); h.run("startAutoTrader();S.auto.lossStreak=2;autoTick()");
  assert.equal(h.el('autoRunStatus').textContent,settledStop,'both paths word the same limit the same way');
 }
+
+// The line that holds the next order names the holder and its age, so a session
+// that looks stuck says what it is waiting for instead of "an order is pending".
+{
+ const mk=()=>{const h=harness(); h.run("S.balanceReceivedAt=Date.now(); S.ticks.R_75=Array(50).fill(100.09); S.tickCounts.R_75=50; S.tickTimes.R_75=Date.now(); S.tickEpochs.R_75=Math.floor(Date.now()/1000); S.tickEpochPresent.R_75=true; S.precisionKnown.R_75=2; startAutoTrader()"); return h;};
+ assert.deepEqual(mk().run("JSON.stringify([ageText(0),ageText(4200),ageText(125000),ageText(7300000),ageText(NaN)])"),'["0s","4s","2m","2h",""]','the age helper stops at three units and refuses nonsense');
+ let h=mk();
+ h.run("S.manualOrder={kind:'auto',phase:'proposal',symbol:'R_75',type:'DIGITOVER',barrier:0,dur:5,botSessionId:S.auto.sessionId,createdAt:Date.now()-4000}; autoTick()");
+ assert.match(h.el('autoRunStatus').textContent,/^Waiting: R_75 DIGITOVER barrier 0 · 5 ticks is still waiting on Deriv for a quote \(asked 4s ago\); no order is sent until that answer arrives\.$/,'a pending request names its contract, its phase and its age: '+h.el('autoRunStatus').textContent);
+ h=mk();
+ h.run("S.manualOrder=null; S.uncertainOrder={accountId:S.accountId,symbol:'R_50',type:'CALL',stake:1,currency:'USD',createdAt:Date.now()-90000}; autoTick()");
+ assert.match(h.el('autoRunStatus').textContent,/^Waiting: R_50 CALL \(1m ago\) was sent without a confirmed answer; check it on Deriv and clear the marker before the next order\.$/,'an unconfirmed send says what to do about it: '+h.el('autoRunStatus').textContent);
+ h=mk();
+ h.run("S.accountContracts=[{id:918273,accountId:S.accountId,currency:'USD',symbol:'R_75',type:'DIGITUNDER',barrier:8,dur:5,stake:1,status:'OPEN',createdAt:Date.now()-125000}]; autoTick()");
+ assert.match(h.el('autoRunStatus').textContent,/^Waiting: contract 918273 \(R_75 DIGITUNDER barrier 8 · 5 ticks\) is still open \(opened 2m ago\); the next order waits until it settles\.$/,'an open contract names its id, terms and age: '+h.el('autoRunStatus').textContent);
+ h=mk();
+ h.run("S.openContracts.push({id:'SIM-1',type:'DIGITOVER',symbol:'R_75',barrier:0,dur:5,stake:1,status:'OPEN',auto:true,entryTick:1,entryPrice:100}); autoTick()");
+ assert.match(h.el('autoRunStatus').textContent,/^Waiting: simulated contract SIM-1 \(R_75 DIGITOVER barrier 0 · 5 ticks\) is still open; the next order waits until it settles\.$/,'a simulated settlement is no longer a silent pause: '+h.el('autoRunStatus').textContent);
+ h=mk();
+ h.run("S.manualOrder=null; S.uncertainOrder=null; S.accountContracts=[]; S.openContracts=[]; autoTick()");
+ assert.ok(!/is still open|was sent without a confirmed answer|is still waiting on Deriv/.test(h.el('autoRunStatus').textContent),'an unblocked tick does not repeat a hold message: '+h.el('autoRunStatus').textContent);
+}
 // The risk check returns one sentence per limit instead of one label for five.
 {
  const h=harness(); h.el('autoConf').value='70';
