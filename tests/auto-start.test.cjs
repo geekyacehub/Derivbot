@@ -2069,3 +2069,36 @@ for(const phase of ['proposal','buy']){
  h.run("Object.assign(S.auto.scanMetrics,{requests:9,below:6,meets:0,bestBelowProfit:0.31}); renderDemoScanMetrics()");
  assert.equal(h.run('quoteFloorVerdict()'),'','some quotes that were not below the floor withdraw it');
 }
+// A score filter above the win rate the profit floor implies can only select
+// contracts that pay less than the floor: the bot scans forever and, when it does
+// quote, quotes a profit of cents. The panel now does that arithmetic.
+{
+ const h=harness();h.el('autoStrategy').value='even_odd'; h.el('autoConf').value='70';
+ h.run("S.balanceReceivedAt=Date.now(); S.ticks.R_75=Array(50).fill(100.01); S.tickCounts.R_75=50; S.tickTimes.R_75=Date.now(); S.tickEpochs.R_75=Math.floor(Date.now()/1000); S.tickEpochPresent.R_75=true; S.precisionKnown.R_75=2; startAutoTrader()");
+ h.run('renderDemoScanMetrics()');
+ const verdict=h.run('scoreFilterFloorConflict()');
+ assert.equal(verdict.startsWith('Your 70% score filter and your USD 0.50 minimum select different contracts'),true,'a filter above the floor\'s implied win rate is named');
+ assert.match(verdict,/at fair pricing a contract that wins 70% of the time pays about USD 1\.43 on a USD 1\.00 stake, a profit of USD 0\.43, below your minimum/,'it prices the contract the filter selects');
+ assert.match(verdict,/Any quote that clears USD 0\.50 wins less than 66\.7% of the time, which the filter will not put forward\./,'it names the win rate a clearing quote must have');
+ assert.match(verdict,/Lower the filter to 66\.7% or less, raise the stake, or lower the minimum\./,'it names the settings that can move');
+ assert.match(h.el('autoScanSettingsNote').textContent,/Your 70% score filter and your USD 0\.50 minimum select different contracts/,'the panel states it on its own line');
+ assert.doesNotMatch(h.el('autoScanNote').textContent,/select different contracts/,'a settings conflict is not mixed into the refusal sentence');
+ assert.match(h.run('sessionReportText()'),/Your 70% score filter and your USD 0\.50 minimum select different contracts/,'the copied report states it');
+ // Settings that do not conflict say nothing.
+ h.run("S.auto.conf=60; renderDemoScanMetrics()");
+ assert.equal(h.run('scoreFilterFloorConflict()'),'','a filter below the ceiling is not a conflict');
+ assert.equal(h.el('autoScanSettingsNote').textContent,'','a filter below the ceiling clears the line');
+ h.run("S.auto.conf=70; S.auto.minProfit=0.10; renderDemoScanMetrics()");
+ assert.equal(h.run('scoreFilterFloorConflict()'),'','a floor small enough to be reachable is not a conflict');
+ h.run("S.auto.minProfit=0.50; S.auto.stake=2; renderDemoScanMetrics()");
+ assert.equal(h.run('scoreFilterFloorConflict()'),'','doubling the stake lifts the ceiling above the filter');
+ // The boundary is the ceiling itself, and unusable settings say nothing at all.
+ h.run("S.auto.stake=1; S.auto.minProfit=0.5; S.auto.conf=66.67; renderDemoScanMetrics()");
+ assert.equal(h.run('scoreFilterFloorConflict()'),'','a filter at the ceiling is not a conflict');
+ h.run("S.auto.conf=66.8; renderDemoScanMetrics()");
+ assert.equal(h.run('scoreFilterFloorConflict()').startsWith('Your 66.8% score filter'),true,'a filter just above the ceiling is one');
+ for(const bad of ["S.auto.conf=0","S.auto.conf=100","S.auto.conf=NaN","S.auto.minProfit=0","S.auto.minProfit=-1","S.auto.stake=0"]){
+   h.run(bad+"; renderDemoScanMetrics()");
+   assert.equal(h.run('scoreFilterFloorConflict()'),'',`${bad} states no conflict`);
+ }
+}
