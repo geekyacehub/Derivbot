@@ -3132,7 +3132,7 @@ function submitCoordinatedBuy(order,ws,quote,ask,quoteReceivedAt){
     // including after any balance refresh or lock wait.
     recordDemoScanMetric('rechecks',order.botSessionId);
     const quoteIssue=demoOrderSignalIssue(order);
-    if(quoteIssue){recordDemoScanMetric('changed',order.botSessionId); return skipDemoBotQuote(order,`Not quoted: ${quoteIssue}.`);}
+    if(quoteIssue){recordDemoScanMetric('changed',order.botSessionId); return skipDemoBotQuote(order,`${autoOrderTerms(order)}: Not quoted: ${quoteIssue}.`);}
   }else{
     const cap=Number(S.risk && S.risk.maxStakePct);
     const quoteAge=Date.now()-quoteReceivedAt;
@@ -3158,7 +3158,7 @@ function submitCoordinatedBuy(order,ws,quote,ask,quoteReceivedAt){
     stopRealBotOnSchedulerGap(brokerMonotonicNow());
     if(S.manualOrder!==order || !autoAccountValid() || S.auto.sessionId!==order.botSessionId) return cancelBeforeSend('Bot or account changed before buy; no purchase sent.');
     const buyIssue=demoOrderSignalIssue(order);
-    if(buyIssue) return cancelBeforeSend(`Not bought: ${buyIssue}; no purchase sent.`);
+    if(buyIssue) return cancelBeforeSend(`${autoOrderTerms(order)}: Not bought: ${buyIssue}; no purchase sent.`);
     // The decision evaluation itself can be delayed; recheck elapsed time after it.
     stopRealBotOnSchedulerGap(brokerMonotonicNow());
     if(!autoAccountValid() || S.auto.sessionId!==order.botSessionId || !timestampWithin(order.createdAt,10000) || (order.scanStartedAt!=null && !timestampWithin(order.scanStartedAt,10000)) || (REAL_DATA_ONLY && (!autoMarketTickCurrent(order.symbol) || S.precisionKnown[order.symbol]===undefined)) || checkAccountBotRisk(ask)) return cancelBeforeSend('Bot, market data or risk changed before buy; no purchase sent.');
@@ -4571,7 +4571,10 @@ function checkAccountBotRisk(stake){
 // Every auto-bot log line about a contract names it the same way: symbol, type, a
 // barrier only for the digit contracts that have one, and the duration. The
 // below-minimum skip used to name only the amounts, so a log with several refusals
-// interleaved could not be read back to the contract each one refused.
+// interleaved could not be read back to the contract each one refused. The three
+// refusals that print a failed check — Not quoted, Not quoted after the duration
+// check, Not bought — take the same terms, because they repeat once per market in
+// a scan and their reasons are otherwise identical from one market to the next.
 function autoOrderTerms(order){
   // A barrier of 0 is a barrier, so it is tested for wholeness, not truthiness. A
   // record written before these terms were stored has neither field and simply
@@ -4634,7 +4637,7 @@ function handleAutoOfferingsMessage(d,ws){
   const risk=checkAccountBotRisk(order.stake);
   if(risk){failManualOrder(risk);return true;}
   const durationIssue=demoOrderSignalIssue(order);
-  if(durationIssue){recordDemoScanMetric('offeringsChanged',order.botSessionId);skipDemoBotQuote(order,`Not quoted after the duration check: ${durationIssue}.`);return true;}
+  if(durationIssue){recordDemoScanMetric('offeringsChanged',order.botSessionId);skipDemoBotQuote(order,`${autoOrderTerms(order)}: Not quoted after the duration check: ${durationIssue}.`);return true;}
   const {candidate,remainingCandidates,scanStartedAt,symbol}=order;
   const offeringsInfo=autoOfferingsDiagnostic(rows,order,decision);
   S.manualOrder=null; renderAccountTracking();
