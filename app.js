@@ -193,6 +193,14 @@ function fmtAccountAmount(value){
 }
 // Calculated aggregates use floating point; display them as approximate, not exact broker amounts.
 function fmtApproxAmount(value){ return Number.isFinite(value)?fmtAccountAmount(Number(value.toPrecision(12))):'—'; }
+// One signed amount for every session P/L line: currency first, sign on the number.
+// A gain read "+USD 0.50" and a loss "USD -1.00" in the same sentence, and an
+// average gain read "USD 0.50" with no sign at all; the sign now always sits with
+// the number, which is the form the rest of the interface already uses for losses.
+function signedPnl(value,currency,format=fmtApproxAmount){
+  const n=Number(value); if(!Number.isFinite(n)) return '—';
+  return `${currency} ${n>0?'+':n<0?'-':''}${format(Math.abs(n))}`;
+}
 // Percentages of a balance are approximate comparisons, so one decimal is the
 // honest precision. Without this, 1 of 5.29 prints as 18.90359168241966%.
 function fmtPercent(value){ return Number.isFinite(value)?String(Number(value.toFixed(1))):'—'; }
@@ -3824,7 +3832,7 @@ function sessionReportText(){
   lines.push(`Strategy: ${STRATEGIES[S.auto.strategy]||S.auto.strategy||'—'} · ${S.auto.scanTrade?`markets: ${(S.auto.scanSymbols||[]).join(', ')||'—'}`:`market: ${S.auto.symbol||'—'}`}`);
   lines.push(`Stake: ${fmtAccountAmount(S.auto.stake)} · minimum quoted profit: ${fmtAccountAmount(S.auto.minProfit)} · score filter: ${fmtPercent(Number(S.auto.conf))}% · recovery: ${S.auto.recovery||'none'}`);
   lines.push(`Stop reason: ${S.auto.stopReason||'still running'}`);
-  lines.push(`Trades opened: ${Number(S.auto.trades)||0} · won: ${Number(S.auto.wins)||0} · lost: ${Number(S.auto.losses)||0} · session P/L: ${S.auto.currency||'USD'} ${fmtApproxAmount(Number(S.auto.pnl)||0)}`);
+  lines.push(`Trades opened: ${Number(S.auto.trades)||0} · won: ${Number(S.auto.wins)||0} · lost: ${Number(S.auto.losses)||0} · session P/L: ${signedPnl(Number(S.auto.pnl)||0,S.auto.currency||'USD')}`);
   // The figures above are this tab's settled records only. Anything still live is
   // named, so the report cannot be read as a final account state.
   const outstanding=autoSessionOutstanding();
@@ -4969,7 +4977,7 @@ function onAutoSettle(entry){
   // A session can settle several contracts of the same type on different barriers,
   // so the settlement names the contract — and, for an account contract, the ID the
   // broker statement uses — instead of only the type.
-  autoLog(`${entry.win?'✅ WIN':'❌ LOSS'} ${autoOrderTerms(entry)}${S.auto.mode==='account'&&entry.id?` · contract ${entry.id}`:''} — ${entry.profit>=0?'+':''}${currency} ${fmtAccountAmount(entry.profit)} · Session P/L ${S.auto.pnl>=0?'+':''}${currency} ${fmtApproxAmount(S.auto.pnl)} · ${S.auto.recovery==='kelly'?'Next stake recalculated from next score':`Next stake ${currency} ${fmtAccountAmount(S.auto.curStake)}`}`, entry.win?'win':'loss');
+  autoLog(`${entry.win?'✅ WIN':'❌ LOSS'} ${autoOrderTerms(entry)}${S.auto.mode==='account'&&entry.id?` · contract ${entry.id}`:''} — ${signedPnl(entry.profit,currency,fmtAccountAmount)} · Session P/L ${signedPnl(S.auto.pnl,currency)} · ${S.auto.recovery==='kelly'?'Next stake recalculated from next score':`Next stake ${currency} ${fmtAccountAmount(S.auto.curStake)}`}`, entry.win?'win':'loss');
   if(S.auto.running && S.auto.lossStreak>=Math.min(AUTO_MAX_CONSECUTIVE_LOSSES,S.risk.maxLossStreak)){autoLog('Consecutive loss limit reached — stopping.','warn'); stopAutoTrader('Consecutive loss limit reached — stopping.');renderAutoStats();return;}
   if(S.auto.strategy==='custom' && S.auto.lossStreak>=3 && (S.auto.blocks||[]).includes('stop')){ autoLog('Builder stop: 3 consecutive losses','warn'); stopAutoTrader('Builder stop: 3 consecutive losses'); }
   renderAutoStats();
@@ -5121,8 +5129,8 @@ function renderAutoStats(){
   const profitFactor=(a.grossLosses||0)>0?((a.grossWins||0)/a.grossLosses).toFixed(2):'—';
   const averageWin=a.wins?`${currency} ${fmtApproxAmount((a.grossWins||0)/a.wins)}`:'—';
   const averageLoss=a.losses?`${currency} ${fmtApproxAmount((a.grossLosses||0)/a.losses)}`:'—';
-  const averageResult=settled?`${currency} ${fmtApproxAmount(a.pnl/settled)}`:'—';
-  $('autoStats').innerHTML=`<div><b>${averageWin}</b><span>Average win (approx.)</span></div><div><b>${averageLoss}</b><span>Average loss (approx.)</span></div><div><b>${averageResult}</b><span>Average result / settlement (approx.)</span></div><div><b>${winRate}</b><span>Win rate (all settled)</span></div><div><b>${profitFactor}</b><span>Profit factor</span></div><div><b>${currency} ${fmtApproxAmount(totalStake)}</b><span>Total stake (approx.)</span></div><div><b>${currency} ${fmtApproxAmount(totalPayout)}</b><span>Implied return (approx.)</span></div><div><b>${a.trades}</b><span>No. of runs</span></div><div><b class="value-negative">${a.losses}</b><span>Contracts lost</span></div><div><b class="value-positive">${a.wins}</b><span>Contracts won</span></div><div><b>${a.breakEven||0}</b><span>Zero P/L</span></div><div><b class="${pnlClass(a.pnl)}">${a.pnl>=0?'+':''}${currency} ${fmtApproxAmount(a.pnl)}</b><span>Total profit/loss (approx.)</span></div>`;
+  const averageResult=settled?signedPnl(a.pnl/settled,currency):'—';
+  $('autoStats').innerHTML=`<div><b>${averageWin}</b><span>Average win (approx.)</span></div><div><b>${averageLoss}</b><span>Average loss (approx.)</span></div><div><b>${averageResult}</b><span>Average result / settlement (approx.)</span></div><div><b>${winRate}</b><span>Win rate (all settled)</span></div><div><b>${profitFactor}</b><span>Profit factor</span></div><div><b>${currency} ${fmtApproxAmount(totalStake)}</b><span>Total stake (approx.)</span></div><div><b>${currency} ${fmtApproxAmount(totalPayout)}</b><span>Implied return (approx.)</span></div><div><b>${a.trades}</b><span>No. of runs</span></div><div><b class="value-negative">${a.losses}</b><span>Contracts lost</span></div><div><b class="value-positive">${a.wins}</b><span>Contracts won</span></div><div><b>${a.breakEven||0}</b><span>Zero P/L</span></div><div><b class="${pnlClass(a.pnl)}">${signedPnl(a.pnl,currency)}</b><span>Total profit/loss (approx.)</span></div>`;
 }
 
 /* ================= COPY TRADING ================= */
