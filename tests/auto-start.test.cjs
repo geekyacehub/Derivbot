@@ -788,7 +788,7 @@ for(const variant of ['bad-echo','error','changed-signal','cancelled']){
  const sessionId=h.run('S.auto.sessionId');
  assert.doesNotMatch(h.run('sessionReportText()'),/may still settle/,'a session with nothing live claims nothing live');
  h.run('S.auto.trades=1; S.auto.wins=1; S.auto.pnl=0.75; renderSessionReport()');
- assert.match(h.run('sessionReportText()'),/Trades opened: 1 · won: 1 · lost: 0 · session P\/L: USD 0\.75/);
+ assert.match(h.run('sessionReportText()'),/Trades opened: 1 · won: 1 · lost: 0 · session P\/L: USD \+0\.75/);
  assert.doesNotMatch(h.run('sessionReportText()'),/may still settle/);
  h.run(`S.accountContracts=[{id:'4242',accountId:'VRTC1',botSessionId:${JSON.stringify(sessionId)},symbol:'R_75',type:'DIGITEVEN',currency:'USD',stake:1,status:'OPEN',createdAt:1000}]`);
  const open=h.run('sessionReportText()');

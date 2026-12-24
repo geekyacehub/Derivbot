@@ -407,7 +407,7 @@ function searchHarness(){
  assert.equal(h.run('S.accountContracts[0].dur'),quote.duration,'the stored contract keeps its duration');
  ws.message({proposal_open_contract:{contract_id:4242,is_sold:1,profit:.5},subscription:{id:'terms-sub'}});
  const settledLog=h.el('autoLog').innerHTML;
- assert.match(settledLog,new RegExp(`✅ WIN R_75 ${quote.contract_type}${barrier} · ${quote.duration} ticks · contract 4242 — \\+USD 0\\.50`),'the settlement names the contract it settled');
+ assert.match(settledLog,new RegExp(`✅ WIN R_75 ${quote.contract_type}${barrier} · ${quote.duration} ticks · contract 4242 — USD \\+0\\.50`),'the settlement names the contract it settled');
  assert.doesNotMatch(settledLog,/WIN[^<]*undefined/,'a settlement never says undefined');
 }
 // The exclusion panel exists to say why a contract is not being bought, so it
@@ -425,6 +425,32 @@ function searchHarness(){
  for(let b=0;b<7;b++) remember({symbol:'R_75',type:'DIGITOVER',barrier:b+1,dur:5},'rejected');
  assert.match(h.el('autoDurationBlocks').textContent,/10 exact contracts skipped on this connection: .* and 2 more\./,'a long list is cut short, not hidden');
  assert.doesNotMatch(h.el('autoDurationBlocks').textContent,/undefined|NaN/);
+}
+// A gain and a loss are signed the same way: the currency first, the sign on the
+// number, so the two settlement lines can be compared at a glance.
+{
+ const {h,ws}=searchHarness();
+ const q=ws.sent.filter(x=>x.proposal).at(-1);
+ ws.message({req_id:q.req_id,proposal:{id:'sign',ask_price:1,payout:1.5}});
+ const buy=ws.sent.filter(x=>x.buy).at(-1);
+ ws.message({req_id:buy.req_id,buy:{contract_id:6161}});
+ ws.message({proposal_open_contract:{contract_id:6161,is_sold:1,profit:-1},subscription:{id:'sign-sub'}});
+ const loss=h.el('autoLog').innerHTML;
+ assert.match(loss,/❌ LOSS .* — USD -1\.00 · Session P\/L USD -1\.00/,'a loss keeps the sign on the number');
+ assert.doesNotMatch(loss,/\+(USD|\$)|(USD|\$) \+-/,'nothing puts the sign before the currency');
+ assert.equal(h.run("signedPnl(-0.5,'USD')"),'USD -0.50','a loss signs the number');
+ assert.equal(h.run("signedPnl(0.5,'USD')"),'USD +0.50','a gain signs the number the same way');
+ assert.equal(h.run("signedPnl(0,'USD')"),'USD 0.00','zero carries no sign');
+ assert.equal(h.run("signedPnl(-1234.5,'USD')"),'USD -1,234.50','thousands are grouped with the sign');
+ h.run("S.auto.pnl=0.5; S.auto.trades=2; S.auto.wins=1; S.auto.losses=0; renderAutoStats()");
+ const stats=h.el('autoStats').innerHTML;
+ assert.match(stats,/USD \+0\.50<\/b><span>Total profit\/loss/,'a gain is signed on the number too');
+ assert.match(stats,/USD \+0\.50<\/b><span>Average result/,'the average result is signed the same way');
+ assert.match(h.run('sessionReportText()'),/session P\/L: USD \+0\.50/,'the report signs a gain the same way');
+ assert.doesNotMatch(stats,/\+USD|USD \+-|USD --/,'the panel has one sign position');
+ h.run("S.auto.pnl=0; renderAutoStats(); S.auto.trades=0; S.auto.wins=0; S.auto.losses=0");
+ assert.match(h.el('autoStats').innerHTML,/USD 0\.00<\/b><span>Total profit\/loss/,'zero carries no sign');
+ assert.match(h.run('sessionReportText()'),/session P\/L: USD 0\.00/,'the report agrees on zero');
 }
 // A record saved before the terms were stored still settles into a readable line.
 {

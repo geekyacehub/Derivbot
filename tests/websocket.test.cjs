@@ -107,7 +107,7 @@ function feed(ws){for(let i=0;i<100;i++) ws.message({tick:{symbol:'R_75',quote:1
   ws.message({proposal_open_contract:{contract_id:456,is_sold:1,profit:.95},subscription:{id:'subscription-a'}});
   assert.equal(h.run('S.auto.wins'),1);
   assert.equal(h.run('S.accountContracts[0].status'),'SETTLED');
-  assert.match(h.el('autoLog').innerHTML,/✅ WIN R_75 DIGIT(ODD|EVEN) · 5 ticks · contract 456 — \+USD 0\.95/,'the settlement names the contract it settled, not only its type');
+  assert.match(h.el('autoLog').innerHTML,/✅ WIN R_75 DIGIT(ODD|EVEN) · 5 ticks · contract 456 — USD \+0\.95/,'the settlement names the contract it settled, not only its type');
   assert.equal(ws.sent.at(-1).forget,'subscription-a');
   ws.close();
   assert.equal(h.run('S.auto.running'),false);
