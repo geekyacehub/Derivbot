@@ -212,6 +212,13 @@ function browserStamp(milliseconds){
   const ms=Number(milliseconds);
   return Number.isFinite(ms) && ms>=0 && ms<=8640000000000000?new Date(ms).toLocaleString():'Time unavailable';
 }
+// A count and its noun: one of anything is singular. "1 moves" is the shape a
+// count pasted into a fixed label leaves behind.
+function countLabel(count,singular,plural){
+  const n=Number(count);
+  if(!Number.isFinite(n)) return singular;
+  return `${n} ${n===1?singular:plural||singular+'s'}`;
+}
 // Relative rounding allowance scales with the operands, never a fixed currency amount.
 function amountTolerance(...values){ return Number.EPSILON*8*Math.max(Number.MIN_VALUE,...values.map(Math.abs)); }
 const displayMarketPrice = (n,sym)=> S.feed==='deriv' && S.precisionKnown[sym]===undefined ? String(n) : fmtPrice(n,symByCode(sym).pip);
@@ -2524,9 +2531,9 @@ function renderAutoVisualScanner(){
     const passed=checked.filter(symbol=>S.auto.scanEvaluations[symbol].passed).length;
     $('autoScanEvaluated').textContent=approved.length?`Last checks: ${checked.length}/${approved.length} approved markets · ${passed} met the score filter. Not quotes or predictions.`:(S.auto.running?'Multi-market scan is not active for this session.':'Bot stopped: live market movements below are observations, not strategy checks.');
   }
-  const ring=(name,count,pct,colorClass)=>`<div class="scan-ring ${percentClass(selected && selected.moves?pct:0)} ${colorClass}"><div><span>${name}</span><strong>${selected && selected.moves?pct.toFixed(1)+'%':'—'}</strong><small>${selected?count+' moves':'No fresh data'}</small></div></div>`;
+  const ring=(name,count,pct,colorClass)=>`<div class="scan-ring ${percentClass(selected && selected.moves?pct:0)} ${colorClass}"><div><span>${name}</span><strong>${selected && selected.moves?pct.toFixed(1)+'%':'—'}</strong><small>${selected?countLabel(count,'move'):'No fresh data'}</small></div></div>`;
   $('autoScanRings').innerHTML=ring('↑ Up',selected?.up,selected?.upPct,'scan-ring-up')+ring('→ Flat',selected?.flat,selected?.flatPct,'scan-ring-flat')+ring('↓ Down',selected?.down,selected?.downPct,'scan-ring-down');
-  $('autoScanSample').textContent=selected?`${selected.n} / ${AUTO_SCAN_TICKS} ticks · ${selected.moves} observed moves${selected.n<AUTO_SCAN_TICKS?' · collecting':''}`:'Waiting for fresh ticks on the bot market.';
+  $('autoScanSample').textContent=selected?`${selected.n} / ${AUTO_SCAN_TICKS} ticks · ${countLabel(selected.moves,'observed move')}${selected.n<AUTO_SCAN_TICKS?' · collecting':''}`:'Waiting for fresh ticks on the bot market.';
   $('autoScanMarkets').innerHTML=rows.length?rows.map(({m,data})=>{
     const title=htmlEscape(m.name), code=htmlEscape(m.sym);
     if(!data) return `<div class="scan-market is-waiting"><div class="scan-market-name"><b>${title}</b><span>WAITING / STALE</span></div><small>${code} · no recent tick</small><div class="scan-bars"><i></i></div></div>`;
@@ -2538,7 +2545,7 @@ function renderAutoVisualScanner(){
     const lastCheck=evaluation && Number.isFinite(evaluation.at)
       ?`<div class="scan-evaluation"><span>LAST CHECK · ${evaluation.durationBlocked?'DURATION SKIPPED':evaluation.cooldown?'QUOTE COOLDOWN':evaluation.passed?(S.auto.strategy==='unified'?'SIGNAL MET':'FILTER MET'):(Number.isFinite(evaluation.score)?'BELOW FILTER':'NO QUALIFYING SIGNAL')}</span>${Number.isFinite(evaluation.score)?`<b>${evaluation.type==='DIGITOVER'?'Over':evaluation.type==='DIGITUNDER'?'Under':htmlEscape(evaluation.type)}${['DIGITOVER','DIGITUNDER','DIGITDIFF','DIGITMATCH'].includes(evaluation.type)?' '+evaluation.barrier:''} · ${evaluation.score.toFixed(1)}%</b>`:''}${!evaluation.passed && evaluation.explanation?`<small>${htmlEscape(evaluation.explanation)} ${Number.isFinite(evaluation.below) && Number.isFinite(evaluation.minimum)?`${evaluation.below} group(s) below ${evaluation.minimum}% filter.`:''}</small>`:''}<small>${evaluation.sample} observed ticks · ${new Date(evaluation.at).toLocaleTimeString()}</small></div>`
       :approved?'<div class="scan-evaluation"><span>NO STRATEGY CHECK YET</span></div>':'';
-    return `<div class="scan-market${m.sym===sym?' is-selected':''}"><div class="scan-market-name"><b>${title}</b><span>${scanStatus}</span></div><small>${code} · ${data.n}/${AUTO_SCAN_TICKS} ticks · ${detail}</small><div class="scan-bars" role="img" aria-label="${data.up} up, ${data.flat} flat, ${data.down} down moves"><i class="${percentClass(data.upPct)}"></i><i class="${percentClass(data.flatPct)}"></i><i class="${percentClass(data.downPct)}"></i></div>${lastCheck}</div>`;
+    return `<div class="scan-market${m.sym===sym?' is-selected':''}"><div class="scan-market-name"><b>${title}</b><span>${scanStatus}</span></div><small>${code} · ${data.n}/${AUTO_SCAN_TICKS} ticks · ${detail}</small><div class="scan-bars" role="img" aria-label="Up ${data.up} · flat ${data.flat} · down ${data.down} · ${countLabel(data.moves,'move')}"><i class="${percentClass(data.upPct)}"></i><i class="${percentClass(data.flatPct)}"></i><i class="${percentClass(data.downPct)}"></i></div>${lastCheck}</div>`;
   }).join(''):'<p class="scan-caption">Connect to Deriv and wait for market subscriptions.</p>';
 }
 // Keep equal observed frequencies together; a tie is not a unique leader.
