@@ -610,6 +610,12 @@ for(const [ask,payout] of [[1,1.02],[1,1.10],[1,1.49],[0.35,1]]){
  assert.equal(h.run('S.auto.scanMetrics.evaluations'),1);assert.equal(h.run('S.auto.scanMetrics.requests'),1);
  h.run("globalThis.oldQuoteReq=S.manualOrder.req; handleManualOrderMessage({req_id:oldQuoteReq,proposal:{id:'too-small',ask_price:1,payout:1.02}},socket); handleManualOrderMessage({req_id:oldQuoteReq,proposal:{id:'duplicate',ask_price:1,payout:1.02}},socket); recordDemoScanMetric('below','wrong-session')");
  assert.equal(h.run('S.auto.scanMetrics.below'),1);assert.equal(h.run('S.auto.scanMetrics.meets'),0);assert.equal(h.run('S.auto.trades'),0);
+ // A refusal names the contract it refused, not only the amounts: several of these
+ // appear in one session and the terms are the only way to tell them apart.
+ assert.match(h.el('autoLog').innerHTML,/Quote skipped: R_75 DIGIT(OVER|UNDER|ODD|EVEN) · 5 ticks — approximate potential profit USD 0\.02 is below your minimum USD 0\.50/,'the below-minimum skip names symbol, type and duration');
+ assert.doesNotMatch(h.el('autoLog').innerHTML,/(Quote skipped|Skipped)\s[^<]*undefined/,'a contract with no barrier never prints one as undefined');
+ assert.equal(h.run("autoOrderTerms({symbol:'R_75',type:'DIGITDIFF',barrier:4,dur:5})"),'R_75 DIGITDIFF barrier 4 · 5 ticks','a digit contract names its barrier');
+ assert.equal(h.run("autoOrderTerms({symbol:'R_75',type:'CALL',dur:5})"),'R_75 CALL · 5 ticks','a contract without a barrier does not invent one');
  // The cheap quote is remembered, so the panel can say how far below the
  // minimum the session actually was instead of only how often it skipped.
  assert.match(h.el('autoScanNote').textContent,/Best below-minimum quote: USD 0\.02 on DIGIT(OVER|UNDER|ODD|EVEN) R_75/);

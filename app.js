@@ -3285,16 +3285,16 @@ function handleManualOrderMessage(d, ws){
           const guard=checkAccountBotRisk(order.stake);
           if(guard) return failManualOrder(guard);
           if(!S.connected || S.ws!==ws || ws.readyState!==1 || order.accountId!==S.accountId || order.currency!==S.currency || S.uncertainOrder || (REAL_DATA_ONLY && (!Array.isArray(S.activeMarkets) || !S.activeMarkets.includes(order.symbol)))) return failManualOrder('Account or market changed; no purchase sent.');
-          autoLog(`Skipped ${order.type} ${order.barrier}: approximate quoted profit ${order.currency} ${fmtApproxAmount(payout-ask)} below minimum; checking next quote.`, 'info');
+          autoLog(`Skipped ${autoOrderTerms(order)}: approximate quoted profit ${order.currency} ${fmtApproxAmount(payout-ask)} below minimum; checking next quote.`, 'info');
           const [next,...remaining]=order.remainingCandidates;
           S.manualOrder=null; renderAccountTracking();
           return requestDemoBotOrder(next,order.symbol,remaining,order.scanStartedAt);
         }
-        return skipDemoBotQuote(order,`Quote skipped: approximate potential profit ${order.currency} ${fmtApproxAmount(payout-ask)} is below your minimum ${order.currency} ${fmtAccountAmount(minimum)}.`);
+        return skipDemoBotQuote(order,`Quote skipped: ${autoOrderTerms(order)} — approximate potential profit ${order.currency} ${fmtApproxAmount(payout-ask)} is below your minimum ${order.currency} ${fmtAccountAmount(minimum)}.`);
       }
       clearLowQuoteCooldown(order);
       recordDemoScanMetric('meets',order.botSessionId);
-      autoLog(`Quote: cost ${order.currency} ${fmtAccountAmount(ask)}, approximate potential profit ${order.currency} ${fmtApproxAmount(payout-ask)}, break-even win rate ${(ask/payout*100).toFixed(1)}%. Not a profit forecast.`, 'info');
+      autoLog(`Quote: ${autoOrderTerms(order)} — cost ${order.currency} ${fmtAccountAmount(ask)}, approximate potential profit ${order.currency} ${fmtApproxAmount(payout-ask)}, break-even win rate ${(ask/payout*100).toFixed(1)}%. Not a profit forecast.`, 'info');
       const guard=checkAccountBotRisk(ask);
       if(guard) return failManualOrder(guard);
     }else{
@@ -4489,6 +4489,14 @@ function checkAccountBotRisk(stake){
 }
 // A fresh read-only contracts_for request precedes each unified account proposal.
 // Missing or ambiguous ranges require an exact-term broker quote; no duration is invented.
+// Every auto-bot log line about a contract names it the same way: symbol, type, a
+// barrier only for the digit contracts that have one, and the duration. The
+// below-minimum skip used to name only the amounts, so a log with several refusals
+// interleaved could not be read back to the contract each one refused.
+function autoOrderTerms(order){
+  const barrier=['DIGITOVER','DIGITUNDER','DIGITMATCH','DIGITDIFF'].includes(order.type)?` barrier ${order.barrier}`:'';
+  return `${order.symbol} ${order.type}${barrier} · ${order.dur} ticks`;
+}
 function classifyAutoTickOffering(rows,order){
   if(!Array.isArray(rows) || rows.length>1000 || rows.some(r=>!r || typeof r!=='object' || r.underlying_symbol!==order.symbol || typeof r.contract_type!=='string' || typeof r.expiry_type!=='string')) return 'unknown';
   const matching=rows.filter(r=>r.contract_type===order.type && r.expiry_type==='tick');
@@ -4535,8 +4543,7 @@ function handleAutoOfferingsMessage(d,ws){
     if(decision==='unlisted'){try{rememberUnlistedContractType(order,ws);}catch(e){ /* Diagnostics must not decide the order. */ }}
     recordDemoScanMetric('unavailable',order.botSessionId);
     // Use only our validated request tuple; never interpolate broker-provided text.
-    const barrier=['DIGITOVER','DIGITUNDER','DIGITMATCH','DIGITDIFF'].includes(order.type)?` barrier ${order.barrier}`:'';
-    const terms=`${order.symbol} ${order.type}${barrier} · ${order.dur} ticks`;
+    const terms=autoOrderTerms(order);
     skipDemoBotQuote(order,decision==='unlisted'?`${terms}: This tick contract type was not listed in Deriv’s offerings; skipping this exact contract for this connection.`:`${terms}: This contract duration is outside the currently reported tick ranges; skipping it for this connection.`);return true;
   }
   // Absence without a matching request echo is not reliable evidence.

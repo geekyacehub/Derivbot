@@ -397,7 +397,7 @@ function searchHarness(){
  assert.equal(h.run('S.auto.scanMetrics.requests'),18);assert.equal(h.run('S.auto.scanMetrics.below'),18);assert.equal(h.run('S.auto.scanMetrics.meets'),0);
  assert.equal(ws.sent.filter(x=>x.buy).length,0); assert.equal(h.run('S.auto.running'),true);
  assert.equal(h.run('S.manualOrder'),null); h.run('autoTick()'); assert.equal(ws.sent.filter(x=>x.proposal).length,18,'do not repeat without a new tick');
- assert.match(h.el('autoLog').innerHTML,/Quote skipped: approximate potential profit/,'final rejection must be visible');
+ assert.match(h.el('autoLog').innerHTML,/Quote skipped: R_75 DIGIT[A-Z]+( barrier \d+)? · 5 ticks — approximate potential profit/,'final rejection names the contract it refused');
 }
 // A candidate beyond the previous six-quote limit can qualify.
 {
