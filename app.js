@@ -4641,6 +4641,38 @@ function consecutiveLossReason(){
   const limit=Math.min(AUTO_MAX_CONSECUTIVE_LOSSES,S.risk.maxLossStreak);
   return S.auto.lossStreak>=limit?`Consecutive loss limit reached — stopping: ${S.auto.lossStreak} loss(es) in a row against the limit of ${limit}.`:'';
 }
+// A short relative age for status lines; the exact timestamp stays in the report.
+function ageText(ms){
+  const n=Number(ms);
+  if(!Number.isFinite(n) || n<0) return '';
+  const s=Math.floor(n/1000);
+  if(s<60) return `${s}s`;
+  const m=Math.floor(s/60);
+  return m<60?`${m}m`:`${Math.floor(m/60)}h`;
+}
+// Name what is holding the next order — a request still waiting on Deriv, an
+// unconfirmed send, or a contract that has not settled — instead of saying that
+// "an order is pending or a locally tracked contract is open".
+function autoHoldStatus(){
+  const pending=S.manualOrder;
+  if(pending){
+    const terms=autoOrderTerms(pending)||'an unnamed contract';
+    const phase={offerings:'contract durations',proposal:'a quote',locking:'the purchase',buy:'the purchase'}[pending.phase]||`a ${pending.phase||'pending'} request`;
+    const age=Number.isFinite(pending.createdAt)?` (asked ${ageText(Date.now()-pending.createdAt)} ago)`:'';
+    return `Waiting: ${terms} is still waiting on Deriv for ${phase}${age}; no order is sent until that answer arrives.`;
+  }
+  if(S.uncertainOrder){
+    const u=S.uncertainOrder, terms=autoOrderTerms(u)||'an earlier order';
+    const age=Number.isFinite(u.createdAt)?` (${ageText(Date.now()-u.createdAt)} ago)`:'';
+    return `Waiting: ${terms}${age} was sent without a confirmed answer; check it on Deriv and clear the marker before the next order.`;
+  }
+  const acc=(Array.isArray(S.accountContracts)?S.accountContracts:[]).find(c=>c.accountId===S.accountId && c.status==='OPEN');
+  if(acc){
+    const age=Number.isFinite(acc.createdAt)?` (opened ${ageText(Date.now()-acc.createdAt)} ago)`:'';
+    return `Waiting: contract ${acc.id} (${autoOrderTerms(acc)||acc.symbol||'this account'}) is still open${age}; the next order waits until it settles.`;
+  }
+  return '';
+}
 function checkAccountBotRisk(stake){
   const accountFloor=S.auto.confirmedReal===false && S.isDemo===true?DEMO_MIN_USD_WIN_PROFIT:REAL_MIN_USD_WIN_PROFIT;
   if(S.currency!=='USD' || !Number.isFinite(stake) || stake<DEMO_MIN_USD_STAKE || !Number.isFinite(S.auto.minProfit) || S.auto.minProfit<accountFloor) return `Bot requires USD stake of at least 1.00 and minimum quoted profit of at least ${accountFloor.toFixed(2)}.`;
@@ -5050,9 +5082,11 @@ function autoTick(){
   if(!accountMode && S.connected){ stopAutoTrader('Account connection changed.'); return; }
   const configuredSym=S.auto.symbol;
   if(S.auto.strategy==='multi_market' && (S.feed!=='simulation' || !alignedSimulationMarkets(S.ticks,S.tickCounts))){ autoLog('Multi-market scanner requires aligned simulated ticks.','warn'); return stopAutoTrader('Multi-market scanner requires aligned simulated ticks.'); }
-  // Wait for settlement before evaluating session limits or placing another trade.
-  if(S.openContracts.some(c=>c.auto)) return;
-  if(accountMode && (S.manualOrder || S.uncertainOrder || (Array.isArray(S.accountContracts) && S.accountContracts.some(c=>c.accountId===S.accountId && c.status==='OPEN')))){ setAutoRunStatus('Waiting: an order is pending or a locally tracked contract is open; verify in Deriv.'); return; }
+  // Wait for settlement before evaluating session limits or placing another trade,
+  // and say which contract is being waited on rather than freezing the last line.
+  const openAuto=(S.openContracts||[]).find(c=>c.auto);
+  if(openAuto){ setAutoRunStatus(`Waiting: simulated contract ${openAuto.id} (${autoOrderTerms(openAuto)}) is still open; the next order waits until it settles.`); return; }
+  if(accountMode && (S.manualOrder || S.uncertainOrder || (Array.isArray(S.accountContracts) && S.accountContracts.some(c=>c.accountId===S.accountId && c.status==='OPEN')))){ setAutoRunStatus(autoHoldStatus()||'Waiting: an order is pending or a locally tracked contract is open; verify in Deriv.'); return; }
   // guards
   if(S.auto.trades>=S.auto.maxTrades){ const why=`Max trades reached — stopping: ${S.auto.trades} of ${S.auto.maxTrades} trade(s) placed in this session.`; autoLog(why,'warn'); return stopAutoTrader(why); }
   if(S.auto.pnl>=S.auto.tp){ playBeep(1046,0.15); const why=`Take profit hit — stopping: profit USD ${fmtAccountAmount(S.auto.pnl)} against your USD ${fmtAccountAmount(S.auto.tp)} target.`; autoLog(why,'win'); return stopAutoTrader(why); }
