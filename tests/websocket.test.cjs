@@ -37,7 +37,10 @@ function authenticateLegacy(h,isVirtual=1){
   ws.message({req_id:3,authorize:{loginid:isVirtual?'VRTC123':'CR123',is_virtual:isVirtual,balance:10000,currency:'USD'}});
   return ws;
 }
-function feed(ws){for(let i=0;i<100;i++) ws.message({tick:{symbol:'R_75',quote:100+(i%10)/100,pip_size:2}});}
+// The window every bot fixture starts from carries a real, countable bias: the
+// automatic path refuses a contract whose held ticks do not support it, and a
+// uniform 0-9 cycle is exactly the case it refuses.
+function feed(ws){for(let i=0;i<100;i++) ws.message({tick:{symbol:'R_75',quote:100+(i%10<9?0.09:0.02),pip_size:2}});}
 // Exercise the unmodified production data-mode build through a verified Real
 // authorization, fresh quote, confirmation, write-ahead marker, buy and settlement.
 // The fake WebSocket prevents all external network or broker activity.

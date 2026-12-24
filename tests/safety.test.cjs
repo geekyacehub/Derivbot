@@ -298,7 +298,7 @@ const botControls={autoStake:'1',autoMaxTrades:'3',autoTP:'10',autoSL:'10',autoC
 for(const [id,value] of Object.entries(botControls)) element(id).value=value;
 element('autoGuard').checked=false;
 ctx.window.confirm=()=>true;
-run("S.connected=true; S.feed='deriv'; S.ws=socket; S.isDemo=true; S.accountId='VRTC456'; S.currency='USD'; S.balance=10000; S.risk={dailyLoss:20,maxStakePct:5,maxLossStreak:3,timer:0}; localStorage.setItem('dbx_risk',JSON.stringify(S.risk)); S.manualOrder=null; S.uncertainOrder=null; S.accountContracts=[]; S.openContracts=[]; S.ticks.R_75=kTicks.slice(0,100); S.tickCounts.R_75=100; S.tickTimes.R_75=Date.now(); S.auto.running=false;");
+run("S.connected=true; S.feed='deriv'; S.ws=socket; S.isDemo=true; S.accountId='VRTC456'; S.currency='USD'; S.balance=10000; S.risk={dailyLoss:20,maxStakePct:5,maxLossStreak:3,timer:0}; localStorage.setItem('dbx_risk',JSON.stringify(S.risk)); S.manualOrder=null; S.uncertainOrder=null; S.accountContracts=[]; S.openContracts=[]; S.ticks.R_75=Array.from({length:100},(_,i)=>100+(i%10<9?0.09:0.02)); S.tickCounts.R_75=100; S.tickTimes.R_75=Date.now(); S.auto.running=false;");
 // Prior recovery fixtures intentionally used incomplete records; isolate the next live-order fixture.
 store.set('dbx_account_contracts','[]'); store.set('dbx_uncertain_order','null');
 const botBefore=sent.length;
