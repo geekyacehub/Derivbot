@@ -2959,8 +2959,8 @@ function buyContract(){
     const observedSignal=validIntent?intent.signal:null, barrierObservation=validIntent?intent.barrierObservation:null;
     S.manualOrder={phase:'proposal', req, symbol:S.selected, accountId:S.accountId, currency:S.currency, ...p, observedSignal, barrierObservation};
     try { S.ws.send(JSON.stringify({proposal:1, amount:p.stake, basis:'stake', contract_type:p.type, currency:S.currency, duration:p.dur, duration_unit:'t', underlying_symbol:S.selected, ...(['DIGITOVER','DIGITUNDER','DIGITMATCH','DIGITDIFF'].includes(p.type)?{barrier:String(p.barrier)}:{}), req_id:req})); }
-    catch(e){ failManualOrder('Could not request a proposal.'); return; }
-    setTimeout(()=>{ if(S.manualOrder && S.manualOrder.phase==='proposal' && S.manualOrder.req===req) failManualOrder('Quote request timed out; no purchase sent.'); },15000);
+    catch(e){ failManualOrder('Could not request a proposal.',false,true); return; }
+    setTimeout(()=>{ if(S.manualOrder && S.manualOrder.phase==='proposal' && S.manualOrder.req===req) failManualOrder('Quote request timed out; no purchase sent.',false,true); },15000);
     renderAccountTracking(); toast('Requesting an account quote — no purchase yet.'); return;
   }
   if(!Object.hasOwn(SIM_PROFIT_RATES,p.type)) return toast('This contract type is not supported in the simulator.');
@@ -3034,9 +3034,19 @@ function skipDemoBotQuote(order,message){
   releaseBuyLock(order); S.manualOrder=null; renderAccountTracking();
   autoLog(`${message} No purchase sent; waiting for new observations.`, 'info');
 }
-function failManualOrder(message,definitive=false){
+// keepSession marks a failure that belongs to one candidate rather than to the
+// session: a quote or contract-duration request that could not be made, timed out,
+// or came back with a broker error. No purchase was sent in any of those, so a
+// scan-all demo session can skip that market and quote the next one instead of
+// ending. Purchase-phase failures, uncertain markers and the session guards keep
+// the stop.
+function failManualOrder(message,definitive=false,keepSession=false){
   if(!S.manualOrder) return;
   const isBot=S.manualOrder.kind==='auto';
+  // The phase at the moment of failure, before the order is cleared: a failure
+  // that happened at or after the purchase is never treated as a skipped
+  // candidate, whatever the caller asked for.
+  const phaseWas=S.manualOrder.phase;
   closeLiveTradeConfirmation();
   releaseBuyLock(S.manualOrder);
   if(S.manualOrder.phase==='buy' && !definitive){
@@ -3049,7 +3059,10 @@ function failManualOrder(message,definitive=false){
       if(saveAccountData('dbx_uncertain_order',null)) S.uncertainOrder=null;
     }
   }
-  if(isBot && S.auto.running && S.auto.mode==='account'){ autoLog(message,'warn'); stopAutoTrader(message); }
+  if(isBot && S.auto.running && S.auto.mode==='account'){
+    if(keepSession && phaseWas!=='buy' && !S.uncertainOrder && S.auto.scanTrade && S.auto.confirmedReal!==true) autoLog(`${message} That candidate is skipped; the session keeps scanning the markets that still answer.`,'warn');
+    else { autoLog(message,'warn'); stopAutoTrader(message); }
+  }
   renderAccountTracking(); logConn(message); toast(message);
 }
 function safeContractId(id){ return (typeof id==='string' || typeof id==='number') && /^\d+$/.test(String(id)) && Number.isSafeInteger(Number(id)) && Number(id)>0; }
@@ -4974,7 +4987,7 @@ function handleAutoOfferingsMessage(d,ws){
   const order=S.manualOrder;
   if(!order || order.kind!=='auto' || order.phase!=='offerings' || ws!==S.ws || d.req_id!==order.req || (!d.error && !d.contracts_for)) return false;
   if(!autoAccountValid() || S.ws!==ws || ws.readyState!==1 || S.accountId!==order.accountId || S.currency!==order.currency || !S.auto.running || S.auto.sessionId!==order.botSessionId || !timestampWithin(order.createdAt,10000) || !S.activeMarkets?.includes(order.symbol) || (S.auto.scanTrade && (!S.auto.scanSymbols.includes(order.symbol) || !Object.values(S.tickRequests||{}).includes(order.symbol)))) {failManualOrder('Account, session or market changed during duration check; no purchase sent.');return true;}
-  if(d.error){recordAutoBrokerError(order,d.error);failManualOrder('Duration check failed: '+safeBrokerErrorCode(d.error)+'. No purchase sent.');return true;}
+  if(d.error){recordAutoBrokerError(order,d.error);failManualOrder('Duration check failed: '+safeBrokerErrorCode(d.error)+'. No purchase sent.',false,true);return true;}
   if(d.echo_req && (typeof d.echo_req!=='object' || Array.isArray(d.echo_req) || d.echo_req.contracts_for!==order.symbol || (d.echo_req.req_id!==undefined && d.echo_req.req_id!==order.req))) {failManualOrder('Duration check response mismatch; no purchase sent.');return true;}
   const rows=d.contracts_for?.available;
   // Only a structurally valid correlated response may exclude this exact tuple.
@@ -5020,16 +5033,16 @@ function requestDemoBotOrder(dec,sym,remainingCandidates=[],scanStartedAt=null,o
   if(S.auto.strategy==='unified' && !offeringsApproved){
     const ws=S.ws, req=++S.orderSeq, order={kind:'auto',phase:'offerings',req,symbol:sym,type:dec.type,barrier:dec.barrier,dur:dec.duration||5,stake:S.auto.curStake,currency:S.currency,accountId:S.accountId,botSessionId:S.auto.sessionId,createdAt:Date.now(),candidate:{...dec},remainingCandidates,scanStartedAt};
     S.manualOrder=order;
-    try{ws.send(JSON.stringify({contracts_for:sym,req_id:req}));recordDemoScanMetric('offerings',order.botSessionId);}catch(e){failManualOrder('Could not request contract durations; no purchase sent.');return;}
+    try{ws.send(JSON.stringify({contracts_for:sym,req_id:req}));recordDemoScanMetric('offerings',order.botSessionId);}catch(e){failManualOrder('Could not request contract durations; no purchase sent.',false,true);return;}
     setAutoRunStatus(`Checking ${sym} contract durations with Deriv; no purchase sent.`);
-    setTimeout(()=>{if(S.manualOrder===order && order.phase==='offerings') failManualOrder('Contract duration check timed out; no purchase sent.');},10000);
+    setTimeout(()=>{if(S.manualOrder===order && order.phase==='offerings') failManualOrder('Contract duration check timed out; no purchase sent.',false,true);},10000);
     return;
   }
   const req=++S.orderSeq, ws=S.ws, stake=S.auto.curStake, dur=dec.duration||5, sessionId=S.auto.sessionId;
   S.manualOrder={kind:'auto',phase:'proposal',req,symbol:sym,accountId:S.accountId,currency:S.currency,type:dec.type,barrier:dec.barrier,stake,dur,botSessionId:S.auto.sessionId,createdAt:Date.now(),remainingCandidates,scanStartedAt,requireCompleteEcho:offeringsApproved==='require-echo',offeringsInfo};
   try{ ws.send(JSON.stringify({proposal:1,amount:stake,basis:'stake',contract_type:dec.type,currency:S.currency,duration:dur,duration_unit:'t',underlying_symbol:sym,...(['DIGITOVER','DIGITUNDER','DIGITMATCH','DIGITDIFF'].includes(dec.type)?{barrier:String(dec.barrier)}:{}),req_id:req})); recordDemoScanMetric('requests',sessionId); }
-  catch(e){ failManualOrder('Could not request bot quote.'); return; }
-  setTimeout(()=>{ if(S.manualOrder && S.manualOrder.kind==='auto' && S.manualOrder.phase==='proposal' && S.manualOrder.req===req) failManualOrder('Bot quote timed out; no purchase sent.'); },15000);
+  catch(e){ failManualOrder('Could not request bot quote.',false,true); return; }
+  setTimeout(()=>{ if(S.manualOrder && S.manualOrder.kind==='auto' && S.manualOrder.phase==='proposal' && S.manualOrder.req===req) failManualOrder('Bot quote timed out; no purchase sent.',false,true); },15000);
   // The request names its contract the way the quote that answers it will: type,
   // labelled barrier and duration in one shape. It used to read "DIGITOVER 0 R_75",
   // a bare zero with no barrier label and no duration to match the reply against.
