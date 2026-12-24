@@ -2182,17 +2182,38 @@ function rememberUnlistedContractType(order,ws){
     if(unlistedContractTypes.length>=50) return false;
     unlistedContractTypes.push({ws,accountId:S.accountId,currency:S.currency,key,symbol:order.symbol,type:order.type});
   }
-  renderContractExclusions(`${order.symbol} ${order.type} (tick contract not listed)`);
+  renderContractExclusions();
   return true;
 }
-function renderContractExclusions(latest=''){
+// One terms shape for the excluded contracts too: the remembered key holds the
+// text fields, so the panel can say which contract was skipped rather than only how
+// many.
+function excludedContractTerms(entry){
+  try{
+    const [symbol,type,barrier,dur]=JSON.parse(entry.key);
+    return autoOrderTerms({symbol,type,barrier:barrier==null?undefined:barrier,dur});
+  }catch(e){ return ''; }
+}
+// The reason travels with the contract it explains, so the panel does not have to
+// repeat the whole line to say why the most recent one was skipped.
+function exclusionReason(source){
+  return source==='offerings'?'outside reported ranges':source==='unlisted'?'tick contract not listed':source==='unclear'?'duration unverified':source==='barrier'?'barrier rejected':'rejected';
+}
+function renderContractExclusions(){
   const el=$('autoDurationBlocks'); if(!el) return;
   const types=unlistedContractTypes.filter(x=>x.ws===S.ws && x.accountId===S.accountId && x.currency===S.currency);
+  const exact=rejectedDemoDurations.filter(x=>x.ws===S.ws && x.accountId===S.accountId && x.currency===S.currency);
   const parts=[];
-  if(rejectedDemoDurations.length) parts.push(`${rejectedDemoDurations.length} exact contract(s) skipped after a duration or barrier rejection or an offerings check on this connection.`);
-  if(types.length) parts.push(`${types.length} market/type pair(s) skipped because Deriv did not list that tick contract type there (${types.map(x=>`${x.symbol} ${x.type}`).join(', ')}); every barrier and duration of that pair is skipped, other types on the market are not.`);
+  if(exact.length){
+    // This panel exists to say why a contract is not being bought, so it names the
+    // contracts instead of only counting them; the remembered set is bounded, and a
+    // long list is cut short rather than hidden.
+    const terms=exact.map(entry=>{ const term=excludedContractTerms(entry); return term?`${term} (${exclusionReason(entry.source)})`:''; }).filter(Boolean);
+    const shown=terms.slice(0,8), more=terms.length-shown.length;
+    parts.push(`${exact.length} exact contract${exact.length===1?'':'s'} skipped on this connection: ${shown.join(', ')}${more>0?` and ${more} more`:''}.`);
+  }
+  if(types.length) parts.push(`${types.length} market/type pair${types.length===1?'':'s'} skipped because Deriv did not list that tick contract type there (${types.map(x=>`${x.symbol} ${x.type}`).join(', ')}); every barrier and duration of that pair is skipped, other types on the market are not.`);
   if(!parts.length) parts.push('No contract exclusions remembered for this connection.');
-  if(latest) parts.push(`Latest: ${latest}.`);
   parts.push('Offerings can change; reconnect to clear.');
   el.textContent=parts.join(' ');
 }
@@ -2212,10 +2233,9 @@ function rememberRejectedDuration(order,ws,source='rejected'){
     // Keep a bounded set. Once full, stop safely rather than forgetting a
     // rejected contract and repeatedly sending it during this connection.
     if(rejectedDemoDurations.length>=100) return false;
-    rejectedDemoDurations.push({ws,accountId:S.accountId,currency:S.currency,key});
+    rejectedDemoDurations.push({ws,accountId:S.accountId,currency:S.currency,key,source});
   }
-  const barrier=['DIGITOVER','DIGITUNDER','DIGITMATCH','DIGITDIFF'].includes(order.type)?' '+order.barrier:'';
-  renderContractExclusions(`${order.symbol} ${order.type}${barrier}, ${order.dur} ticks (${source==='offerings'?'outside reported ranges':source==='unlisted'?'tick contract not listed':source==='unclear'?'duration unverified':source==='barrier'?'barrier rejected':'rejected'})`);
+  renderContractExclusions();
   return true;
 }
 // Brief, session-local quote cooldowns reduce repeated low-return quotes and
