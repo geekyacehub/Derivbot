@@ -773,6 +773,47 @@ for(const variant of ['bad-echo','error','changed-signal','cancelled']){
  assert.equal(h.run('S.auto.running'),variant==='changed-signal',variant);
  if(variant==='changed-signal')assert.match(h.el('autoRunStatus').textContent,/Not quoted after the duration check: no contract is selected from the current ticks\./,'the log names the check that failed');
 }
+// A copied report is read by someone who was not at the screen. Anything from the
+// session that is still live has to be named, or the figures read as final.
+{
+ const h=harness();
+ h.run("S.ticks.R_75=Array(50).fill(100.01); S.tickCounts.R_75=50; S.tickTimes.R_75=Date.now(); S.tickEpochs.R_75=Math.floor(Date.now()/1000); S.tickEpochPresent.R_75=true; S.precisionKnown.R_75=2; S.balanceReceivedAt=Date.now(); startAutoTrader()");
+ const sessionId=h.run('S.auto.sessionId');
+ assert.doesNotMatch(h.run('sessionReportText()'),/may still settle/,'a session with nothing live claims nothing live');
+ h.run('S.auto.trades=1; S.auto.wins=1; S.auto.pnl=0.75; renderSessionReport()');
+ assert.match(h.run('sessionReportText()'),/Trades opened: 1 · won: 1 · lost: 0 · session P\/L: USD 0\.75/);
+ assert.doesNotMatch(h.run('sessionReportText()'),/may still settle/);
+ h.run(`S.accountContracts=[{id:'4242',accountId:'VRTC1',botSessionId:${JSON.stringify(sessionId)},symbol:'R_75',type:'DIGITEVEN',currency:'USD',stake:1,status:'OPEN',createdAt:1000}]`);
+ const open=h.run('sessionReportText()');
+ assert.match(open,/Open contract from this session may still settle: 4242\. Session P\/L excludes it\./,'an open contract from this session is named');
+ // The visible report is rebuilt by the same account-tracking render the buy path
+ // uses when a contract is stored, so it cannot show yesterday's exposure.
+ h.run('renderAccountTracking()');
+ assert.match(h.el('autoSessionReport').textContent,/may still settle: 4242/,'account tracking refreshes the visible report');
+ h.run("S.accountContracts=[{id:'5151',accountId:'VRTC1',botSessionId:'another-session',symbol:'R_75',type:'DIGITEVEN',currency:'USD',stake:1,status:'OPEN',createdAt:1000},{id:'6262',accountId:'VRTC1',botSessionId:'SESSION',symbol:'R_75',type:'DIGITODD',currency:'USD',stake:1,status:'SETTLED',profit:1,createdAt:2000}]".replace("'SESSION'",JSON.stringify(sessionId)));
+ assert.doesNotMatch(h.run('sessionReportText()'),/may still settle/,'other sessions and settled records are not this session exposure');
+ h.run(`S.accountContracts=[{id:'4242',botSessionId:${JSON.stringify(sessionId)},status:'OPEN'},{id:'4343',botSessionId:${JSON.stringify(sessionId)},status:'OPEN'}]`);
+ assert.match(h.run('sessionReportText()'),/Open contracts from this session may still settle: 4242, 4343\. Session P\/L excludes them\./);
+ h.run("S.accountContracts=[]; S.manualOrder={kind:'auto',phase:'buy',botSessionId:S.auto.sessionId,accountId:'VRTC1',symbol:'R_75',type:'DIGITEVEN',stake:1,currency:'USD',createdAt:Date.now()}; renderSessionReport()");
+ const pending=h.run('sessionReportText()');
+ assert.match(pending,/A purchase request from this session was sent but not confirmed; check Deriv before assuming no trade\./);
+ assert.doesNotMatch(pending,/undefined|NaN/,'no placeholder leaks into a copied report');
+ assert.match(h.el('autoSessionReport').textContent,/sent but not confirmed/,'the visible report shows it too');
+ // A simulator order never reaches Deriv, and another session's request is not
+ // this session's exposure, so neither may claim a purchase is waiting there.
+ h.run("S.auto.mode='simulator'; renderSessionReport()");
+ assert.doesNotMatch(h.run('sessionReportText()'),/not confirmed/,'a simulated buy is not a purchase request at Deriv');
+ h.run("S.auto.mode='account'; S.manualOrder.botSessionId='another-session'; renderSessionReport()");
+ assert.doesNotMatch(h.run('sessionReportText()'),/not confirmed/,'another session\'s purchase is not this session\'s');
+ h.run("S.manualOrder.botSessionId=S.auto.sessionId; renderSessionReport()");
+ h.run("stopAutoTrader('Test stop.')");
+ // Only the stop sentence itself counts: the status also replays the previous
+ // event, which may carry the same warning.
+ assert.equal(h.el('autoRunStatus').textContent.split(' Last event: ')[0],'Stopped: Test stop. A submitted or open contract may still settle.','the stop line and the report agree');
+ assert.match(h.el('autoLog').innerHTML,/stopped: Test stop\. A submitted or open contract may still settle\./,'the log says it too');
+ h.run("S.manualOrder=null; S.accountContracts=[]; S.auto.running=true; stopAutoTrader('Clean stop.')");
+ assert.equal(h.el('autoRunStatus').textContent.split(' Last event: ')[0],'Stopped: Clean stop.','a clean stop claims nothing live');
+}
 // The log is the only account of why a session did not trade. A selection that
 // cannot be quoted is refused with the check that failed, and every check has its
 // own sentence.
