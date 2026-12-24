@@ -2165,14 +2165,14 @@ for(const phase of ['proposal','buy']){
   assert.equal(h.run('S.auto.edgeMargin'),0,'no concession unless the user asks for one');
   assert.equal(h.run('S.auto.scanMetrics.noEdge'),1,'the quote is refused on price');
   assert.equal(h.socket.sent.some(x=>x.buy),false,'nothing is bought without the margin');
-  assert.match(h.run('sessionReportText()'),/Edge margin: none \(a quote must beat break-even\)/,'the report states the strict rule');
+  assert.match(h.run('sessionReportText()'),/Edge margin: none \(a quote must beat its own break-even\)/,'the report states the strict rule');
  }
  {
   const h=fresh(); h.el('autoEdgeMargin').value='20'; seed(h); ask(h);
   assert.equal(h.run('S.auto.edgeMargin'),20,'the margin is read from the panel');
   assert.equal(h.socket.sent.filter(x=>x.buy).length,1,'the quote inside the margin is bought');
-  assert.match(h.el('autoLog').innerHTML,/points below the [\d.]+% break-even this quote implies, inside the 20-point demo margin/,'the log names the concession it made');
-  assert.match(h.run('sessionReportText()'),/Edge margin: 20 point\(s\) below break-even accepted \(demo only\)/,'the report carries it');
+  assert.match(h.el('autoLog').innerHTML,/points below the [\d.]+% break-even this quote implies, inside the 20-point margin/,'the log names the concession it made');
+  assert.match(h.run('sessionReportText()'),/Edge margin: 20 point\(s\) below break-even accepted, a declared loss rate of 20% of the payout per trade/,'the report carries it');
  }
  {
   const h=fresh(); h.el('autoEdgeMargin').value='1'; seed(h); ask(h);
@@ -2186,12 +2186,8 @@ for(const phase of ['proposal','buy']){
     assert.equal(h.run('S.auto.edgeMargin'),want,`a margin of "${raw}" becomes ${want}`);
     h.run("stopAutoTrader('test')");
   }
-  assert.equal(h.run("edgeMarginStartError(true,10)"),'','a demo account may accept the concession');
-  assert.equal(h.run("edgeMarginStartError(false,0)"),'','a real account with no concession is unaffected');
-  assert.match(h.run("edgeMarginStartError(false,10)"),/demo-only concession/,'a real account may not');
-  const real=fresh(); real.el('autoEdgeMargin').value='10'; real.el('autoMinProfit').value='0.50';
-  real.run("S.isDemo=false; S.confirmedReal=true; startAutoTrader()");
-  assert.equal(real.run('S.auto.running'),false,'a real-money session cannot start with a concession');
+  // A real-money session may set it too; audit 118 replaces the refusal that
+  // used to live here with a stated price, tested in its own block.
  }
 }
 // A commit stamp names the tree a build came from, not the file that runs: a build
@@ -2305,11 +2301,12 @@ function scanDemo(){
  let prompt='';
  const h=harness(); h.el('autoEdgeMargin').value='10'; h.ctx.window.confirm=msg=>{prompt=msg;return true};
  h.run('startAutoTrader()');
- assert.match(prompt,/DEMO EDGE MARGIN: this session may buy quotes whose conservative win-rate estimate is up to 10 point\(s\) below the break-even/,'the confirmation names the concession');
- assert.match(prompt,/real-money sessions cannot use it/,'and that it is demo only');
+ assert.match(prompt,/EDGE MARGIN: this demo session may buy quotes whose conservative win-rate estimate is up to 10 points below the break-even/,'the confirmation names the concession');
+ assert.doesNotMatch(prompt,/cannot use it/,'the concession is no longer described as demo-only');
+ assert.doesNotMatch(prompt,/The price is exact/,'a demo session is not priced in money it cannot lose');
  let plain='';
  const p=harness(); p.ctx.window.confirm=msg=>{plain=msg;return true}; p.run('startAutoTrader()');
- assert.doesNotMatch(plain,/DEMO EDGE MARGIN/,'a session without it says nothing about one');
+ assert.doesNotMatch(plain,/EDGE MARGIN/,'a session without it says nothing about one');
 }
 {
  // Arming a session used to store every setting except this one, so an armed
@@ -2317,7 +2314,7 @@ function scanDemo(){
  let prompt='';
  const tab=new Map(), h=harness(tab); h.el('autoEdgeMargin').value='12'; h.ctx.window.confirm=msg=>{prompt=msg;return true};
  h.run('armDemoAutoStart()');
- assert.match(prompt,/DEMO EDGE MARGIN: this session may buy quotes whose conservative win-rate estimate is up to 12 point\(s\)/,'the armed consent names it');
+ assert.match(prompt,/EDGE MARGIN: this demo session may buy quotes whose conservative win-rate estimate is up to 12 points/,'the armed consent names it');
  const saved=JSON.parse([...tab.values()][0]);
  assert.equal(saved.edgeMargin,12,'the armed consent stores it');
  const restored=harness(tab);
@@ -2391,11 +2388,11 @@ function scanDemo(){
   assert.equal(h.socket.sent.some(x=>x.buy),false,'81.0% does not clear 91.7% even with a 10-point margin');
   return h; };
  const h=scan(10);
- assert.match(h.el('autoRunStatus').textContent,/does not beat the 91\.7% win rate this quote needs, nor the 81\.7% the 10-point demo margin already allows \(/,'the refusal states the bar the margin had already set: '+h.el('autoRunStatus').textContent);
+ assert.match(h.el('autoRunStatus').textContent,/does not beat the 91\.7% win rate this quote needs, nor the 81\.7% the 10-point margin already allows \(/,'the refusal states the bar the margin had already set: '+h.el('autoRunStatus').textContent);
  assert.equal(h.run('S.auto.scanMetrics.bestEdgeMargin'),10,'the closest refusal remembers the margin in force');
  h.run('renderDemoScanMetrics()');
- assert.match(h.el('autoScanNote').textContent,/Closest price refusal: R_75 DIGITOVER barrier 0 · 5 ticks needed a 91\.7% win rate and the held ticks supported 81%; the 10-point demo margin was already applied, so the bar it had to clear was 81\.7%; the quote is skipped and no order is sent\./,'the panel says the margin was spent, not just that the bar was high: '+h.el('autoScanNote').textContent);
- assert.match(h.run('sessionReportText()'),/refused on price: 1 \(closest R_75 DIGITOVER barrier 0 · 5 ticks, 81% supported against 91\.7% needed, after the 10-point demo margin\)/,'so does the copied report');
+ assert.match(h.el('autoScanNote').textContent,/Closest price refusal: R_75 DIGITOVER barrier 0 · 5 ticks needed a 91\.7% win rate and the held ticks supported 81%; the 10-point margin was already applied, so the bar it had to clear was 81\.7%; the quote is skipped and no order is sent\./,'the panel says the margin was spent, not just that the bar was high: '+h.el('autoScanNote').textContent);
+ assert.match(h.run('sessionReportText()'),/refused on price: 1 \(closest R_75 DIGITOVER barrier 0 · 5 ticks, 81% supported against 91\.7% needed, after the 10-point margin\)/,'so does the copied report');
  // With no margin the sentences say nothing about one: a phrase invented by the
  // margin must not appear when it was never applied.
  const z=scan(0);
@@ -2510,12 +2507,12 @@ function scanDemo(){
  const note=(c)=>h.run(`edgeGateArithmeticNote(${JSON.stringify(c)},'USD')`);
  const plain=note({stake:1,minProfit:0.09,edgeMargin:0,strategy:'unified'});
  assert.match(plain,/a break-even win rate of 91\.7%/, 'it states the break-even the quote implies: '+plain);
- assert.match(plain,/on 100 ticks that is all 100 of 100, and 85 of 100 at the 20-point demo margin/,'and the counts for this margin and the largest one: '+plain);
+ assert.match(plain,/on 100 ticks that is all 100 of 100, and 85 of 100 at the 20-point margin/,'and the counts for this margin and the largest one: '+plain);
  assert.match(plain,/arithmetic on the gate, not a forecast/);
  const margined=note({stake:1,minProfit:0.09,edgeMargin:10,strategy:'unified'});
- assert.match(margined,/to beat that less your 10-point demo margin; on 100 ticks that is 93 of 100/,'a margin lowers the count: '+margined);
+ assert.match(margined,/to beat that less your 10-point margin; on 100 ticks that is 93 of 100/,'a margin lowers the count: '+margined);
  const scanned=note({stake:1,minProfit:0.09,edgeMargin:0,strategy:'unified',scanTrade:true,scanSymbols:Array(14).fill('R_75')});
- assert.match(scanned,/on 100 ticks that is more than 100 of 100, and 89 of 100 at the 20-point demo margin/,'more markets checked means a harsher bar: '+scanned);
+ assert.match(scanned,/on 100 ticks that is more than 100 of 100, and 89 of 100 at the 20-point margin/,'more markets checked means a harsher bar: '+scanned);
  assert.equal(note({stake:1,minProfit:0.50,edgeMargin:20,strategy:'unified'}),'','a configuration that clears the bar easily is not given a lecture');
 }
 {
@@ -2526,5 +2523,31 @@ function scanDemo(){
  const armed=harness(); let armedPrompt=''; armed.ctx.window.confirm=m=>{armedPrompt=m;return true};
  armed.el('autoMinProfit').value='0.09'; armed.el('autoEdgeMargin').value='10'; armed.el('autoConf').value='60'; armed.run('armDemoAutoStart()');
  assert.match(armedPrompt,/Evidence gate: a quote that clears your minimum pays about USD 1\.09/,'so does the armed consent');
- assert.match(armedPrompt,/less your 10-point demo margin/,'with the margin it stores');
+ assert.match(armedPrompt,/less your 10-point margin/,'with the margin it stores');
+}
+// The edge margin is one setting for both account types, and a real-money
+// session states the exact price of it in money (audit 118).
+{
+ const h=harness();
+ const real=h.run("edgeMarginConsentNote({edgeMargin:10,stake:1,minProfit:0.09,currency:'USD'},false)");
+ assert.match(real,/^\nEDGE MARGIN: this REAL-MONEY session may buy quotes whose conservative win-rate estimate is up to 10 points below the break-even/,'the real-money consent names it plainly: '+real);
+ assert.match(real,/The price is exact: 10% of the payout per settled trade, about USD 0\.11 on a USD 1\.09 payout/,'and prices it in money: '+real);
+ assert.match(real,/a declared loss rate, not a strategy/);
+ const demo=h.run("edgeMarginConsentNote({edgeMargin:10,stake:1,minProfit:0.09,currency:'USD'},true)");
+ assert.match(demo,/this demo session may buy quotes/,'the demo consent still names the concession');
+ assert.doesNotMatch(demo,/The price is exact/,'and does not price demo money');
+ assert.equal(h.run("edgeMarginConsentNote({edgeMargin:0,stake:1,minProfit:0.09},false)"),'','no margin, no sentence');
+ assert.equal(h.run("edgeMarginConsentNote({edgeMargin:1,stake:1,minProfit:0.09},false)").includes('up to 1 point below'),true,'one point is singular');
+}
+{
+ // A real-money start is no longer refused for setting a margin, and the
+ // confirmation it shows carries the price.
+ const h=harness(); let prompt=''; h.ctx.window.confirm=m=>{prompt=m;return true};
+ h.el('autoEdgeMargin').value='10'; h.el('autoMinProfit').value='0.50'; h.el('autoConf').value='60';
+ h.run("S.isDemo=false;verifiedRealConnection={ws:socket,accountId:S.accountId,currency:S.currency};S.balanceReceivedAt=Date.now()");
+ const started=h.run('startAutoTrader()');
+ assert.match(prompt,/START AUTOMATED DERIV REAL-MONEY TRADING/,'the real-money confirmation is shown');
+ assert.match(prompt,/EDGE MARGIN: this REAL-MONEY session may buy quotes whose conservative win-rate estimate is up to 10 points/,'a real session may set it: '+prompt.slice(0,600));
+ assert.match(prompt,/10% of the payout per settled trade, about USD 0\.15 on a USD 1\.50 payout/,'and the confirmation states what it costs');
+ assert.equal(h.run('S.auto.edgeMargin'),10,'the started session runs with it');
 }
