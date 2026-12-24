@@ -2402,3 +2402,37 @@ function scanDemo(){
  assert.doesNotMatch(z.el('autoScanNote').textContent,/demo margin/,'the panel invents no margin');
  assert.doesNotMatch(z.run('sessionReportText()'),/demo margin/,'nor does the report');
 }
+// A refusal for want of agreement names the count but not where the other group
+// was, so the number cannot be acted on: one barrier apart and a different
+// contract altogether are different decisions (audit 114).
+{
+ const scan=(second)=>{ const h=harness(); h.el('autoConf').value='70'; h.el('autoStrategy').value='unified';
+  const stub=`globalThis.origAD=autoDecision; autoDecision=(sym,strat,...rest)=>strat==='unified'?origAD(sym,strat,...rest):(strat==='over_under'?{type:'DIGITOVER',barrier:0,win:80,duration:5,reason:'one group only'}:strat==='rsi'?{type:'${second}',barrier:${second==='DIGITOVER'?6:0},win:80,duration:5,reason:'another group'}:null);`;
+  h.run("S.balanceReceivedAt=Date.now(); S.ticks.R_75=Array(50).fill(100.09); S.tickCounts.R_75=50; S.tickTimes.R_75=Date.now(); S.tickEpochs.R_75=Math.floor(Date.now()/1000); S.tickEpochPresent.R_75=true; S.precisionKnown.R_75=2; "+stub+" startAutoTrader(); autoTick()");
+  h.run('renderDemoScanMetrics()'); return h; };
+ const same=scan('DIGITOVER');
+ assert.equal(same.run('S.auto.scanMetrics.bestAgreementOther'),'R_75 DIGITOVER barrier 6 · 5 ticks','the closest refusal keeps the nearest other contract');
+ assert.equal(same.run('S.auto.scanMetrics.bestAgreementOtherSame'),1,'it is the same contract family');
+ assert.equal(same.run('S.auto.scanMetrics.agreementSame'),1,'the session counts it as a same-family near miss');
+ assert.equal(same.run('S.auto.scanMetrics.agreementOther'),0);
+ assert.match(same.el('autoScanNote').textContent,/^Closest agreement refusal: R_75 DIGITOVER barrier 0 · 5 ticks had 1 of the 2 distinct groups the unified strategy needs; the nearest other group put forward R_75 DIGITOVER barrier 6 · 5 ticks, the same contract family at another barrier; the contract is skipped and no order is sent\.$/,'the panel says the second group was one barrier away: '+same.el('autoScanNote').textContent);
+ assert.match(same.run('sessionReportText()'),/refused on agreement: 1 \(closest R_75 DIGITOVER barrier 0 · 5 ticks, 1 of 2 groups; next nearest R_75 DIGITOVER barrier 6 · 5 ticks, same family; 1 of them had their second group on the same family, 0 on another\)/,'the report splits the refusals by how far apart they were');
+ const diff=scan('DIGITEVEN');
+ assert.equal(diff.run('S.auto.scanMetrics.bestAgreementOtherSame'),0,'a different family is not called the same');
+ assert.equal(diff.run('S.auto.scanMetrics.agreementOther'),1);
+ assert.equal(diff.run('S.auto.scanMetrics.agreementSame'),0);
+ assert.match(diff.el('autoScanNote').textContent,/put forward R_75 DIGITEVEN · 5 ticks, a different contract family;/,'the panel says so plainly: '+diff.el('autoScanNote').textContent);
+ assert.match(diff.run('sessionReportText()'),/next nearest R_75 DIGITEVEN · 5 ticks, another family; 0 of them had their second group on the same family, 1 on another/,'and the report counts it apart');
+}
+// The scan path counts its own refusals, so it has to carry the near-miss too;
+// otherwise a session that scanned many markets reports a split of zeroes.
+{
+ const h=scanHarness(); h.el('autoConf').value='70'; h.el('autoStrategy').value='unified';
+ h.run("globalThis.origAD=autoDecision; autoDecision=(sym,strat,...rest)=>strat==='unified'?origAD(sym,strat,...rest):(strat==='over_under'?{type:'DIGITOVER',barrier:0,win:80,duration:5,reason:'one group'}:strat==='rsi'?{type:'DIGITOVER',barrier:6,win:80,duration:5,reason:'another'}:null); startAutoTrader(); autoTick()");
+ assert.equal(h.socket.sent.some(x=>x.proposal),false,'one barrier per market is still a refusal');
+ assert.equal(h.run('S.auto.scanMetrics.agreement'),2,'both markets are counted');
+ assert.match(h.run('S.auto.scanMetrics.bestAgreementOther'),/^R_[0-9]+ DIGITOVER barrier 6 · 5 ticks$/,'the scan records the nearest other contract: '+h.run('S.auto.scanMetrics.bestAgreementOther'));
+ assert.equal(h.run('S.auto.scanMetrics.bestAgreementOtherSame'),1,'and that it was the same family');
+ assert.equal(h.run('S.auto.scanMetrics.agreementSame'),2,'both refusals were same-family near misses');
+ assert.match(h.run('sessionReportText()'),/refused on agreement: 2 \(closest R_[0-9]+ DIGITOVER barrier 0 · 5 ticks, 1 of 2 groups; next nearest R_[0-9]+ DIGITOVER barrier 6 · 5 ticks, same family; 2 of them had their second group on the same family, 0 on another\)/,'the scan report splits them too: '+h.run('sessionReportText()'));
+}
