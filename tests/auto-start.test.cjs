@@ -2376,3 +2376,29 @@ function scanDemo(){
  assert.equal(b.run('readSavedAutoSettings()'),null,'an impossible margin invalidates the stored settings');
  assert.equal(b.run('restoreAutoSettings()'),false);
 }
+// The demo edge margin lowers the bar a quote has to clear, so a refusal that
+// happens with a margin set must say the margin was already spent (audit 113).
+{
+ const scan=(margin)=>{ const h=harness(); h.el('autoConf').value='70'; h.el('autoMinProfit').value='0.09'; h.el('autoEdgeMargin').value=String(margin);
+  h.run("S.balanceReceivedAt=Date.now(); S.ticks.R_75=Array(92).fill(100.09).concat(Array(8).fill(100.00)); S.tickCounts.R_75=100; S.tickTimes.R_75=Date.now(); S.tickEpochs.R_75=Math.floor(Date.now()/1000); S.tickEpochPresent.R_75=true; S.precisionKnown.R_75=2; startAutoTrader(); autoTick()");
+  const q=h.socket.sent.find(x=>x.proposal); assert.ok(q,'a quote is asked for');
+  h.ctx.reply={req_id:q.req_id,proposal:{id:'fair',ask_price:1,payout:1.09}};
+  h.run('handleManualOrderMessage(reply,socket)');
+  assert.equal(h.socket.sent.some(x=>x.buy),false,'81.0% does not clear 91.7% even with a 10-point margin');
+  return h; };
+ const h=scan(10);
+ assert.match(h.el('autoRunStatus').textContent,/does not beat the 91\.7% win rate this quote needs, nor the 81\.7% the 10-point demo margin already allows \(/,'the refusal states the bar the margin had already set: '+h.el('autoRunStatus').textContent);
+ assert.equal(h.run('S.auto.scanMetrics.bestEdgeMargin'),10,'the closest refusal remembers the margin in force');
+ h.run('renderDemoScanMetrics()');
+ assert.match(h.el('autoScanNote').textContent,/Closest price refusal: R_75 DIGITOVER barrier 0 · 5 ticks needed a 91\.7% win rate and the held ticks supported 81%; the 10-point demo margin was already applied, so the bar it had to clear was 81\.7%; the quote is skipped and no order is sent\./,'the panel says the margin was spent, not just that the bar was high: '+h.el('autoScanNote').textContent);
+ assert.match(h.run('sessionReportText()'),/refused on price: 1 \(closest R_75 DIGITOVER barrier 0 · 5 ticks, 81% supported against 91\.7% needed, after the 10-point demo margin\)/,'so does the copied report');
+ // With no margin the sentences say nothing about one: a phrase invented by the
+ // margin must not appear when it was never applied.
+ const z=scan(0);
+ assert.match(z.el('autoRunStatus').textContent,/does not beat the 91\.7% win rate this quote needs \(/,'without a margin the refusal is the sentence it always was');
+ assert.doesNotMatch(z.el('autoRunStatus').textContent,/demo margin/);
+ assert.equal(z.run('S.auto.scanMetrics.bestEdgeMargin'),0);
+ z.run('renderDemoScanMetrics()');
+ assert.doesNotMatch(z.el('autoScanNote').textContent,/demo margin/,'the panel invents no margin');
+ assert.doesNotMatch(z.run('sessionReportText()'),/demo margin/,'nor does the report');
+}
