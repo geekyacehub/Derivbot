@@ -178,6 +178,7 @@ a{color:var(--blue);text-decoration:none}
 /* auto trader */
 .log-box{background:#050a12;border:1px solid var(--line);border-radius:12px;padding:12px;font-family:'JetBrains Mono';font-size:11px;line-height:1.8;max-height:420px;overflow-y:auto;min-height:160px}
 .log-box .win{color:var(--green)}.log-box .loss{color:#ff8a91}.log-box .info{color:#9fd8ff}.log-box .warn{color:var(--amber)}
+.log-box .divider{color:var(--mut);border-top:1px dashed var(--line);margin-top:8px;padding-top:8px;font-weight:600}
 .auto-stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:14px}
 .auto-stats div{background:#0d1624;border:1px solid var(--line);border-radius:10px;padding:10px;text-align:center}
 .auto-stats b{font-family:'Space Grotesk';font-size:16px;display:block}.auto-stats span{font-size:10px;color:var(--mut)}
