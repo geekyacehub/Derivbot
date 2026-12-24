@@ -2543,7 +2543,7 @@ function renderAutoVisualScanner(){
     const scanStatus=approved?(busy?'PAUSED':data.n>=AUTO_SCAN_TICKS && S.precisionKnown[m.sym]!==undefined?'SCANNING':'COLLECTING'):'LIVE';
     const evaluation=approved?S.auto.scanEvaluations?.[m.sym]:null;
     const lastCheck=evaluation && Number.isFinite(evaluation.at)
-      ?`<div class="scan-evaluation"><span>LAST CHECK · ${evaluation.durationBlocked?'DURATION SKIPPED':evaluation.cooldown?'QUOTE COOLDOWN':evaluation.passed?(S.auto.strategy==='unified'?'SIGNAL MET':'FILTER MET'):(Number.isFinite(evaluation.score)?'BELOW FILTER':'NO QUALIFYING SIGNAL')}</span>${Number.isFinite(evaluation.score)?`<b>${evaluation.type==='DIGITOVER'?'Over':evaluation.type==='DIGITUNDER'?'Under':htmlEscape(evaluation.type)}${['DIGITOVER','DIGITUNDER','DIGITDIFF','DIGITMATCH'].includes(evaluation.type)?' '+evaluation.barrier:''} · ${evaluation.score.toFixed(1)}%</b>`:''}${!evaluation.passed && evaluation.explanation?`<small>${htmlEscape(evaluation.explanation)} ${Number.isFinite(evaluation.below) && Number.isFinite(evaluation.minimum)?`${evaluation.below} group(s) below ${evaluation.minimum}% filter.`:''}</small>`:''}<small>${evaluation.sample} observed ticks · ${new Date(evaluation.at).toLocaleTimeString()}</small></div>`
+      ?`<div class="scan-evaluation"><span>LAST CHECK · ${evaluation.durationBlocked?'DURATION SKIPPED':evaluation.cooldown?'QUOTE COOLDOWN':evaluation.passed?(S.auto.strategy==='unified'?'SIGNAL MET':'FILTER MET'):(Number.isFinite(evaluation.score)?(evaluation.score>=S.auto.conf?'EVIDENCE SHORT':'BELOW FILTER'):'NO QUALIFYING SIGNAL')}</span>${Number.isFinite(evaluation.score)?`<b>${evaluation.type==='DIGITOVER'?'Over':evaluation.type==='DIGITUNDER'?'Under':htmlEscape(evaluation.type)}${['DIGITOVER','DIGITUNDER','DIGITDIFF','DIGITMATCH'].includes(evaluation.type)?' '+evaluation.barrier:''} · ${evaluation.score.toFixed(1)}%${Number.isFinite(evaluation.lower)?` · ${evaluation.lower.toFixed(1)}% at ${Math.round(EDGE_CONFIDENCE*100)}%`:''}</b>`:''}${!evaluation.passed && evaluation.explanation?`<small>${htmlEscape(evaluation.explanation)} ${Number.isFinite(evaluation.below) && Number.isFinite(evaluation.minimum)?`${evaluation.below} group(s) below ${evaluation.minimum}% filter.`:''}</small>`:''}<small>${evaluation.sample} observed ticks · ${new Date(evaluation.at).toLocaleTimeString()}</small></div>`
       :approved?'<div class="scan-evaluation"><span>NO STRATEGY CHECK YET</span></div>':'';
     return `<div class="scan-market${m.sym===sym?' is-selected':''}"><div class="scan-market-name"><b>${title}</b><span>${scanStatus}</span></div><small>${code} · ${data.n}/${AUTO_SCAN_TICKS} ticks · ${detail}</small><div class="scan-bars" role="img" aria-label="Up ${data.up} · flat ${data.flat} · down ${data.down} · ${countLabel(data.moves,'move')}"><i class="${percentClass(data.upPct)}"></i><i class="${percentClass(data.flatPct)}"></i><i class="${percentClass(data.downPct)}"></i></div>${lastCheck}</div>`;
   }).join(''):'<p class="scan-caption">Connect to Deriv and wait for market subscriptions.</p>';
@@ -4247,7 +4247,7 @@ function startAutoTraderAttempt(permit,revision){
       if(!scanSymbols.length) return autoStartError('No subscribed markets are available to scan.');
     }
     const accountAtConfirm=S.accountId, currencyAtConfirm=S.currency, wsAtConfirm=S.ws, demoAtConfirm=S.isDemo, verifiedAtConfirm=verifiedRealConnection, riskAtConfirm=JSON.stringify(S.risk);
-    const confirmed=permit===DEMO_AUTO_PERMIT || window.confirm(`START AUTOMATED DERIV ${demoAtConfirm?'DEMO':'REAL-MONEY'} TRADING?${demoAtConfirm?'':'\nREAL MONEY IS AT RISK. Losses are possible and not limited by local controls.'}${realOneDollarOverride?`\n$1 STAKE EXCEPTION: this session permits an exact $1 stake above your ${S.risk.maxStakePct}% maximum stake setting. At the last received USD ${fmtAccountAmount(S.balance)} balance, losing $1 is approximately ${fmtPercent(100/S.balance)}% of the balance. Larger stakes still require the percentage limit. Other limits still apply.`:''}${demoAtConfirm && c.minProfit<REAL_MIN_USD_WIN_PROFIT?'\nReduced DEMO profit minimum: small wins can require a high win rate to offset losses. A $1 loss at $0.09 per win needs about 12 wins to recover, ignoring adjustments.':''}\nAccount: ${accountAtConfirm} (${currencyAtConfirm})\nStrategy: ${STRATEGIES[c.strategy]} on ${c.scanTrade?'approved subscribed markets: '+scanSymbols.join(', '):c.symbol}\n${c.scanTrade?(c.strategy==='unified'?'The first agreeing market in rotating order is checked; other qualifying markets can be re-evaluated after a skip using fresh data. No score ranking. Markets are fixed for this session.\n':'Highest eligible historical frequency is chosen; it is not a forecast. Markets are fixed for this session.\n'):''}${rejectedDemoDurations.filter(x=>x.ws===S.ws && x.accountId===S.accountId && x.currency===S.currency).length?'Exact contracts previously rejected, not listed, outside reported ranges or unverified will be skipped for this connection, and a tick contract type Deriv does not list on a market is skipped there at every barrier until reconnect; see Check market contracts.\n':''}Initial stake: ${c.stake}; max trades: ${c.maxTrades}; take profit: ${c.tp}; maximum session loss: ${c.sl}; stop after 2 consecutive settled losses; minimum strategy score: ${c.conf}%; recovery: ${c.recovery}; minimum quoted win profit: ${c.minProfit}; quote search: ${c.quoteSearch?'up to 18 Over/Under quotes':'off'}; drawdown guard: ${c.guard?'on':'off'}.${c.strategy==='custom'?'\nBuilder blocks: '+c.blocks.map(k=>BLOCKS[k]?.label||'unknown').join(' → '):''}${c.strategy==='unified'?'\nUnified: below-minimum exact quotes pause for 30, 60 or 120 seconds after repeated low quotes; a below-minimum Differs quote pauses all Differs barriers on that market, duration and stake. Duration rejections pause the same market/type/duration across barriers. Other markets and types remain eligible; different barriers may have different payouts. Improved quotes may be missed during a pause. Quotes can change. At least two distinct logic groups must agree on the same contract and duration. Related presets share a vote. Opposite directions or different barriers/durations in the same contract family block that family; unrelated single-group signals do not. Multiple qualifying contracts wait. Conditional fifth-tick methods use overlapping observations from the same feed, including samples conditioned on the last price movement; they are not independent evidence or a forecast. Recovery presets share related votes; simulator-only scanner is excluded. Custom signal blocks: '+(c.blocks.length?c.blocks.map(k=>BLOCKS[k]?.label||'unknown').join(' → '):'none')+'. Recovery and stop blocks are not supported here. No quote search. Agreement is not a prediction.':''}\nRisk settings: session loss ${S.risk.dailyLoss}, max stake ${S.risk.maxStakePct}% of balance, max loss streak ${S.risk.maxLossStreak}, timer ${S.risk.timer} minutes.${oauthLimitNote()}${oauthBudgetNote(c.stake)}${smallBalanceExposureNote()}${autoMinimumShareNote({...c,currency:currencyAtConfirm})}${autoPayoutFeasibilityNote({...c,currency:currencyAtConfirm})}${autoRecoveryCapNote({...c,currency:currencyAtConfirm})}\nA quote below the minimum pauses that exact contract for 30 seconds, up to 120 seconds after repeats, so it is not requested again immediately; other contracts and markets stay eligible. Quotes can improve or worsen during a pause. In an Over/Under Sniper session, before pausing it, up to three other barriers of the same contract type that also meet your score filter are quoted in the same pass, and the bot can buy the first of those quotes that pays at least your minimum; requesting a quote costs nothing and no contract is bought below the minimum.\n\n\nA fully echoed InvalidBarrier quote rejection skips that exact contract until reconnect; other validation errors stop the bot.\n${hasBuyLock()?'':'Cross-tab coordination is unavailable in this browser; avoid other tabs.\n'}Real automation stops if browser timer callbacks are delayed over 10 seconds, when detected; submitted contracts may still settle. Browser or network interruptions cannot be prevented. Orders will be placed automatically. Limits only track this browser session and cannot guarantee protection; other account activity is not included. This experimental flow needs further live verification. Continue?`);
+    const confirmed=permit===DEMO_AUTO_PERMIT || window.confirm(`START AUTOMATED DERIV ${demoAtConfirm?'DEMO':'REAL-MONEY'} TRADING?${demoAtConfirm?'':'\nREAL MONEY IS AT RISK. Losses are possible and not limited by local controls.'}${realOneDollarOverride?`\n$1 STAKE EXCEPTION: this session permits an exact $1 stake above your ${S.risk.maxStakePct}% maximum stake setting. At the last received USD ${fmtAccountAmount(S.balance)} balance, losing $1 is approximately ${fmtPercent(100/S.balance)}% of the balance. Larger stakes still require the percentage limit. Other limits still apply.`:''}${demoAtConfirm && c.minProfit<REAL_MIN_USD_WIN_PROFIT?'\nReduced DEMO profit minimum: small wins can require a high win rate to offset losses. A $1 loss at $0.09 per win needs about 12 wins to recover, ignoring adjustments.':''}\nAccount: ${accountAtConfirm} (${currencyAtConfirm})\nStrategy: ${STRATEGIES[c.strategy]} on ${c.scanTrade?'approved subscribed markets: '+scanSymbols.join(', '):c.symbol}\n${c.scanTrade?(c.strategy==='unified'?'The first agreeing market in rotating order is checked; other qualifying markets can be re-evaluated after a skip using fresh data. No score ranking. Markets are fixed for this session.\n':'Highest eligible historical frequency is chosen; it is not a forecast. Markets are fixed for this session.\n'):''}${rejectedDemoDurations.filter(x=>x.ws===S.ws && x.accountId===S.accountId && x.currency===S.currency).length?'Exact contracts previously rejected, not listed, outside reported ranges or unverified will be skipped for this connection, and a tick contract type Deriv does not list on a market is skipped there at every barrier until reconnect; see Check market contracts.\n':''}Initial stake: ${c.stake}; max trades: ${c.maxTrades}; take profit: ${c.tp}; maximum session loss: ${c.sl}; stop after 2 consecutive settled losses; minimum strategy score: ${c.conf}%; recovery: ${c.recovery}; minimum quoted win profit: ${c.minProfit}; quote search: ${c.quoteSearch?'up to 18 Over/Under quotes':'off'}; drawdown guard: ${c.guard?'on':'off'}.${c.strategy==='custom'?'\nBuilder blocks: '+c.blocks.map(k=>BLOCKS[k]?.label||'unknown').join(' → '):''}${c.strategy==='unified'?'\nUnified: below-minimum exact quotes pause for 30, 60 or 120 seconds after repeated low quotes; a below-minimum Differs quote pauses all Differs barriers on that market, duration and stake. Duration rejections pause the same market/type/duration across barriers. Other markets and types remain eligible; different barriers may have different payouts. Improved quotes may be missed during a pause. Quotes can change. At least two distinct logic groups must agree on the same contract and duration. Related presets share a vote. Opposite directions or different barriers/durations in the same contract family block that family; unrelated single-group signals do not. Multiple qualifying contracts wait. Conditional fifth-tick methods use overlapping observations from the same feed, including samples conditioned on the last price movement; they are not independent evidence or a forecast. Recovery presets share related votes; simulator-only scanner is excluded. Custom signal blocks: '+(c.blocks.length?c.blocks.map(k=>BLOCKS[k]?.label||'unknown').join(' → '):'none')+'. Recovery and stop blocks are not supported here. No quote search. Agreement is not a prediction.':''}\nRisk settings: session loss ${S.risk.dailyLoss}, max stake ${S.risk.maxStakePct}% of balance, max loss streak ${S.risk.maxLossStreak}, timer ${S.risk.timer} minutes.${oauthLimitNote()}${oauthBudgetNote(c.stake)}${smallBalanceExposureNote()}${autoMinimumShareNote({...c,currency:currencyAtConfirm})}${autoPayoutFeasibilityNote({...c,currency:currencyAtConfirm})}${autoRecoveryCapNote({...c,currency:currencyAtConfirm})}\nA quote below the minimum pauses that exact contract for 30 seconds, up to 120 seconds after repeats, so it is not requested again immediately; other contracts and markets stay eligible. Quotes can improve or worsen during a pause. In an Over/Under Sniper session, before pausing it, up to three other barriers of the same contract type that also meet your score filter are quoted in the same pass, and the bot can buy the first of those quotes that pays at least your minimum; requesting a quote costs nothing and no contract is bought below the minimum.\n\n\nA fully echoed InvalidBarrier quote rejection skips that exact contract until reconnect; other validation errors stop the bot.\nScores are counts of held ticks, not forecasts: before a quote is asked for, the contract must clear your ${c.conf}% filter at 95% confidence after counting every contract that pass examined, so a hot window is not enough.\n${hasBuyLock()?'':'Cross-tab coordination is unavailable in this browser; avoid other tabs.\n'}Real automation stops if browser timer callbacks are delayed over 10 seconds, when detected; submitted contracts may still settle. Browser or network interruptions cannot be prevented. Orders will be placed automatically. Limits only track this browser session and cannot guarantee protection; other account activity is not included. This experimental flow needs further live verification. Continue?`);
     if(!confirmed){setAutoRunStatus('Not started: confirmation cancelled.'); return;}
     if(revision!==autoIntentRevision || S.auto.running || S.monitor.running || readDemoAutoStart()) return autoStartError('Session or automation consent changed; bot was not started.');
     if(c.scanTrade && scanSymbols.some(sym=>!S.activeMarkets?.includes(sym) || !Object.values(S.tickRequests||{}).includes(sym))) return autoStartError('Approved market subscriptions changed; review and start again.');
@@ -4726,6 +4726,76 @@ function barrierFrequency(stats,type,barrier){
   if(type==='DIGITDIFF') return 100-stats.match[barrier];
   return null;
 }
+// ---- Evidence behind a score -------------------------------------------------
+// A strategy score is a count of past ticks — "OVER 5 held on 92% of the last 50"
+// — which describes the window and says nothing about the next tick. A 50-tick
+// count cannot separate a 92% contract from a coin, and taking the best of a
+// fourteen-market scan makes an uncorrected "95%" bar meaningless. These helpers
+// turn the count into the weakest rate still consistent with it, so the score
+// filter reads as evidence instead of as a forecast.
+const EDGE_CONFIDENCE=0.95; // one-sided; a stricter bar needs more ticks, not more wishes
+// Inverse standard normal, Acklam's rational approximation (|error| < 1.5e-9).
+function normalQuantile(p){
+  if(!(p>0 && p<1)) return null;
+  const a=[-3.969683028665376e+01,2.209460984245205e+02,-2.759285104469687e+02,1.383577518672690e+02,-3.066479806614716e+01,2.506628277459239e+00];
+  const b=[-5.447609879822406e+01,1.615858368580409e+02,-1.556989798598866e+02,6.680131188771972e+01,-1.328068155288572e+01];
+  const c=[-7.784894002430293e-03,-3.223964580411365e-01,-2.400758277161838e+00,-2.549732539343734e+00,4.374664141464968e+00,2.938163982698783e+00];
+  const d=[7.784695709041462e-03,3.224671290700398e-01,2.445134137142996e+00,3.754408661907416e+00];
+  const low=0.02425; let q,r;
+  if(p<low){ q=Math.sqrt(-2*Math.log(p)); return (((((c[0]*q+c[1])*q+c[2])*q+c[3])*q+c[4])*q+c[5])/((((d[0]*q+d[1])*q+d[2])*q+d[3])*q+1); }
+  if(p>1-low){ q=Math.sqrt(-2*Math.log(1-p)); return -(((((c[0]*q+c[1])*q+c[2])*q+c[3])*q+c[4])*q+c[5])/((((d[0]*q+d[1])*q+d[2])*q+d[3])*q+1); }
+  q=p-0.5; r=q*q;
+  return (((((a[0]*r+a[1])*r+a[2])*r+a[3])*r+a[4])*r+a[5])*q/(((((b[0]*r+b[1])*r+b[2])*r+b[3])*r+b[4])*r+1);
+}
+// Wilson score interval, lower end: the smallest proportion that a count of
+// hits out of n still supports at the given z. Zero hits gives zero, and a small
+// n pulls the bound toward the middle rather than letting it sit on the sample.
+function wilsonLowerBound(hits,n,z){
+  if(!Number.isFinite(hits)||!Number.isFinite(n)||!Number.isFinite(z)||n<=0||hits<0||hits>n||z<0) return null;
+  const rate=hits/n, z2=z*z;
+  const centre=rate+z2/(2*n);
+  const margin=z*Math.sqrt(rate*(1-rate)/n+z2/(4*n*n));
+  return Math.max(0,(centre-margin)/(1+z2/n));
+}
+// The contract's own definition, counted over the ticks that are held now. A
+// contract type with no tick-level definition returns null, so a caller must
+// treat "cannot count it" as "no evidence" rather than as a pass.
+function contractEvidence(sym,ticks,decision){
+  if(!Array.isArray(ticks) || ticks.length<2 || !decision || typeof decision.type!=='string') return null;
+  const type=decision.type, barrier=decision.barrier;
+  const digits=ticks.map(p=>lastDigit(p,sym));
+  let n=digits.length,hits=0;
+  if(type==='DIGITOVER'||type==='DIGITUNDER'||type==='DIGITMATCH'||type==='DIGITDIFF'){
+    if(!Number.isInteger(barrier)||barrier<0||barrier>9) return null;
+    for(const d of digits) hits+=type==='DIGITOVER'?(d>barrier?1:0):type==='DIGITUNDER'?(d<barrier?1:0):type==='DIGITMATCH'?(d===barrier?1:0):(d!==barrier?1:0);
+  }else if(type==='DIGITEVEN'||type==='DIGITODD'){
+    for(const d of digits) hits+=type==='DIGITEVEN'?(d%2===0?1:0):(d%2===1?1:0);
+  }else if(type==='CALL'||type==='PUT'){
+    n=ticks.length-1; hits=0;
+    for(let i=1;i<ticks.length;i++){
+      if(ticks[i]>ticks[i-1]) hits+=type==='CALL'?1:0;
+      else if(ticks[i]<ticks[i-1]) hits+=type==='PUT'?1:0;
+    }
+  }else return null;
+  if(n<=0) return null;
+  return {n,hits,rate:hits/n*100};
+}
+// How many contracts the strategy's own ranking chose among. The winner of a
+// maximum is not one test, so its score is judged against that many.
+function autoHypothesisCount(strategy){
+  if(strategy==='over_under'||strategy==='titan_ai') return 20;
+  if(strategy==='matches'||strategy==='dcircles') return 10;
+  if(strategy==='even_odd') return 2;
+  if(strategy==='unified'){ try{ return UNIFIED_GROUPS.flat().length; }catch(e){ return 1; } }
+  return 1;
+}
+// The bar for one pass: the stated confidence, divided over the contracts that
+// were actually examined, so a scan cannot find a "95%" winner by luck alone.
+function evidenceZ(tests){
+  const count=Number.isFinite(tests)?Math.max(1,Math.floor(tests)):1;
+  const p=1-(1-EDGE_CONFIDENCE)/count;
+  return normalQuantile(p>0.5?Math.min(p,0.999999):0.5);
+}
 // A payout that misses the minimum on one barrier says nothing about the next
 // barrier, and a 30-second pause spends the observation for nothing. Offer up to
 // three other barriers of the SAME contract type that meet the same score
@@ -4919,6 +4989,7 @@ function autoTick(){
     const approved=S.auto.scanSymbols, prior=approved.indexOf(S.auto.lastScanSymbol);
     const start=S.auto.strategy==='unified' && prior>=0?(prior+1)%approved.length:0;
     const scanOrder=start?[...approved.slice(start),...approved.slice(0,start)]:approved;
+    const examined=[];
     for(const symbol of scanOrder){
       if(!S.activeMarkets?.includes(symbol) || !Object.values(S.tickRequests||{}).includes(symbol) || !marketHasRecentTick(symbol) || S.precisionKnown[symbol]===undefined || (S.ticks[symbol]||[]).length<50) continue;
       if(!autoMarketTickCurrent(symbol)){brokerStaleSymbols.push(symbol);continue;}
@@ -4936,19 +5007,35 @@ function autoTick(){
       const cooldown=!!candidate && quoteCooldownReason(symbol,candidate);
       if(durationBlocked) durationBlockedCount++;
       if(cooldown) cooldownCount++;
+      examined.push({symbol,count,candidate,diagnostic,durationBlocked,cooldown,evidence:candidate?contractEvidence(symbol,S.ticks[symbol],candidate):null});
+    }
+    // A pass that examines many contracts and keeps the best of them cannot use
+    // an uncorrected bar: chance alone produces winners. The bar is the stated
+    // confidence divided over the contracts this pass actually examined, so the
+    // score is judged on the count behind it and not on how it looks.
+    const tests=Math.max(1,examined.length*autoHypothesisCount(S.auto.strategy));
+    const z=evidenceZ(tests);
+    let evidenceRefused=0, evidenceSample=0;
+    for(const row of examined){
+      const {symbol,candidate,durationBlocked,cooldown,evidence}=row;
+      const lower=evidence?wilsonLowerBound(evidence.hits,evidence.n,z):null;
+      const certain=Number.isFinite(lower);
       // Retain only the latest actual evaluation for this session; never infer
       // a trade or a quote from the historical score.
       S.auto.scanEvaluations[symbol]=candidate && Number.isFinite(candidate.win) && typeof candidate.type==='string'
-        ?{type:candidate.type,barrier:candidate.barrier,score:candidate.win,sample:S.ticks[symbol].length,at:Date.now(),passed:candidate.win>=S.auto.conf && !durationBlocked && !cooldown,durationBlocked,cooldown}
-        :{at:Date.now(),sample:S.ticks[symbol].length,passed:false,explanation:diagnostic?.explanation||'',below:diagnostic?.below,minimum:diagnostic?.minimum};
-      const eligibleCandidate=!!candidate && !durationBlocked && !cooldown && Number.isFinite(candidate.win) && candidate.win>=S.auto.conf;
+        ?{type:candidate.type,barrier:candidate.barrier,score:candidate.win,lower:certain?Math.round(lower*1000)/10:null,sample:evidence?evidence.n:S.ticks[symbol].length,at:Date.now(),passed:certain && lower*100>=S.auto.conf && !durationBlocked && !cooldown,durationBlocked,cooldown}
+        :{at:Date.now(),sample:S.ticks[symbol].length,passed:false,explanation:row.diagnostic?.explanation||'',below:row.diagnostic?.below,minimum:row.diagnostic?.minimum};
+      const eligibleCandidate=!!candidate && !durationBlocked && !cooldown && Number.isFinite(candidate.win) && candidate.win>=S.auto.conf && certain && lower*100>=S.auto.conf;
+      if(candidate && !durationBlocked && !cooldown && Number.isFinite(candidate.win) && candidate.win>=S.auto.conf && !(certain && lower*100>=S.auto.conf)){
+        evidenceRefused++; evidenceSample=evidence?evidence.n:0;
+      }
       // Do not consume a competing qualified observation until it is selected.
       // Re-evaluate it against current data after another market's preflight;
       // no decision or quote is cached, and freshness checks still apply.
-      if(!eligibleCandidate || S.auto.strategy!=='unified') S.auto.scanCounts[symbol]=count;
-      if(eligibleCandidate && (!best || (S.auto.strategy!=='unified' && candidate.win>best.win))) best={...candidate,symbol};
+      if(!eligibleCandidate || S.auto.strategy!=='unified') S.auto.scanCounts[symbol]=row.count;
+      if(eligibleCandidate && (!best || (S.auto.strategy!=='unified' && lower>best.lower))) best={...candidate,symbol,lower};
     }
-    if(!best){setAutoRunStatus(`Scanning ${eligible}/${S.auto.scanSymbols.length} ready markets; waiting for a qualifying new observation.${autoBrokerTimeDiagnostic(brokerStaleSymbols)}${durationBlockedCount?` ${durationBlockedCount} exact contract(s) skipped after a duration or barrier rejection or offerings check.`:''}${cooldownCount?` ${cooldownCount} temporarily paused after a quote result.`:''}${unlistedTypeCount?` ${unlistedTypeCount} market/type pair(s) skipped because Deriv did not list that tick contract type there.`:''} No order sent.`);return;}
+    if(!best){setAutoRunStatus(`Scanning ${eligible}/${S.auto.scanSymbols.length} ready markets; waiting for a qualifying new observation.${autoBrokerTimeDiagnostic(brokerStaleSymbols)}${durationBlockedCount?` ${durationBlockedCount} exact contract(s) skipped after a duration or barrier rejection or offerings check.`:''}${cooldownCount?` ${cooldownCount} temporarily paused after a quote result.`:''}${unlistedTypeCount?` ${unlistedTypeCount} market/type pair(s) skipped because Deriv did not list that tick contract type there.`:''}${evidenceRefused?` ${evidenceRefused} observed score(s) did not survive the ${S.auto.conf}% evidence bar once ${tests} checks were counted (${evidenceSample} ticks held; ${EDGE_CONFIDENCE*100}% one-sided).`:''} No order sent.`);return;}
     dec=best; S.auto.scanCounts[best.symbol]=S.tickCounts[best.symbol]||0; S.auto.lastScanSymbol=best.symbol;
     autoLog(`Scan selected ${best.symbol}: ${S.auto.strategy==='unified'?best.reason:'observed score '+best.win.toFixed(1)+'%; not a forecast.'}`, 'info');
   }else {
@@ -4964,6 +5051,20 @@ function autoTick(){
   const sym=dec.symbol||configuredSym;
   if(accountMode && !S.auto.quoteSearch && durationPreviouslyRejected(sym,dec)){ setAutoRunStatus('Waiting: this exact contract duration was previously rejected, not listed, outside reported ranges or unverified in this connection. No order sent.'); return; }
   if(accountMode && quoteCooldownReason(sym,dec)){setAutoRunStatus('Waiting: this exact contract is paused briefly after a below-minimum quote; other contracts or markets can still qualify. No order sent.');return;}
+  // Outside the scan each strategy picks its own winner, so the count behind that
+  // winner is judged against the number of contracts it chose among. The score
+  // filter is a statement about the past; this is the weakest statement about the
+  // past that the same ticks still support.
+  if(accountMode && !S.auto.scanTrade && !S.auto.quoteSearch){
+    const evidence=contractEvidence(sym,S.ticks[sym]||[],dec);
+    const tests=autoHypothesisCount(S.auto.strategy);
+    const lower=evidence?wilsonLowerBound(evidence.hits,evidence.n,evidenceZ(tests)):null;
+    if(!Number.isFinite(lower) || lower*100<S.auto.conf){
+      const observed=evidence?`${evidence.rate.toFixed(1)}% on ${evidence.n} ticks is ${(lower*100).toFixed(1)}% at ${Math.round(EDGE_CONFIDENCE*100)}% confidence`:'not countable from the ticks held';
+      setAutoRunStatus(`Waiting: ${dec.type}${Number.isInteger(dec.barrier)?' barrier '+dec.barrier:''} observed ${observed}, once ${tests} check(s) are counted; below your ${S.auto.conf}% bar. No order sent.`);
+      return;
+    }
+  }
   if(S.openContracts.some(c=>c.symbol===sym)) return; // one at a time per symbol
   if(dec.win < S.auto.conf){ autoLog(`Skipped — strategy score ${dec.win.toFixed(1)}% < ${S.auto.conf}% (${dec.reason})`); return; }
   if(S.auto.recovery==='kelly'){
