@@ -56,6 +56,22 @@ for(const change of ["S.isDemo=false", "S.accountId='VRTC2'", "S.currency='EUR'"
  const h=harness();h.run('armDemoAutoStart(); Date.now=()=>100000+8*3600000; S.ticks.R_75=Array(50).fill(100.01); S.precisionKnown.R_75=2; S.tickTimes.R_75=Date.now(); S.tickEpochs.R_75=Math.floor(Date.now()/1000); S.tickEpochPresent.R_75=true; maybeStartArmedDemo("R_75")');
  assert.equal(h.run('S.auto.running'),false,'expired authorization cannot start');
 }
+// The log line that records the request names the contract the same way the
+// quote that answers it does: symbol, type, labelled barrier and duration. It
+// read "Account quote requested: DIGITOVER 0 R_75 USD 1.00." — a bare zero with
+// no barrier label, no duration, and a shape no other line in the log uses.
+{
+ const h=harness();
+ h.run("S.balanceReceivedAt=Date.now(); S.ticks.R_75=Array(50).fill(100.01); S.tickCounts.R_75=50; S.tickTimes.R_75=Date.now(); S.tickEpochs.R_75=Math.floor(Date.now()/1000); S.tickEpochPresent.R_75=true; S.precisionKnown.R_75=2; startAutoTrader(); autoTick()");
+ const order=h.run('S.manualOrder'), log=h.el('autoLog').innerHTML;
+ assert.equal(h.socket.sent.filter(x=>x.proposal).length,1,'the harness asked Deriv for one quote');
+ const terms=h.run(`autoOrderTerms(${JSON.stringify({symbol:order.symbol,type:order.type,barrier:order.barrier,dur:order.dur})})`);
+ assert.ok(log.includes(`Account quote requested: ${terms} — stake USD 1.00.`),'the request names the contract exactly as the quote lines do: '+log);
+ assert.match(log,/quote requested: R_75 DIGIT[A-Z]+ barrier \d+ · \d+ ticks — stake USD 1\.00\./,'the barrier is labelled and the duration is stated');
+ assert.match(log,new RegExp(`quote requested: R_75 \\w+ barrier ${order.barrier} · ${order.dur} ticks`),'the request names the barrier and duration it actually sent');
+ assert.doesNotMatch(log,/quote requested: [A-Z]+ \d+ R_75/,'no type-barrier-symbol shape of its own');
+}
+
 // The session report is plain text built only from this tab's own counters, so
 // a session can be explained without reading the log.
 {
