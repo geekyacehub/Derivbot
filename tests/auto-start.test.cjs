@@ -56,6 +56,23 @@ for(const change of ["S.isDemo=false", "S.accountId='VRTC2'", "S.currency='EUR'"
  const h=harness();h.run('armDemoAutoStart(); Date.now=()=>100000+8*3600000; S.ticks.R_75=Array(50).fill(100.01); S.precisionKnown.R_75=2; S.tickTimes.R_75=Date.now(); S.tickEpochs.R_75=Math.floor(Date.now()/1000); S.tickEpochPresent.R_75=true; maybeStartArmedDemo("R_75")');
  assert.equal(h.run('S.auto.running'),false,'expired authorization cannot start');
 }
+// The line that opens a session states what the stake is money in and finishes
+// its sentence. It read "… on R_75, stake 1, recovery none" and then ran straight
+// into "Server budget today: …", which the log box renders as one sentence.
+{
+ const h=harness();
+ h.run("S.connectionMethod='oauth'; S.oauthRisk={currency:'USD',maxOrderStake:'1.00',dailyLossCap:'10.00',dailyUsed:'0.00',dailyRemaining:'10.00',unit:'account currency'}; S.balanceReceivedAt=Date.now(); S.ticks.R_75=Array(50).fill(100.01); S.tickCounts.R_75=50; S.tickTimes.R_75=Date.now(); S.tickEpochs.R_75=Math.floor(Date.now()/1000); S.tickEpochPresent.R_75=true; S.precisionKnown.R_75=2; startAutoTrader()");
+ const line=h.run('S.auto.latestMessage');
+ assert.match(line,/stake USD 1\.00, recovery none\./,'the opening line names the stake in money and ends its sentence: '+line);
+ assert.doesNotMatch(line,/, stake 1,/,'no unitless stake beside a USD amount');
+ assert.match(line,/recovery none\.\nServer budget today: USD 10\.00/,'the budget note starts a sentence of its own, not inside the previous one');
+}
+{
+ const h=harness();
+ h.run("S.balanceReceivedAt=Date.now(); S.ticks.R_75=Array(50).fill(100.01); S.tickCounts.R_75=50; S.tickTimes.R_75=Date.now(); S.tickEpochs.R_75=Math.floor(Date.now()/1000); S.tickEpochPresent.R_75=true; S.precisionKnown.R_75=2; startAutoTrader()");
+ assert.match(h.run('S.auto.latestMessage'),/stake USD 1\.00, recovery none\.$/,'a session with no server budget still ends its sentence');
+}
+
 // The log line that records the request names the contract the same way the
 // quote that answers it does: symbol, type, labelled barrier and duration. It
 // read "Account quote requested: DIGITOVER 0 R_75 USD 1.00." — a bare zero with

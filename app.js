@@ -4271,7 +4271,10 @@ function startAutoTraderAttempt(permit,revision){
   $('autoPill').textContent='ON'; setAutoStartAffordance(true);
   if(c.scanTrade && $('autoScanDetails')) $('autoScanDetails').open=true;
   renderDemoScanMetrics(); renderSessionReport();
-  autoLog(`▶ ${accountMode?(S.isDemo?'DERIV DEMO':'DERIV REAL MONEY'):'SIMULATOR'} Auto-Trader started — ${STRATEGIES[S.auto.strategy]} on ${S.auto.scanTrade?'approved markets '+S.auto.scanSymbols.join(', '):S.auto.symbol}, stake ${S.auto.stake}, recovery ${S.auto.recovery}${oauthBudgetNote(c.stake)}`,'warn');
+  // The opening line names the stake in the session's money and ends its own
+  // sentence: it read ", stake 1, recovery none" and then ran straight into the
+  // budget note, which the log box renders on the same line as one sentence.
+  autoLog(`▶ ${accountMode?(S.isDemo?'DERIV DEMO':'DERIV REAL MONEY'):'SIMULATOR'} Auto-Trader started — ${STRATEGIES[S.auto.strategy]} on ${S.auto.scanTrade?'approved markets '+S.auto.scanSymbols.join(', '):S.auto.symbol}, stake ${S.auto.currency||'USD'} ${fmtAccountAmount(S.auto.stake)}, recovery ${S.auto.recovery||'none'}.${oauthBudgetNote(c.stake)}`,'warn');
   setAutoRunStatus('Running: waiting for recent verified ticks and a qualifying signal.');
   toast(accountMode?(S.isDemo?'▶ Deriv demo Auto-Trader running':'▶ Real-money Auto-Trader running'):'▶ Simulated Auto-Trader running');
 }
