@@ -1532,6 +1532,35 @@ for(const mode of ['demo','real']){
 {
  const h=harness();h.el('autoTP').value='10';h.el('autoSL').value='20';h.run("startAutoTrader();S.auto.pnl=9.99;autoTick()");assert.equal(h.run('S.auto.running'),true);h.run('S.auto.pnl=10;autoTick()');assert.equal(h.run('S.auto.running'),false);assert.match(h.el('autoRunStatus').textContent,/Take profit hit/);
 }
+// A session that stops names the limit and the measurement behind it, not just a
+// label, and the tick loop and the settlement path describe the streak the same way.
+{
+ const mk=()=>{const h=harness(); h.el('autoTP').value='10'; h.el('autoSL').value='20'; h.el('autoMaxTrades').value='10'; return h;};
+ let h=mk(); h.run("startAutoTrader();S.auto.pnl=10.08;autoTick()");
+ assert.equal(h.run('S.auto.running'),false);
+ assert.match(h.el('autoRunStatus').textContent,/^Stopped: Take profit hit — stopping: profit USD 10\.08 against your USD 10\.00 target\.$/,'the take-profit stop states both numbers: '+h.el('autoRunStatus').textContent);
+ h=mk(); h.run("startAutoTrader();S.auto.pnl=-20.4;autoTick()");
+ assert.match(h.el('autoRunStatus').textContent,/^Stopped: Stop loss hit — stopping: loss USD 20\.40 against your USD 20\.00 limit\.$/,'the stop-loss stop states both numbers: '+h.el('autoRunStatus').textContent);
+ h=mk(); h.run("startAutoTrader();S.auto.trades=10;autoTick()");
+ assert.match(h.el('autoRunStatus').textContent,/^Stopped: Max trades reached — stopping: 10 of 10 trade\(s\) placed in this session\.$/,'the trade cap states the count: '+h.el('autoRunStatus').textContent);
+ h=mk(); h.run("startAutoTrader();onAutoSettle({type:'PUT',stake:1,profit:-1,win:false});onAutoSettle({type:'PUT',stake:1,profit:-1,win:false});autoTick()");
+ const settledStop=h.el('autoRunStatus').textContent;
+ assert.match(settledStop,/^Stopped: Consecutive loss limit reached — stopping: 2 loss\(es\) in a row against the limit of 2\.$/,'the settlement path states the streak and the limit: '+settledStop);
+ h=mk(); h.run("startAutoTrader();S.auto.lossStreak=2;autoTick()");
+ assert.equal(h.el('autoRunStatus').textContent,settledStop,'both paths word the same limit the same way');
+}
+// The risk check returns one sentence per limit instead of one label for five.
+{
+ const h=harness(); h.el('autoConf').value='70';
+ h.run("S.balanceReceivedAt=Date.now(); S.ticks.R_75=Array(50).fill(100.09); S.tickCounts.R_75=50; S.tickTimes.R_75=Date.now(); S.tickEpochs.R_75=Math.floor(Date.now()/1000); S.tickEpochPresent.R_75=true; S.precisionKnown.R_75=2; startAutoTrader()");
+ const risk=(s)=>h.run(`(()=>{Object.assign(S.auto,{trades:0,pnl:0,lossStreak:0,guard:false,tp:10,sl:10,maxTrades:20});${s};return checkAccountBotRisk(1)})()`);
+ assert.equal(h.run('checkAccountBotRisk(1)'),null,'no limit is reported when none is hit');
+ assert.match(risk('S.auto.trades=20'),/^Bot session limit reached: 20 trade\(s\) placed of the 20 allowed in this session\.$/,'the trade cap names the count');
+ assert.match(risk('S.auto.pnl=10.5'),/^Bot session limit reached: profit USD 10\.50 met your USD 10\.00 take-profit target for this session\.$/,'the take-profit names both amounts');
+ assert.match(risk('S.auto.pnl=-10.5'),/^Bot session limit reached: loss USD 10\.50 reached your USD 10\.00 stop-loss for this session\.$/,'the stop-loss names both amounts');
+ assert.match(risk('S.auto.lossStreak=2'),/^Bot session limit reached: 2 loss\(es\) in a row reached the 2-loss streak limit; no further order is placed in this session\.$/,'the streak names the count and the limit');
+ assert.match(risk('S.auto.guard=true;S.auto.sl=100;S.auto.startBalance=100;S.auto.pnl=-11'),/^Bot session limit reached: loss USD 11\.00 crossed the 10% guard on a starting balance of USD 100\.00\.$/,'the balance guard names the loss and the balance');
+}
 {
  const h=harness();h.run('armDemoAutoStart()');const key=[...h.tab.keys()][0],c=JSON.parse(h.tab.get(key));c.version=12;h.tab.set(key,JSON.stringify(c));h.run("S.ticks.R_75=Array(50).fill(100.01);S.precisionKnown.R_75=2;S.tickTimes.R_75=Date.now(); S.tickEpochs.R_75=Math.floor(Date.now()/1000); S.tickEpochPresent.R_75=true;maybeStartArmedDemo('R_75')");assert.equal(h.run('S.auto.running'),false);
 }

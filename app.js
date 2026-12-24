@@ -4635,11 +4635,24 @@ function evalBuilder(st, blocks=S.builderBlocks, ticks=S.ticks[S.selected]||[]){
   if(cond&&action){ const scores={DIGITOVER:st.over[5],DIGITUNDER:st.under[5],DIGITEVEN:st.evenPct,DIGITODD:st.oddPct}; return {type:action,barrier:5,win:scores[action],reason:'Builder conditions met; score is observed frequency'}; }
   return null;
 }
+// One wording for the loss-streak stop, shared by the tick loop and the settlement
+// path, so the two cannot describe the same limit differently.
+function consecutiveLossReason(){
+  const limit=Math.min(AUTO_MAX_CONSECUTIVE_LOSSES,S.risk.maxLossStreak);
+  return S.auto.lossStreak>=limit?`Consecutive loss limit reached — stopping: ${S.auto.lossStreak} loss(es) in a row against the limit of ${limit}.`:'';
+}
 function checkAccountBotRisk(stake){
   const accountFloor=S.auto.confirmedReal===false && S.isDemo===true?DEMO_MIN_USD_WIN_PROFIT:REAL_MIN_USD_WIN_PROFIT;
   if(S.currency!=='USD' || !Number.isFinite(stake) || stake<DEMO_MIN_USD_STAKE || !Number.isFinite(S.auto.minProfit) || S.auto.minProfit<accountFloor) return `Bot requires USD stake of at least 1.00 and minimum quoted profit of at least ${accountFloor.toFixed(2)}.`;
   if(!autoAccountValid()) return 'Account connection or session changed.';
-  if(S.auto.trades>=S.auto.maxTrades || S.auto.pnl>=S.auto.tp || S.auto.pnl<=-S.auto.sl || S.auto.lossStreak>=Math.min(AUTO_MAX_CONSECUTIVE_LOSSES,S.risk.maxLossStreak) || (S.auto.guard && S.auto.pnl<=-S.auto.startBalance*0.1)) return 'Bot session limit reached.';
+  // Five different session limits used to share one sentence, so a session that
+  // stopped on its take-profit looked exactly like one that ran out of trades.
+  const maxLossStreak=Math.min(AUTO_MAX_CONSECUTIVE_LOSSES,S.risk.maxLossStreak);
+  if(S.auto.trades>=S.auto.maxTrades) return `Bot session limit reached: ${S.auto.trades} trade(s) placed of the ${S.auto.maxTrades} allowed in this session.`;
+  if(S.auto.pnl>=S.auto.tp) return `Bot session limit reached: profit USD ${fmtAccountAmount(S.auto.pnl)} met your USD ${fmtAccountAmount(S.auto.tp)} take-profit target for this session.`;
+  if(S.auto.pnl<=-S.auto.sl) return `Bot session limit reached: loss USD ${fmtAccountAmount(-S.auto.pnl)} reached your USD ${fmtAccountAmount(S.auto.sl)} stop-loss for this session.`;
+  if(S.auto.lossStreak>=maxLossStreak) return `Bot session limit reached: ${S.auto.lossStreak} loss(es) in a row reached the ${maxLossStreak}-loss streak limit; no further order is placed in this session.`;
+  if(S.auto.guard && S.auto.pnl<=-S.auto.startBalance*0.1) return `Bot session limit reached: loss USD ${fmtAccountAmount(-S.auto.pnl)} crossed the 10% guard on a starting balance of USD ${fmtAccountAmount(S.auto.startBalance)}.`;
   if(!validRiskSettings(S.risk) || !Number.isFinite(stake) || stake<=0 || !Number.isFinite(S.balance) || stake>S.balance || (stake>S.balance*S.risk.maxStakePct/100 && !(S.auto.confirmedReal===true && S.auto.realOneDollarOverride===true && stake===1))) return 'Account stake exceeds the configured balance or percentage limit.';
   const stopRemaining=S.auto.sl+S.auto.pnl, riskRemaining=S.risk.dailyLoss+Math.min(0,S.auto.pnl);
   if(stake>stopRemaining || stake>riskRemaining){
@@ -5041,10 +5054,11 @@ function autoTick(){
   if(S.openContracts.some(c=>c.auto)) return;
   if(accountMode && (S.manualOrder || S.uncertainOrder || (Array.isArray(S.accountContracts) && S.accountContracts.some(c=>c.accountId===S.accountId && c.status==='OPEN')))){ setAutoRunStatus('Waiting: an order is pending or a locally tracked contract is open; verify in Deriv.'); return; }
   // guards
-  if(S.auto.trades>=S.auto.maxTrades){ autoLog('Max trades reached — stopping','warn'); return stopAutoTrader('Max trades reached — stopping'); }
-  if(S.auto.pnl>=S.auto.tp){ playBeep(1046,0.15); autoLog('Take profit hit — stopping','win'); return stopAutoTrader('Take profit hit — stopping'); }
-  if(S.auto.lossStreak>=Math.min(AUTO_MAX_CONSECUTIVE_LOSSES,S.risk.maxLossStreak)){ autoLog('Maximum consecutive losses reached — stopping','warn'); return stopAutoTrader('Maximum consecutive losses reached — stopping'); }
-  if(S.auto.pnl<=-S.auto.sl){ playBeep(330,0.25); autoLog('Stop loss hit — stopping','loss'); return stopAutoTrader('Stop loss hit — stopping'); }
+  if(S.auto.trades>=S.auto.maxTrades){ const why=`Max trades reached — stopping: ${S.auto.trades} of ${S.auto.maxTrades} trade(s) placed in this session.`; autoLog(why,'warn'); return stopAutoTrader(why); }
+  if(S.auto.pnl>=S.auto.tp){ playBeep(1046,0.15); const why=`Take profit hit — stopping: profit USD ${fmtAccountAmount(S.auto.pnl)} against your USD ${fmtAccountAmount(S.auto.tp)} target.`; autoLog(why,'win'); return stopAutoTrader(why); }
+  const streakStop=consecutiveLossReason();
+  if(streakStop){ autoLog(streakStop,'warn'); return stopAutoTrader(streakStop); }
+  if(S.auto.pnl<=-S.auto.sl){ playBeep(330,0.25); const why=`Stop loss hit — stopping: loss USD ${fmtAccountAmount(-S.auto.pnl)} against your USD ${fmtAccountAmount(S.auto.sl)} limit.`; autoLog(why,'loss'); return stopAutoTrader(why); }
   if(S.auto.guard && S.auto.pnl <= -S.auto.startBalance*0.1){ autoLog('Drawdown guard triggered — pausing','warn'); return stopAutoTrader('Drawdown guard triggered — pausing'); }
   // A session cannot place its next fixed-stake order if it exceeds either
   // remaining loss budget. Report that immediately rather than appearing to
@@ -5208,7 +5222,7 @@ function onAutoSettle(entry){
   // so the settlement names the contract — and, for an account contract, the ID the
   // broker statement uses — instead of only the type.
   autoLog(`${entry.win?'✅ WIN':'❌ LOSS'} ${autoOrderTerms(entry)}${S.auto.mode==='account'&&entry.id?` · contract ${entry.id}`:''} — ${signedPnl(entry.profit,currency,fmtAccountAmount)} · Session P/L ${signedPnl(S.auto.pnl,currency)} · ${S.auto.recovery==='kelly'?'Next stake recalculated from next score':`Next stake ${currency} ${fmtAccountAmount(S.auto.curStake)}`}`, entry.win?'win':'loss');
-  if(S.auto.running && S.auto.lossStreak>=Math.min(AUTO_MAX_CONSECUTIVE_LOSSES,S.risk.maxLossStreak)){autoLog('Consecutive loss limit reached — stopping.','warn'); stopAutoTrader('Consecutive loss limit reached — stopping.');renderAutoStats();return;}
+  if(S.auto.running && consecutiveLossReason()){const streakStop=consecutiveLossReason(); autoLog(streakStop,'warn'); stopAutoTrader(streakStop);renderAutoStats();return;}
   if(S.auto.strategy==='custom' && S.auto.lossStreak>=3 && (S.auto.blocks||[]).includes('stop')){ autoLog('Builder stop: 3 consecutive losses','warn'); stopAutoTrader('Builder stop: 3 consecutive losses'); }
   renderAutoStats();
 }
