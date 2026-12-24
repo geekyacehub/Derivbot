@@ -195,6 +195,18 @@ for(const mode of ['manual','auto']){
  assert.equal(h.run("isVerifiedRealAccount({})"),false);
  assert.equal(h.run("isVerifiedRealAccount({account_type:'real',is_virtual:1})"),false);
 }
+// A simulated purchase is recorded with the same contract terms and a labelled
+// amount, so the line describes the contract the tracker is holding.
+{
+ const h=harness();
+ h.run("S.balance=1000; S.feed='mock'; S.activeMarkets=['R_75']; S.selected='R_75'; S.ticks.R_75=Array.from({length:60},(_,i)=>100+((i%10)/100)); S.tickCounts.R_75=50; S.tickTimes.R_75=Date.now(); S.precisionKnown.R_75=2; S.tickEpochs.R_75=Math.floor(Date.now()/1000); S.tickEpochPresent.R_75=true; startAutoTrader()");
+ assert.equal(h.run('S.auto.mode'),'simulation');
+ h.run('autoTick()');
+ const log=h.el('autoLog').innerHTML, contract=h.run('S.openContracts[0]');
+ assert.equal(h.run('S.openContracts.length'),1);
+ assert.match(log,new RegExp(`▶ BUY R_75 ${contract.type} · ${contract.dur} ticks · USD 1\\.00`),'the simulated purchase line names the contract and its currency');
+ assert.doesNotMatch(log,/▶ BUY[^<]*\$\d/,'no bare dollar amount in the purchase line');
+}
 console.log('Mock WebSocket integration checks passed');
 // REST responses can arrive after disconnect. They must not initiate an OTP or socket.
 (async()=>{
