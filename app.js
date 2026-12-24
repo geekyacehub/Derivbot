@@ -4664,7 +4664,10 @@ function requestDemoBotOrder(dec,sym,remainingCandidates=[],scanStartedAt=null,o
   try{ ws.send(JSON.stringify({proposal:1,amount:stake,basis:'stake',contract_type:dec.type,currency:S.currency,duration:dur,duration_unit:'t',underlying_symbol:sym,...(['DIGITOVER','DIGITUNDER','DIGITMATCH','DIGITDIFF'].includes(dec.type)?{barrier:String(dec.barrier)}:{}),req_id:req})); recordDemoScanMetric('requests',sessionId); }
   catch(e){ failManualOrder('Could not request bot quote.'); return; }
   setTimeout(()=>{ if(S.manualOrder && S.manualOrder.kind==='auto' && S.manualOrder.phase==='proposal' && S.manualOrder.req===req) failManualOrder('Bot quote timed out; no purchase sent.'); },15000);
-  renderAccountTracking(); autoLog(`${offeringsApproved==='require-echo'?'Unclear tick range; requesting exact-term broker quote':'Account quote requested'}: ${dec.type}${['DIGITOVER','DIGITUNDER','DIGITMATCH','DIGITDIFF'].includes(dec.type)?' '+dec.barrier:''} ${sym} ${S.currency} ${fmtAccountAmount(stake)}.`, 'info');
+  // The request names its contract the way the quote that answers it will: type,
+  // labelled barrier and duration in one shape. It used to read "DIGITOVER 0 R_75",
+  // a bare zero with no barrier label and no duration to match the reply against.
+  renderAccountTracking(); autoLog(`${offeringsApproved==='require-echo'?'Unclear tick range; requesting exact-term broker quote':'Account quote requested'}: ${autoOrderTerms({symbol:sym,type:dec.type,barrier:dec.barrier,dur})} — stake ${S.currency} ${fmtAccountAmount(stake)}.`, 'info');
 }
 // This is a condition check, not a forecast or guarantee. Quote search may
 // choose any currently score-qualified barrier; ordinary mode must still match
