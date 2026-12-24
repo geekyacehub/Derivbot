@@ -2502,3 +2502,29 @@ function scanDemo(){
  assert.match(text,/browser timer callbacks were delayed 4\.1 seconds at the last check; a completed socket handler took 0\.23 seconds in the last 30 seconds/,'with what was measured: '+text);
  assert.doesNotMatch(text,/socket callback gap/,'only the facts that exist are stated');
 }
+// The price gate is arithmetic the user can be shown before a session. Nothing
+// said how many of a window's ticks it asks for, so a session that could not buy
+// looked exactly like one that could (audit 117).
+{
+ const h=harness(); h.run("S.auto={scanSymbols:[]}");
+ const note=(c)=>h.run(`edgeGateArithmeticNote(${JSON.stringify(c)},'USD')`);
+ const plain=note({stake:1,minProfit:0.09,edgeMargin:0,strategy:'unified'});
+ assert.match(plain,/a break-even win rate of 91\.7%/, 'it states the break-even the quote implies: '+plain);
+ assert.match(plain,/on 100 ticks that is all 100 of 100, and 85 of 100 at the 20-point demo margin/,'and the counts for this margin and the largest one: '+plain);
+ assert.match(plain,/arithmetic on the gate, not a forecast/);
+ const margined=note({stake:1,minProfit:0.09,edgeMargin:10,strategy:'unified'});
+ assert.match(margined,/to beat that less your 10-point demo margin; on 100 ticks that is 93 of 100/,'a margin lowers the count: '+margined);
+ const scanned=note({stake:1,minProfit:0.09,edgeMargin:0,strategy:'unified',scanTrade:true,scanSymbols:Array(14).fill('R_75')});
+ assert.match(scanned,/on 100 ticks that is more than 100 of 100, and 89 of 100 at the 20-point demo margin/,'more markets checked means a harsher bar: '+scanned);
+ assert.equal(note({stake:1,minProfit:0.50,edgeMargin:20,strategy:'unified'}),'','a configuration that clears the bar easily is not given a lecture');
+}
+{
+ // Both confirmations carry it, from the same settings a session would read.
+ const h=harness(); let prompt=''; h.ctx.window.confirm=m=>{prompt=m;return true};
+ h.el('autoMinProfit').value='0.09'; h.el('autoEdgeMargin').value='0'; h.el('autoConf').value='60'; h.run('startAutoTrader()');
+ assert.match(prompt,/Evidence gate: a quote that clears your minimum pays about USD 1\.09 on a USD 1\.00 stake/,'the start confirmation states the gate arithmetic: '+prompt.slice(-900));
+ const armed=harness(); let armedPrompt=''; armed.ctx.window.confirm=m=>{armedPrompt=m;return true};
+ armed.el('autoMinProfit').value='0.09'; armed.el('autoEdgeMargin').value='10'; armed.el('autoConf').value='60'; armed.run('armDemoAutoStart()');
+ assert.match(armedPrompt,/Evidence gate: a quote that clears your minimum pays about USD 1\.09/,'so does the armed consent');
+ assert.match(armedPrompt,/less your 10-point demo margin/,'with the margin it stores');
+}
