@@ -17,6 +17,21 @@ const run = code => vm.runInContext(code, ctx);
 const renderedText = node => String(node.innerHTML).replace(/<[^>]*>/g, '');
 assert.equal(run("lastDigit(320.123, 'R_50')"), 3);
 assert.equal(run("lastDigit(1450.29, 'R_75')"), 9);
+// The digit is the last place the broker quotes, not the place the table assumed:
+// a 4-decimal market read at 2 places made every tick end in the same digit.
+run("S.precisionKnown.R_75=4");
+assert.equal(run("lastDigit(1450.1234, 'R_75')"), 4, 'the verified precision decides the digit');
+run("delete S.precisionKnown.R_75");
+assert.equal(run("lastDigit(1450.1234, 'R_75')"), 2, 'an unverified market falls back to the table');
+run("S.precisionKnown.R_75=9");
+assert.equal(run("lastDigit(1450.1234, 'R_75')"), 2, 'an impossible precision falls back to the table');
+run("S.precisionKnown.R_75=NaN");
+assert.equal(run("lastDigit(1450.1234, 'R_75')"), 2, 'a missing precision falls back to the table');
+run("S.precisionKnown.R_75=4");
+assert.equal(run("lastDigit(1450.1201, 'R_75')"), 1);
+assert.equal(Number.isNaN(run("lastDigit(NaN, 'R_75')")), true, 'an unusable price is not a digit');
+// Leave the shared state as the rest of this file expects it.
+run("delete S.precisionKnown.R_75");
 run("S.ticks.R_75=[100.00,100.01,100.02,100.02]");
 assert.equal(run("digitStats('R_75').under[2]"), 50);
 assert.equal(run("digitStats('R_75').over[2]"), 0);
@@ -229,7 +244,7 @@ assert.equal(run("autoDecision('R_75','digit_ensemble',[...Array(59).fill(100),1
 assert.equal(run("defaultBots().find(b=>b.id==='v100_turbo').symbol"),'1HZ100V');
 console.log('One-tick and ensemble checks passed');
 // Evaluation resolves against the immediately following tick of the same symbol.
-run("S.aiLog=[]; S.feed='simulation'; S.feedGeneration=80; S.selected='R_75'; S.ticks.R_75=[...Array(19).fill(100),100.09]; S.tickCounts.R_75=10;");
+run("S.precisionKnown.R_75=2; S.aiLog=[]; S.feed='simulation'; S.feedGeneration=80; S.selected='R_75'; S.ticks.R_75=[...Array(19).fill(100),100.09]; S.tickCounts.R_75=10;");
 run('aiPredict(false); aiPredict(true)');
 assert.equal(run('S.aiLog.length'),1,'one prediction per symbol tick');
 assert.ok(Math.abs(run('S.aiLog[0].dist.reduce((a,b)=>a+b,0)')-100)<1e-9,'scores must sum to 100');

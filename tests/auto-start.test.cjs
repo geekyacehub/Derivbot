@@ -398,7 +398,7 @@ for(const change of ["S.risk.dailyLoss=21","S.risk.maxStakePct=6","S.risk.maxLos
 // Opt-in subscribed-market scan: frozen consent, fresh samples, single proposal, no direct buy.
 function scanHarness(){
  const h=harness();h.el('autoScanTrade').checked=true;
- h.run("S.activeMarkets=['R_75','R_50','R_10']; S.tickRequests={1:'R_75',2:'R_50'}; S.ticks.R_75=Array.from({length:50},(_,i)=>100+(i%10)/100); S.ticks.R_50=Array(50).fill(100.05); S.precisionKnown.R_75=2; S.precisionKnown.R_50=2; S.tickTimes.R_75=Date.now(); S.tickEpochs.R_75=Math.floor(Date.now()/1000); S.tickEpochPresent.R_75=true; S.tickTimes.R_50=Date.now(); S.tickEpochs.R_50=Math.floor(Date.now()/1000); S.tickEpochPresent.R_50=true; S.tickCounts.R_75=50; S.tickCounts.R_50=50");
+ h.run("S.activeMarkets=['R_75','R_50','R_10']; S.tickRequests={1:'R_75',2:'R_50'}; S.ticks.R_75=Array.from({length:50},(_,i)=>100+(i%10)/100); S.ticks.R_50=Array(50).fill(100.05); S.precisionKnown.R_75=2; S.precisionKnown.R_50=3; S.tickTimes.R_75=Date.now(); S.tickEpochs.R_75=Math.floor(Date.now()/1000); S.tickEpochPresent.R_75=true; S.tickTimes.R_50=Date.now(); S.tickEpochs.R_50=Math.floor(Date.now()/1000); S.tickEpochPresent.R_50=true; S.tickCounts.R_75=50; S.tickCounts.R_50=50");
  return h;
 }
 {
@@ -2101,4 +2101,23 @@ for(const phase of ['proposal','buy']){
    h.run(bad+"; renderDemoScanMetrics()");
    assert.equal(h.run('scoreFilterFloorConflict()'),'',`${bad} states no conflict`);
  }
+}
+// The digit must be read at the precision the broker verified. Reading a
+// 4-decimal market at the table's 2 places made every tick end in the same digit:
+// a match contract looked 100% supported and an over looked 0% supported, which
+// is the pair a live session's own report showed.
+{
+ const h=harness();
+ const ticks=Array.from({length:60},(_,i)=>Number((1108.12+(i%9)*0.0001).toFixed(4)));
+ h.run("S.precisionKnown.R_75=4; S.ticks.R_75="+JSON.stringify(ticks)+";");
+ const match=h.run("contractEvidence('R_75',S.ticks.R_75,{type:'DIGITMATCH',barrier:2})");
+ const over=h.run("contractEvidence('R_75',S.ticks.R_75,{type:'DIGITOVER',barrier:0})");
+ assert.ok(match.rate<30,`a market read at its own precision does not support one match digit (${match.rate}%)`);
+ assert.ok(over.rate>70,`nor does it deny an over 0 (${over.rate}%)`);
+ // The same ticks read at the wrong place are one repeated digit.
+ h.run("delete S.precisionKnown.R_75");
+ const stalled=h.run("contractEvidence('R_75',S.ticks.R_75,{type:'DIGITMATCH',barrier:2})");
+ assert.equal(stalled.rate,100,'reading the wrong decimal place turns every tick into the same digit');
+ const stalledOver=h.run("contractEvidence('R_75',S.ticks.R_75,{type:'DIGITOVER',barrier:2})");
+ assert.equal(stalledOver.rate,0,'and denies the over that the frozen digit cannot beat');
 }
