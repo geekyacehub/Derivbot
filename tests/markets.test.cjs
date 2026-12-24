@@ -452,6 +452,24 @@ function searchHarness(){
  assert.match(h.el('autoStats').innerHTML,/USD 0\.00<\/b><span>Total profit\/loss/,'zero carries no sign');
  assert.match(h.run('sessionReportText()'),/session P\/L: USD 0\.00/,'the report agrees on zero');
 }
+// A reset zeroes the counters but not the session. The report must say so, or it
+// reads as a session that opened no trades beside a list that holds a settled one.
+{
+ const {h,ws}=searchHarness();
+ const q=ws.sent.filter(x=>x.proposal).at(-1);
+ ws.message({req_id:q.req_id,proposal:{id:'reset',ask_price:1,payout:1.5}});
+ const buy=ws.sent.filter(x=>x.buy).at(-1);
+ ws.message({req_id:buy.req_id,buy:{contract_id:7272}});
+ ws.message({proposal_open_contract:{contract_id:7272,is_sold:1,profit:.5},subscription:{id:'reset-sub'}});
+ h.run("stopAutoTrader('Wait for settlement.')");
+ assert.doesNotMatch(h.run('sessionReportText()'),/Counters were reset/,'a session that was not reset says nothing about a reset');
+ h.run('resetAutoStats()');
+ const report=h.run('sessionReportText()');
+ assert.match(report,/Trades opened: 0 · won: 0 · lost: 0 · session P\/L: USD 0\.00/,'the reset zeroes the counters');
+ assert.match(report,/Counters were reset at .+ \(browser time\)\. Trades settled before the reset are not counted above; the session's local records and Deriv still list them\./,'the report says its counters were reset');
+ assert.match(h.el('autoSessionContractStatus').textContent,/1 local record\(s\): 0 open, 1 settled/,'the settled record the line points at is still listed');
+ assert.doesNotMatch(report,/undefined|NaN/,'a reset report carries no placeholders');
+}
 // A record saved before the terms were stored still settles into a readable line.
 {
  const {h,ws}=searchHarness();
