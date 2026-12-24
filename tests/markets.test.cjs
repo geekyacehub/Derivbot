@@ -387,6 +387,21 @@ function searchHarness(){
  assert.equal(ws.sent.filter(x=>x.buy).length,1); assert.equal(ws.sent.filter(x=>x.buy)[0].buy,'qualified');
  assert.ok(h.run('S.uncertainOrder'),'write-ahead marker retained');
 }
+
+// The purchase line is the only log record of what was actually bought. A search
+// can quote up to eighteen barriers of the same type, so a line without the
+// barrier cannot be read back to the contract it bought.
+{
+ const {h,ws}=searchHarness();
+ const quote=ws.sent.filter(x=>x.proposal).at(-1);
+ const barrier=/^(DIGITOVER|DIGITUNDER|DIGITMATCH|DIGITDIFF)$/.test(quote.contract_type)?` barrier ${quote.barrier}`:'';
+ ws.message({req_id:quote.req_id,proposal:{id:'terms',ask_price:1,payout:1.5}});
+ const buy=ws.sent.filter(x=>x.buy).at(-1); assert.equal(buy.buy,'terms');
+ ws.message({req_id:buy.req_id,buy:{contract_id:4242}});
+ const log=h.el('autoLog').innerHTML;
+ assert.match(log,new RegExp(`Demo account BUY R_75 ${quote.contract_type}${barrier} · ${quote.duration} ticks · USD 1\\.00 · contract 4242`),'the purchase line names the contract it bought');
+ assert.doesNotMatch(log,/account BUY[^<]*undefined/,'a purchase line never says undefined');
+}
 {
  const {h,ws}=searchHarness();
  for(let i=0;i<18;i++){

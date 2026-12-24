@@ -3322,7 +3322,7 @@ function handleManualOrderMessage(d, ws){
     S.accountContracts=updated;
     if(!saveAccountData('dbx_uncertain_order',null)) return failManualOrder('Purchase confirmed but the safety marker could not be cleared.');
     S.uncertainOrder=null; S.manualOrder=null; releaseBuyLock(order); renderAccountTracking();
-    if(order.kind==='auto' && S.auto.sessionId===order.botSessionId){ S.auto.trades++; S.auto.totalStake=(S.auto.totalStake||0)+order.ask; autoLog(`${S.auto.confirmedReal?'Real-money':'Demo'} account BUY ${order.type} ${order.symbol} ${order.currency} ${fmtAccountAmount(order.ask)} · contract ${id}`,'info'); renderAutoStats(); }
+    if(order.kind==='auto' && S.auto.sessionId===order.botSessionId){ S.auto.trades++; S.auto.totalStake=(S.auto.totalStake||0)+order.ask; autoLog(`${S.auto.confirmedReal?'Real-money':'Demo'} account BUY ${autoOrderTerms(order)} · ${order.currency} ${fmtAccountAmount(order.ask)} · contract ${id}`,'info'); renderAutoStats(); }
     subscribeAccountContract(ws,id);
     toast('Account contract purchased: '+id+'.'); logConn('Account contract purchased: '+id+'. Check Deriv for the authoritative status.');
   }
@@ -4925,9 +4925,12 @@ function autoTick(){
     return;
   }
   const id='AUTO-'+Math.floor(rand(100000,999999));
-  S.openContracts.push({id,type:dec.type,symbol:sym,stake:S.auto.curStake,barrier:dec.barrier,dur:dec.duration||5,entryTick:S.tickCounts[sym]||0,entryPrice:S.ticks[sym][S.ticks[sym].length-1],status:'OPEN',auto:true});
+  // The simulated contract and the line that records it share one duration, so the
+  // log cannot describe a different contract from the one being tracked.
+  const dur=dec.duration||5;
+  S.openContracts.push({id,type:dec.type,symbol:sym,stake:S.auto.curStake,barrier:dec.barrier,dur,entryTick:S.tickCounts[sym]||0,entryPrice:S.ticks[sym][S.ticks[sym].length-1],status:'OPEN',auto:true});
   S.auto.trades++; S.auto.totalStake=(S.auto.totalStake||0)+S.auto.curStake;
-  autoLog(`▶ BUY ${dec.type} ${sym} $${fmt(S.auto.curStake)} · ${dec.duration||5} ticks — ${dec.reason} (score ${dec.win.toFixed(1)}%)`,'info');
+  autoLog(`▶ BUY ${autoOrderTerms({symbol:sym,type:dec.type,barrier:dec.barrier,dur})} · USD ${fmtAccountAmount(S.auto.curStake)} — ${dec.reason} (score ${dec.win.toFixed(1)}%)`,'info');
   renderOpenContracts(); renderAutoStats();
 }
 function onAutoSettle(entry){

@@ -801,7 +801,7 @@ for(const variant of ['bad-echo','error','changed-signal','cancelled']){
  assert.match(h.el('autoSessionReport').textContent,/sent but not confirmed/,'the visible report shows it too');
  // A simulator order never reaches Deriv, and another session's request is not
  // this session's exposure, so neither may claim a purchase is waiting there.
- h.run("S.auto.mode='simulator'; renderSessionReport()");
+ h.run("S.auto.mode='simulation'; renderSessionReport()");
  assert.doesNotMatch(h.run('sessionReportText()'),/not confirmed/,'a simulated buy is not a purchase request at Deriv');
  h.run("S.auto.mode='account'; S.manualOrder.botSessionId='another-session'; renderSessionReport()");
  assert.doesNotMatch(h.run('sessionReportText()'),/not confirmed/,'another session\'s purchase is not this session\'s');
