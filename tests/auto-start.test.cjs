@@ -2228,3 +2228,58 @@ for(const phase of ['proposal','buy']){
  assert.equal(h.run("scriptMixWarning()"),'','an unbuilt script is not a mismatch');
  assert.match(h.run('sessionReportText()'),/^Script: no fingerprint \(this page was not built, so the running file cannot be named\)$/m,'the report says what it cannot name');
 }
+// A quote that never arrived is a skipped candidate, not a dead session (audit 110).
+// The request that could not be sent, the duration check that timed out and the
+// broker error on a duration request all happen before any purchase; in a scan-all
+// demo session the other markets can still be quoted. Everything after a purchase
+// was attempted, and every session guard, keeps the stop.
+function scanDemo(){
+ const h=harness(); h.el('autoScanTrade').checked=true;
+ h.run("S.activeMarkets=['R_75','R_50','R_10']; S.tickRequests={1:'R_75',2:'R_50'}; S.ticks.R_75=Array.from({length:50},(_,i)=>100+(i%10)/100); S.ticks.R_50=Array(50).fill(100.05); S.precisionKnown.R_75=2; S.precisionKnown.R_50=3; S.tickCounts.R_75=50; S.tickCounts.R_50=50; S.tickTimes.R_75=Date.now(); S.tickTimes.R_50=Date.now(); S.tickEpochs.R_75=Math.floor(Date.now()/1000); S.tickEpochs.R_50=Math.floor(Date.now()/1000); S.tickEpochPresent.R_75=true; S.tickEpochPresent.R_50=true; S.balanceReceivedAt=Date.now();");
+ return h;
+}
+{
+ const h=scanDemo();
+ h.run("socket.send=function(s){ const m=JSON.parse(s); if(m.contracts_for||m.proposal) throw new Error('offline'); this.sent.push(m); }");
+ h.run('startAutoTrader(); autoTick()');
+ assert.equal(h.run('S.auto.running'),true,'a quote that could not be requested does not end a scan-all demo session');
+ assert.match(h.el('autoLog').innerHTML,/That candidate is skipped; the session keeps scanning the markets that still answer\./,'the skip is named');
+ assert.equal(h.run('S.manualOrder'),null,'and the candidate is dropped');
+}
+{
+ // The same failure in a single-market session leaves nothing to scan.
+ const h=scanDemo(); h.el('autoScanTrade').checked=false;
+ h.run("socket.send=function(s){ const m=JSON.parse(s); if(m.contracts_for||m.proposal) throw new Error('offline'); this.sent.push(m); }");
+ h.run('startAutoTrader(); autoTick()');
+ assert.equal(h.run('S.auto.running'),false,'a single-market session still stops');
+}
+{
+ // Real money keeps the strict behaviour, even for a failure the caller marked
+ // as belonging to one candidate.
+ const h=scanDemo();
+ h.run("S.auto={...S.auto,running:true,mode:'account',confirmedReal:true,scanTrade:true,scanSymbols:['R_75','R_50'],log:[],sessionId:'s1',startedAt:Date.now(),scanMetrics:newDemoScanMetrics('s1')}; S.manualOrder={kind:'auto',symbol:'R_50',phase:'offerings',req:1,createdAt:Date.now()}; failManualOrder('Could not request bot quote.',false,true)");
+ assert.equal(h.run('S.auto.running'),false,'a real session keeps the stop for a skipped candidate');
+ assert.match(h.run('S.auto.stopReason'),/Could not request bot quote/,'and says which request failed');
+}
+{
+ // A failure after the purchase was attempted still stops the session.
+ const h=scanDemo(); h.run('startAutoTrader(); autoTick()');
+ assert.ok(h.run('S.manualOrder'),'a candidate is being quoted');
+ h.run("S.manualOrder.phase='buy'; failManualOrder('No buy response received.')");
+ assert.equal(h.run('S.auto.running'),false,'a purchase-phase failure keeps the stop');
+ // Even a caller that asks to keep the session cannot skip a purchase-phase
+ // failure: the phase is checked, not only the flag.
+ const b=scanDemo(); b.run('startAutoTrader(); autoTick()');
+ b.run("S.manualOrder.phase='buy'; failManualOrder('No buy response received.',false,true)");
+ assert.equal(b.run('S.auto.running'),false,'the purchase phase overrides the flag');
+ // An uncertain purchase marker does the same.
+ const u=scanDemo(); u.run('startAutoTrader(); autoTick()');
+ u.run("S.uncertainOrder={accountId:'VRTC1'}; failManualOrder('Buy could not be confirmed.',false,true)");
+ assert.equal(u.run('S.auto.running'),false,'an uncertain marker overrides the flag');
+}
+{
+ // The duration/session guards keep the stop even with the flag absent.
+ const h=scanDemo(); h.run('startAutoTrader(); autoTick()');
+ h.run("failManualOrder('Another tab is submitting an account order; no purchase sent.')");
+ assert.equal(h.run('S.auto.running'),false,'an unmarked failure still stops the session');
+}
