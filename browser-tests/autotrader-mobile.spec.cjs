@@ -48,3 +48,41 @@ test('Auto-Trader selectors, settings and movement rings fit a narrow phone',asy
  await expect(page.locator('#autoRunStatus')).toBeVisible();
  expect((await page.evaluate(()=>window.testMessages)).some(message=>message.buy||message.proposal)).toBe(false);
 });
+
+// The start button becomes the stop button, and the stop state has to look like
+// one. Colours come from the stylesheet, so this reads the computed value rather
+// than the class alone: a theme that styled both classes the same would pass a
+// class check and still show a green stop control.
+test('the running session shows a stop control in the danger style',async({page})=>{
+ await page.setViewportSize({width:320,height:720});
+ await page.route('**/*',async route=>{
+  const url=new URL(route.request().url()),asset=url.origin==='http://127.0.0.1:43199'&&assets[url.pathname];
+  if(!asset)return route.abort();
+  await route.fulfill({status:200,contentType:asset[1],body:fs.readFileSync(path.join(root,asset[0]))});
+ });
+ await page.addInitScript(()=>localStorage.setItem('dbx_entered','1'));
+ await page.goto('http://127.0.0.1:43199/');
+ await page.evaluate(()=>{S.connected=true;S.isDemo=true;S.feed='deriv';showView('autotrader');});
+ // .btn carries a 150 ms transition on every property, so the painted colour
+ // reaches its new value one frame later; reading it in the same tick would see
+ // the previous colour and prove nothing either way.
+ const read=async(wait)=>{
+  if(wait)await page.waitForTimeout(400);
+  return page.evaluate(()=>{
+   const button=document.getElementById('autoStartBtn'),style=getComputedStyle(button);
+   return {text:button.textContent,green:button.classList.contains('btn-green'),red:button.classList.contains('btn-red'),background:style.backgroundColor,color:style.color};
+  });
+ };
+ const idle=await read();
+ expect(idle.text).toBe('▶ START AUTO-TRADER');
+ expect(idle.green).toBe(true);expect(idle.red).toBe(false);
+ await page.evaluate(()=>setAutoStartAffordance(true));
+ const running=await read(true);
+ expect(running.text).toBe('■ STOP AUTO-TRADER');
+ expect(running.red).toBe(true);expect(running.green).toBe(false);
+ expect(running.background).not.toBe(idle.background);
+ expect(running.color).not.toBe(idle.color);
+ await page.evaluate(()=>setAutoStartAffordance(false));
+ const back=await read(true);
+ expect(back).toEqual(idle);
+});

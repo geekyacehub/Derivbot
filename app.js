@@ -4110,6 +4110,16 @@ function startAutoTrader(permit){
   autoIntentInProgress=true; const revision=autoIntentRevision;
   try{return startAutoTraderAttempt(permit,revision);}finally{autoIntentInProgress=false;}
 }
+// One button starts the session and stops it, and its colour has to follow the
+// action rather than the markup: green reads as "proceed", so a running session
+// left the only way out of it looking like the call to begin. The danger style is
+// the same one the header gives its connecting action.
+function setAutoStartAffordance(running){
+  const btn=$('autoStartBtn'); if(!btn) return;
+  btn.textContent=running?'■ STOP AUTO-TRADER':'▶ START AUTO-TRADER';
+  btn.classList.remove(running?'btn-green':'btn-red');
+  btn.classList.add(running?'btn-red':'btn-green');
+}
 function startAutoTraderAttempt(permit,revision){
   if(!ensureRiskSettingsCurrent()) return autoStartError('Risk settings changed or could not be verified; review and save valid limits before starting.');
   cancelReadOnlyQuoteComparison('Bot start requested; comparison stopped. No purchase sent.');
@@ -4178,7 +4188,7 @@ function startAutoTraderAttempt(permit,revision){
   if(accountMode && !S.isDemo){const heartbeatNow=brokerMonotonicNow();feedHeartbeatLast=Number.isFinite(heartbeatNow)?heartbeatNow:null;}
   S.auto={...S.auto,running:true,mode:accountMode?'account':'simulation',accountId:accountMode?S.accountId:'',currency:accountMode?S.currency:'USD',confirmedReal:accountMode && !S.isDemo,realOneDollarOverride:accountMode && realOneDollarOverride,confirmedWs:accountMode?S.ws:null,sessionId:`${startedAt}-${Math.random().toString(36).slice(2)}`,lastDecisionTick:-1,scanTrade:c.scanTrade,scanSymbols,scanCounts:{},scanResets:[],quoteCooldowns:[],scanEvaluations:{},scanMetrics:accountMode?newDemoScanMetrics():null,lastScanSymbol:'',startedAt,lastClockAt:startedAt,endedAt:null,stopReason:'',startBalance:S.balance,strategy:c.strategy,symbol:c.symbol,stake:c.stake,minProfit:c.minProfit,quoteSearch:c.quoteSearch,guard:c.guard,blocks:c.blocks,maxTrades:c.maxTrades,tp:c.tp,sl:c.sl,conf:c.conf,recovery:c.recovery,trades:0,wins:0,losses:0,breakEven:0,grossWins:0,grossLosses:0,pnl:0,totalStake:0,totalPayout:0,recoveryState:{},curStake:c.stake,lossStreak:0};
   $('autoBadge').textContent=accountMode?(S.isDemo?'DEMO ACCOUNT RUNNING':'REAL ACCOUNT RUNNING'):'SIMULATOR RUNNING'; $('autoBadge').classList.add('is-running');
-  $('autoPill').textContent='ON'; $('autoStartBtn').textContent='■ STOP AUTO-TRADER';
+  $('autoPill').textContent='ON'; setAutoStartAffordance(true);
   if(c.scanTrade && $('autoScanDetails')) $('autoScanDetails').open=true;
   renderDemoScanMetrics(); renderSessionReport();
   autoLog(`▶ ${accountMode?(S.isDemo?'DERIV DEMO':'DERIV REAL MONEY'):'SIMULATOR'} Auto-Trader started — ${STRATEGIES[S.auto.strategy]} on ${S.auto.scanTrade?'approved markets '+S.auto.scanSymbols.join(', '):S.auto.symbol}, stake ${S.auto.stake}, recovery ${S.auto.recovery}${oauthBudgetNote(c.stake)}`,'warn');
@@ -4195,7 +4205,7 @@ function checkAutoTimer(){
   S.auto.lastClockAt=now;
   if(S.risk.timer>0 && now-started>=S.risk.timer*60000){ autoLog('Session timer reached — stopping; any open contract may still settle','warn'); stopAutoTrader('Session timer reached — stopping; any open contract may still settle'); }
 }
-function stopAutoTrader(reason='Stop reason was not recorded.'){  autoIntentRevision++; const wasRunning=S.auto.running, lastEvent=S.auto.latestMessage; const disarmed=disarmDemoAutoStart(false); if(!disarmed) toast('Could not clear auto-start consent; close this tab or clear site data.'); S.auto.running=false; S.auto.endedAt=Date.now(); S.auto.stopReason=reason; if(S.manualOrder && S.manualOrder.kind==='auto' && ['offerings','proposal','balance','locking'].includes(S.manualOrder.phase)){ releaseBuyLock(S.manualOrder); S.manualOrder=null; renderAccountTracking(); } try{renderSessionReport();}catch(e){ /* Diagnostics must never block stopping. */ } const outstanding=(S.manualOrder && S.manualOrder.kind==='auto' && S.manualOrder.phase==='buy') || (Array.isArray(S.accountContracts) && S.accountContracts.some(c=>c.botSessionId && c.botSessionId===S.auto.sessionId && c.status==='OPEN')); $('autoBadge').textContent='STOPPED'; $('autoBadge').classList.remove('is-running'); $('autoPill').textContent='OFF'; $('autoStartBtn').textContent='▶ START AUTO-TRADER'; autoLog('■ Auto-Trader stopped: '+reason+(outstanding?' A submitted or open contract may still settle.':''),'warn'); setAutoRunStatus('Stopped: '+reason+(outstanding?' A submitted or open contract may still settle.':'')+(wasRunning && lastEvent?' Last event: '+lastEvent:'')); }
+function stopAutoTrader(reason='Stop reason was not recorded.'){  autoIntentRevision++; const wasRunning=S.auto.running, lastEvent=S.auto.latestMessage; const disarmed=disarmDemoAutoStart(false); if(!disarmed) toast('Could not clear auto-start consent; close this tab or clear site data.'); S.auto.running=false; S.auto.endedAt=Date.now(); S.auto.stopReason=reason; if(S.manualOrder && S.manualOrder.kind==='auto' && ['offerings','proposal','balance','locking'].includes(S.manualOrder.phase)){ releaseBuyLock(S.manualOrder); S.manualOrder=null; renderAccountTracking(); } try{renderSessionReport();}catch(e){ /* Diagnostics must never block stopping. */ } const outstanding=(S.manualOrder && S.manualOrder.kind==='auto' && S.manualOrder.phase==='buy') || (Array.isArray(S.accountContracts) && S.accountContracts.some(c=>c.botSessionId && c.botSessionId===S.auto.sessionId && c.status==='OPEN')); $('autoBadge').textContent='STOPPED'; $('autoBadge').classList.remove('is-running'); $('autoPill').textContent='OFF'; setAutoStartAffordance(false); autoLog('■ Auto-Trader stopped: '+reason+(outstanding?' A submitted or open contract may still settle.':''),'warn'); setAutoRunStatus('Stopped: '+reason+(outstanding?' A submitted or open contract may still settle.':'')+(wasRunning && lastEvent?' Last event: '+lastEvent:'')); }
 // Historical conditional counts, not broker outcomes or predictions. Each
 // sample pairs an earlier occurrence of the current digit with the fifth later
 // observed tick. Samples can overlap and use the same feed as other signals.
