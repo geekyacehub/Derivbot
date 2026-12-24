@@ -410,6 +410,22 @@ function searchHarness(){
  assert.match(settledLog,new RegExp(`✅ WIN R_75 ${quote.contract_type}${barrier} · ${quote.duration} ticks · contract 4242 — \\+USD 0\\.50`),'the settlement names the contract it settled');
  assert.doesNotMatch(settledLog,/WIN[^<]*undefined/,'a settlement never says undefined');
 }
+// The exclusion panel exists to say why a contract is not being bought, so it
+// names each one and its reason instead of only counting them.
+{
+ const {h}=searchHarness();
+ const remember=(order,source)=>h.run(`rememberRejectedDuration(${JSON.stringify({accountId:'VRTC1',currency:'USD',botSessionId:h.run('S.auto.sessionId'),...order})},S.ws,${JSON.stringify(source)})`);
+ remember({symbol:'R_75',type:'DIGITOVER',barrier:0,dur:5},'barrier');
+ assert.match(h.el('autoDurationBlocks').textContent,/^1 exact contract skipped on this connection: R_75 DIGITOVER barrier 0 · 5 ticks \(barrier rejected\)\./,'one skipped contract is named with its reason');
+ remember({symbol:'R_75',type:'DIGITUNDER',barrier:9,dur:5},'offerings');
+ remember({symbol:'R_50',type:'DIGITDIFF',barrier:3,dur:5},'unclear');
+ const text=h.el('autoDurationBlocks').textContent;
+ assert.match(text,/3 exact contracts skipped on this connection: R_75 DIGITOVER barrier 0 · 5 ticks \(barrier rejected\), R_75 DIGITUNDER barrier 9 · 5 ticks \(outside reported ranges\), R_50 DIGITDIFF barrier 3 · 5 ticks \(duration unverified\)\./,'every skipped contract is named with its own reason');
+ assert.doesNotMatch(text,/exact contract\(s\)|Latest:|undefined|NaN/,'no count-only line, no repeated latest line, no placeholders');
+ for(let b=0;b<7;b++) remember({symbol:'R_75',type:'DIGITOVER',barrier:b+1,dur:5},'rejected');
+ assert.match(h.el('autoDurationBlocks').textContent,/10 exact contracts skipped on this connection: .* and 2 more\./,'a long list is cut short, not hidden');
+ assert.doesNotMatch(h.el('autoDurationBlocks').textContent,/undefined|NaN/);
+}
 // A record saved before the terms were stored still settles into a readable line.
 {
  const {h,ws}=searchHarness();
