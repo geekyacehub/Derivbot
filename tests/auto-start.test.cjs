@@ -2465,3 +2465,40 @@ function scanDemo(){
  assert.equal(keep.run('S.auto.running'),true,'a fresh watched market keeps the scan alive');
  assert.equal(keep.el('autoFeedIncidentText').textContent,'','no incident is written when nothing stopped');
 }
+// A stop for a stale feed used to say only "the cause is unknown", although the
+// page measures its own timer delay and socket callback timing. A browser that
+// stalled and a market that went quiet read the same (audit 116).
+{
+ const h=harness(); h.el('autoScanTrade').checked=true;
+ h.run("S.activeMarkets=['R_75','R_50']; S.tickRequests={1:'R_75',2:'R_50'}; "+
+  "['R_75','R_50'].forEach(s=>{S.ticks[s]=Array(60).fill(100.01);S.tickCounts[s]=60;S.precisionKnown[s]=2;S.tickEpochs[s]=100;S.tickEpochPresent[s]=true;});"+
+  "S.tickTimes.R_75=40000; S.tickTimes.R_50=43000; startAutoTrader()");
+ h.run("Date.now=()=>100000; updatePriceChip=renderSignals=renderTicker=()=>{}; document.querySelector=()=>null; feedHeartbeatEvidence=()=>6200; feedTimingSnapshot=()=>({messageGap:null,longGap:3000,slow:null,pending:null,rtt:null}); refreshMarketFreshness()");
+ assert.equal(h.run('S.auto.running'),false,'the session still stops');
+ const text=h.el('autoFeedIncidentText').textContent;
+ assert.match(text,/Local timing: browser timer callbacks were delayed 6\.2 seconds at the last check; a socket callback gap of 3\.0 seconds ended within the last 5 seconds\. That is a browser-side symptom, not a measurement of what the broker sent, and it does not identify the cause\./,'the stop carries the timing this page measured: '+text);
+ assert.match(text,/The cause is unknown/,'and still refuses to name a cause');
+}
+{
+ // Nothing measured: no invented timing, and a diagnostic that throws cannot
+ // keep the session alive.
+ const quiet=harness(); quiet.el('autoScanTrade').checked=true;
+ quiet.run("S.activeMarkets=['R_75']; S.tickRequests={1:'R_75'}; S.ticks.R_75=Array(60).fill(100.01); S.tickCounts.R_75=60; S.precisionKnown.R_75=2; S.tickEpochs.R_75=100; S.tickEpochPresent.R_75=true; S.tickTimes.R_75=40000; startAutoTrader()");
+ quiet.run("Date.now=()=>100000; updatePriceChip=renderSignals=renderTicker=()=>{}; document.querySelector=()=>null; feedHeartbeatEvidence=()=>null; feedTimingSnapshot=()=>null; refreshMarketFreshness()");
+ assert.doesNotMatch(quiet.el('autoFeedIncidentText').textContent,/Local timing/,'no timing is claimed when none was measured');
+ const broken=harness(); broken.el('autoScanTrade').checked=true;
+ broken.run("S.activeMarkets=['R_75']; S.tickRequests={1:'R_75'}; S.ticks.R_75=Array(60).fill(100.01); S.tickCounts.R_75=60; S.precisionKnown.R_75=2; S.tickEpochs.R_75=100; S.tickEpochPresent.R_75=true; S.tickTimes.R_75=40000; startAutoTrader()");
+ broken.run("Date.now=()=>100000; updatePriceChip=renderSignals=renderTicker=()=>{}; document.querySelector=()=>null; feedHeartbeatEvidence=()=>{throw new Error('boom')}; feedTimingSnapshot=()=>{throw new Error('boom')}; refreshMarketFreshness()");
+ assert.equal(broken.run('S.auto.running'),false,'a failing diagnostic never prevents the stop');
+ assert.match(broken.el('autoFeedIncidentText').textContent,/0 of 1 watched market/,'the incident is still written');
+ assert.doesNotMatch(broken.el('autoFeedIncidentText').textContent,/Local timing/);
+}
+{
+ // The single-market wording carries the same evidence.
+ const h=harness();
+ h.run("S.auto.running=true; S.auto.mode='account'; S.auto.symbol='R_75'; globalThis.feedHeartbeatEvidence=()=>4100; globalThis.feedTimingSnapshot=()=>({longGap:null,slow:230,pending:null,rtt:null}); recordAutoFeedInterruption('R_75','stale')");
+ const text=h.el('autoFeedIncidentText').textContent;
+ assert.match(text,/no recent tick at the last check/,'the single-market sentence is unchanged in shape');
+ assert.match(text,/browser timer callbacks were delayed 4\.1 seconds at the last check; a completed socket handler took 0\.23 seconds in the last 30 seconds/,'with what was measured: '+text);
+ assert.doesNotMatch(text,/socket callback gap/,'only the facts that exist are stated');
+}
