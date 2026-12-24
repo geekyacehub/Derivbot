@@ -8,6 +8,12 @@ const REAL_DATA_ONLY=true;
 // audit-item count. The page carries the same stamp in its <meta> tag, so a page
 // served beside a stale script can be detected instead of trusted.
 let BUILD_STAMP='';
+// Also rewritten by scripts/build-site.sh: the first 16 hex characters of the
+// script with this line blanked out, so the file can name itself instead of only
+// naming the commit it was built from. A build from an uncommitted tree carries
+// the same commit stamp as a clean one, so the stamp alone cannot tell two
+// different files apart; this can.
+let BUILD_HASH='';
 
 /* ================= SYMBOLS ================= */
 const SYMBOLS = [
@@ -3892,6 +3898,8 @@ function sessionReportText(){
   // Which build produced this report: a pasted report that cannot name its own
   // commit leaves the reader guessing which version of the page measured it.
   lines.push(`Page build: ${buildStampText()}`);
+  lines.push(`Script: ${scriptFingerprint()||'no fingerprint (this page was not built, so the running file cannot be named)'}`);
+  { const mix=scriptMixWarning(); if(mix) lines.push(`Upload: ${mix}.`); }
   if(S.auto.mode==='account') lines.push(`Account: ${S.auto.accountId||'—'} · ${S.auto.confirmedReal?'REAL money':'Demo'} · ${S.auto.currency||'—'}`);
   lines.push(`Strategy: ${STRATEGIES[S.auto.strategy]||S.auto.strategy||'—'} · ${S.auto.scanTrade?`markets: ${(S.auto.scanSymbols||[]).join(', ')||'—'}`:`market: ${S.auto.symbol||'—'}`}`);
   // The stake and the minimum are money, like every other figure here; a report
@@ -4227,12 +4235,34 @@ function pageBuildStamp(){
 }
 // One sentence for the panel and the report: the build, or why it cannot be named.
 function buildStampText(){ const s=pageBuildStamp(); return s.text||s.detail; }
+// The script's own fingerprint, or '' when this copy was never built (the raw
+// source file in the repository carries no hash, which is honest: it is not a
+// deployment).
+function scriptFingerprint(){ const h=typeof BUILD_HASH==='string'?BUILD_HASH.trim():''; return /^[a-f0-9]{16}$/.test(h)?h:''; }
+// The fingerprint of the script this page was built beside, from its <meta>.
+function pageScriptFingerprint(){
+  try{ const el=typeof document!=='undefined' && document.querySelector?document.querySelector('meta[name="derivbot-script"]'):null; const v=el?String(el.getAttribute('content')||'').trim():''; return /^[a-f0-9]{16}$/.test(v)?v:''; }catch(e){ return ''; }
+}
+// One sentence when the page and the script came from different builds. A same
+// commit stamp cannot show this; a file that names itself can.
+function scriptMixWarning(){
+  const page=pageScriptFingerprint(), script=scriptFingerprint();
+  if(!page || !script || page===script) return '';
+  return `the page was built with script ${page} but ${script} is the file running, so only part of the upload landed`;
+}
 function renderPageBuild(){
   const out=$('pageBuild'); if(!out) return;
   const stamp=pageBuildStamp();
   out.textContent=stamp.text
     ?`Page build ${stamp.text}. Compare it with the repository to see whether this deployment is current.`
     :`Page build check failed: ${stamp.detail}.`;
+  const line=$('scriptFingerprint');
+  if(line){
+    const fp=scriptFingerprint(), mix=scriptMixWarning();
+    line.textContent=mix?`Upload check failed: ${mix}.`
+      :fp?`Running script ${fp}. A report pasted from this page names the same file, so it can be matched against a build.`
+      :'Running script: no fingerprint (this page was not built, so the file running cannot be named).';
+  }
 }
 // The panel's fields and the counters behind them are one list: a label added here
 // without a key in newDemoScanMetrics() would render as an em dash forever.

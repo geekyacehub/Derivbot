@@ -39,6 +39,17 @@ assert.ok(builtApp.includes('function pageBuildStamp(){'),'the built app reads t
 assert.ok(builtApp.includes('Page build: ${buildStampText()}'),'the built app puts the stamp in the copied report');
 assert.ok(builtApp.includes(`let BUILD_STAMP='${shortSha} · ${commitDate} · audit items ${auditItems}';`),'the built script carries the same stamp as its page');
 assert.match(builtApp,/DOMContentLoaded',\(\)=>\{\s*renderPageBuild\(\);/, 'the built app renders the stamp on load');
+// The stamp names the commit, not the file: a build from an uncommitted tree
+// carries the same stamp as a clean one. The fingerprint names the file itself,
+// and the page records which script it was built beside, so a mixed upload shows
+// up instead of being trusted.
+const fingerprintApp=app=>crypto.createHash('sha256').update(app.replace(/^let BUILD_HASH=.*;$/m,'')).digest('hex').slice(0,16);
+const scriptHash=builtApp.match(/^let BUILD_HASH='([a-f0-9]{16})';$/m);
+assert.ok(scriptHash,`the built script names its own content: ${builtApp.split('\n').find(line=>line.startsWith('let BUILD_HASH='))}`);
+assert.equal(scriptHash[1],fingerprintApp(builtApp),'the fingerprint matches the file it is written into');
+assert.equal((html.match(/name="derivbot-script"/g)||[]).length,1,'exactly one script fingerprint on the page');
+assert.ok(html.includes(`name="derivbot-script" content="${scriptHash[1]}"`),'the page records the script it was built beside');
+assert.ok(!builtApp.includes("let BUILD_HASH='';"),'a built copy never ships without its fingerprint');
 
 assert.doesNotMatch(builtApp,/<[^>]*\sstyle\s*=/i,'generated markup must not create inline style attributes');
 assert.doesNotMatch(builtApp,/\.style(?:\.|\s*\[|\s*=)/i,'application code must not mutate inline style declarations');

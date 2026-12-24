@@ -2190,3 +2190,41 @@ for(const phase of ['proposal','buy']){
   assert.equal(real.run('S.auto.running'),false,'a real-money session cannot start with a concession');
  }
 }
+// A commit stamp names the tree a build came from, not the file that runs: a build
+// from an uncommitted tree carries the same stamp as a clean one. So the script
+// names itself, the page records which script it was built beside, and a report
+// pasted from a browser says which file measured it.
+{
+ const h=harness();
+ assert.equal(h.run("scriptFingerprint()"),'','an unbuilt copy names no file');
+ h.run("BUILD_HASH='0123456789abcdef'");
+ assert.equal(h.run('scriptFingerprint()'),'0123456789abcdef','a built copy names itself');
+ for(const bad of ['', 'NOTAHASH', '0123', '0123456789ABCDEF', '0123456789abcde', '0123456789abcdef0']){
+  h.run(`BUILD_HASH=${JSON.stringify(bad)}`);
+  assert.equal(h.run('scriptFingerprint()'),'',`"${bad}" is not a fingerprint`);
+ }
+ h.run("BUILD_HASH='0123456789abcdef'");
+ assert.equal(h.run('scriptFingerprint()'),'0123456789abcdef','exactly sixteen lowercase hex characters is a fingerprint');
+ // The report carries it, so a pasted report can be matched against a build.
+ h.run("BUILD_HASH='0123456789abcdef'; S.auto={...S.auto,sessionId:'s1',startedAt:Date.now(),mode:'account',strategy:'unified',stake:1,minProfit:0.5,conf:70,confirmedReal:false,accountId:'VRTC1',currency:'USD'}; S.auto.scanMetrics=newDemoScanMetrics('s1'); S.auto.scanMetrics.requests=3; S.auto.scanMetrics.below=3;");
+ assert.match(h.run('sessionReportText()'),/^Script: 0123456789abcdef$/m,'the report names the running file');
+ // A page built beside another script is a mixed upload, and it says so.
+ const page=h.ctx.document;
+ page.querySelector=()=>({getAttribute:()=>'fedcba9876543210'});
+ assert.match(h.run("scriptMixWarning()"),/^the page was built with script fedcba9876543210 but 0123456789abcdef is the file running, so only part of the upload landed$/,'a mixed upload is named');
+ assert.match(h.run('sessionReportText()'),/^Upload: the page was built with script fedcba9876543210/m,'and the report carries it');
+ h.run('renderPageBuild()');
+ assert.match(h.el('scriptFingerprint').textContent,/^Upload check failed: the page was built with script fedcba9876543210/, 'the panel says it too');
+ // The same script on both sides is not a mixed upload.
+ page.querySelector=()=>({getAttribute:()=>'0123456789abcdef'});
+ assert.equal(h.run("scriptMixWarning()"),'','the same file on both sides is not a mismatch');
+ h.run('renderPageBuild()');
+ assert.match(h.el('scriptFingerprint').textContent,/^Running script 0123456789abcdef\./,'the panel names the file');
+ // An older page without the meta cannot be compared, so no accusation is made.
+ page.querySelector=()=>({getAttribute:()=>''});
+ assert.equal(h.run("scriptMixWarning()"),'','a page that names no script is not a mismatch');
+ // And a script without a fingerprint is named as such rather than blamed.
+ h.run("BUILD_HASH=''");
+ assert.equal(h.run("scriptMixWarning()"),'','an unbuilt script is not a mismatch');
+ assert.match(h.run('sessionReportText()'),/^Script: no fingerprint \(this page was not built, so the running file cannot be named\)$/m,'the report says what it cannot name');
+}

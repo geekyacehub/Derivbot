@@ -26,6 +26,22 @@ sed -i "s|name=\"derivbot-build\" content=\"[^\"]*\"|name=\"derivbot-build\" con
 # reader to guess which one ran.
 sed -i "s|^let BUILD_STAMP=.*;|let BUILD_STAMP='${build_stamp}';|" dist/app.js
 grep -q "^let BUILD_STAMP='${build_stamp}';$" dist/app.js
+# A commit stamp names the tree a build came from, not the file it produced: a
+# build from an uncommitted tree carries the same stamp as a clean one. So the
+# script also names itself. The hash is taken with the hash line blanked out, so
+# writing it in cannot change it.
+script_hash=$(sed "s|^let BUILD_HASH=.*;||" dist/app.js | sha256sum | cut -c1-16)
+sed -i "s|^let BUILD_HASH=.*;|let BUILD_HASH='${script_hash}';|" dist/app.js
+grep -q "^let BUILD_HASH='${script_hash}';$" dist/app.js
+[ "$(sed "s|^let BUILD_HASH=.*;||" dist/app.js | sha256sum | cut -c1-16)" = "$script_hash" ]
+# The page records the script it was built beside, so a page served with another
+# build's script can say so instead of leaving the reader to trust the stamp.
+if grep -q 'name="derivbot-script"' dist/index.html; then
+  sed -i "s|name=\"derivbot-script\" content=\"[^\"]*\"|name=\"derivbot-script\" content=\"${script_hash}\"|" dist/index.html
+else
+  sed -i "s|name=\"derivbot-build\"|name=\"derivbot-script\" content=\"${script_hash}\"><meta name=\"derivbot-build\"|" dist/index.html
+fi
+grep -q "name=\"derivbot-script\" content=\"${script_hash}\"" dist/index.html
 grep -q "name=\"derivbot-build\" content=\"${build_stamp}\"" dist/index.html
 # Tie executable assets to their content so a freshly loaded page cannot reuse
 # an old script or stylesheet after a release. The index itself must revalidate.
