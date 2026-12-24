@@ -22,7 +22,7 @@
     <p class="login-gate-copy">Sign in with your Deriv account to start trading</p>
     <button type="button" class="btn btn-red btn-lg btn-block login-gate-action" id="gateOAuthBtn" data-csp-click="startDerivOAuth()">⚡ Login with Deriv (1-Click)</button>
     <div class="login-gate-separator">— or paste your Deriv API Token —</div>
-    <input class="input full mono login-gate-token" id="gateTokenInput" type="password" placeholder="Paste Deriv API Token…">
+    <input class="input full mono login-gate-token" id="gateTokenInput" type="password" aria-label="API token" placeholder="Paste Deriv API Token…">
     <button class="btn btn-outline btn-block login-gate-token-submit" data-csp-click="loginWithToken()">🔌 Connect & Enter Terminal</button>
     <button class="btn btn-ghost btn-sm btn-block" data-csp-click="enterDemoMode()">Continue without connecting →</button>
   </div>
@@ -92,7 +92,7 @@
         <span id="viewAnnouncer" class="visually-hidden" role="status" aria-live="polite"></span>
       </div>
       <div class="topbar-right">
-        <select id="symbolSelect" class="select" data-csp-change="selectSymbol(this.value)"></select>
+        <select id="symbolSelect" class="select" aria-label="Market" data-csp-change="selectSymbol(this.value)"></select>
         <span class="badge" id="feedStatus" aria-live="polite">DATA: DISCONNECTED</span>
         <div class="price-chip" id="priceChip">—</div>
         <button class="btn btn-ghost" id="alertsToggle" type="button" aria-label="Toggle alerts" aria-controls="alertsDrawer" aria-expanded="false" data-csp-click="toggleAlerts()">🔔 <span id="alertCount">0</span></button>
@@ -667,7 +667,7 @@
                 <p class="muted small">Bot settings are local to this browser. Supported browsers coordinate participating tabs; without Web Locks, simultaneous changes can overwrite each other. Avoid editing in multiple tabs.</p>
               </div>
             </details>
-            <textarea class="input full mono" id="botConfigText" rows="7" placeholder="Export settings here or paste settings JSON…"></textarea>
+            <textarea class="input full mono" id="botConfigText" rows="7" aria-label="Bot settings JSON" placeholder="Export settings here or paste settings JSON…"></textarea>
             <div class="btn-row btn-row-space-top-10">
               <button class="btn btn-outline btn-sm" data-csp-click="exportBotSettings()">Export bot settings</button>
               <button class="btn btn-outline btn-sm" data-csp-click="importBotSettings()">Import bot settings</button>

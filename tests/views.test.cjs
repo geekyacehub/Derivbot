@@ -359,6 +359,24 @@ for(const [view,[title]] of Object.entries(viewMeta)){
   assert.ok(text.startsWith(title),`${view} is headed "${text}" but announced as "${title}"`);
 }
 
+// A control is named by a label, a wrapping label or an aria-label. A placeholder
+// is not a name: it is not announced as one and it disappears as soon as the field
+// has text, and a bare select announces nothing at all.
+{
+ const forLabels=new Set([...html.matchAll(/<label[^>]*\bfor="([^"]+)"/g)].map(match=>match[1]));
+ const wrapped=new Set();
+ for(const block of html.matchAll(/<label\b[^>]*>([\s\S]*?)<\/label>/g)) for(const id of block[1].matchAll(/\sid="([^"]+)"/g)) wrapped.add(id[1]);
+ const unnamed=[];
+ for(const [,tag,attrs] of html.matchAll(/<(input|select|textarea)([^>]*)>/g)){
+  if(/\btype="(hidden|submit|button)"/.test(attrs)) continue;
+  if(/\baria-label=|\baria-labelledby=/.test(attrs)) continue;
+  const id=(attrs.match(/\sid="([^"]+)"/)||[])[1];
+  if(id && (forLabels.has(id)||wrapped.has(id))) continue;
+  unnamed.push(id||`<${tag}>`);
+ }
+ assert.deepEqual(unnamed,[],`every control needs an accessible name; these have none: ${unnamed.join(', ')}`);
+ assert.match(html,/<select id="symbolSelect"[^>]*aria-label="[^"]+"/,'the market selector is named, not left as a bare combobox');
+}
 // Startup runs once, so a throw here is a blank screen for every new user.
 assert.doesNotThrow(()=>run('init()'),'the app must finish starting up without throwing');
 console.log('View navigation, core/advanced grouping, current-section and title checks passed');
