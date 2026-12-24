@@ -413,7 +413,7 @@ test('built site loads content-versioned script and stylesheet',async({page})=>{
 
 test('nine-cent minimum is opt-in for demo and retains explicit risk confirmation',async({page})=>{
  await page.evaluate(()=>{
-  S.tickRequests={123:'R_75'};S.activeMarkets=['R_75'];S.tickCounts.R_75=50;S.tickTimes.R_75=Date.now();S.tickEpochs.R_75=Math.floor(Date.now()/1000);S.tickEpochPresent.R_75=true;S.balanceReceivedAt=Date.now();
+  S.tickRequests={123:'R_75'};S.activeMarkets=['R_75'];S.ticks.R_75=Array(100).fill(100.09);S.tickCounts.R_75=100;S.tickTimes.R_75=Date.now();S.tickEpochs.R_75=Math.floor(Date.now()/1000);S.tickEpochPresent.R_75=true;S.balanceReceivedAt=Date.now();
   S.risk={dailyLoss:20,maxStakePct:5,maxLossStreak:3,timer:0};applyRiskSettingsToForm(S.risk);saveRisk();renderMarketSelectors();document.getElementById('autoSymbol').value='R_75';document.getElementById('autoStrategy').value='over_under';showView('autotrader');
  });
  await page.locator('#autoSettingsPanel > summary').click();await expect(page.locator('#autoMinProfit')).toHaveValue('0.50');await page.locator('#autoMinProfit').fill('0.09');await page.locator('#autoScanTrade').uncheck();
