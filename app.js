@@ -3892,6 +3892,10 @@ function sessionReportText(){
     const evidential=Number.isSafeInteger(m.evidence)&&m.evidence>0?` · refused on evidence: ${m.evidence} (closest ${m.bestEvidenceTerms||'not recorded'}, ${fmtPercent(Number(m.bestEvidenceHave)||0)}% supported against your ${fmtPercent(Number(m.bestEvidenceNeed)||0)}% bar on ${Number(m.bestEvidenceTests)||0} check(s))`:'';
     const agreeing=Number.isSafeInteger(m.agreement)&&m.agreement>0?` · refused on agreement: ${m.agreement} (closest ${m.bestAgreementTerms||'not recorded'}, ${Number(m.bestAgreementGroups)||0} of ${Number(m.bestAgreementRequired)||0} groups)`:'';
     lines.push(`Strategy checks: ${m.evaluations} · quote requests: ${m.requests} · below minimum: ${m.below}${best}${priced}${evidential}${agreeing} · contract unavailable: ${m.unavailable}`);
+    // A report that ends with a wall of refusals should say whether the session's
+    // own settings could ever be satisfied.
+    const floorVerdict=quoteFloorVerdict();
+    if(floorVerdict) lines.push(floorVerdict);
   }
   const budget=oauthBudgetOrders(S.auto.curStake);
   if(budget) lines.push(`Server budget today (UTC): ${budget.risk.currency} ${fmtAccountAmount(budget.risk.dailyRemaining)} of ${budget.risk.currency} ${fmtAccountAmount(budget.risk.dailyLossCap)} left · per-order limit ${budget.risk.currency} ${fmtAccountAmount(budget.risk.maxOrderStake)}`);
@@ -4204,6 +4208,31 @@ function renderPageBuild(){
 // The panel's fields and the counters behind them are one list: a label added here
 // without a key in newDemoScanMetrics() would render as an em dash forever.
 const DEMO_SCAN_FIELDS=[['evaluations','Strategy checks'],['offerings','Contract checks'],['unavailable','Contract unavailable'],['offeringsChanged','Signal changed before quote'],['requests','Quote requests'],['below','Below minimum'],['meets','Met profit minimum'],['noEdge','Refused on price'],['evidence','Refused on evidence'],['agreement','Refused on agreement'],['rechecks','Pre-buy rechecks'],['changed','Condition changed']];
+// A session can quote for a long time and never place an order because every
+// contract its score filter selects pays less than its profit floor. The grid
+// then reads as a long list of refusals with no statement that the two settings
+// never met, so the panel says it once the evidence is unambiguous: several
+// quotes, none of which met the floor, and a best quote that is itself below it.
+function quoteFloorVerdict(){
+  const m=S.auto.mode==='account'?S.auto.scanMetrics:null;
+  if(!m) return '';
+  const requests=Number(m.requests), below=Number(m.below), meets=Number(m.meets);
+  const floor=Number(S.auto.minProfit), stake=Number(S.auto.stake), conf=Number(S.auto.conf);
+  const best=Number(m.bestBelowProfit);
+  if(!Number.isSafeInteger(requests) || requests<5) return '';
+  if(!Number.isSafeInteger(meets) || meets!==0) return '';
+  if(!Number.isSafeInteger(below) || below!==requests) return '';
+  if(!Number.isFinite(floor) || floor<=0 || !Number.isFinite(stake) || stake<=0) return '';
+  if(!Number.isFinite(best) || best<0 || best>=floor) return '';
+  const currency=S.auto.currency||'USD';
+  const payout=stake+floor;
+  const breakEven=payout>0?stake/payout*100:null;
+  const filter=Number.isFinite(conf)?`${fmtPercent(conf)}%`:'the score';
+  // The floor is an absolute amount, so the same contract pays more at a larger
+  // stake; saying which settings can move is more useful than another refusal.
+  const rate=breakEven===null?'':` A quote that clears it pays at least ${currency} ${fmtAccountAmount(payout)} on a ${currency} ${fmtAccountAmount(stake)} stake, a break-even win rate of ${fmtPercent(breakEven)}%; the ${filter} score filter only put forward contracts that paid less.`;
+  return `No quote this session could meet your ${currency} ${fmtAccountAmount(floor)} minimum: all ${requests.toLocaleString()} quoted below it and the largest paid ${currency} ${fmtApproxAmount(best)} (${m.bestBelowTerms||'contract not recorded'}).${rate} Change the stake, the minimum or the score filter; the bot has not relaxed either.`;
+}
 function renderDemoScanMetrics(){
   const out=$('autoScanMetrics'); if(!out) return;
   const m=S.auto.mode==='account' && S.auto.sessionId?S.auto.scanMetrics:null;
@@ -4248,8 +4277,10 @@ function renderDemoScanMetrics(){
   // Written only once both halves are ready: a failure while building the
   // sentence leaves the previous grid and sentence together instead of pairing
   // this session's numbers with another render's text.
+  let verdict='';
+  try{verdict=quoteFloorVerdict();}catch(e){ verdict=''; }
   out.innerHTML=fields.map(([key,label])=>`<div><strong>${Number.isSafeInteger(m[key]) && m[key]>=0?m[key].toLocaleString():'—'}</strong><span>${label}</span></div>`).join('');
-  if(note) note.textContent=belowNote+edgeNote+evidenceNote+agreementNote;
+  if(note) note.textContent=belowNote+edgeNote+evidenceNote+agreementNote+(verdict?` ${verdict}`:'');
 }
 // Remember the best quote that fell below the minimum so the session can report
 // how close it came; a quote that qualifies is not recorded here.

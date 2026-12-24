@@ -2042,3 +2042,30 @@ for(const phase of ['proposal','buy']){
  assert.equal(h.el('autoScanNote').textContent,note,'a failed render leaves the sentence alone');
  assert.doesNotMatch(h.el('autoScanMetrics').innerHTML,/5,158/,'the newer count never lands without its sentence');
 }
+// A session whose score filter only ever surfaces contracts that pay less than
+// its profit floor refused every quote and said nothing about why. The panel and
+// the copied report now state the arithmetic once several quotes agree on it.
+{
+ const h=harness();h.el('autoStrategy').value='even_odd'; h.el('autoConf').value='70';
+ h.run("S.balanceReceivedAt=Date.now(); S.ticks.R_75=Array(50).fill(100.01); S.tickCounts.R_75=50; S.tickTimes.R_75=Date.now(); S.tickEpochs.R_75=Math.floor(Date.now()/1000); S.tickEpochPresent.R_75=true; S.precisionKnown.R_75=2; startAutoTrader()");
+ h.run("Object.assign(S.auto.scanMetrics,{requests:7,below:7,meets:0,bestBelowProfit:0.31,bestBelowTerms:'R_75 DIGITOVER barrier 0 · 5 ticks'}); renderDemoScanMetrics()");
+ assert.equal(h.run('quoteFloorVerdict()').startsWith('No quote this session could meet your USD 0.50 minimum'),true,'a session that never cleared its floor says so');
+ const note=h.el('autoScanNote').textContent;
+ assert.match(note,/No quote this session could meet your USD 0\.50 minimum: all 7 quoted below it and the largest paid USD 0\.31 \(R_75 DIGITOVER barrier 0 · 5 ticks\)/,'the verdict names the count, the best quote and its contract');
+ assert.match(note,/A quote that clears it pays at least USD 1\.50 on a USD 1\.00 stake, a break-even win rate of 66\.7%; the 70% score filter only put forward contracts that paid less\./,'it does the arithmetic that makes the refusal structural');
+ assert.match(note,/Change the stake, the minimum or the score filter; the bot has not relaxed either\./,'it says what can move and that no gate was weakened');
+ assert.match(h.run('sessionReportText()'),/^No quote this session could meet your USD 0\.50 minimum: all 7 quoted below it/m,'the copied report carries the same verdict');
+ // A single met quote means the settings do meet, so the verdict must disappear.
+ h.run("S.auto.scanMetrics.meets=1; renderDemoScanMetrics()");
+ assert.equal(h.run('quoteFloorVerdict()'),'','one qualified quote withdraws the verdict');
+ assert.doesNotMatch(h.el('autoScanNote').textContent,/No quote this session could meet/);
+ assert.doesNotMatch(h.run('sessionReportText()'),/No quote this session could meet/);
+ // Below the evidence threshold, and self-contradictory data, say nothing.
+ h.run("Object.assign(S.auto.scanMetrics,{requests:4,below:4,meets:0,bestBelowProfit:0.31,bestBelowTerms:'R_75 DIGITOVER barrier 0 · 5 ticks'}); renderDemoScanMetrics()");
+ assert.equal(h.run('quoteFloorVerdict()'),'','four quotes are not yet proof');
+ h.run("Object.assign(S.auto.scanMetrics,{requests:9,below:9,meets:0,bestBelowProfit:0.59}); renderDemoScanMetrics()");
+ assert.equal(h.run('quoteFloorVerdict()'),'','a best quote that is not below the floor withdraws the verdict');
+ assert.doesNotMatch(h.el('autoScanNote').textContent,/No quote this session could meet/);
+ h.run("Object.assign(S.auto.scanMetrics,{requests:9,below:6,meets:0,bestBelowProfit:0.31}); renderDemoScanMetrics()");
+ assert.equal(h.run('quoteFloorVerdict()'),'','some quotes that were not below the floor withdraw it');
+}
