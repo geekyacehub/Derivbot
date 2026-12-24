@@ -3883,7 +3883,8 @@ function sessionReportText(){
     const best=Number.isFinite(m.bestBelowProfit)&&m.bestBelowProfit>=0?` (best ${S.auto.currency} ${fmtApproxAmount(m.bestBelowProfit)}${m.bestBelowTerms?' for '+m.bestBelowTerms:''})`:'';
     const priced=Number.isSafeInteger(m.noEdge)&&m.noEdge>0?` · refused on price: ${m.noEdge} (closest ${m.bestEdgeTerms||'not recorded'}, ${fmtPercent(Number(m.bestEdgeHave)||0)}% supported against ${fmtPercent(Number(m.bestEdgeNeed)||0)}% needed)`:'';
     const evidential=Number.isSafeInteger(m.evidence)&&m.evidence>0?` · refused on evidence: ${m.evidence} (closest ${m.bestEvidenceTerms||'not recorded'}, ${fmtPercent(Number(m.bestEvidenceHave)||0)}% supported against your ${fmtPercent(Number(m.bestEvidenceNeed)||0)}% bar on ${Number(m.bestEvidenceTests)||0} check(s))`:'';
-    lines.push(`Strategy checks: ${m.evaluations} · quote requests: ${m.requests} · below minimum: ${m.below}${best}${priced}${evidential} · contract unavailable: ${m.unavailable}`);
+    const agreeing=Number.isSafeInteger(m.agreement)&&m.agreement>0?` · refused on agreement: ${m.agreement} (closest ${m.bestAgreementTerms||'not recorded'}, ${Number(m.bestAgreementGroups)||0} of ${Number(m.bestAgreementRequired)||0} groups)`:'';
+    lines.push(`Strategy checks: ${m.evaluations} · quote requests: ${m.requests} · below minimum: ${m.below}${best}${priced}${evidential}${agreeing} · contract unavailable: ${m.unavailable}`);
   }
   const budget=oauthBudgetOrders(S.auto.curStake);
   if(budget) lines.push(`Server budget today (UTC): ${budget.risk.currency} ${fmtAccountAmount(budget.risk.dailyRemaining)} of ${budget.risk.currency} ${fmtAccountAmount(budget.risk.dailyLossCap)} left · per-order limit ${budget.risk.currency} ${fmtAccountAmount(budget.risk.maxOrderStake)}`);
@@ -4167,12 +4168,12 @@ function renderAutoStatusAge(){
 function autoStartError(message){ setAutoRunStatus('Not started: '+message); toast(message); }
 // Session-local operational counters; never inferred from price movements or
 // written as broker trade/settlement data.
-function newDemoScanMetrics(){return {evaluations:0,offerings:0,unavailable:0,offeringsChanged:0,requests:0,below:0,meets:0,rechecks:0,changed:0,noEdge:0,bestBelowProfit:-1,bestBelowTerms:'',bestEdgeHave:0,bestEdgeNeed:0,bestEdgeTerms:'',evidence:0,bestEvidenceHave:0,bestEvidenceNeed:0,bestEvidenceTests:0,bestEvidenceTerms:''};}
+function newDemoScanMetrics(){return {evaluations:0,offerings:0,unavailable:0,offeringsChanged:0,requests:0,below:0,meets:0,rechecks:0,changed:0,noEdge:0,bestBelowProfit:-1,bestBelowTerms:'',bestEdgeHave:0,bestEdgeNeed:0,bestEdgeTerms:'',evidence:0,bestEvidenceHave:0,bestEvidenceNeed:0,bestEvidenceTests:0,bestEvidenceTerms:'',agreement:0,bestAgreementGroups:0,bestAgreementRequired:0,bestAgreementTerms:''};}
 function renderDemoScanMetrics(){
   const out=$('autoScanMetrics'); if(!out) return;
   const m=S.auto.mode==='account' && S.auto.sessionId?S.auto.scanMetrics:null;
   if(!m){out.innerHTML=emptyStateMarkup({compact:true,icon:'◇',title:'No account session yet',hint:'Start the auto-trader to count strategy checks, quote requests and trades in this tab.'});return;}
-  const fields=[['evaluations','Strategy checks'],['offerings','Contract checks'],['unavailable','Contract unavailable'],['offeringsChanged','Signal changed before quote'],['requests','Quote requests'],['below','Below minimum'],['meets','Met profit minimum'],['noEdge','Refused on price'],['evidence','Refused on evidence'],['rechecks','Pre-buy rechecks'],['changed','Condition changed']];
+  const fields=[['evaluations','Strategy checks'],['offerings','Contract checks'],['unavailable','Contract unavailable'],['offeringsChanged','Signal changed before quote'],['requests','Quote requests'],['below','Below minimum'],['meets','Met profit minimum'],['noEdge','Refused on price'],['evidence','Refused on evidence'],['agreement','Refused on agreement'],['rechecks','Pre-buy rechecks'],['changed','Condition changed']];
   out.innerHTML=fields.map(([key,label])=>`<div><strong>${Number.isSafeInteger(m[key]) && m[key]>=0?m[key].toLocaleString():'—'}</strong><span>${label}</span></div>`).join('');
   // "Below minimum: 12" says nothing about how far off the quotes were, which is
   // the one number that tells the user whether a session can ever trade.
@@ -4194,7 +4195,12 @@ function renderDemoScanMetrics(){
       ? `Closest evidence refusal: ${m.bestEvidenceTerms||'an unnamed contract'} supported ${fmtPercent(Number(m.bestEvidenceHave)||0)}% against your ${fmtPercent(Number(m.bestEvidenceNeed)||0)}% bar once ${Number(m.bestEvidenceTests)||0} check(s) were counted; the contract was skipped and no order was sent.`
       : `${m.evidence.toLocaleString()} contract(s) the ticks could not be counted for were skipped; no order was sent.`}`
     : '';
-  note.textContent=belowNote+edgeNote+evidenceNote;
+  // The unified strategy needs two distinct logic groups on the same contract. A
+  // pass where one group agreed is not a failed scan, and the panel says so.
+  const agreementNote=m.agreement>0 && m.bestAgreementRequired>0
+    ? `${belowNote||edgeNote||evidenceNote?' ':''}Closest agreement refusal: ${m.bestAgreementTerms||'an unnamed contract'} had ${Number(m.bestAgreementGroups)||0} of the ${m.bestAgreementRequired} distinct groups the unified strategy needs; the contract is skipped and no order is sent.`
+    : '';
+  note.textContent=belowNote+edgeNote+evidenceNote+agreementNote;
 }
 // Remember the best quote that fell below the minimum so the session can report
 // how close it came; a quote that qualifies is not recorded here.
@@ -4229,6 +4235,16 @@ function recordEvidenceRefusal(order,havePct,needPct,tests,sessionId){
   m.bestEvidenceHave=havePct; m.bestEvidenceNeed=needPct;
   m.bestEvidenceTests=Number.isFinite(tests)?tests:0;
   m.bestEvidenceTerms=order?autoOrderTerms(order):'';
+}
+// Remember the agreement refusal that came closest to the two-group rule, so a
+// unified session that never traded can say how near the rule it came.
+function recordAgreementRefusal(order,groups,required,sessionId){
+  const m=S.auto.scanMetrics;
+  if(!S.auto.running || S.auto.mode!=='account' || !m || S.auto.sessionId!==sessionId) return;
+  if(!Number.isSafeInteger(groups) || groups<1 || !Number.isSafeInteger(required) || required<2) return;
+  if(m.bestAgreementRequired>0 && groups<m.bestAgreementGroups) return;
+  m.bestAgreementGroups=groups; m.bestAgreementRequired=required;
+  m.bestAgreementTerms=order?autoOrderTerms(order):'';
 }
 function recordDemoScanMetric(key,sessionId){
   const m=S.auto.scanMetrics;
@@ -4520,8 +4536,11 @@ function unifiedContractFamily(type){
   return null;
 }
 let lastUnifiedEvaluation=null;
+// The near-miss behind a refusal for want of agreement, kept apart from the
+// diagnostic payload that the browser/server parity check pins field for field.
+let lastUnifiedAgreement=null;
 function unifiedStrategyDecision(sym,ticks,minimum,evaluate=autoDecision,blocks=[]){
-  if(!Number.isFinite(minimum) || minimum<0 || minimum>100){lastUnifiedEvaluation=null;return null;}
+  if(!Number.isFinite(minimum) || minimum<0 || minimum>100){lastUnifiedEvaluation=null;lastUnifiedAgreement=null;return null;}
   const votes=new Map(), evaluationCache={};
   const evaluateGroup=evaluate===autoDecision?(symbol,strategy,values,customBlocks)=>autoDecision(symbol,strategy,values,customBlocks,evaluationCache):evaluate;
   const groups=validHandoffBlocks(blocks)?[...UNIFIED_GROUPS,['custom']]:UNIFIED_GROUPS;
@@ -4564,12 +4583,20 @@ function unifiedStrategyDecision(sym,ticks,minimum,evaluate=autoDecision,blocks=
   // contract family. A lone vote in another family is not a veto.
   const eligible=qualified.filter(([key])=>!conflictingFamilies.has(familyOf(key)) && !entries.some(([other])=>other!==key && familyOf(other)===familyOf(key)));
   const best=votes.size?Math.max(...entries.map(([,v])=>v.length)):0;
+  // The closest contract, so a refusal for want of agreement can name what came
+  // nearest and how many of the required groups it had.
+  let closest=null;
+  for(const [key,v] of entries){ if(!closest || v.length>closest.v.length) closest={key,v}; }
   let explanation;
   if(qualified.length>1) explanation=`Multiple contracts have qualifying agreements (${qualified.length}); waiting without ranking.`;
   else if(eligible.length===1) explanation=`${eligible[0][1].length} distinct groups agree on one contract; unrelated signals do not block it.`;
   else if(qualified.length) explanation='Qualifying groups disagree within a contract family on direction, barrier or duration.';
   else explanation=`At most ${best} group(s) agree; at least 2 distinct groups must agree.`;
+  const agreement=best>0 && !qualified.length && closest
+    ?{groups:best,required:2,type:JSON.parse(closest.key)[0],barrier:JSON.parse(closest.key)[1],duration:JSON.parse(closest.key)[2]}
+    :null;
   lastUnifiedEvaluation={sym,sample:ticks.length,minimum,explanation,below,inactive,conflicting};
+  lastUnifiedAgreement=agreement?{sym,...agreement}:null;
   if(qualified.length!==1 || eligible.length!==1) return null;
   const groupVotes=eligible[0][1], d=groupVotes[0].decision;
   return {...d,win:Math.min(...groupVotes.map(v=>v.score)),reason:`Unified agreement: ${groupVotes.length} distinct logic groups; ${groupVotes.flatMap(v=>v.strategies).join(', ')}. Not a forecast.`};
@@ -5037,9 +5064,9 @@ function autoTick(){
   const ticks=S.ticks[configuredSym]||[];
   if(accountMode && !S.auto.scanTrade && ticks.length<50){setAutoRunStatus(`Waiting: collecting verified ticks for ${configuredSym} (${ticks.length}/50). No order sent.`);return;}
   let dec;
-  lastUnifiedEvaluation=null;
+  lastUnifiedEvaluation=null; lastUnifiedAgreement=null;
   if(accountMode && S.auto.scanTrade){
-    let best=null, eligible=0, brokerStaleSymbols=[], durationBlockedCount=0, cooldownCount=0, unlistedTypeCount=0;
+    let best=null, eligible=0, brokerStaleSymbols=[], durationBlockedCount=0, cooldownCount=0, unlistedTypeCount=0, agreementCount=0;
     // Rotate priority after every selected market, including a preflight skip.
     // The approved set is unchanged; all candidates are freshly evaluated.
     const approved=S.auto.scanSymbols, prior=approved.indexOf(S.auto.lastScanSymbol);
@@ -5052,9 +5079,16 @@ function autoTick(){
       eligible++;
       const count=S.tickCounts[symbol]||0;
       if(count===S.auto.scanCounts[symbol]) continue;
-      lastUnifiedEvaluation=null;
+      lastUnifiedEvaluation=null; lastUnifiedAgreement=null;
       const candidate=autoDecision(symbol,S.auto.strategy==='unified'?'unified':'over_under',S.ticks[symbol],S.auto.blocks||[]);
       const diagnostic=S.auto.strategy==='unified' && lastUnifiedEvaluation?.sym===symbol?lastUnifiedEvaluation:null;
+      const miss=!candidate && lastUnifiedAgreement?.sym===symbol?lastUnifiedAgreement:null;
+      if(miss){
+        const a=miss;
+        agreementCount++;
+        recordAgreementRefusal({symbol,type:a.type,barrier:a.barrier,dur:a.duration},a.groups,a.required,S.auto.sessionId);
+        recordDemoScanMetric('agreement',S.auto.sessionId);
+      }
       recordDemoScanMetric('evaluations',S.auto.sessionId);
       // Deriv already said this type is not listed on this market. Skip the pair
       // instead of spending an offerings request on every barrier of it.
@@ -5095,7 +5129,7 @@ function autoTick(){
       if(!eligibleCandidate || S.auto.strategy!=='unified') S.auto.scanCounts[symbol]=row.count;
       if(eligibleCandidate && (!best || (S.auto.strategy!=='unified' && lower>best.lower))) best={...candidate,symbol,lower};
     }
-    if(!best){setAutoRunStatus(`Scanning ${eligible}/${S.auto.scanSymbols.length} ready markets; waiting for a qualifying new observation.${autoBrokerTimeDiagnostic(brokerStaleSymbols)}${durationBlockedCount?` ${durationBlockedCount} exact contract(s) skipped after a duration or barrier rejection or offerings check.`:''}${cooldownCount?` ${cooldownCount} temporarily paused after a quote result.`:''}${unlistedTypeCount?` ${unlistedTypeCount} market/type pair(s) skipped because Deriv did not list that tick contract type there.`:''}${evidenceRefused?` ${evidenceRefused} observed score(s) did not survive the ${S.auto.conf}% evidence bar once ${tests} checks were counted (${evidenceSample} ticks held; ${EDGE_CONFIDENCE*100}% one-sided).`:''} No order sent.`);return;}
+    if(!best){setAutoRunStatus(`Scanning ${eligible}/${S.auto.scanSymbols.length} ready markets; waiting for a qualifying new observation.${autoBrokerTimeDiagnostic(brokerStaleSymbols)}${durationBlockedCount?` ${durationBlockedCount} exact contract(s) skipped after a duration or barrier rejection or offerings check.`:''}${cooldownCount?` ${cooldownCount} temporarily paused after a quote result.`:''}${unlistedTypeCount?` ${unlistedTypeCount} market/type pair(s) skipped because Deriv did not list that tick contract type there.`:''}${evidenceRefused?` ${evidenceRefused} observed score(s) did not survive the ${S.auto.conf}% evidence bar once ${tests} checks were counted (${evidenceSample} ticks held; ${EDGE_CONFIDENCE*100}% one-sided).`:''}${agreementCount?` ${agreementCount} market(s) had a qualifying contract but fewer than 2 distinct groups on it.`:''} No order sent.`);return;}
     dec=best; S.auto.scanCounts[best.symbol]=S.tickCounts[best.symbol]||0; S.auto.lastScanSymbol=best.symbol;
     autoLog(`Scan selected ${best.symbol}: ${S.auto.strategy==='unified'?best.reason:'observed score '+best.win.toFixed(1)+'%; not a forecast.'}`, 'info');
   }else {
@@ -5104,7 +5138,9 @@ function autoTick(){
   }
   if(!dec){
     const u=accountMode && !S.auto.scanTrade && S.auto.strategy==='unified' && lastUnifiedEvaluation?.sym===configuredSym?lastUnifiedEvaluation:null;
-    if(u){setAutoRunStatus(`Waiting: ${u.explanation} ${u.below} group(s) below the ${u.minimum}% score filter; ${u.inactive} without a usable signal; ${u.conflicting} with internal conflicts. ${u.sample} observed ticks. Scores are not probabilities. No order sent.`);}
+    if(u){
+      if(lastUnifiedAgreement?.sym===u.sym){const a=lastUnifiedAgreement; recordAgreementRefusal({symbol:u.sym,type:a.type,barrier:a.barrier,dur:a.duration},a.groups,a.required,S.auto.sessionId); recordDemoScanMetric('agreement',S.auto.sessionId);}
+      setAutoRunStatus(`Waiting: ${u.explanation} ${u.below} group(s) below the ${u.minimum}% score filter; ${u.inactive} without a usable signal; ${u.conflicting} with internal conflicts. ${u.sample} observed ticks. Scores are not probabilities. No order sent.`);}
     else setAutoRunStatus(`Waiting: strategy conditions not met or additional history needed (${ticks.length} observed ticks). No order sent.`);
     return;
   }

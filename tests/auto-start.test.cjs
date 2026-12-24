@@ -944,6 +944,43 @@ for(const variant of ['bad-echo','error','changed-signal','cancelled']){
  const rise=h.run("contractEvidence('R_75',[100.01,100.02,100.01,100.03],{type:'CALL',barrier:0})");
  assert.deepEqual({n:rise.n,hits:rise.hits},{n:3,hits:2},'a directional contract counts moves, not ticks');
 }
+// The unified strategy needs two distinct logic groups on one contract, and a
+// window where only one group agrees is the most common reason a unified session
+// buys nothing. That refusal used to live only in the status line and the market
+// card, so the panel read as if the scan had never found anything at all.
+{
+ const stub="globalThis.origAD=autoDecision; autoDecision=(sym,strat,...rest)=>strat==='unified'?origAD(sym,strat,...rest):(strat==='over_under'?{type:'DIGITOVER',barrier:0,win:80,duration:5,reason:'one group only'}:null);";
+ const h=harness(); h.el('autoConf').value='70'; h.el('autoStrategy').value='unified';
+ h.run("S.balanceReceivedAt=Date.now(); S.ticks.R_75=Array(50).fill(100.09); S.tickCounts.R_75=50; S.tickTimes.R_75=Date.now(); S.tickEpochs.R_75=Math.floor(Date.now()/1000); S.tickEpochPresent.R_75=true; S.precisionKnown.R_75=2; "+stub+" startAutoTrader(); autoTick()");
+ assert.equal(h.socket.sent.some(x=>x.proposal),false,'one agreeing group is not enough to ask for a quote');
+ assert.match(h.el('autoRunStatus').textContent,/^Waiting: At most 1 group\(s\) agree; at least 2 distinct groups must agree\./,'the status still states the rule: '+h.el('autoRunStatus').textContent);
+ assert.equal(h.run('S.auto.scanMetrics.agreement'),1,'the refusal for want of agreement is counted');
+ assert.equal(h.run('S.auto.scanMetrics.evidence'),0,'it is not counted as an evidence refusal');
+ assert.equal(h.run('S.auto.scanMetrics.noEdge'),0,'it is not counted as a price refusal');
+ assert.equal(h.run('S.auto.scanMetrics.below'),0,'it is not counted as a below-minimum quote');
+ assert.equal(h.run('S.auto.scanMetrics.bestAgreementGroups'),1,'the closest contract had one group');
+ assert.equal(h.run('S.auto.scanMetrics.bestAgreementRequired'),2,'the rule it missed needs two');
+ assert.equal(h.run('S.auto.scanMetrics.bestAgreementTerms'),'R_75 DIGITOVER barrier 0 · 5 ticks','the closest refusal names its contract');
+ assert.match(h.el('autoScanNote').textContent,/^Closest agreement refusal: R_75 DIGITOVER barrier 0 · 5 ticks had 1 of the 2 distinct groups the unified strategy needs; the contract is skipped and no order is sent\.$/,'the note states the count against the rule: '+h.el('autoScanNote').textContent);
+ assert.match(h.el('autoScanMetrics').innerHTML,/Refused on agreement/,'the panel has a bucket for it');
+ assert.match(h.run('sessionReportText()'),/refused on agreement: 1 \(closest R_75 DIGITOVER barrier 0 · 5 ticks, 1 of 2 groups\)/,'the copied report carries it too');
+ h.run("stopAutoTrader('test cleanup'); resetAutoStats()");
+ assert.equal(h.run('S.auto.scanMetrics.agreement'),0,'a reset forgets the agreement refusals');
+ assert.equal(h.run('S.auto.scanMetrics.bestAgreementRequired'),0,'a reset forgets the closest one');
+}
+// In a scan of several markets each refusal is counted once and the closest one
+// is kept, so the panel adds up to the same number the status line reports.
+{
+ const stub="globalThis.origAD=autoDecision; autoDecision=(sym,strat,...rest)=>strat==='unified'?origAD(sym,strat,...rest):(strat==='over_under'?{type:'DIGITOVER',barrier:0,win:80,duration:5,reason:'one group only'}:null);";
+ const h=scanHarness(); h.el('autoConf').value='70'; h.el('autoStrategy').value='unified';
+ h.run("S.ticks.R_75=Array(50).fill(100.09); S.ticks.R_50=Array(50).fill(100.09); S.tickCounts.R_75=50; S.tickCounts.R_50=50; "+stub+" startAutoTrader(); autoTick()");
+ assert.equal(h.socket.sent.some(x=>x.proposal),false,'no quote from a market with one agreeing group');
+ assert.equal(h.run('S.auto.scanMetrics.agreement'),2,'each refused market is counted once');
+ assert.equal(h.run('S.auto.scanMetrics.bestAgreementGroups'),1,'the closest market had one group');
+ assert.match(h.el('autoRunStatus').textContent,/2 market\(s\) had a qualifying contract but fewer than 2 distinct groups on it/,'the scan status counts them: '+h.el('autoRunStatus').textContent);
+ assert.match(h.el('autoScanNote').textContent,/^Closest agreement refusal: R_[0-9]+ DIGITOVER barrier 0 · 5 ticks had 1 of the 2 distinct groups/,'the note names the closest market, whichever the rotation reached first: '+h.el('autoScanNote').textContent);
+ assert.match(h.run('sessionReportText()'),/refused on agreement: 2 \(closest R_[0-9]+ DIGITOVER barrier 0 · 5 ticks, 1 of 2 groups\)/,'the report agrees with the panel');
+}
 // The quote states what a win pays; the ticks state the evidence. A fair-priced
 // contract is refused however hot the window looked, and a genuinely paying one
 // is bought. Same window, two payouts.
