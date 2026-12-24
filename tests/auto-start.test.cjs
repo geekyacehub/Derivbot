@@ -69,9 +69,9 @@ for(const change of ["S.isDemo=false", "S.accountId='VRTC2'", "S.currency='EUR'"
  assert.match(running,/Trades opened: 0 · won: 0 · lost: 0/);
  assert.doesNotMatch(running,/undefined|NaN|\[object/);
  assert.equal(h.el('autoSessionReportCopy').hidden,false,'a running session already has a report to copy');
- h.run("S.auto.scanMetrics.evaluations=7; S.auto.scanMetrics.requests=2; S.auto.scanMetrics.below=2; S.auto.scanMetrics.bestBelowProfit=0.09; S.auto.scanMetrics.bestBelowLabel='DIGITDIFF R_75'; S.auto.scanMetrics.unavailable=3; renderDemoScanMetrics()");
+ h.run("S.auto.scanMetrics.evaluations=7; S.auto.scanMetrics.requests=2; S.auto.scanMetrics.below=2; S.auto.scanMetrics.bestBelowProfit=0.09; S.auto.scanMetrics.bestBelowTerms='R_75 DIGITDIFF barrier 4 · 5 ticks'; S.auto.scanMetrics.unavailable=3; renderDemoScanMetrics()");
  const shown=h.el('autoSessionReport').textContent;
- assert.match(shown,/Strategy checks: 7 · quote requests: 2 · below minimum: 2 \(best USD 0\.09 on DIGITDIFF R_75\) · contract unavailable: 3/);
+ assert.match(shown,/Strategy checks: 7 · quote requests: 2 · below minimum: 2 \(best USD 0\.09 for R_75 DIGITDIFF barrier 4 · 5 ticks\) · contract unavailable: 3/,'the report names the contract the best refused quote was for');
  h.run("stopAutoTrader('Test stop.')");
  const stopped=h.run('sessionReportText()');
  assert.match(stopped,/Stop reason: Test stop\./);
@@ -618,7 +618,14 @@ for(const [ask,payout] of [[1,1.02],[1,1.10],[1,1.49],[0.35,1]]){
  assert.equal(h.run("autoOrderTerms({symbol:'R_75',type:'CALL',dur:5})"),'R_75 CALL · 5 ticks','a contract without a barrier does not invent one');
  // The cheap quote is remembered, so the panel can say how far below the
  // minimum the session actually was instead of only how often it skipped.
- assert.match(h.el('autoScanNote').textContent,/Best below-minimum quote: USD 0\.02 on DIGIT(OVER|UNDER|ODD|EVEN) R_75/);
+ assert.match(h.el('autoScanNote').textContent,/Best below-minimum quote: USD 0\.02 for R_75 DIGIT(OVER|UNDER|ODD|EVEN)( barrier \d+)? · 5 ticks/,'the best refused quote names its contract, not only its type');
+ // A barrier of 0 is the barrier: "DIGITOVER R_75" without it names a different
+ // contract from the one that was quoted, and over/under's most likely pick is 0.
+ h.run("noteBelowMinimumQuote({symbol:'R_75',type:'DIGITOVER',barrier:0,dur:5,botSessionId:S.auto.sessionId},0.31)");
+ assert.equal(h.run('S.auto.scanMetrics.bestBelowTerms'),'R_75 DIGITOVER barrier 0 · 5 ticks','a zero barrier is recorded, not dropped');
+ assert.match(h.el('autoScanNote').textContent,/Best below-minimum quote: USD 0\.31 for R_75 DIGITOVER barrier 0 · 5 ticks/,'a zero barrier is shown, not dropped');
+ assert.doesNotMatch(h.el('autoScanNote').textContent,/undefined|NaN/);
+ h.run("S.auto.scanMetrics.bestBelowProfit=0.02; S.auto.scanMetrics.bestBelowTerms='R_75 DIGITODD · 5 ticks'; renderDemoScanMetrics()");
  assert.match(h.el('autoScanNote').textContent,/needs a quote paying at least 50% of the USD 1\.00 stake/);
  assert.doesNotMatch(h.el('autoScanNote').textContent,/NaN|undefined/);
  h.run("Date.now=()=>131000; S.balanceReceivedAt=Date.now(); S.tickCounts.R_75++; S.tickTimes.R_75=Date.now(); S.tickEpochs.R_75=Math.floor(Date.now()/1000); S.tickEpochPresent.R_75=true; autoTick(); handleManualOrderMessage({req_id:S.manualOrder.req,proposal:{id:'good',ask_price:1,payout:1.75}},socket)");
