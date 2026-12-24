@@ -23,7 +23,22 @@ assert.equal((html.match(/href="style\.css\?v=/g)||[]).length,1);
 assert.doesNotMatch(html,/<script(?![^>]*\bsrc=)[^>]*>/i,'production HTML must not contain inline scripts');
 assert.doesNotMatch(html,/<[^>]*\son[a-z]+\s*=/i,'production HTML must not contain inline event handlers');
 assert.doesNotMatch(html,/<[^>]*\sstyle\s*=/i,'production HTML must not contain inline style attributes');
+// The deployed page names the commit it was built from, the commit's date and how
+// many audit items that commit carries, so a live copy can be compared with the
+// repository instead of guessed at. The values come from the checkout, not a clock.
+const shortSha=(()=>{try{return execFileSync('git',['rev-parse','--short','HEAD'],{encoding:'utf8'}).trim();}catch(e){return 'unknown';}})();
+const commitDate=(()=>{try{return execFileSync('git',['log','-1','--format=%cs'],{encoding:'utf8'}).trim();}catch(e){return 'unknown';}})();
+const auditText=fs.readFileSync('AUDIT.md','utf8');
+const auditSection=auditText.slice(auditText.indexOf('### Fixed in this pass'),auditText.indexOf('### Cap change'));
+const auditItems=(auditSection.match(/^[0-9]+\. \*\*/gm)||[]).length;
+assert.ok(auditItems>0,'the stamped audit count has something to count');
+assert.ok(html.includes(`name="derivbot-build" content="${shortSha} · ${commitDate} · audit items ${auditItems}"`),`the built page names its commit, its date and the audit count (${shortSha} · ${commitDate} · audit items ${auditItems})`);
+assert.equal((html.match(/name="derivbot-build"/g)||[]).length,1,'exactly one build stamp');
 const builtApp=fs.readFileSync('dist/app.js','utf8');
+assert.ok(builtApp.includes('function pageBuildStamp(){'),'the built app reads the stamp');
+assert.ok(builtApp.includes('Page build: ${pageBuildStamp().text||pageBuildStamp().detail}'),'the built app puts the stamp in the copied report');
+assert.match(builtApp,/DOMContentLoaded',\(\)=>\{\s*renderPageBuild\(\);/, 'the built app renders the stamp on load');
+
 assert.doesNotMatch(builtApp,/<[^>]*\sstyle\s*=/i,'generated markup must not create inline style attributes');
 assert.doesNotMatch(builtApp,/\.style(?:\.|\s*\[|\s*=)/i,'application code must not mutate inline style declarations');
 assert.match(builtApp,/function buyContract\(\)\{\s*if\(window\.__DERIV_OAUTH_STAGING_MODE===true\)/,'the built terminal blocks manual-order requests in staging mode');
