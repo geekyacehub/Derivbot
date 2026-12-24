@@ -683,10 +683,15 @@ function refreshMarketFreshness(){
   if(S.connected){ renderBalanceLabel(); renderSession(); }
   if(!REAL_DATA_ONLY || S.feed!=='deriv') return;
   for(const sym of Object.keys(S.tickTimes)) if(!marketHasRecentTick(sym)) expireSymbolPredictions(sym,'Tick feed stale');
-  const botFeedSymbol=S.auto.scanTrade?(S.manualOrder?.kind==='auto'?S.manualOrder.symbol:null):S.auto.symbol;
-  if(S.auto.running && S.auto.mode==='account' && botFeedSymbol && Number.isFinite(S.tickTimes[botFeedSymbol]) && !marketHasRecentTick(botFeedSymbol)){
-    recordAutoFeedInterruption(botFeedSymbol,'stale');
-    autoLog('Market tick feed is stale; stopping the bot. Check any open contract in Deriv.','warn'); stopAutoTrader('Market tick feed is stale; stopping the bot. Check any open contract in Deriv.');
+  if(S.auto.running && S.auto.mode==='account'){
+    const feedStop=autoFeedStopReason();
+    if(feedStop){
+      recordAutoFeedInterruption(autoPendingOrderMarket()||autoWatchedMarkets()[0]||S.auto.symbol,'stale');
+      autoLog(feedStop,'warn'); stopAutoTrader(feedStop);
+    }else{
+      const quiet=autoQuietPendingMarket();
+      if(quiet) autoLog(`${quiet} has no tick in the last ${(MARKET_FRESH_MS/1000).toFixed(0)} seconds; its quote cannot be bought and the session keeps scanning the markets that are still ticking.`,'warn');
+    }
   }
   if(S.monitor.running && !marketHasRecentTick(S.monitor.symbol)) stopQuoteMonitor('Tick feed stale; observation incomplete.');
   updatePriceChip(); if(!marketHasRecentTick(S.selected)) ['heroDigit','heroEdge','heroParity','heroAI'].forEach(id=>{ if($(id)) $(id).textContent='—'; }); renderSignals(); renderTicker();
@@ -727,13 +732,57 @@ function invalidateDigitFeed(sym,reason='Tick precision or quote is invalid',cat
 // Clear history on either side of a real feed gap. Never merge observations
 // across it, and stop active consumers before accepting new data.
 function botTracksMarket(sym){ return S.auto.scanTrade ? S.manualOrder?.kind==='auto' && S.manualOrder.symbol===sym : S.auto.symbol===sym; }
+// The markets this session actually watches. In scan-all mode that is up to
+// fourteen, and a few of them (RDBULL, RDBEAR, JD100) can be quiet for a while
+// without the socket failing, so a gap in one is not a gap in the feed.
+function autoWatchedMarkets(){
+  if(!S.auto || !S.auto.running) return [];
+  const listed=S.auto.scanTrade ? (Array.isArray(S.auto.scanSymbols)?S.auto.scanSymbols:[]) : [];
+  const one=typeof S.auto.symbol==='string' && S.auto.symbol ? [S.auto.symbol] : [];
+  return [...new Set([...listed,...one].filter(sym=>typeof sym==='string' && sym))];
+}
+// The market a pending auto order is quoting: the only market whose answer this
+// tab is waiting for.
+function autoPendingOrderMarket(){
+  const order=S.manualOrder;
+  return order && order.kind==='auto' && typeof order.symbol==='string' ? order.symbol : '';
+}
+// '' means keep scanning; a sentence means the feed itself is gone. A gap in one
+// watched market used to end the whole session (2026-12-24: RDBULL silent for
+// 11.5 s stopped a fourteen-market demo session after 653 s with no trade in it),
+// although a stale market cannot be quoted or bought anyway - requestDemoBotOrder
+// and submitCoordinatedBuy both check that market's own freshness. The session
+// now stops when no watched market has a fresh tick, and real money keeps the
+// stricter rule that a pending order's market going stale stops the session.
+function autoFeedStopReason(){
+  const watched=autoWatchedMarkets();
+  if(!watched.length) return '';
+  if(!watched.some(sym=>marketHasRecentTick(sym))) return 'Market tick feed is stale; stopping the bot. Check any open contract in Deriv.';
+  if(S.auto.confirmedReal!==true) return '';
+  const pending=autoPendingOrderMarket();
+  if(pending && Number.isFinite(S.tickTimes[pending]) && !marketHasRecentTick(pending)) return 'Market tick feed is stale; stopping the bot. Check any open contract in Deriv.';
+  return '';
+}
+// A pending quote on a market that has gone quiet: refused by the order's own
+// freshness check, named once so the quiet is not mistaken for a stall.
+function autoQuietPendingMarket(){
+  const pending=autoPendingOrderMarket();
+  if(!pending || !Number.isFinite(S.tickTimes[pending]) || marketHasRecentTick(pending)) return '';
+  const seen=S.auto.quietNoted && typeof S.auto.quietNoted==='object' ? S.auto.quietNoted : {};
+  const now=Date.now();
+  if(Number.isFinite(seen[pending]) && Number.isFinite(now) && now-seen[pending]<60000) return '';
+  S.auto.quietNoted={...seen,[pending]:now};
+  return pending;
+}
 function handleTickFeedGap(sym,oldEpoch=null,newEpoch=null){
   recordAutoScanReset(sym,'gap',oldEpoch,newEpoch);
   if(digitRecorder.running && digitRecorder.symbol===sym) stopDigitRecorder('Tick feed interrupted or clock changed; recording ended.');
   if(pairQuote?.symbol===sym) invalidatePairQuote('Tick feed interrupted; request new quotes.');
   expireSymbolPredictions(sym,'Tick feed interrupted');
   if(S.monitor.running && S.monitor.symbol===sym) stopQuoteMonitor('Tick feed interrupted; observation incomplete.');
-  if(S.auto.running && S.auto.mode==='account' && botTracksMarket(sym)){recordAutoFeedInterruption(sym,'arrival',oldEpoch,newEpoch);autoLog('Market tick feed interrupted; stopping the bot. Check any open contract in Deriv.','warn'); stopAutoTrader('Market tick feed interrupted; stopping the bot. Check any open contract in Deriv.');}
+  // A single-market session has nothing else to scan, so a gap on its market ends
+  // it; a scan-all session loses one market's candidates and keeps the rest.
+  if(S.auto.running && S.auto.mode==='account' && botTracksMarket(sym) && (!S.auto.scanTrade || S.auto.confirmedReal===true)){recordAutoFeedInterruption(sym,'arrival',oldEpoch,newEpoch);autoLog('Market tick feed interrupted; stopping the bot. Check any open contract in Deriv.','warn'); stopAutoTrader('Market tick feed interrupted; stopping the bot. Check any open contract in Deriv.');}
   S.ticks[sym]=[]; S.candles[sym]=[];
   if(S.auto.scanCounts) delete S.auto.scanCounts[sym];
   if(S.auto.scanEvaluations) delete S.auto.scanEvaluations[sym];

@@ -1968,3 +1968,61 @@ for(const kind of ['new','legacy']){
  assert.match(h.el('manualOrderScope').textContent,/through the server/);
  assert.doesNotMatch(h.el('manualOrderScope').textContent,/directly from this browser/,'a routed session is not described as browser-direct');
 }
+// A quiet market is not a dead feed (audit 109).
+// The 2026-12-24 session stopped after 653 s with no trade because RDBULL had no
+// tick for 11.5 seconds - one of fourteen markets, none of which was being
+// bought. A stale market cannot be quoted or bought anyway, so a scan-all demo
+// session now loses that market's candidates and keeps the rest, while a dead
+// feed (no watched market ticking) and a real-money pending order keep the stop.
+function feedHarness(script){
+ const h=harness(); h.ctx.document.querySelector=()=>null;
+ h.run("Date.now=()=>100000; S.connected=true; S.feed='deriv'; S.isDemo=true; S.activeMarkets=['R_75','R_100','RDBULL','R_50']; S.precisionKnown.R_75=2; S.balanceReceivedAt=100000; S.auto={...S.auto,running:true,mode:'account',confirmedReal:false,scanTrade:true,scanSymbols:['R_75','R_100','RDBULL'],symbol:'R_75',log:[],quietNoted:{},sessionId:'s1',startedAt:100000,scanMetrics:newDemoScanMetrics('s1')};");
+ h.run(script); return h;
+}
+{
+ // Two watched markets are ticking and a quote is pending on a third that has gone quiet.
+ const h=feedHarness("S.tickTimes.R_75=100000; S.tickTimes.R_100=100000; S.tickTimes.RDBULL=88000; S.tickTimes.R_50=100000; S.manualOrder={kind:'auto',symbol:'RDBULL',phase:'offerings',req:1,createdAt:100000}");
+ assert.equal(h.run('autoWatchedMarkets().join()'),'R_75,R_100,RDBULL','the session watches every approved market');
+ assert.equal(h.run('autoPendingOrderMarket()'),'RDBULL','the pending quote names its market');
+ assert.equal(h.run('autoFeedStopReason()'),'','one quiet market does not end a scan-all session');
+ h.run('refreshMarketFreshness()');
+ assert.equal(h.run('S.auto.running'),true,'the session keeps scanning');
+ assert.match(h.run('S.auto.log[0]'),/RDBULL has no tick in the last 10 seconds; its quote cannot be bought and the session keeps scanning/,'the quiet market is named');
+ h.run('refreshMarketFreshness()');
+ assert.equal(h.run("S.auto.log.filter(line=>/RDBULL has no tick/.test(line)).length"),1,'one line, not one per refresh');
+ h.run('S.auto.quietNoted={}');
+ assert.equal(h.run('autoQuietPendingMarket()'),'RDBULL','the quiet market is available to name');
+ h.run('S.auto.quietNoted={}');
+}
+{
+ // No watched market ticking: the feed itself is gone, demo or real.
+ const h=feedHarness("S.tickTimes.R_75=80000; S.tickTimes.R_100=80000; S.tickTimes.RDBULL=80000; S.tickTimes.R_50=100000");
+ assert.match(h.run('autoFeedStopReason()'),/^Market tick feed is stale; stopping the bot/,'a dead feed still stops the session');
+ h.run('refreshMarketFreshness()');
+ assert.equal(h.run('S.auto.running'),false,'and the bot is stopped');
+ assert.match(h.run('S.auto.stopReason'),/Market tick feed is stale/);
+}
+{
+ // A single-market session has nothing else to scan, so its market going quiet ends it.
+ const h=feedHarness("S.auto.scanTrade=false; S.auto.scanSymbols=[]; S.tickTimes.R_75=80000; S.tickTimes.R_100=100000");
+ assert.match(h.run('autoFeedStopReason()'),/^Market tick feed is stale/,'a single-market session does not wait on a dead market');
+}
+{
+ // Real money keeps the stricter rule: a pending order's market going quiet stops it.
+ const h=feedHarness("S.tickTimes.R_75=100000; S.tickTimes.R_100=100000; S.tickTimes.RDBULL=88000; S.tickTimes.R_50=100000; S.auto.confirmedReal=true; S.manualOrder={kind:'auto',symbol:'RDBULL',phase:'proposal',req:2,createdAt:100000}");
+ assert.match(h.run('autoFeedStopReason()'),/^Market tick feed is stale/,'a real session still stops on its pending market');
+ h.run("S.manualOrder=null");
+ assert.equal(h.run('autoFeedStopReason()'),'','a real session with no pending order is not stopped by another market');
+}
+{
+ // An arrival gap on a scanned market: the demo scan-all session keeps going and
+ // says what it dropped; the same gap in a single-market session stops it.
+ const h=feedHarness("S.ws={readyState:1,send(){}}; S.tickTimes.R_75=100000; S.tickTimes.R_100=100000; S.tickTimes.RDBULL=89000; S.tickEpochs.RDBULL=890; S.tickEpochPresent.RDBULL=true; S.ticks.RDBULL=Array(60).fill(100); S.manualOrder={kind:'auto',symbol:'RDBULL',phase:'offerings',req:1,createdAt:100000}");
+ h.run("receiveDerivTick({symbol:'RDBULL',quote:100.01,pip_size:2,epoch:900},S.ws)");
+ assert.equal(h.run('S.auto.running'),true,'an 11-second arrival gap on one scanned market does not stop a scan-all demo session');
+ assert.equal(h.run('S.ticks.RDBULL.length'),1,'its history is cleared across the gap, so it cannot be quoted from');
+ assert.equal(h.run('S.ticks.R_100.length'),0,'the other markets are untouched');
+ const one=feedHarness("S.ws={readyState:1,send(){}}; S.auto.scanTrade=false; S.auto.scanSymbols=[]; S.tickTimes.R_75=89000; S.tickEpochs.R_75=890; S.tickEpochPresent.R_75=true; S.ticks.R_75=Array(60).fill(100)");
+ one.run("receiveDerivTick({symbol:'R_75',quote:100.01,pip_size:2,epoch:900},S.ws)");
+ assert.equal(one.run('S.auto.running'),false,'a single-market session still stops on its own market');
+}
