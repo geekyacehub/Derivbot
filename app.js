@@ -3086,7 +3086,8 @@ function submitCoordinatedBuy(order,ws,quote,ask,quoteReceivedAt){
     // Re-evaluate against current accepted ticks immediately before purchase,
     // including after any balance refresh or lock wait.
     recordDemoScanMetric('rechecks',order.botSessionId);
-    if(!demoOrderSignalStillValid(order)){recordDemoScanMetric('changed',order.botSessionId); return skipDemoBotQuote(order,'Market condition or score changed.');}
+    const quoteIssue=demoOrderSignalIssue(order);
+    if(quoteIssue){recordDemoScanMetric('changed',order.botSessionId); return skipDemoBotQuote(order,`Not quoted: ${quoteIssue}.`);}
   }else{
     const cap=Number(S.risk && S.risk.maxStakePct);
     const quoteAge=Date.now()-quoteReceivedAt;
@@ -3111,7 +3112,8 @@ function submitCoordinatedBuy(order,ws,quote,ask,quoteReceivedAt){
     checkAutoTimer();
     stopRealBotOnSchedulerGap(brokerMonotonicNow());
     if(S.manualOrder!==order || !autoAccountValid() || S.auto.sessionId!==order.botSessionId) return cancelBeforeSend('Bot or account changed before buy; no purchase sent.');
-    if(!demoOrderSignalStillValid(order)) return cancelBeforeSend('Market condition changed before buy; no purchase sent.');
+    const buyIssue=demoOrderSignalIssue(order);
+    if(buyIssue) return cancelBeforeSend(`Not bought: ${buyIssue}; no purchase sent.`);
     // The decision evaluation itself can be delayed; recheck elapsed time after it.
     stopRealBotOnSchedulerGap(brokerMonotonicNow());
     if(!autoAccountValid() || S.auto.sessionId!==order.botSessionId || !timestampWithin(order.createdAt,10000) || (order.scanStartedAt!=null && !timestampWithin(order.scanStartedAt,10000)) || (REAL_DATA_ONLY && (!autoMarketTickCurrent(order.symbol) || S.precisionKnown[order.symbol]===undefined)) || checkAccountBotRisk(ask)) return cancelBeforeSend('Bot, market data or risk changed before buy; no purchase sent.');
@@ -4541,7 +4543,8 @@ function handleAutoOfferingsMessage(d,ws){
   const approval=decision==='unlisted'?'unknown':decision;
   const risk=checkAccountBotRisk(order.stake);
   if(risk){failManualOrder(risk);return true;}
-  if(!demoOrderSignalStillValid(order)){recordDemoScanMetric('offeringsChanged',order.botSessionId);skipDemoBotQuote(order,'Market condition or score changed during the duration check.');return true;}
+  const durationIssue=demoOrderSignalIssue(order);
+  if(durationIssue){recordDemoScanMetric('offeringsChanged',order.botSessionId);skipDemoBotQuote(order,`Not quoted after the duration check: ${durationIssue}.`);return true;}
   const {candidate,remainingCandidates,scanStartedAt,symbol}=order;
   const offeringsInfo=autoOfferingsDiagnostic(rows,order,decision);
   S.manualOrder=null; renderAccountTracking();
@@ -4579,20 +4582,34 @@ function requestDemoBotOrder(dec,sym,remainingCandidates=[],scanStartedAt=null,o
 // This is a condition check, not a forecast or guarantee. Quote search may
 // choose any currently score-qualified barrier; ordinary mode must still match
 // the configured strategy's current decision.
-function demoOrderSignalStillValid(order){
+// Why a selection can no longer be bought, in the words the log shows. The three
+// refusals used to say "market condition or score changed", which names two causes
+// and may be neither: a stale feed, an unknown precision, a short window, an
+// unusable filter, a different contract and a barrier that fell below the filter
+// all produced that one sentence, so a session that never buys could not be
+// explained from its own log.
+function demoOrderSignalIssue(order){
   const ticks=S.ticks[order.symbol]||[];
-  if(!autoMarketTickCurrent(order.symbol) || S.precisionKnown[order.symbol]===undefined || ticks.length<50 || !Number.isFinite(S.auto.conf)) return false;
+  if(!autoMarketTickCurrent(order.symbol)) return 'the market feed is stale';
+  if(S.precisionKnown[order.symbol]===undefined) return 'the market precision is not known yet';
+  if(ticks.length<50) return `only ${ticks.length} of the 50 ticks needed are held`;
+  if(!Number.isFinite(S.auto.conf)) return 'the score filter is not a usable number';
   if(S.auto.quoteSearch){
-    return overUnderQuoteCandidates(order.symbol,ticks,S.auto.conf).some(c=>c.type===order.type && c.barrier===order.barrier);
+    return overUnderQuoteCandidates(order.symbol,ticks,S.auto.conf).some(c=>c.type===order.type && c.barrier===order.barrier)
+      ? '':'the selected contract is no longer among the candidates';
   }
   const decision=autoDecision(order.symbol,S.auto.strategy,ticks,S.auto.blocks||[]);
-  if(!decision || !Number.isFinite(decision.win) || decision.win<S.auto.conf || decision.type!==order.type || (decision.duration||5)!==order.dur) return false;
-  if(!['DIGITOVER','DIGITUNDER','DIGITMATCH','DIGITDIFF'].includes(order.type)) return true;
-  if(decision.barrier===order.barrier) return true;
+  if(!decision || !Number.isFinite(decision.win)) return 'no contract is selected from the current ticks';
+  if(decision.win<S.auto.conf) return `the strategy score is ${decision.win.toFixed(1)}%, below your ${S.auto.conf}% filter`;
+  if(decision.type!==order.type) return `the selection moved from ${order.type} to ${decision.type}`;
+  if((decision.duration||5)!==order.dur) return `the duration moved from ${order.dur} to ${decision.duration||5} ticks`;
+  if(!['DIGITOVER','DIGITUNDER','DIGITMATCH','DIGITDIFF'].includes(order.type)) return '';
+  if(decision.barrier===order.barrier) return '';
   // A same-type alternate barrier quoted after a low payout must still meet the
   // user's own score filter on fresh ticks, or no purchase is sent.
   const win=barrierFrequency(digitStats(order.symbol,ticks),order.type,order.barrier);
-  return Number.isFinite(win) && win>=S.auto.conf;
+  if(Number.isFinite(win) && win>=S.auto.conf) return '';
+  return `barrier ${order.barrier} now scores ${Number.isFinite(win)?win.toFixed(1)+'%':'nothing usable'}, below your ${S.auto.conf}% filter`;
 }
 // Rank a bounded set by observed digit frequency, never as a forecast or edge.
 function overUnderQuoteCandidates(sym,ticks,minScore){
