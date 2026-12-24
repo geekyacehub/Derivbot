@@ -3031,8 +3031,8 @@ function handleAccountContractMessage(d,ws,fromRecovery=false){
     S.accountContracts=records; invalidatePortfolio(); renderAccountTracking();
     // Only a locally open-to-settled transition updates this tab's bot session once.
     if(local.botSessionId && local.botSessionId===S.auto.sessionId && local.accountId===S.auto.accountId){
-      if(profit===0){ S.auto.totalPayout=(S.auto.totalPayout||0)+local.stake; S.auto.breakEven=(S.auto.breakEven||0)+1; S.auto.lossStreak=0; S.auto.curStake=S.auto.stake; autoLog('Account contract settled at break-even; verify in Deriv.'); renderAutoStats(); }
-      else onAutoSettle({type:local.type,stake:local.stake,profit,win:profit>0});
+      if(profit===0){ S.auto.totalPayout=(S.auto.totalPayout||0)+local.stake; S.auto.breakEven=(S.auto.breakEven||0)+1; S.auto.lossStreak=0; S.auto.curStake=S.auto.stake; autoLog(`Account contract ${local.id} (${autoOrderTerms(local)}) settled at break-even; verify in Deriv.`); renderAutoStats(); }
+      else onAutoSettle({id:local.id,symbol:local.symbol,type:local.type,barrier:local.barrier,dur:local.dur,stake:local.stake,profit,win:profit>0});
     }
     report('Tracked settlement updated from Deriv; verify complete history in Deriv.');
     toast('Account contract '+id+' settled; check Deriv for details.');
@@ -3315,7 +3315,7 @@ function handleManualOrderMessage(d, ws){
     const id=String(Number(d.buy.contract_id)), records=Array.isArray(S.accountContracts)?S.accountContracts:[];
     // A reused ID cannot prove which purchase the broker acknowledged; never overwrite history.
     if(records.some(c=>c.accountId===order.accountId && safeContractId(c.id) && Number(c.id)===Number(id))) return failManualOrder('Buy response reused a locally tracked contract ID.');
-    const contract={id,accountId:order.accountId,symbol:order.symbol,type:order.type,stake:order.ask,currency:order.currency,status:'OPEN',createdAt:Date.now(),botSessionId:order.kind==='auto'?order.botSessionId:null};
+    const contract={id,accountId:order.accountId,symbol:order.symbol,type:order.type,barrier:Number.isInteger(order.barrier)?order.barrier:null,dur:Number.isInteger(order.dur)?order.dur:null,stake:order.ask,currency:order.currency,status:'OPEN',createdAt:Date.now(),botSessionId:order.kind==='auto'?order.botSessionId:null};
     const all=[contract,...records];
     const updated=[...all.filter(c=>c.status==='OPEN'),...all.filter(c=>c.status!=='OPEN').slice(0,LOCAL_SETTLED_CONTRACT_LIMIT)];
     if(!saveAccountData('dbx_account_contracts',updated)) return failManualOrder('Purchase confirmed but local tracking could not be saved.');
@@ -3386,7 +3386,7 @@ function settleMock(){
       S.journal.unshift(entry); saveJournal();
       S.openContracts=S.openContracts.filter(x=>x.id!==c.id);
       addAlert(`${win?'✅ WIN':'❌ LOSS'} ${c.type} ${c.symbol} — ${profit>=0?'+':''}$${fmt(profit)}`);
-      if(c.auto) onAutoSettle(entry);
+      if(c.auto) onAutoSettle({...entry,dur:c.dur});
       renderOpenContracts(); updateConnUI();
     }
   });
@@ -4517,8 +4517,12 @@ function checkAccountBotRisk(stake){
 // below-minimum skip used to name only the amounts, so a log with several refusals
 // interleaved could not be read back to the contract each one refused.
 function autoOrderTerms(order){
-  const barrier=['DIGITOVER','DIGITUNDER','DIGITMATCH','DIGITDIFF'].includes(order.type)?` barrier ${order.barrier}`:'';
-  return `${order.symbol} ${order.type}${barrier} · ${order.dur} ticks`;
+  // A barrier of 0 is a barrier, so it is tested for wholeness, not truthiness. A
+  // record written before these terms were stored has neither field and simply
+  // omits them rather than printing undefined.
+  const barrier=['DIGITOVER','DIGITUNDER','DIGITMATCH','DIGITDIFF'].includes(order.type)&&Number.isInteger(order.barrier)?` barrier ${order.barrier}`:'';
+  const dur=Number.isInteger(order.dur)?` · ${order.dur} ticks`:'';
+  return `${order.symbol} ${order.type}${barrier}${dur}`;
 }
 function classifyAutoTickOffering(rows,order){
   if(!Array.isArray(rows) || rows.length>1000 || rows.some(r=>!r || typeof r!=='object' || r.underlying_symbol!==order.symbol || typeof r.contract_type!=='string' || typeof r.expiry_type!=='string')) return 'unknown';
@@ -4939,7 +4943,10 @@ function autoTick(){
 function onAutoSettle(entry){
   S.auto.pnl+=entry.profit; S.auto.totalPayout=(S.auto.totalPayout||0)+Math.max(0,entry.stake+entry.profit); if(entry.win){S.auto.wins++; S.auto.grossWins=(S.auto.grossWins||0)+entry.profit; S.auto.lossStreak=0;} else {S.auto.losses++; S.auto.grossLosses=(S.auto.grossLosses||0)-entry.profit; S.auto.lossStreak++;} S.auto.curStake=nextSimStake(entry.stake,S.auto.stake,S.auto.recovery,entry.win,S.auto.recoveryState||(S.auto.recoveryState={}),entry.profit);
   const currency=S.auto.mode==='account'?S.currency:'USD';
-  autoLog(`${entry.win?'✅ WIN':'❌ LOSS'} ${entry.type} — ${entry.profit>=0?'+':''}${currency} ${fmtAccountAmount(entry.profit)} · Session P/L ${S.auto.pnl>=0?'+':''}${currency} ${fmtApproxAmount(S.auto.pnl)} · ${S.auto.recovery==='kelly'?'Next stake recalculated from next score':`Next stake ${currency} ${fmtAccountAmount(S.auto.curStake)}`}`, entry.win?'win':'loss');
+  // A session can settle several contracts of the same type on different barriers,
+  // so the settlement names the contract — and, for an account contract, the ID the
+  // broker statement uses — instead of only the type.
+  autoLog(`${entry.win?'✅ WIN':'❌ LOSS'} ${autoOrderTerms(entry)}${S.auto.mode==='account'&&entry.id?` · contract ${entry.id}`:''} — ${entry.profit>=0?'+':''}${currency} ${fmtAccountAmount(entry.profit)} · Session P/L ${S.auto.pnl>=0?'+':''}${currency} ${fmtApproxAmount(S.auto.pnl)} · ${S.auto.recovery==='kelly'?'Next stake recalculated from next score':`Next stake ${currency} ${fmtAccountAmount(S.auto.curStake)}`}`, entry.win?'win':'loss');
   if(S.auto.running && S.auto.lossStreak>=Math.min(AUTO_MAX_CONSECUTIVE_LOSSES,S.risk.maxLossStreak)){autoLog('Consecutive loss limit reached — stopping.','warn'); stopAutoTrader('Consecutive loss limit reached — stopping.');renderAutoStats();return;}
   if(S.auto.strategy==='custom' && S.auto.lossStreak>=3 && (S.auto.blocks||[]).includes('stop')){ autoLog('Builder stop: 3 consecutive losses','warn'); stopAutoTrader('Builder stop: 3 consecutive losses'); }
   renderAutoStats();
