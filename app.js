@@ -3159,11 +3159,21 @@ function submitCoordinatedBuy(order,ws,quote,ask,quoteReceivedAt){
     const priced=contractEvidence(order.symbol,S.ticks[order.symbol],order);
     const pricedTests=Math.max(1,autoHypothesisCount(S.auto.strategy));
     const pricedLower=priced?wilsonLowerBound(priced.hits,priced.n,evidenceZ(pricedTests)):null;
-    if(!Number.isFinite(pricedLower) || !(pricedLower>breakEven)){
+    // Demo-only concession, 0 by default: how many points of win rate below
+    // break-even the user has chosen to accept. At 0 this is the rule it always
+    // was - strictly above break-even.
+    const edgeMargin=edgeMarginPoints(S.auto.edgeMargin);
+    const edgeFloor=breakEven-edgeMargin/100;
+    if(!Number.isFinite(pricedLower) || !(pricedLower>edgeFloor)){
       recordDemoScanMetric('noEdge',order.botSessionId);
       recordNoEdgeRefusal(order,pricedLower*100,breakEven*100);
       const counted=priced?`${priced.hits} of ${priced.n} held ticks (${priced.rate.toFixed(1)}%, ${(pricedLower*100).toFixed(1)}% at ${Math.round(EDGE_CONFIDENCE*100)}% confidence once ${pricedTests} check(s) are counted)`:'no tick-level evidence at all';
       return skipDemoBotQuote(order,`Quote refused: ${autoOrderTerms(order)} — ${counted} does not beat the ${(breakEven*100).toFixed(1)}% win rate this quote needs (${order.currency} ${fmtAccountAmount(ask)} for a payout of ${order.currency} ${fmtApproxAmount(quotedPayout)}).`);
+    }
+    // Demo-only, off by default: say plainly when the margin is what let this
+    // quote through, and by how much the bet is below break-even.
+    if(edgeMargin>0 && Number.isFinite(pricedLower) && pricedLower<=breakEven){
+      autoLog(`${autoOrderTerms(order)}: ${fmtPercent((breakEven-pricedLower)*100)} points below the ${fmtPercent(breakEven*100)}% break-even this quote implies, inside the ${edgeMargin}-point demo margin (${fmtPercent(pricedLower*100)}% supported). A bet below break-even loses on average; this is the concession you set.`,'warn');
     }
   }else{
     const cap=Number(S.risk && S.risk.maxStakePct);
@@ -3887,6 +3897,7 @@ function sessionReportText(){
   // The stake and the minimum are money, like every other figure here; a report
   // copied out of the app read "Stake: 1.00" with no unit at all.
   const currency=S.auto.currency||'USD';
+  lines.push(`Edge margin: ${Number(S.auto.edgeMargin)>0?`${Number(S.auto.edgeMargin)} point(s) below break-even accepted (demo only)`:'none (a quote must beat break-even)'}`);
   lines.push(`Stake: ${currency} ${fmtAccountAmount(S.auto.stake)} · minimum quoted profit: ${currency} ${fmtAccountAmount(S.auto.minProfit)} · score filter: ${fmtPercent(Number(S.auto.conf))}% · recovery: ${S.auto.recovery||'none'}`);
   lines.push(`Stop reason: ${S.auto.stopReason||'still running'}`);
   lines.push(`Trades opened: ${Number(S.auto.trades)||0} · won: ${Number(S.auto.wins)||0} · lost: ${Number(S.auto.losses)||0} · session P/L: ${signedPnl(Number(S.auto.pnl)||0,currency)}`);
@@ -4039,6 +4050,10 @@ function applyAutoScope(){
   if(strategy && !autoScanningStrategy()) box.checked=false;
   return Boolean(box.checked);
 }
+// A whole number of points, 0 by default; anything unusable is no concession.
+function edgeMarginPoints(value){ const n=Number(value); return Number.isInteger(n) && n>0 ? Math.min(20,n) : 0; }
+// The concession is a demo-only setting: real money keeps the strict rule.
+function edgeMarginStartError(isDemo,margin){ return Number(margin)>0 && !isDemo ? 'Accepting quotes below break-even is a demo-only concession; set the edge margin to 0 before starting a real-money session.' : ''; }
 function autoSettingsFromForm(){
   return {stake:Number($('autoStake')?.value),minProfit:Number($('autoMinProfit')?.value),conf:Number($('autoConf')?.value),recovery:String($('autoRecovery')?.value||''),maxTrades:Number($('autoMaxTrades')?.value),tp:Number($('autoTP')?.value),sl:Number($('autoSL')?.value)};
 }
@@ -4410,7 +4425,7 @@ function startAutoTraderAttempt(permit,revision){
   if(REAL_DATA_ONLY && !S.connected) return autoStartError('Connect a Deriv account to use the bot.');
   if(S.openContracts.some(c=>c.auto)) return autoStartError('Wait for the previous simulated bot contract to settle.');
   // Freeze every trading control before consent; later UI edits apply only to a new session.
-  const c={scanTrade:!!$('autoScanTrade')?.checked,strategy:$('autoStrategy').value,symbol:$('autoSymbol').value,stake:Number($('autoStake').value),maxTrades:Number($('autoMaxTrades').value),tp:Number($('autoTP').value),sl:Number($('autoSL').value),conf:Number($('autoConf').value),minProfit:Number($('autoMinProfit').value),recovery:$('autoRecovery').value,quoteSearch:!!$('autoQuoteSearch').checked,guard:!!$('autoGuard').checked,blocks:[...S.builderBlocks]};
+  const c={scanTrade:!!$('autoScanTrade')?.checked,edgeMargin:edgeMarginPoints($('autoEdgeMargin')?.value),strategy:$('autoStrategy').value,symbol:$('autoSymbol').value,stake:Number($('autoStake').value),maxTrades:Number($('autoMaxTrades').value),tp:Number($('autoTP').value),sl:Number($('autoSL').value),conf:Number($('autoConf').value),minProfit:Number($('autoMinProfit').value),recovery:$('autoRecovery').value,quoteSearch:!!$('autoQuoteSearch').checked,guard:!!$('autoGuard').checked,blocks:[...S.builderBlocks]};
   // Scanning every market does not depend on a chosen market, so an empty pick
   // must not block the start. A primary market is still recorded for the paths
   // that need one symbol, and the available-markets check below still applies.
@@ -4437,6 +4452,9 @@ function startAutoTraderAttempt(permit,revision){
     if(REAL_DATA_ONLY && !subscribeLiveSymbol(c.symbol)) return autoStartError('Could not subscribe to the selected market.');
     if(S.feed!=='deriv' || !S.ws || S.ws.readyState!==1 || !S.accountId || !S.currency || !Number.isFinite(S.balance) || S.balance<=0) return autoStartError('Connect and authorize an account with a valid balance.');
     if(S.manualOrder || S.uncertainOrder || (Array.isArray(S.accountContracts) && S.accountContracts.some(x=>x.accountId===S.accountId && x.status==='OPEN'))) return autoStartError('Resolve pending or locally tracked open account contracts before starting.');
+    // Buying below break-even is a concession the user must be able to see and the
+    // demo account must be the one paying for it; real money keeps the strict rule.
+    { const marginError=edgeMarginStartError(S.isDemo,c.edgeMargin); if(marginError) return autoStartError(marginError); }
     if(c.strategy==='multi_market' || c.recovery==='kelly') return autoStartError('Multi-market and Kelly modes are simulator-only.');
     if(c.stake>S.balance) return autoStartError(`Base stake exceeds the last received account balance (${S.currency} ${fmtAccountAmount(S.balance)}).`);
     realOneDollarOverride=!S.isDemo && c.stake===1 && c.stake>S.balance*S.risk.maxStakePct/100;
@@ -4469,7 +4487,7 @@ function startAutoTraderAttempt(permit,revision){
   // Begin scheduler monitoring at consent, not at a historical timer gap.
   if(accountMode && !S.isDemo){const heartbeatNow=brokerMonotonicNow();feedHeartbeatLast=Number.isFinite(heartbeatNow)?heartbeatNow:null;}
   const autoSessionId=`${startedAt}-${Math.random().toString(36).slice(2)}`;
-  S.auto={...S.auto,running:true,mode:accountMode?'account':'simulation',accountId:accountMode?S.accountId:'',currency:accountMode?S.currency:'USD',confirmedReal:accountMode && !S.isDemo,realOneDollarOverride:accountMode && realOneDollarOverride,confirmedWs:accountMode?S.ws:null,sessionId:autoSessionId,statsResetAt:null,lastDecisionTick:-1,scanTrade:c.scanTrade,scanSymbols,scanCounts:{},scanResets:[],quoteCooldowns:[],scanEvaluations:{},scanMetrics:accountMode?newDemoScanMetrics(autoSessionId):null,lastScanSymbol:'',startedAt,lastClockAt:startedAt,endedAt:null,stopReason:'',startBalance:S.balance,strategy:c.strategy,symbol:c.symbol,stake:c.stake,minProfit:c.minProfit,quoteSearch:c.quoteSearch,guard:c.guard,blocks:c.blocks,maxTrades:c.maxTrades,tp:c.tp,sl:c.sl,conf:c.conf,recovery:c.recovery,trades:0,wins:0,losses:0,breakEven:0,grossWins:0,grossLosses:0,pnl:0,totalStake:0,totalPayout:0,recoveryState:{},curStake:c.stake,lossStreak:0};
+  S.auto={...S.auto,edgeMargin:c.edgeMargin||0,running:true,mode:accountMode?'account':'simulation',accountId:accountMode?S.accountId:'',currency:accountMode?S.currency:'USD',confirmedReal:accountMode && !S.isDemo,realOneDollarOverride:accountMode && realOneDollarOverride,confirmedWs:accountMode?S.ws:null,sessionId:autoSessionId,statsResetAt:null,lastDecisionTick:-1,scanTrade:c.scanTrade,scanSymbols,scanCounts:{},scanResets:[],quoteCooldowns:[],scanEvaluations:{},scanMetrics:accountMode?newDemoScanMetrics(autoSessionId):null,lastScanSymbol:'',startedAt,lastClockAt:startedAt,endedAt:null,stopReason:'',startBalance:S.balance,strategy:c.strategy,symbol:c.symbol,stake:c.stake,minProfit:c.minProfit,quoteSearch:c.quoteSearch,guard:c.guard,blocks:c.blocks,maxTrades:c.maxTrades,tp:c.tp,sl:c.sl,conf:c.conf,recovery:c.recovery,trades:0,wins:0,losses:0,breakEven:0,grossWins:0,grossLosses:0,pnl:0,totalStake:0,totalPayout:0,recoveryState:{},curStake:c.stake,lossStreak:0};
   $('autoBadge').textContent=accountMode?(S.isDemo?'DEMO ACCOUNT RUNNING':'REAL ACCOUNT RUNNING'):'SIMULATOR RUNNING'; $('autoBadge').classList.add('is-running');
   $('autoPill').textContent='ON'; setAutoStartAffordance(true);
   if(c.scanTrade && $('autoScanDetails')) $('autoScanDetails').open=true;
