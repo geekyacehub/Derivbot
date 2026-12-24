@@ -401,6 +401,27 @@ function searchHarness(){
  const log=h.el('autoLog').innerHTML;
  assert.match(log,new RegExp(`Demo account BUY R_75 ${quote.contract_type}${barrier} · ${quote.duration} ticks · USD 1\\.00 · contract 4242`),'the purchase line names the contract it bought');
  assert.doesNotMatch(log,/account BUY[^<]*undefined/,'a purchase line never says undefined');
+ // The stored contract keeps the terms, so the settlement that follows can name
+ // the same contract instead of only its type.
+ assert.equal(h.run('S.accountContracts[0].barrier'),Number(quote.barrier),'the stored contract keeps its barrier, including zero');
+ assert.equal(h.run('S.accountContracts[0].dur'),quote.duration,'the stored contract keeps its duration');
+ ws.message({proposal_open_contract:{contract_id:4242,is_sold:1,profit:.5},subscription:{id:'terms-sub'}});
+ const settledLog=h.el('autoLog').innerHTML;
+ assert.match(settledLog,new RegExp(`✅ WIN R_75 ${quote.contract_type}${barrier} · ${quote.duration} ticks · contract 4242 — \\+USD 0\\.50`),'the settlement names the contract it settled');
+ assert.doesNotMatch(settledLog,/WIN[^<]*undefined/,'a settlement never says undefined');
+}
+// A record saved before the terms were stored still settles into a readable line.
+{
+ const {h,ws}=searchHarness();
+ const quote=ws.sent.filter(x=>x.proposal).at(-1);
+ ws.message({req_id:quote.req_id,proposal:{id:'legacy',ask_price:1,payout:1.5}});
+ const buy=ws.sent.filter(x=>x.buy).at(-1);
+ ws.message({req_id:buy.req_id,buy:{contract_id:5151}});
+ h.run("S.accountContracts=S.accountContracts.map(c=>({...c,barrier:undefined,dur:undefined}))");
+ ws.message({proposal_open_contract:{contract_id:5151,is_sold:1,profit:0},subscription:{id:'legacy-sub'}});
+ const log=h.el('autoLog').innerHTML;
+ assert.match(log,/Account contract 5151 \(R_75 DIGIT[A-Z]+\) settled at break-even; verify in Deriv\./,'a break-even settlement names the contract it settled');
+ assert.doesNotMatch(log,/undefined|NaN/,'missing stored terms are omitted, not printed');
 }
 {
  const {h,ws}=searchHarness();

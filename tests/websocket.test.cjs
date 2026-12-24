@@ -107,6 +107,7 @@ function feed(ws){for(let i=0;i<100;i++) ws.message({tick:{symbol:'R_75',quote:1
   ws.message({proposal_open_contract:{contract_id:456,is_sold:1,profit:.95},subscription:{id:'subscription-a'}});
   assert.equal(h.run('S.auto.wins'),1);
   assert.equal(h.run('S.accountContracts[0].status'),'SETTLED');
+  assert.match(h.el('autoLog').innerHTML,/✅ WIN R_75 DIGIT(ODD|EVEN) · 5 ticks · contract 456 — \+USD 0\.95/,'the settlement names the contract it settled, not only its type');
   assert.equal(ws.sent.at(-1).forget,'subscription-a');
   ws.close();
   assert.equal(h.run('S.auto.running'),false);
@@ -206,6 +207,10 @@ for(const mode of ['manual','auto']){
  assert.equal(h.run('S.openContracts.length'),1);
  assert.match(log,new RegExp(`▶ BUY R_75 ${contract.type} · ${contract.dur} ticks · USD 1\\.00`),'the simulated purchase line names the contract and its currency');
  assert.doesNotMatch(log,/▶ BUY[^<]*\$\d/,'no bare dollar amount in the purchase line');
+ h.run('S.tickCounts.R_75=60; S.ticks.R_75.push(100.05); settleMock()');
+ const settled=h.el('autoLog').innerHTML;
+ assert.match(settled,new RegExp(`✅ WIN R_75 ${contract.type} · ${contract.dur} ticks — `),'the simulated settlement names the contract it settled');
+ assert.doesNotMatch(settled,/WIN[^<]*contract AUTO-/,'a simulated contract has no broker ID to name');
 }
 console.log('Mock WebSocket integration checks passed');
 // REST responses can arrive after disconnect. They must not initiate an OTP or socket.
