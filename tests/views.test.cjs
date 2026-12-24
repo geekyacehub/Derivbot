@@ -390,6 +390,25 @@ for(const [view,[title]] of Object.entries(viewMeta)){
  assert.match(stamps[0][0],/toLocaleString\(\):[^;\n]*'Time unavailable'/,'and degrades without throwing on a missing time');
  assert.match(stamps[0][0],/milliseconds===null/,'and treats a missing timestamp as missing, not as midnight 1970');
 }
+// The Risk panel states the limit manual account orders are checked against. It
+// read "Manual orders check maximum stake %.", so the one number the sentence
+// existed to give was missing, and the figure must follow the saved setting.
+{
+ run("S.connected=true; S.risk={dailyLoss:20,maxStakePct:18.91,maxLossStreak:5,timer:0}; renderRisk()");
+ const risk=el('riskStatus').textContent;
+ assert.match(risk,/maximum stake limit \(18\.9% of the last received balance\)/,'the panel names the limit it enforces: '+risk);
+ run("S.risk={dailyLoss:20,maxStakePct:5,maxLossStreak:5,timer:0}; renderRisk()");
+ assert.match(el('riskStatus').textContent,/\(5% of the last received balance\)/,'the figure follows the saved limit');
+ run("S.connected=false; S.risk={dailyLoss:20,maxStakePct:5,maxLossStreak:5,timer:0}; renderRisk()");
+}
+// A "%" standing alone in a sentence is a value that never arrived. Every other
+// percentage in the interface is either a digit or an interpolation.
+for(const [file,text] of [['app.js',src],['index.html',html]]){
+ text.split('\n').forEach((line,index)=>{
+  if(line.trim().startsWith('//')) return;
+  assert.doesNotMatch(line,/\s%(?=[.,;:)])/,`${file}:${index+1} prints a percentage with no number: ${line.trim().slice(0,140)}`);
+ });
+}
 // Startup runs once, so a throw here is a blank screen for every new user.
 assert.doesNotThrow(()=>run('init()'),'the app must finish starting up without throwing');
 console.log('View navigation, core/advanced grouping, current-section and title checks passed');
