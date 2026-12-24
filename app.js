@@ -4175,7 +4175,7 @@ function renderAutoStatusAge(){
 function autoStartError(message){ setAutoRunStatus('Not started: '+message); toast(message); }
 // Session-local operational counters; never inferred from price movements or
 // written as broker trade/settlement data.
-function newDemoScanMetrics(){return {evaluations:0,offerings:0,unavailable:0,offeringsChanged:0,requests:0,below:0,meets:0,rechecks:0,changed:0,noEdge:0,bestBelowProfit:-1,bestBelowTerms:'',bestEdgeHave:0,bestEdgeNeed:0,bestEdgeTerms:'',evidence:0,bestEvidenceHave:0,bestEvidenceNeed:0,bestEvidenceTests:0,bestEvidenceTerms:'',agreement:0,bestAgreementGroups:0,bestAgreementRequired:0,bestAgreementTerms:''};}
+function newDemoScanMetrics(sessionId){return {session:typeof sessionId==='string'?sessionId:'',evaluations:0,offerings:0,unavailable:0,offeringsChanged:0,requests:0,below:0,meets:0,rechecks:0,changed:0,noEdge:0,bestBelowProfit:-1,bestBelowTerms:'',bestEdgeHave:0,bestEdgeNeed:0,bestEdgeTerms:'',evidence:0,bestEvidenceHave:0,bestEvidenceNeed:0,bestEvidenceTests:0,bestEvidenceTerms:'',agreement:0,bestAgreementGroups:0,bestAgreementRequired:0,bestAgreementTerms:''};}
 // A page that names its own build. scripts/build-site.sh writes the commit, its
 // date and the number of audit items into the document, so a deployed copy can be
 // compared with the repository without guessing which version is live.
@@ -4207,35 +4207,49 @@ const DEMO_SCAN_FIELDS=[['evaluations','Strategy checks'],['offerings','Contract
 function renderDemoScanMetrics(){
   const out=$('autoScanMetrics'); if(!out) return;
   const m=S.auto.mode==='account' && S.auto.sessionId?S.auto.scanMetrics:null;
-  if(!m){out.innerHTML=emptyStateMarkup({compact:true,icon:'◇',title:'No account session yet',hint:'Start the auto-trader to count strategy checks, quote requests and trades in this tab.'});return;}
+  const note=$('autoScanNote');
+  // The grid and the sentence under it must always describe the same session. A
+  // restart replaces the counters; if the panel still held the old object it would
+  // print an old session's reasons beside this one's numbers.
+  const stale=!!m && !!m.session && !!S.auto.sessionId && m.session!==S.auto.sessionId;
+  if(!m||stale){
+    const html=emptyStateMarkup({compact:true,icon:'◇',title:stale?'Counts from an earlier session':'No account session yet',
+      hint:stale?'These counters were replaced when the bot restarted; start it again to count this session.':'Start the auto-trader to count strategy checks, quote requests and trades in this tab.'});
+    out.innerHTML=html; if(note) note.textContent=''; return;
+  }
   const fields=DEMO_SCAN_FIELDS;
-  out.innerHTML=fields.map(([key,label])=>`<div><strong>${Number.isSafeInteger(m[key]) && m[key]>=0?m[key].toLocaleString():'—'}</strong><span>${label}</span></div>`).join('');
-  // "Below minimum: 12" says nothing about how far off the quotes were, which is
-  // the one number that tells the user whether a session can ever trade.
-  const note=$('autoScanNote'); if(!note) return;
   const minimum=Number(S.auto.minProfit), stake=Number(S.auto.stake);
   try{renderSessionReport();}catch(e){ /* Diagnostics must never affect order flow. */ }
-  const belowNote=m.below>0 && Number.isFinite(m.bestBelowProfit) && m.bestBelowProfit>=0 && Number.isFinite(minimum) && Number.isFinite(stake) && stake>0
-    ? `Best below-minimum quote: ${S.auto.currency} ${fmtApproxAmount(m.bestBelowProfit)} for ${m.bestBelowTerms}. Your minimum is ${S.auto.currency} ${fmtAccountAmount(minimum)}, which needs a quote paying at least ${fmtPercent(minimum/stake*100)}% of the ${S.auto.currency} ${fmtAccountAmount(stake)} stake; lower quotes are skipped and no order is sent.`
-    : '';
-  // A quote that pays but is not worth taking is a different refusal from a quote
-  // that pays too little, and the session used to count neither.
-  const edgeNote=m.noEdge>0 && Number.isFinite(m.bestEdgeNeed) && m.bestEdgeNeed>0 && Number.isFinite(m.bestEdgeHave) && m.bestEdgeHave>=0
-    ? `${belowNote?' ':''}Closest price refusal: ${m.bestEdgeTerms} needed a ${fmtPercent(m.bestEdgeNeed)}% win rate and the held ticks supported ${fmtPercent(m.bestEdgeHave)}%; the quote is skipped and no order is sent.`
-    : '';
-  // A score the ticks cannot support is a third refusal, and the one most likely
-  // to end a session with no order, so it is named with the count it was judged on.
-  const evidenceNote=m.evidence>0
-    ? `${belowNote||edgeNote?' ':''}${m.bestEvidenceNeed>0
-      ? `Closest evidence refusal: ${m.bestEvidenceTerms||'an unnamed contract'} supported ${fmtPercent(Number(m.bestEvidenceHave)||0)}% against your ${fmtPercent(Number(m.bestEvidenceNeed)||0)}% bar once ${Number(m.bestEvidenceTests)||0} check(s) were counted; the contract was skipped and no order was sent.`
-      : `${m.evidence.toLocaleString()} contract(s) the ticks could not be counted for were skipped; no order was sent.`}`
-    : '';
-  // The unified strategy needs two distinct logic groups on the same contract. A
-  // pass where one group agreed is not a failed scan, and the panel says so.
-  const agreementNote=m.agreement>0 && m.bestAgreementRequired>0
-    ? `${belowNote||edgeNote||evidenceNote?' ':''}Closest agreement refusal: ${m.bestAgreementTerms||'an unnamed contract'} had ${Number(m.bestAgreementGroups)||0} of the ${m.bestAgreementRequired} distinct groups the unified strategy needs; the contract is skipped and no order is sent.`
-    : '';
-  note.textContent=belowNote+edgeNote+evidenceNote+agreementNote;
+  let belowNote='',edgeNote='',evidenceNote='',agreementNote='';
+  // Building the sentence must not be able to leave this render's grid beside the
+  // previous render's text, so nothing is written unless every part of it builds.
+  try{
+    belowNote=m.below>0 && Number.isFinite(m.bestBelowProfit) && m.bestBelowProfit>=0 && Number.isFinite(minimum) && Number.isFinite(stake) && stake>0
+      ? `Best below-minimum quote: ${S.auto.currency} ${fmtApproxAmount(m.bestBelowProfit)} for ${m.bestBelowTerms}. Your minimum is ${S.auto.currency} ${fmtAccountAmount(minimum)}, which needs a quote paying at least ${fmtPercent(minimum/stake*100)}% of the ${S.auto.currency} ${fmtAccountAmount(stake)} stake; lower quotes are skipped and no order is sent.`
+      : '';
+    // A quote that pays but is not worth taking is a different refusal from a quote
+    // that pays too little, and the session used to count neither.
+    edgeNote=m.noEdge>0 && Number.isFinite(m.bestEdgeNeed) && m.bestEdgeNeed>0 && Number.isFinite(m.bestEdgeHave) && m.bestEdgeHave>=0
+      ? `${belowNote?' ':''}Closest price refusal: ${m.bestEdgeTerms} needed a ${fmtPercent(m.bestEdgeNeed)}% win rate and the held ticks supported ${fmtPercent(m.bestEdgeHave)}%; the quote is skipped and no order is sent.`
+      : '';
+    // A score the ticks cannot support is a third refusal, and the one most likely
+    // to end a session with no order, so it is named with the count it was judged on.
+    evidenceNote=m.evidence>0
+      ? `${belowNote||edgeNote?' ':''}${m.bestEvidenceNeed>0
+        ? `Closest evidence refusal: ${m.bestEvidenceTerms||'an unnamed contract'} supported ${fmtPercent(Number(m.bestEvidenceHave)||0)}% against your ${fmtPercent(Number(m.bestEvidenceNeed)||0)}% bar once ${Number(m.bestEvidenceTests)||0} check(s) were counted; the contract was skipped and no order was sent.`
+        : `${m.evidence.toLocaleString()} contract(s) the ticks could not be counted for were skipped; no order was sent.`}`
+      : '';
+    // The unified strategy needs two distinct logic groups on the same contract. A
+    // pass where one group agreed is not a failed scan, and the panel says so.
+    agreementNote=m.agreement>0 && m.bestAgreementRequired>0
+      ? `${belowNote||edgeNote||evidenceNote?' ':''}Closest agreement refusal: ${m.bestAgreementTerms||'an unnamed contract'} had ${Number(m.bestAgreementGroups)||0} of the ${m.bestAgreementRequired} distinct groups the unified strategy needs; the contract is skipped and no order is sent.`
+      : '';
+  }catch(e){ return; }
+  // Written only once both halves are ready: a failure while building the
+  // sentence leaves the previous grid and sentence together instead of pairing
+  // this session's numbers with another render's text.
+  out.innerHTML=fields.map(([key,label])=>`<div><strong>${Number.isSafeInteger(m[key]) && m[key]>=0?m[key].toLocaleString():'—'}</strong><span>${label}</span></div>`).join('');
+  if(note) note.textContent=belowNote+edgeNote+evidenceNote+agreementNote;
 }
 // Remember the best quote that fell below the minimum so the session can report
 // how close it came; a quote that qualifies is not recorded here.
@@ -4373,7 +4387,8 @@ function startAutoTraderAttempt(permit,revision){
   }
   // Begin scheduler monitoring at consent, not at a historical timer gap.
   if(accountMode && !S.isDemo){const heartbeatNow=brokerMonotonicNow();feedHeartbeatLast=Number.isFinite(heartbeatNow)?heartbeatNow:null;}
-  S.auto={...S.auto,running:true,mode:accountMode?'account':'simulation',accountId:accountMode?S.accountId:'',currency:accountMode?S.currency:'USD',confirmedReal:accountMode && !S.isDemo,realOneDollarOverride:accountMode && realOneDollarOverride,confirmedWs:accountMode?S.ws:null,sessionId:`${startedAt}-${Math.random().toString(36).slice(2)}`,statsResetAt:null,lastDecisionTick:-1,scanTrade:c.scanTrade,scanSymbols,scanCounts:{},scanResets:[],quoteCooldowns:[],scanEvaluations:{},scanMetrics:accountMode?newDemoScanMetrics():null,lastScanSymbol:'',startedAt,lastClockAt:startedAt,endedAt:null,stopReason:'',startBalance:S.balance,strategy:c.strategy,symbol:c.symbol,stake:c.stake,minProfit:c.minProfit,quoteSearch:c.quoteSearch,guard:c.guard,blocks:c.blocks,maxTrades:c.maxTrades,tp:c.tp,sl:c.sl,conf:c.conf,recovery:c.recovery,trades:0,wins:0,losses:0,breakEven:0,grossWins:0,grossLosses:0,pnl:0,totalStake:0,totalPayout:0,recoveryState:{},curStake:c.stake,lossStreak:0};
+  const autoSessionId=`${startedAt}-${Math.random().toString(36).slice(2)}`;
+  S.auto={...S.auto,running:true,mode:accountMode?'account':'simulation',accountId:accountMode?S.accountId:'',currency:accountMode?S.currency:'USD',confirmedReal:accountMode && !S.isDemo,realOneDollarOverride:accountMode && realOneDollarOverride,confirmedWs:accountMode?S.ws:null,sessionId:autoSessionId,statsResetAt:null,lastDecisionTick:-1,scanTrade:c.scanTrade,scanSymbols,scanCounts:{},scanResets:[],quoteCooldowns:[],scanEvaluations:{},scanMetrics:accountMode?newDemoScanMetrics(autoSessionId):null,lastScanSymbol:'',startedAt,lastClockAt:startedAt,endedAt:null,stopReason:'',startBalance:S.balance,strategy:c.strategy,symbol:c.symbol,stake:c.stake,minProfit:c.minProfit,quoteSearch:c.quoteSearch,guard:c.guard,blocks:c.blocks,maxTrades:c.maxTrades,tp:c.tp,sl:c.sl,conf:c.conf,recovery:c.recovery,trades:0,wins:0,losses:0,breakEven:0,grossWins:0,grossLosses:0,pnl:0,totalStake:0,totalPayout:0,recoveryState:{},curStake:c.stake,lossStreak:0};
   $('autoBadge').textContent=accountMode?(S.isDemo?'DEMO ACCOUNT RUNNING':'REAL ACCOUNT RUNNING'):'SIMULATOR RUNNING'; $('autoBadge').classList.add('is-running');
   $('autoPill').textContent='ON'; setAutoStartAffordance(true);
   if(c.scanTrade && $('autoScanDetails')) $('autoScanDetails').open=true;
@@ -5297,7 +5312,7 @@ function onAutoSettle(entry){
 }
 function resetAutoStats(){
   if(S.auto.running || S.uncertainOrder || S.openContracts.some(c=>c.auto) || (S.manualOrder && S.manualOrder.kind==='auto') || (Array.isArray(S.accountContracts) && S.accountContracts.some(c=>c.botSessionId && c.botSessionId===S.auto.sessionId && c.status==='OPEN'))) return toast('Stop the bot and wait for settlement before resetting.');
-  S.auto={...S.auto,trades:0,wins:0,losses:0,breakEven:0,grossWins:0,grossLosses:0,pnl:0,totalStake:0,totalPayout:0,recoveryState:{},scanMetrics:S.auto.mode==='account'?newDemoScanMetrics():null,lossStreak:0,startBalance:S.balance,curStake:S.auto.stake||0.35,statsResetAt:Date.now()};
+  S.auto={...S.auto,trades:0,wins:0,losses:0,breakEven:0,grossWins:0,grossLosses:0,pnl:0,totalStake:0,totalPayout:0,recoveryState:{},scanMetrics:S.auto.mode==='account'?newDemoScanMetrics(S.auto.sessionId):null,lossStreak:0,startBalance:S.balance,curStake:S.auto.stake||0.35,statsResetAt:Date.now()};
   if($('autoLog')) $('autoLog').innerHTML='';
   renderAutoStats(); renderDemoScanMetrics(); renderSessionReport();
   toast('Auto-Trader stats reset');

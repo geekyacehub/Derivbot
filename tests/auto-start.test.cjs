@@ -2005,3 +2005,40 @@ for(const phase of ['proposal','buy']){
  h.run("$('autoStrategy').value='digit_ensemble'; $('autoScanTrade').checked=true; applyAutoScope()");
  assert.equal(h.el('autoScanTrade').checked,false,'a fixed-contract strategy clears the scan scope');
 }
+// The metric panel is one object and one sentence. A restart replaces the
+// counters, so a panel that kept the old sentence beside the new numbers would
+// report refusals this session never made - exactly the mismatch a live page
+// showed when "Refused on price 0" sat beside a price-refusal sentence.
+{
+ const h=harness();h.el('autoStrategy').value='even_odd';
+ h.run("S.balanceReceivedAt=Date.now(); S.ticks.R_75=Array(50).fill(100.01); S.tickCounts.R_75=50; S.tickTimes.R_75=Date.now(); S.tickEpochs.R_75=Math.floor(Date.now()/1000); S.tickEpochPresent.R_75=true; S.precisionKnown.R_75=2; startAutoTrader()");
+ const firstSession=h.run('S.auto.sessionId');
+ assert.equal(h.run('S.auto.scanMetrics.session'),firstSession,'the counters carry the session that owns them');
+ h.run("S.auto.scanMetrics.noEdge=1; S.auto.scanMetrics.bestEdgeNeed=91.7; S.auto.scanMetrics.bestEdgeHave=0; S.auto.scanMetrics.bestEdgeTerms='R_75 DIGITOVER barrier 0 · 5 ticks'; renderDemoScanMetrics()");
+ assert.match(h.el('autoScanNote').textContent,/^Closest price refusal:/,'this session has a refusal to lose');
+ // Counters from another session are named as such instead of printed.
+ h.run("S.auto.scanMetrics.session='an-earlier-session'; renderDemoScanMetrics()");
+ assert.match(h.el('autoScanMetrics').innerHTML,/Counts from an earlier session/,'an old counters object is not printed as this session');
+ assert.equal(h.el('autoScanNote').textContent,'','the earlier sentence is cleared with its numbers');
+ assert.doesNotMatch(h.el('autoScanMetrics').innerHTML,/Closest price refusal|91\.7/);
+ h.run("S.auto.scanMetrics.session=S.auto.sessionId; renderDemoScanMetrics()");
+ assert.match(h.el('autoScanNote').textContent,/^Closest price refusal:/,'the owning session prints again');
+ // A real restart replaces the counters and the sentence together.
+ h.run("stopAutoTrader(); S.balanceReceivedAt=Date.now(); S.tickCounts.R_75++; S.tickTimes.R_75=Date.now(); S.tickEpochPresent.R_75=true; startAutoTrader()");
+ assert.notEqual(h.run('S.auto.sessionId'),firstSession);
+ assert.equal(h.run('S.auto.scanMetrics.session'),h.run('S.auto.sessionId'),'the new counters belong to the new session');
+ assert.equal(h.run('S.auto.scanMetrics.noEdge'),0,'a restart counts from zero');
+ assert.equal(h.el('autoScanNote').textContent,'','a fresh session does not inherit the last one\'s refusals');
+}
+// Half a render must never reach the page: if the sentence cannot be built, the
+// grid keeps its previous numbers rather than landing beside an older sentence.
+{
+ const h=harness();h.el('autoStrategy').value='even_odd';
+ h.run("S.balanceReceivedAt=Date.now(); S.ticks.R_75=Array(50).fill(100.01); S.tickCounts.R_75=50; S.tickTimes.R_75=Date.now(); S.tickEpochs.R_75=Math.floor(Date.now()/1000); S.tickEpochPresent.R_75=true; S.precisionKnown.R_75=2; startAutoTrader()");
+ h.run("S.auto.scanMetrics.noEdge=1; S.auto.scanMetrics.bestEdgeNeed=91.7; S.auto.scanMetrics.bestEdgeHave=0; S.auto.scanMetrics.bestEdgeTerms='R_75 DIGITOVER barrier 0 · 5 ticks'; renderDemoScanMetrics()");
+ const grid=h.el('autoScanMetrics').innerHTML, note=h.el('autoScanNote').textContent;
+ h.run("S.auto.scanMetrics.noEdge=5158; globalThis.fmtPercent=()=>{throw new Error('boom')}; renderDemoScanMetrics()");
+ assert.equal(h.el('autoScanMetrics').innerHTML,grid,'a failed render leaves the grid alone');
+ assert.equal(h.el('autoScanNote').textContent,note,'a failed render leaves the sentence alone');
+ assert.doesNotMatch(h.el('autoScanMetrics').innerHTML,/5,158/,'the newer count never lands without its sentence');
+}
