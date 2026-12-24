@@ -385,7 +385,7 @@ for(const mode of ['running','armed']){
 // Consent persists its approved risk snapshot; changes across reload cancel instead of starting.
 for(const change of ["S.risk.dailyLoss=21","S.risk.maxStakePct=6","S.risk.maxLossStreak=4","S.risk.timer=1"]){
  const tab=new Map(),h=harness(tab);let text='';h.ctx.window.confirm=x=>{text=x;return true};h.run('armDemoAutoStart()');assert.match(text,/Risk settings: session loss 20, max stake 5%/);
- const saved=JSON.parse([...tab.values()][0]);assert.equal(saved.version,14);assert.deepEqual(saved.risk,{dailyLoss:20,maxStakePct:5,maxLossStreak:3,timer:0});
+ const saved=JSON.parse([...tab.values()][0]);assert.equal(saved.version,15);assert.deepEqual(saved.risk,{dailyLoss:20,maxStakePct:5,maxLossStreak:3,timer:0});
  const restored=harness(tab);restored.run(`S.ticks.R_75=Array(50).fill(100.01); S.precisionKnown.R_75=2; S.tickTimes.R_75=Date.now(); S.tickEpochs.R_75=Math.floor(Date.now()/1000); S.tickEpochPresent.R_75=true; ${change}; maybeStartArmedDemo('R_75')`);
  assert.equal(restored.run('S.auto.running'),false,change);assert.equal(tab.size,0,'changed risk cancels consent');assert.equal(restored.socket.sent.length,0);
 }
@@ -1210,7 +1210,7 @@ for(const variant of ['valid','account-change','socket-change','wrong-duration',
 // Previously armed unified auto-start consent must not silently authorize a
 // less restrictive policy after an app update.
 {
- const h=harness();h.el('autoStrategy').value='unified';h.run('armDemoAutoStart()');const key=[...h.tab.keys()][0],c=JSON.parse(h.tab.get(key));assert.equal(c.version,14);c.version=9;h.tab.set(key,JSON.stringify(c));
+ const h=harness();h.el('autoStrategy').value='unified';h.run('armDemoAutoStart()');const key=[...h.tab.keys()][0],c=JSON.parse(h.tab.get(key));assert.equal(c.version,15);c.version=9;h.tab.set(key,JSON.stringify(c));
  h.run("S.ticks.R_75=Array(50).fill(100.01);S.precisionKnown.R_75=2;S.tickTimes.R_75=Date.now(); S.tickEpochs.R_75=Math.floor(Date.now()/1000); S.tickEpochPresent.R_75=true;maybeStartArmedDemo('R_75')");assert.equal(h.run('S.auto.running'),false);assert.equal(h.socket.sent.some(x=>x.buy||x.proposal),false);
 }
 // If same-family dissent appears while awaiting a proposal, it cannot buy.
@@ -1242,7 +1242,7 @@ for(const variant of ['valid','account-change','socket-change','wrong-duration',
 }
 // Previous unified demo auto-start consent cannot authorize the new method.
 {
- const h=harness();h.el('autoStrategy').value='unified';h.run('armDemoAutoStart()');const key=[...h.tab.keys()][0],c=JSON.parse(h.tab.get(key));assert.equal(c.version,14);c.version=9;h.tab.set(key,JSON.stringify(c));
+ const h=harness();h.el('autoStrategy').value='unified';h.run('armDemoAutoStart()');const key=[...h.tab.keys()][0],c=JSON.parse(h.tab.get(key));assert.equal(c.version,15);c.version=9;h.tab.set(key,JSON.stringify(c));
  h.run("S.ticks.R_75=Array(50).fill(100.01);S.precisionKnown.R_75=2;S.tickTimes.R_75=Date.now(); S.tickEpochs.R_75=Math.floor(Date.now()/1000); S.tickEpochPresent.R_75=true;maybeStartArmedDemo('R_75')");assert.equal(h.run('S.auto.running'),false);assert.equal(h.socket.sent.some(x=>x.buy||x.proposal),false);
 }
 // Mock end-to-end: conditional and ordinary methods can agree, but the
@@ -1448,7 +1448,7 @@ for(const profit of ['0.09','0.49']){
 // cannot silently start under the revised demo policy.
 {
  const h=harness();h.el('autoMinProfit').value='0.09';let prompt='';h.ctx.window.confirm=x=>(prompt=x,true);h.run('armDemoAutoStart()');
- assert.match(prompt,/Reduced DEMO/);assert.match(prompt,/12 wins/);const key=[...h.tab.keys()][0],consent=JSON.parse(h.tab.get(key));assert.equal(consent.version,14);consent.version=3;h.tab.set(key,JSON.stringify(consent));
+ assert.match(prompt,/Reduced DEMO/);assert.match(prompt,/12 wins/);const key=[...h.tab.keys()][0],consent=JSON.parse(h.tab.get(key));assert.equal(consent.version,15);consent.version=3;h.tab.set(key,JSON.stringify(consent));
  h.run("S.ticks.R_75=Array(50).fill(100.01);S.precisionKnown.R_75=2;S.tickTimes.R_75=Date.now(); S.tickEpochs.R_75=Math.floor(Date.now()/1000); S.tickEpochPresent.R_75=true;maybeStartArmedDemo('R_75')");
  assert.equal(h.run('S.auto.running'),false);assert.equal(h.socket.sent.some(x=>x.proposal||x.buy),false);
 }
@@ -2282,4 +2282,65 @@ function scanDemo(){
  const h=scanDemo(); h.run('startAutoTrader(); autoTick()');
  h.run("failManualOrder('Another tab is submitting an account order; no purchase sent.')");
  assert.equal(h.run('S.auto.running'),false,'an unmarked failure still stops the session');
+}
+// The demo edge margin is a concession, so it belongs where the session is
+// confirmed and where it is summarised - not only in the log after a trade it
+// allowed (audit 111).
+{
+ const h=harness();
+ h.run('renderAutoStartSummary()');
+ assert.doesNotMatch(h.el('autoStartSummary').innerHTML,/Edge margin/,'a session without a concession does not advertise one');
+ h.el('autoEdgeMargin').value='10'; h.run('renderAutoStartSummary()');
+ assert.match(h.el('autoStartSummary').innerHTML,/Edge margin/,'the chip appears when the concession is set');
+ assert.match(h.el('autoStartSummary').innerHTML,/10 pts below break-even/,'and states how many points');
+ h.el('autoEdgeMargin').value='0'; h.run('renderAutoStartSummary()');
+ assert.doesNotMatch(h.el('autoStartSummary').innerHTML,/Edge margin/,'and disappears when it is cleared');
+}
+{
+ // The start confirmation names it.
+ let prompt='';
+ const h=harness(); h.el('autoEdgeMargin').value='10'; h.ctx.window.confirm=msg=>{prompt=msg;return true};
+ h.run('startAutoTrader()');
+ assert.match(prompt,/DEMO EDGE MARGIN: this session may buy quotes whose conservative win-rate estimate is up to 10 point\(s\) below the break-even/,'the confirmation names the concession');
+ assert.match(prompt,/real-money sessions cannot use it/,'and that it is demo only');
+ let plain='';
+ const p=harness(); p.ctx.window.confirm=msg=>{plain=msg;return true}; p.run('startAutoTrader()');
+ assert.doesNotMatch(plain,/DEMO EDGE MARGIN/,'a session without it says nothing about one');
+}
+{
+ // Arming a session used to store every setting except this one, so an armed
+ // session silently ran with no concession; it is part of the consent now.
+ let prompt='';
+ const tab=new Map(), h=harness(tab); h.el('autoEdgeMargin').value='12'; h.ctx.window.confirm=msg=>{prompt=msg;return true};
+ h.run('armDemoAutoStart()');
+ assert.match(prompt,/DEMO EDGE MARGIN: this session may buy quotes whose conservative win-rate estimate is up to 12 point\(s\)/,'the armed consent names it');
+ const saved=JSON.parse([...tab.values()][0]);
+ assert.equal(saved.edgeMargin,12,'the armed consent stores it');
+ const restored=harness(tab);
+ restored.run("S.ticks.R_75=Array(50).fill(100.01); S.precisionKnown.R_75=2; S.tickTimes.R_75=Date.now(); S.tickEpochs.R_75=Math.floor(Date.now()/1000); S.tickEpochPresent.R_75=true; maybeStartArmedDemo('R_75')");
+ assert.equal(restored.run('S.auto.running'),true,'the armed session starts');
+ assert.equal(restored.run('S.auto.edgeMargin'),12,'and runs with the margin that was armed');
+}
+{
+ // A consent stored before this field existed cannot be started with silently.
+ const tab=new Map(), h=harness(tab); h.el('autoStrategy').value='unified'; h.run('armDemoAutoStart()');
+ const key=[...tab.keys()][0], c=JSON.parse(tab.get(key));
+ c.version=14; delete c.edgeMargin; tab.set(key,JSON.stringify(c));
+ const restored=harness(tab);
+ restored.run("S.ticks.R_75=Array(50).fill(100.01); S.precisionKnown.R_75=2; S.tickTimes.R_75=Date.now(); S.tickEpochs.R_75=Math.floor(Date.now()/1000); S.tickEpochPresent.R_75=true; maybeStartArmedDemo('R_75')");
+ assert.equal(restored.run('S.auto.running'),false,'an older consent is not usable');
+ // And a stored margin outside 0..20 is refused rather than clamped silently.
+ const bad=new Map(), b=harness(bad); b.el('autoStrategy').value='unified'; b.run('armDemoAutoStart()');
+ const k2=[...bad.keys()][0], c2=JSON.parse(bad.get(k2)); c2.edgeMargin=21; bad.set(k2,JSON.stringify(c2));
+ const r2=harness(bad);
+ r2.run("S.ticks.R_75=Array(50).fill(100.01); S.precisionKnown.R_75=2; S.tickTimes.R_75=Date.now(); S.tickEpochs.R_75=Math.floor(Date.now()/1000); S.tickEpochPresent.R_75=true; maybeStartArmedDemo('R_75')");
+ assert.equal(r2.run('S.auto.running'),false,'a stored margin above 20 is refused');
+}
+{
+ // The form-level check states the range instead of letting a bad value through.
+ const h=harness();
+ const ok=h.run("JSON.stringify(demoAutoStartSettingsError({strategy:'unified',symbol:'R_75',stake:1,maxTrades:5,tp:5,sl:2,conf:70,minProfit:0.5,edgeMargin:0,recovery:'none',quoteSearch:false},true))");
+ assert.equal(ok,'null','zero is a valid margin');
+ assert.match(h.run("demoAutoStartSettingsError({strategy:'unified',symbol:'R_75',stake:1,maxTrades:5,tp:5,sl:2,conf:70,minProfit:0.5,edgeMargin:21,recovery:'none',quoteSearch:false},true)"),/whole number from 0 to 20/);
+ assert.match(h.run("demoAutoStartSettingsError({strategy:'unified',symbol:'R_75',stake:1,maxTrades:5,tp:5,sl:2,conf:70,minProfit:0.5,edgeMargin:2.5,recovery:'none',quoteSearch:false},true)"),/whole number from 0 to 20/);
 }
