@@ -3811,7 +3811,7 @@ function sessionReportText(){
   if(outstanding.pending) lines.push('A purchase request from this session was sent but not confirmed; check Deriv before assuming no trade.');
   if(outstanding.open.length) lines.push(`Open contract${outstanding.open.length===1?'':'s'} from this session may still settle: ${outstanding.open.map(contract=>String(contract.id)).join(', ')}. Session P/L excludes ${outstanding.open.length===1?'it':'them'}.`);
   if(m){
-    const best=Number.isFinite(m.bestBelowProfit)&&m.bestBelowProfit>=0?` (best ${S.auto.currency} ${fmtApproxAmount(m.bestBelowProfit)}${m.bestBelowLabel?' on '+m.bestBelowLabel:''})`:'';
+    const best=Number.isFinite(m.bestBelowProfit)&&m.bestBelowProfit>=0?` (best ${S.auto.currency} ${fmtApproxAmount(m.bestBelowProfit)}${m.bestBelowTerms?' for '+m.bestBelowTerms:''})`:'';
     lines.push(`Strategy checks: ${m.evaluations} · quote requests: ${m.requests} · below minimum: ${m.below}${best} · contract unavailable: ${m.unavailable}`);
   }
   const budget=oauthBudgetOrders(S.auto.curStake);
@@ -4096,7 +4096,7 @@ function renderAutoStatusAge(){
 function autoStartError(message){ setAutoRunStatus('Not started: '+message); toast(message); }
 // Session-local operational counters; never inferred from price movements or
 // written as broker trade/settlement data.
-function newDemoScanMetrics(){return {evaluations:0,offerings:0,unavailable:0,offeringsChanged:0,requests:0,below:0,meets:0,rechecks:0,changed:0,bestBelowProfit:-1,bestBelowLabel:''};}
+function newDemoScanMetrics(){return {evaluations:0,offerings:0,unavailable:0,offeringsChanged:0,requests:0,below:0,meets:0,rechecks:0,changed:0,bestBelowProfit:-1,bestBelowTerms:''};}
 function renderDemoScanMetrics(){
   const out=$('autoScanMetrics'); if(!out) return;
   const m=S.auto.mode==='account' && S.auto.sessionId?S.auto.scanMetrics:null;
@@ -4109,7 +4109,7 @@ function renderDemoScanMetrics(){
   const minimum=Number(S.auto.minProfit), stake=Number(S.auto.stake);
   try{renderSessionReport();}catch(e){ /* Diagnostics must never affect order flow. */ }
   note.textContent=m.below>0 && Number.isFinite(m.bestBelowProfit) && m.bestBelowProfit>=0 && Number.isFinite(minimum) && Number.isFinite(stake) && stake>0
-    ? `Best below-minimum quote: ${S.auto.currency} ${fmtApproxAmount(m.bestBelowProfit)} on ${m.bestBelowLabel}. Your minimum is ${S.auto.currency} ${fmtAccountAmount(minimum)}, which needs a quote paying at least ${fmtPercent(minimum/stake*100)}% of the ${S.auto.currency} ${fmtAccountAmount(stake)} stake; lower quotes are skipped and no order is sent.`
+    ? `Best below-minimum quote: ${S.auto.currency} ${fmtApproxAmount(m.bestBelowProfit)} for ${m.bestBelowTerms}. Your minimum is ${S.auto.currency} ${fmtAccountAmount(minimum)}, which needs a quote paying at least ${fmtPercent(minimum/stake*100)}% of the ${S.auto.currency} ${fmtAccountAmount(stake)} stake; lower quotes are skipped and no order is sent.`
     : '';
 }
 // Remember the best quote that fell below the minimum so the session can report
@@ -4118,7 +4118,10 @@ function noteBelowMinimumQuote(order,profit){
   const m=S.auto.scanMetrics, value=Number(profit);
   if(!S.auto.running || S.auto.mode!=='account' || !m || S.auto.sessionId!==order.botSessionId || !Number.isFinite(value) || value<0) return;
   if(value<=m.bestBelowProfit) return;
-  m.bestBelowProfit=value; m.bestBelowLabel=`${order.type}${order.barrier?' '+order.barrier:''} ${order.symbol}`;
+  // One terms shape for every contract this panel names. A barrier of 0 is a real
+  // barrier (DIGITOVER 0 is the most likely contract to win), so it is tested for
+  // existence, not truthiness, and the duration is named with it.
+  m.bestBelowProfit=value; m.bestBelowTerms=autoOrderTerms(order);
   try{renderDemoScanMetrics();}catch(e){ /* Diagnostics must never affect order flow. */ }
 }
 function recordDemoScanMetric(key,sessionId){
