@@ -493,3 +493,12 @@ assert.equal(run("autoDecision('R_75','boom_crash',boomTicks).win"),0,'spike sco
 assert.equal(run("autoDecision('R_75','custom',presetTicks,['buy_even','buy_odd'])"),null,'ambiguous builder actions must not silently choose one');
 assert.equal(run("autoDecision('R_75','custom',presetTicks,['even'])"),null,'builder requires an action');
 console.log('All built-in preset signal fixture checks passed');
+// The readout must show the price at the precision the broker quoted, or the last
+// digit on screen is not the digit the contract settles on.
+run("S.precisionKnown.R_75=4");
+assert.equal(run("displayMarketPrice(1108.1234,'R_75')"), '1,108.1234', 'the verified precision formats the price');
+run("S.ticks.R_75=Array(60).fill(1108.1234); S.tickCounts.R_75=60; S.tickTimes.R_75=Date.now(); S.tickEpochs.R_75=Math.floor(Date.now()/1000); S.tickEpochPresent.R_75=true;");
+assert.equal(run("computeIndicators('R_75').find(r=>r[0]==='Price')[1]"), '1,108.1234', 'the indicator table formats at the verified precision too');
+run("delete S.precisionKnown.R_75");
+assert.equal(run("displayMarketPrice(1108.1234,'R_75')"), '1,108.12', 'an unverified market falls back to the table');
+run("S.ticks.R_75=[]; S.tickCounts.R_75=0; S.tickTimes.R_75=null;");
