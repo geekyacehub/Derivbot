@@ -938,6 +938,18 @@ for(const variant of ['bad-echo','error','changed-signal','cancelled']){
  const status=h.el('autoRunStatus').textContent;
  assert.match(status,/^Quote refused: R_75 DIGITOVER barrier 0 · 5 ticks — 92 of 100 held ticks \(92\.0%, 81\.0% at 95% confidence once 20 check\(s\) are counted\) does not beat the 91\.7% win rate this quote needs/,'the refusal prices the contract and the evidence together: '+status);
  assert.equal(h.run('S.auto.running'),true,'a refusal to pay for nothing does not stop the session');
+ // The session counts this refusal and names the closest one, or a session that
+ // quoted and bought nothing looks like one that never quoted at all.
+ assert.equal(h.run('S.auto.scanMetrics.noEdge'),1,'a refusal on price is counted apart from a below-minimum quote');
+ assert.equal(h.run('S.auto.scanMetrics.below'),0,'it is not counted as a below-minimum quote');
+ h.run('renderDemoScanMetrics()');
+ const note=h.el('autoScanNote').textContent;
+ assert.match(note,/Closest price refusal: R_75 DIGITOVER barrier 0 · 5 ticks needed a 91\.7% win rate and the held ticks supported 81%/,'the note prices the closest refusal: '+note);
+ assert.match(h.el('autoScanMetrics').innerHTML,/Refused on price/,'the panel has a bucket for it');
+ assert.match(h.run('sessionReportText()'),/refused on price: 1 \(closest R_75 DIGITOVER barrier 0 · 5 ticks, 81% supported against 91\.7% needed\)/,'the copied report carries it too');
+ h.run("stopAutoTrader('test cleanup'); resetAutoStats()");
+ assert.equal(h.run('S.auto.scanMetrics.noEdge'),0,'a reset forgets the price refusals');
+ assert.equal(h.run('S.auto.scanMetrics.bestEdgeNeed'),0,'a reset forgets the closest refusal');
 }
 {
  const h=harness(); h.el('autoConf').value='70'; h.el('autoMinProfit').value='0.09';
