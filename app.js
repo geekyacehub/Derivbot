@@ -5378,7 +5378,9 @@ function renderRisk(){
   if(REAL_DATA_ONLY && !S.connected){ $('riskStatus').textContent='Connect to Deriv to use account trading. Limits are local and not account-wide.'; $('riskStats').textContent='No account statistics available.'; return; }
   if(S.connected){
     const server=S.connectionMethod==='oauth'&&validOAuthRisk(S.oauthRisk)?` The server also enforces ${S.oauthRisk.currency} ${S.oauthRisk.maxOrderStake} per order and ${S.oauthRisk.currency} ${S.oauthRisk.dailyLossCap} gross buy exposure per UTC day for orders routed through this service (${S.oauthRisk.currency} ${S.oauthRisk.dailyRemaining} remaining). Those server limits do not track net profit, losses or trades placed elsewhere.`:'';
-    $('riskStatus').textContent='Manual orders check maximum stake %. A confirmed Real bot may use exactly $1 above that percentage; other bot limits still apply. Account-wide loss and other devices are not tracked.'+server;
+    // The sentence stated a limit and never printed it. The percentage is the one
+    // this panel's own form saves, so it can name it instead of a placeholder.
+    $('riskStatus').textContent=`Manual account orders check only the maximum stake limit (${fmtPercent(S.risk.maxStakePct)}% of the last received balance). A confirmed Real bot may use exactly $1 above that percentage; other bot limits still apply. Account-wide loss and other devices are not tracked.`+server;
     $('riskStats').textContent='Simulator statistics are unavailable while connected.'; return;
   }
   const day=currentSimulationDay();
