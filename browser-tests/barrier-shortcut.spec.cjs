@@ -285,7 +285,9 @@ test('duration rejection is remembered without restarting or buying',async({page
  });
  await expect(page.locator('#autoBadge')).toHaveText('STOPPED');
  await page.locator('summary').filter({hasText:'Check market contracts'}).click();
- await expect(page.locator('#autoDurationBlocks')).toContainText('R_75 DIGITUNDER 8, 5 ticks');
+ // The panel names the excluded contract in the same terms shape as the log, with
+ // the reason attached, so this exact line is what the user reads.
+ await expect(page.locator('#autoDurationBlocks')).toContainText('1 exact contract skipped on this connection: R_75 DIGITUNDER barrier 8 · 5 ticks (rejected).');
  await expect(page.locator('#autoRunStatus')).toContainText('exact contract will be skipped');
  expect((await page.evaluate(()=>window.testMessages)).some(x=>x.buy||x.proposal)).toBe(false);
 });
