@@ -2865,6 +2865,9 @@ function saveAccountData(key,value){
 }
 function renderAccountTracking(){
   renderAutoSessionContracts(); renderLocalAutoHistory(); renderTradeHistory();
+  // The session report names any contract from this session that is still open, so
+  // it has to be rebuilt wherever those records change, not only on a quote event.
+  try{ renderSessionReport(); }catch(e){ /* Diagnostics must never block account tracking. */ }
   renderPortfolioComparison();
   const status=$('accountOrderStatus');
   if(status){
@@ -3777,6 +3780,18 @@ function autoRecoveryCapNote(c,currency){
 function sessionTime(value){
   return typeof value==='number'&&Number.isFinite(value)?value:Number.NaN;
 }
+// A session can stop while a purchase from it is still unconfirmed in Deriv or a
+// contract it opened is still running. The stop line has always said so; the report
+// did not, so a report copied for someone else could read as final while exposure
+// was live.
+function autoSessionOutstanding(){
+  // A broker purchase request only exists in an account session, and only this
+  // session's request is this session's exposure; a simulator order never reaches
+  // Deriv, so it is not reported as one waiting there.
+  const pending=!!(S.auto.mode==='account' && S.manualOrder && S.manualOrder.kind==='auto' && S.manualOrder.phase==='buy' && S.manualOrder.botSessionId===S.auto.sessionId);
+  const open=(Array.isArray(S.accountContracts)?S.accountContracts:[]).filter(contract=>contract && contract.botSessionId && contract.botSessionId===S.auto.sessionId && contract.status==='OPEN');
+  return {pending,open};
+}
 function sessionReportText(){
   if(!S.auto.sessionId) return '';
   const m=S.auto.mode==='account'?S.auto.scanMetrics:null;
@@ -3790,6 +3805,11 @@ function sessionReportText(){
   lines.push(`Stake: ${fmtAccountAmount(S.auto.stake)} · minimum quoted profit: ${fmtAccountAmount(S.auto.minProfit)} · score filter: ${fmtPercent(Number(S.auto.conf))}% · recovery: ${S.auto.recovery||'none'}`);
   lines.push(`Stop reason: ${S.auto.stopReason||'still running'}`);
   lines.push(`Trades opened: ${Number(S.auto.trades)||0} · won: ${Number(S.auto.wins)||0} · lost: ${Number(S.auto.losses)||0} · session P/L: ${S.auto.currency||'USD'} ${fmtApproxAmount(Number(S.auto.pnl)||0)}`);
+  // The figures above are this tab's settled records only. Anything still live is
+  // named, so the report cannot be read as a final account state.
+  const outstanding=autoSessionOutstanding();
+  if(outstanding.pending) lines.push('A purchase request from this session was sent but not confirmed; check Deriv before assuming no trade.');
+  if(outstanding.open.length) lines.push(`Open contract${outstanding.open.length===1?'':'s'} from this session may still settle: ${outstanding.open.map(contract=>String(contract.id)).join(', ')}. Session P/L excludes ${outstanding.open.length===1?'it':'them'}.`);
   if(m){
     const best=Number.isFinite(m.bestBelowProfit)&&m.bestBelowProfit>=0?` (best ${S.auto.currency} ${fmtApproxAmount(m.bestBelowProfit)}${m.bestBelowLabel?' on '+m.bestBelowLabel:''})`:'';
     lines.push(`Strategy checks: ${m.evaluations} · quote requests: ${m.requests} · below minimum: ${m.below}${best} · contract unavailable: ${m.unavailable}`);
@@ -4212,7 +4232,7 @@ function checkAutoTimer(){
   S.auto.lastClockAt=now;
   if(S.risk.timer>0 && now-started>=S.risk.timer*60000){ autoLog('Session timer reached — stopping; any open contract may still settle','warn'); stopAutoTrader('Session timer reached — stopping; any open contract may still settle'); }
 }
-function stopAutoTrader(reason='Stop reason was not recorded.'){  autoIntentRevision++; const wasRunning=S.auto.running, lastEvent=S.auto.latestMessage; const disarmed=disarmDemoAutoStart(false); if(!disarmed) toast('Could not clear auto-start consent; close this tab or clear site data.'); S.auto.running=false; S.auto.endedAt=Date.now(); S.auto.stopReason=reason; if(S.manualOrder && S.manualOrder.kind==='auto' && ['offerings','proposal','balance','locking'].includes(S.manualOrder.phase)){ releaseBuyLock(S.manualOrder); S.manualOrder=null; renderAccountTracking(); } try{renderSessionReport();}catch(e){ /* Diagnostics must never block stopping. */ } const outstanding=(S.manualOrder && S.manualOrder.kind==='auto' && S.manualOrder.phase==='buy') || (Array.isArray(S.accountContracts) && S.accountContracts.some(c=>c.botSessionId && c.botSessionId===S.auto.sessionId && c.status==='OPEN')); $('autoBadge').textContent='STOPPED'; $('autoBadge').classList.remove('is-running'); $('autoPill').textContent='OFF'; setAutoStartAffordance(false); autoLog('■ Auto-Trader stopped: '+reason+(outstanding?' A submitted or open contract may still settle.':''),'warn'); setAutoRunStatus('Stopped: '+reason+(outstanding?' A submitted or open contract may still settle.':'')+(wasRunning && lastEvent?' Last event: '+lastEvent:'')); }
+function stopAutoTrader(reason='Stop reason was not recorded.'){  autoIntentRevision++; const wasRunning=S.auto.running, lastEvent=S.auto.latestMessage; const disarmed=disarmDemoAutoStart(false); if(!disarmed) toast('Could not clear auto-start consent; close this tab or clear site data.'); S.auto.running=false; S.auto.endedAt=Date.now(); S.auto.stopReason=reason; if(S.manualOrder && S.manualOrder.kind==='auto' && ['offerings','proposal','balance','locking'].includes(S.manualOrder.phase)){ releaseBuyLock(S.manualOrder); S.manualOrder=null; renderAccountTracking(); } try{renderSessionReport();}catch(e){ /* Diagnostics must never block stopping. */ } const outstanding=autoSessionOutstanding(); const hasOutstanding=outstanding.pending||outstanding.open.length>0; $('autoBadge').textContent='STOPPED'; $('autoBadge').classList.remove('is-running'); $('autoPill').textContent='OFF'; setAutoStartAffordance(false); autoLog('■ Auto-Trader stopped: '+reason+(hasOutstanding?' A submitted or open contract may still settle.':''),'warn'); setAutoRunStatus('Stopped: '+reason+(hasOutstanding?' A submitted or open contract may still settle.':'')+(wasRunning && lastEvent?' Last event: '+lastEvent:'')); }
 // Historical conditional counts, not broker outcomes or predictions. Each
 // sample pairs an earlier occurrence of the current digit with the fifth later
 // observed tick. Samples can overlap and use the same feed as other signals.
