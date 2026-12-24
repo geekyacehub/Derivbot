@@ -6024,6 +6024,12 @@ function onTick(sym){
   const freshTick=!REAL_DATA_ONLY || marketHasRecentTick(sym);
   if(sym===S.selected && freshTick) aiPredict();
   if(sym===S.selected){ updatePriceChip(); $('heroAI').textContent='—'; }
+  // Settlement and the bot's own decision run on every tick, ahead of the display.
+  // They used to sit inside the 1.2 s repaint block below, so a qualifying signal
+  // waited for the next repaint and then for that repaint's own work — the chart,
+  // the ticker and every digit count — to finish first. Each market is still
+  // evaluated only when it has a new tick, and every pre-trade check is unchanged.
+  settleMock(); autoTick();
   const now=Date.now();
   if(now-lastRender>1200){
     lastRender=now;
@@ -6046,7 +6052,6 @@ function onTick(sym){
     if(active==='view-digit-workspace') renderDigitWorkspace();
     if(active==='view-dashboard'){ renderSnapshot(); }
     if(active==='view-risk') renderRisk();
-    settleMock(); autoTick();
     if(active==='view-autotrader') renderAutoVisualScanner();
   }
 }

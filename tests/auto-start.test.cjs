@@ -855,6 +855,28 @@ for(const variant of ['bad-echo','error','changed-signal','cancelled']){
  assert.match(refused[0],/^R_75 CALL · 5 ticks: Not quoted after the duration check: no contract is selected from the current ticks\. No purchase sent; waiting for new observations\.$/,'the first refusal names its own market and duration');
  assert.match(refused[1],/^R_50 CALL · 5 ticks: Not quoted after the duration check: /,'the second refusal names its own market');
 }
+// The trade loop is not the paint loop. The bot's decision sat inside the 1.2 s
+// repaint block, so a qualifying signal waited for the next repaint and then for
+// that repaint's chart, ticker and digit counts to finish before the quote could
+// be asked for.
+{
+ const h=harness();
+ h.el('marketIndicator').classList={add(){},remove(){},toggle(){},contains(){return false}};
+ h.ctx.document.querySelector=()=>({id:'view-none'});
+ h.run("renderTicker=()=>{}; renderSession=()=>{}; updatePriceChip=()=>{}; aiPredict=()=>{}; drawLineChart=()=>{}; renderMarketEmpty=()=>{}; autoDecision=()=>({type:'DIGITEVEN',barrier:0,win:90,reason:'mock signal'}); S.balanceReceivedAt=Date.now(); S.ticks.R_75=Array(50).fill(100.01); S.tickCounts.R_75=50; S.tickTimes.R_75=Date.now(); S.tickEpochs.R_75=Math.floor(Date.now()/1000); S.tickEpochPresent.R_75=true; S.precisionKnown.R_75=2; startAutoTrader()");
+ // The display repainted a moment ago, so the repaint throttle is closed.
+ h.run('globalThis.__clock=Date.now(); Date.now=()=>__clock; lastRender=__clock');
+ h.run("S.tickCounts.R_75++; S.ticks.R_75.push(100.02); S.ticks.R_75.shift(); S.tickTimes.R_75=Date.now(); S.tickEpochs.R_75=Math.floor(Date.now()/1000); onTick('R_75')");
+ assert.equal(h.socket.sent.filter(x=>x.proposal).length,1,'a qualifying tick asks for its quote on that tick, not at the next repaint');
+ assert.equal(h.run('lastRender'),h.run('__clock'),'that decision does not move the repaint clock');
+ // … and the display is still throttled: three quarters of a second later the
+ // bot is called again but nothing repaints; past 1.2 s it repaints once.
+ h.run('__clock+=750; S.tickCounts.R_75++; onTick("R_75")');
+ assert.equal(h.run('lastRender'),h.run('__clock')-750,'no repaint inside the 1.2 s window');
+ h.run('__clock+=500; S.tickCounts.R_75++; onTick("R_75")');
+ assert.equal(h.run('lastRender'),h.run('__clock'),'a repaint after the window moves the clock once');
+ assert.equal(h.socket.sent.filter(x=>x.proposal).length,1,'a repeat call cannot ask for a second quote on the same order');
+}
 // A copied report is read by someone who was not at the screen. Anything from the
 // session that is still live has to be named, or the figures read as final.
 {
