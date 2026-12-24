@@ -377,6 +377,19 @@ for(const [view,[title]] of Object.entries(viewMeta)){
  assert.deepEqual(unnamed,[],`every control needs an accessible name; these have none: ${unnamed.join(', ')}`);
  assert.match(html,/<select id="symbolSelect"[^>]*aria-label="[^"]+"/,'the market selector is named, not left as a bare combobox');
 }
+// A sentence that says "browser time" must print the browser's clock. A UTC ISO
+// stamp is for exports, whose column headers say UTC; putting one beside the
+// words "browser time" is wrong by an hour in Lagos and ten in Sydney.
+{
+ const marked=src.split('\n').map((line,i)=>({line,i})).filter(x=>/browser time/.test(x.line));
+ assert.ok(marked.length>0,'the app still says which clock it shows');
+ for(const {line,i} of marked) assert.doesNotMatch(line,/toISOString/,`line ${i+1} says "browser time" and prints a UTC ISO stamp: ${line.trim().slice(0,160)}`);
+ const stamps=[...src.matchAll(/function browserStamp[\s\S]{0,400}/g)];
+ assert.equal(stamps.length,1,'there is one browser-time formatter');
+ assert.match(stamps[0][0],/toLocaleString\(\)/,'and it renders in the browser locale');
+ assert.match(stamps[0][0],/toLocaleString\(\):[^;\n]*'Time unavailable'/,'and degrades without throwing on a missing time');
+ assert.match(stamps[0][0],/milliseconds===null/,'and treats a missing timestamp as missing, not as midnight 1970');
+}
 // Startup runs once, so a throw here is a blank screen for every new user.
 assert.doesNotThrow(()=>run('init()'),'the app must finish starting up without throwing');
 console.log('View navigation, core/advanced grouping, current-section and title checks passed');

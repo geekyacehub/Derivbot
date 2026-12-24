@@ -204,6 +204,14 @@ function signedPnl(value,currency,format=fmtApproxAmount){
 // Percentages of a balance are approximate comparisons, so one decimal is the
 // honest precision. Without this, 1 of 5.29 prints as 18.90359168241966%.
 function fmtPercent(value){ return Number.isFinite(value)?String(Number(value.toFixed(1))):'—'; }
+// Times shown to the user are browser time, the same clock the log and the report
+// use. Raw ISO stamps are for exports, whose column headers say UTC.
+function browserStamp(milliseconds){
+  // null is a missing time, not midnight on 1 January 1970: Number(null) is 0.
+  if(milliseconds===null || milliseconds===undefined || milliseconds==='') return 'Time unavailable';
+  const ms=Number(milliseconds);
+  return Number.isFinite(ms) && ms>=0 && ms<=8640000000000000?new Date(ms).toLocaleString():'Time unavailable';
+}
 // Relative rounding allowance scales with the operands, never a fixed currency amount.
 function amountTolerance(...values){ return Number.EPSILON*8*Math.max(Number.MIN_VALUE,...values.map(Math.abs)); }
 const displayMarketPrice = (n,sym)=> S.feed==='deriv' && S.precisionKnown[sym]===undefined ? String(n) : fmtPrice(n,symByCode(sym).pip);
@@ -2778,8 +2786,7 @@ function recordManualQuoteSnapshot(q,ask,payout){
   h.quotes=h.quotes.slice(0,PREVIEW_HISTORY_LIMIT);
   if($('manualQuoteHistoryStatus')) $('manualQuoteHistoryStatus').textContent=`${h.quotes.length} past snapshot(s), newest first. Not current or tradable quotes.`;
   if($('manualQuoteHistoryRows')) $('manualQuoteHistoryRows').textContent=h.quotes.map(x=>{
-    const barrier=['DIGITOVER','DIGITUNDER','DIGITMATCH','DIGITDIFF'].includes(x.type)?` ${x.barrier}`:'';
-    return `${new Date(x.receivedAt).toISOString()} · ${x.symbol} ${x.type}${barrier} · ${x.dur} ticks · ask ${x.currency} ${fmtAccountAmount(x.ask)} · payout ${x.currency} ${fmtAccountAmount(x.payout)} · net at payout ≈ ${x.currency} ${fmtApproxAmount(x.payout-x.ask)}`;
+    return `${browserStamp(x.receivedAt)} · ${autoOrderTerms(x)} · ask ${x.currency} ${fmtAccountAmount(x.ask)} · payout ${x.currency} ${fmtAccountAmount(x.payout)} · net at payout ≈ ${x.currency} ${fmtApproxAmount(x.payout-x.ask)}`;
   }).join('\n');
 }
 function invalidateManualQuotePreview(reason){
@@ -5065,7 +5072,7 @@ function listLocalAutoSessions(){
   }
   const groups=[...grouped.values()].sort((a,b)=>(b.latest??-1)-(a.latest??-1)).slice(0,20);
   localAutoHistory={accountId:S.accountId,currency:S.currency,isDemo:S.isDemo,groups};
-  select.innerHTML='<option value="">Choose a local session</option>'+groups.map((g,i)=>`<option value="${i}">${htmlEscape(g.latest===null?'Time unavailable':new Date(g.latest).toISOString())} · ${g.count} local record(s)</option>`).join('');
+  select.innerHTML='<option value="">Choose a local session</option>'+groups.map((g,i)=>`<option value="${i}">${htmlEscape(browserStamp(g.latest))} · ${g.count} local record(s)</option>`).join('');
   select.value='';
   status.textContent=groups.length?`${groups.length} local session group(s) available${grouped.size>20?' (newest 20 only)':''}. Select one. Local records may be incomplete.`:'No locally tracked sessions found for this account.';
   renderLocalAutoHistory();
@@ -5108,7 +5115,7 @@ function renderLocalSessionStatement(data){
   const comparison=localSessionStatementComparison(data);
   if(comparison.error){out.textContent='Statement comparison unavailable: '+comparison.error; return;}
   const shown=comparison.items.slice(0,50);
-  out.textContent=`${comparison.pages} loaded statement page(s), received ${new Date(comparison.first).toISOString()} to ${new Date(comparison.last).toISOString()} (browser time). Amount comparison only; pages may shift or omit entries, and missing sell references do not prove linkage. No records or warnings are changed. Not complete history or settlement verification.${data.uncertain?' An order may be uncertain; check Deriv.':''}\n`+shown.map(r=>`Contract ${r.id} · ${r.status}`).join('\n')+(comparison.items.length>50?`\n${comparison.items.length-50} more local records not shown.`:'');
+  out.textContent=`${comparison.pages} loaded statement page(s), received ${browserStamp(comparison.first)} to ${browserStamp(comparison.last)} (browser time). Amount comparison only; pages may shift or omit entries, and missing sell references do not prove linkage. No records or warnings are changed. Not complete history or settlement verification.${data.uncertain?' An order may be uncertain; check Deriv.':''}\n`+shown.map(r=>`Contract ${r.id} · ${r.status}`).join('\n')+(comparison.items.length>50?`\n${comparison.items.length-50} more local records not shown.`:'');
 }
 function renderLocalAutoHistory(){
   const out=$('autoHistoryRecords'), summary=$('autoHistorySummary'); if(!out) return;
