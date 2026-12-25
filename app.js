@@ -4263,7 +4263,14 @@ function selectedOptionLabel(id){
 function renderAutoStartSummary(){
   const box=$('autoStartSummary'); if(!box) return;
   try{
-    const values=autoSettingsFromForm();
+    const form=autoSettingsFromForm();
+    // A running session uses the settings it started with; the form is what the
+    // next one will use. The chips described the form either way, so after an
+    // edit the panel showed numbers the running bot was not using.
+    const live=S.auto.running && S.auto.mode==='account' && S.auto.sessionId;
+    const values=live
+      ?{stake:Number(S.auto.stake),minProfit:Number(S.auto.minProfit),conf:Number(S.auto.conf),recovery:String(S.auto.recovery||''),maxTrades:Number(S.auto.maxTrades),tp:Number(S.auto.tp),sl:Number(S.auto.sl),edgeMargin:Math.max(0,Number(S.auto.edgeMargin)||0)}
+      :form;
     const sym=String($('autoSymbol')?.value||'');
     const known=SYMBOLS.find(item=>item.sym===sym);
     const currency=String(S.currency||'USD');
@@ -4277,8 +4284,21 @@ function renderAutoStartSummary(){
       ['Take profit',money(values.tp)],
       ['Max session loss',money(values.sl)],
       ['Min win profit',money(values.minProfit)],
+      ['Score filter',Number.isFinite(values.conf)?`${fmtPercent(values.conf)}%`:'—'],
       ...(values.edgeMargin>0?[['Edge margin',`${values.edgeMargin} pts below break-even`]]:[])
     ];
+    // What the form would change, named once, so an edit cannot look applied.
+    if(live){
+      const pending=[], add=(key,label,text)=>{ const next=Number(form[key]); if(Number.isFinite(next) && Math.abs(next-Number(values[key]))>1e-9) pending.push(`${label} ${text}`); };
+      add('stake','stake',fmtAccountAmount(Number(form.stake)));
+      add('minProfit','minimum',fmtAccountAmount(Number(form.minProfit)));
+      add('conf','score filter',`${fmtPercent(Number(form.conf))}%`);
+      add('maxTrades','max trades',String(Number(form.maxTrades)));
+      add('tp','take profit',fmtAccountAmount(Number(form.tp)));
+      add('sl','max session loss',fmtAccountAmount(Number(form.sl)));
+      add('edgeMargin','edge margin',`${Number(form.edgeMargin)} pts`);
+      if(pending.length) chips.push(['Pending',`${pending.join(', ')} — applies when you start the next session`]);
+    }
     box.innerHTML=chips.map(([label,value])=>`<span class="start-chip"><span>${htmlEscape(label)}</span><b>${htmlEscape(value)}</b></span>`).join('');
   }catch(e){ box.innerHTML=''; }
 }
