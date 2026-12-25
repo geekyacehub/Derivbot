@@ -2551,3 +2551,40 @@ function scanDemo(){
  assert.match(prompt,/10% of the payout per settled trade, about USD 0\.15 on a USD 1\.50 payout/,'and the confirmation states what it costs');
  assert.equal(h.run('S.auto.edgeMargin'),10,'the started session runs with it');
 }
+// Ten counters and four sentences, and none of them said which gate was doing
+// the blocking or what number would move it (audit 119).
+{
+ const h=harness(); h.el('autoMinProfit').value='0.50'; h.el('autoStake').value='1';
+ h.run("S.auto.running=true; S.auto.mode='account'; S.auto.sessionId='s1'; S.auto.stake=1; S.auto.minProfit=0.50; S.auto.currency='USD'; S.auto.edgeMargin=0; S.auto.scanMetrics=newDemoScanMetrics('s1')");
+ const set=code=>h.run(`Object.assign(S.auto.scanMetrics,${code})`);
+ set("{evaluations:13267,requests:53,below:53,meets:0,bestBelowProfit:0.09,bestBelowTerms:'1HZ75V DIGITDIFF barrier 8 · 5 ticks'}");
+ const floor=h.run('tradeBlockerConclusion()');
+ assert.match(floor,/^Nothing can trade at these settings, and the minimum is what blocks it: it needs a payout of USD 1\.50 on a USD 1\.00 stake\./,'it names the binding gate: '+floor);
+ assert.match(floor,/All 53 quote\(s\) paid less — the largest paid USD 0\.09 \(1HZ75V DIGITDIFF barrier 8 · 5 ticks\)\./);
+ assert.match(floor,/a USD 0\.50 minimum needs a stake of about USD 5\.56, or a minimum of USD 0\.09 or less\./,'and prices both ways out: '+floor);
+ // The same session once quotes clear the floor: the price gate is the binding one.
+ set("{requests:9,below:0,meets:9,noEdge:7,bestEdgeHave:81,bestEdgeNeed:91.7}");
+ h.run('S.auto.edgeMargin=10');
+ const gate=h.run('tradeBlockerConclusion()');
+ assert.match(gate,/the price gate is what blocks it: 7 quote\(s\) cleared your minimum/,'the next gate is named once the floor is clear: '+gate);
+ assert.match(gate,/supported 81% against 91\.7% needed after your 10-point margin/);
+ // Then the score filter, then the agreement rule, then a plain "nothing yet".
+ h.run('S.auto.scanMetrics.noEdge=0');
+ set("{evidence:3,bestEvidenceHave:47,bestEvidenceNeed:70,bestEvidenceTests:26}");
+ assert.match(h.run('tradeBlockerConclusion()'),/your score filter is what blocks it: the closest contract supported 47% against the 70% bar once 26 check\(s\) were counted/);
+ set("{evidence:0,requests:0,below:0,meets:0,agreement:5752,bestAgreementRequired:2}");
+ assert.match(h.run('tradeBlockerConclusion()'),/the two-group agreement rule is what blocks it: 5,752 market check\(s\) had a qualifying contract but fewer than 2 distinct groups on it/);
+ set("{agreement:0}");
+ assert.match(h.run('tradeBlockerConclusion()'),/No contract has qualified yet after 13,267 strategy check\(s\)/);
+ // No session, no claim.
+ h.run('S.auto.running=false');
+ assert.equal(h.run('tradeBlockerConclusion()'),'','a stopped session makes no claim');
+}
+{
+ // The panel prints it, and clears it when the session is gone.
+ const h=harness(); h.el('autoMinProfit').value='0.50';
+ h.run("S.auto.running=true; S.auto.mode='account'; S.auto.sessionId='s1'; S.auto.stake=1; S.auto.minProfit=0.50; S.auto.currency='USD'; S.auto.scanMetrics=newDemoScanMetrics('s1'); Object.assign(S.auto.scanMetrics,{requests:53,below:53,meets:0,bestBelowProfit:0.09}); renderDemoScanMetrics()");
+ assert.match(h.el('autoBlockerNote').textContent,/^Nothing can trade at these settings, and the minimum is what blocks it/,'the panel says it: '+h.el('autoBlockerNote').textContent);
+ h.run("S.auto.running=false; renderDemoScanMetrics()");
+ assert.equal(h.el('autoBlockerNote').textContent,'','and stops saying it when the session stops');
+}
