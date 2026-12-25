@@ -2734,3 +2734,18 @@ function scanDemo(){
  h.run("S.auto.scanEvaluations={}; S.auto.conf=66; S.auto.minProfit=0.50");
  assert.match(h.run('marginShortfallSentence()'),/a margin of 16 point\(s\) or more/,'the reachable case is unchanged');
 }
+// The report named every setting except the window the gate judges, so a
+// copied report could not be checked against the arithmetic (audit 126).
+{
+ const h=harness();
+ h.run("S.auto.sessionId='s1'; S.auto.mode='account'; S.auto.running=true; S.auto.currency='USD'; S.auto.stake=1; S.auto.conf=91; S.auto.minProfit=0.09; S.auto.edgeMargin=0; S.auto.strategy='unified'; S.auto.scanEvaluations={R_75:{sample:26},R_50:{sample:50}}");
+ const line=()=>h.run("sessionReportText().split(String.fromCharCode(10)).filter(l=>l.indexOf('Evidence window')===0)[0]");
+ const narrow=line();
+ assert.match(narrow,/^Evidence window: 26 tick\(s\) is what the gate compares, the middle of the samples this session held \(this session judged 26 to 50 tick\(s\) per market\)/,'the report names the window and the spread: '+narrow);
+ assert.match(narrow,/the cap needs a window of about \d+ tick\(s\) at this rate\./,'and what the cap would need instead');
+ // The same sentence when a margin does clear the bar on this window.
+ h.run("S.auto.scanEvaluations={}; S.auto.conf=66; S.auto.minProfit=0.50");
+ const wide=line();
+ assert.match(wide,/^Evidence window: 100 tick\(s\) is what the gate compares, the middle of the samples this session held \(no market evaluated yet\)/,'with nothing evaluated the old assumption is stated, not hidden: '+wide);
+ assert.match(wide,/a 16-point margin clears it on this window\./,'and the reachable margin is named');
+}
