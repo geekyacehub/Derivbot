@@ -4486,11 +4486,49 @@ function scoreFilterFloorConflict(){
   const atFilter=fmtCents(100/conf*stake), atFilterProfit=fmtCents(100/conf*stake-stake);
   return `Your ${fmtPercent(conf)}% score filter and your ${currency} ${fmtAccountAmount(floor)} minimum select different contracts: at fair pricing a contract that wins ${fmtPercent(conf)}% of the time pays about ${currency} ${atFilter} on a ${currency} ${fmtAccountAmount(stake)} stake, a profit of ${currency} ${atFilterProfit}, below your minimum. Any quote that clears ${currency} ${fmtAccountAmount(floor)} wins less than ${fmtPercent(ceiling)}% of the time, which the filter will not put forward. Lower the filter to ${fmtPercent(ceiling)}% or less, raise the stake, or lower the minimum.`;
 }
+// The price gate is the one gate whose bar moves with a setting, and until a
+// quote clears the floor it never fires — so a session stuck on the floor was
+// never told the margin it would need next. Compute it from the settings the
+// session is running with: the score filter's own promise, discounted to the
+// 95% floor the gate uses, against the break-even of the payout the minimum buys.
+function priceGateMarginNeeded(){
+  const stake=Number(S.auto.stake), minimum=Number(S.auto.minProfit), conf=Number(S.auto.conf);
+  if(!Number.isFinite(stake)||stake<=0||!Number.isFinite(minimum)||minimum<0||!Number.isFinite(conf)||conf<=0) return null;
+  const payout=stake+minimum; if(!(payout>0)) return null;
+  const breakEven=stake/payout*100;
+  let markets=1;
+  try{ markets=Math.max(1, scannableMarkets().length || (Array.isArray(S.auto.scanSymbols)?S.auto.scanSymbols.length:1)); }catch(e){ markets=1; }
+  let z;
+  try{ z=evidenceZ(Math.max(1,autoHypothesisCount(S.auto.strategy||'over_under')*markets)); }catch(e){ return null; }
+  const lower=wilsonLowerBound(conf,100,z)*100;
+  if(!Number.isFinite(lower)) return null;
+  const needed=Math.ceil(breakEven-lower);
+  if(!Number.isFinite(needed)) return null;
+  // A quote cannot both win X% of the time and pay the minimum if X% is above the
+  // rate the minimum's payout implies, so that ceiling comes first.
+  const ceiling=stake/payout*100;
+  const idealFilter=Math.max(1,Math.min(100,Math.floor(Math.min(ceiling,breakEven))));
+  const idealLower=wilsonLowerBound(idealFilter,100,z)*100;
+  const idealMargin=Number.isFinite(idealLower)?Math.ceil(breakEven-idealLower):null;
+  return {needed:Math.max(0,Math.min(99,needed)), overCap:needed>20, lower, breakEven, ceiling, idealFilter, idealMargin, have:Math.max(0,Math.min(20,Number(S.auto.edgeMargin)||0))};
+}
 // Ten counters and four sentences describe a session that bought nothing, and
 // none of them says which gate is actually doing the blocking or what number
 // would change it. This is that sentence, computed only from what this session
 // observed: the floor, the price gate, the evidence bar or the agreement rule,
 // whichever is binding, with the setting that would move it.
+// One sentence, one number: the margin that would let the best contract the
+// score filter allows through, and what the session has instead.
+function marginShortfallSentence(){
+  const plan=priceGateMarginNeeded(); if(!plan) return '';
+  const conf=Number(S.auto.conf), have=plan.have;
+  // Above the ceiling, no margin can help: the quote that pays this minimum wins
+  // less often than the filter asks for.
+  if(conf>plan.ceiling+0.05) return ` Your ${fmtPercent(conf)}% filter sits above the ${fmtPercent(plan.ceiling)}% ceiling this minimum implies, so no margin can lift the gate: the filter has to come down to ${plan.idealFilter}% or less.`;
+  if(plan.overCap) return ` Even a 20-point margin would not lift the gate at your ${fmtPercent(conf)}% filter: a ${fmtPercent(conf)}% quote has a 95% floor of about ${fmtPercent(plan.lower)}%, and this payout's break-even is ${fmtPercent(plan.breakEven)}%, so the gap is ${Math.ceil(plan.breakEven-plan.lower)} points. A filter near ${plan.idealFilter}% (the rate this payout's break-even implies) with a margin of about ${plan.idealMargin} point(s) is the nearest setting that clears it; you have ${have}.`;
+  if(plan.needed<=have) return '';
+  return ` The next gate is the price gate, and a margin of ${Math.min(20,plan.needed)} point(s) or more is what would let a qualifying ${fmtPercent(conf)}% quote through it: its 95% floor is about ${fmtPercent(plan.lower)}%, and the gate needs that above ${fmtPercent(plan.breakEven)}% less the margin. You have ${have}.`;
+}
 function tradeBlockerConclusion(){
   const m=S.auto.mode==='account'?S.auto.scanMetrics:null;
   if(!m || !S.auto.running) return '';
@@ -4509,12 +4547,12 @@ function tradeBlockerConclusion(){
     const ratio=Number.isFinite(minimum)&&minimum>0?best/stake:null;
     const stakeFor=ratio>0?minimum/ratio:null;
     const stakeText=Number.isFinite(stakeFor)&&stakeFor>stake?` At the payout this session actually saw (${currency} ${fmtCents(best)} of profit on a ${currency} ${fmtAccountAmount(stake)} stake), a ${currency} ${fmtAccountAmount(minimum)} minimum needs a stake of about ${currency} ${fmtAccountAmount(Math.ceil(stakeFor*100)/100)}, or a minimum of ${currency} ${fmtCents(Math.floor(best*100)/100)} or less.`:'';
-    return `Nothing can trade at these settings, and the minimum is what blocks it: it needs a payout of ${currency} ${fmtAccountAmount(needed)} on a ${currency} ${fmtAccountAmount(stake)} stake. All ${requests.toLocaleString()} quote(s) paid less — the largest paid ${currency} ${fmtCents(best)}${m.bestBelowTerms?` (${m.bestBelowTerms})`:''}.${stakeText}`;
+    return `Nothing can trade at these settings, and the minimum is what blocks it: it needs a payout of ${currency} ${fmtAccountAmount(needed)} on a ${currency} ${fmtAccountAmount(stake)} stake. All ${requests.toLocaleString()} quote(s) paid less — the largest paid ${currency} ${fmtCents(best)}${m.bestBelowTerms?` (${m.bestBelowTerms})`:''}.${stakeText}${marginShortfallSentence()}`;
   }
   // Quotes cleared the floor and were refused on the odds they implied.
   if(noEdge>0 && Number(m.bestEdgeNeed)>0){
     const margin=Math.max(0,Math.min(20,Number(S.auto.edgeMargin)||0));
-    return `Nothing can trade at these settings, and the price gate is what blocks it: ${noEdge.toLocaleString()} quote(s) cleared your minimum and were refused on the win rate they implied. The closest supported ${fmtPercent(Number(m.bestEdgeHave))}% against ${fmtPercent(Number(m.bestEdgeNeed))}% needed${margin>0?` after your ${margin}-point margin`:''}. A larger margin accepts worse odds at a known cost; a contract that pays more per stake needs a lower win rate.`;
+    return `Nothing can trade at these settings, and the price gate is what blocks it: ${noEdge.toLocaleString()} quote(s) cleared your minimum and were refused on the win rate they implied. The closest supported ${fmtPercent(Number(m.bestEdgeHave))}% against ${fmtPercent(Number(m.bestEdgeNeed))}% needed${margin>0?` after your ${margin}-point margin`:''}.${marginShortfallSentence()} A larger margin accepts worse odds at a known cost; a contract that pays more per stake needs a lower win rate.`;
   }
   // The score bar refused the contracts themselves.
   if(evidence>0 && Number(m.bestEvidenceNeed)>0){
