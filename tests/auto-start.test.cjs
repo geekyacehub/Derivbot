@@ -2609,3 +2609,26 @@ function scanDemo(){
  armed.el('autoEdgeMargin').value='12'; armed.el('autoMinProfit').value='0.09'; armed.el('autoConf').value='60'; armed.run('armDemoAutoStart()');
  assert.match(armedPrompt,/Expected bleed: at 12 point\(s\) below break-even the margin gives up about USD 0\.13 per settled trade/,'so does the armed consent');
 }
+// A computed amount is money. The live page printed a 0.09 quote as
+// "USD 0.09000000000000008" (audit 121).
+{
+ const h=harness();
+ const long=/(\d+\.\d{3,})/;
+ const cases=[
+  ["fmtCents(0.09000000000000008)","0.09"],
+  ["fmtCents(0.1+0.2)","0.30"],
+  ["fmtCents(1.005)","1.00"],
+  ["fmtCents(-0.30000000000000004)","-0.30"]
+ ];
+ for(const [code,want] of cases) assert.equal(h.run(code),want,`${code} is money, not a float: ${h.run(code)}`);
+ // The sentence that printed the float, on the numbers the live session had.
+ h.run("S.auto.running=true; S.auto.mode='account'; S.auto.sessionId='s1'; S.auto.stake=1; S.auto.minProfit=0.50; S.auto.currency='USD'; S.auto.scanMetrics=newDemoScanMetrics('s1'); Object.assign(S.auto.scanMetrics,{requests:48,below:48,meets:0,bestBelowProfit:1.5-1.4099999999999998,bestBelowTerms:'1HZ100V DIGITDIFF barrier 0 · 5 ticks'})");
+ const line=h.run('tradeBlockerConclusion()');
+ assert.equal(long.test(line),false,'no run of three decimals anywhere: '+line);
+ assert.match(line,/the largest paid USD 0\.09 \(1HZ100V DIGITDIFF barrier 0 · 5 ticks\)/,'the float reads as the quote it was');
+ // The session-stop sentences add up floats too.
+ h.run("S.currency='USD';S.isDemo=true;S.balance=100;S.risk={dailyLoss:20,maxStakePct:5,maxLossStreak:5,timer:0};S.auto={...S.auto,confirmedReal:false,minProfit:0.5,trades:1,maxTrades:15,pnl:-(2.1+0.2),tp:10,sl:2,lossStreak:0,guard:false};autoAccountValid=()=>true");
+ const stop=h.run('checkAccountBotRisk(1)');
+ assert.equal(long.test(String(stop)),false,'the stop-loss sentence is money too: '+stop);
+ assert.match(stop,/loss USD 2\.30 reached your USD 2\.00 stop-loss/,'and it rounds to the cent: '+stop);
+}

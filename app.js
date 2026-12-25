@@ -203,6 +203,9 @@ function fmtAccountAmount(value){
 }
 // Calculated aggregates use floating point; display them as approximate, not exact broker amounts.
 function fmtApproxAmount(value){ return Number.isFinite(value)?fmtAccountAmount(Number(value.toPrecision(12))):'—'; }
+// A computed amount is money: two decimals, rounded, never the float the
+// arithmetic produced. A quote worth 0.09 was printed as 0.09000000000000008.
+function fmtCents(value){ const n=Number(value); if(!Number.isFinite(n)) return '—'; return fmtAccountAmount(Math.round(n*100)/100); }
 // One signed amount for every session P/L line: currency first, sign on the number.
 // A gain read "+USD 0.50" and a loss "USD -1.00" in the same sentence, and an
 // average gain read "USD 0.50" with no sign at all; the sign now always sits with
@@ -3965,12 +3968,11 @@ function edgeMarginBleedNote(c,currency){
   const cur=typeof c?.currency==='string'&&c.currency?c.currency:(typeof currency==='string'&&currency?currency:'USD');
   const payout=stake+minimum, per=n/100*payout;
   if(!(per>0)) return '';
-  const cents=value=>fmtAccountAmount(Math.round(value*100)/100);
   const over=Number.isFinite(trades)&&Number.isFinite(sl)&&trades>0&&sl>0?per*trades:null;
   const limits=over===null?'':over>sl
-    ?` Over your ${trades} allowed trade(s) that is ${cur} ${cents(over)}, more than your ${cur} ${fmtAccountAmount(sl)} session stop loss: the stop loss will end the session before the trade limit does.`
-    :` Over your ${trades} allowed trade(s) that is ${cur} ${cents(over)}, inside your ${cur} ${fmtAccountAmount(sl)} session stop loss.`;
-  return `\nExpected bleed: at ${n} point(s) below break-even the margin gives up about ${cur} ${cents(per)} per settled trade on a ${cur} ${fmtAccountAmount(payout)} payout, on average.${limits} Only a smaller margin, a smaller stake or fewer trades moves that number; the evidence decides whether any trade beats it.`;
+    ?` Over your ${trades} allowed trade(s) that is ${cur} ${fmtCents(over)}, more than your ${cur} ${fmtAccountAmount(sl)} session stop loss: the stop loss will end the session before the trade limit does.`
+    :` Over your ${trades} allowed trade(s) that is ${cur} ${fmtCents(over)}, inside your ${cur} ${fmtAccountAmount(sl)} session stop loss.`;
+  return `\nExpected bleed: at ${n} point(s) below break-even the margin gives up about ${cur} ${fmtCents(per)} per settled trade on a ${cur} ${fmtAccountAmount(payout)} payout, on average.${limits} Only a smaller margin, a smaller stake or fewer trades moves that number; the evidence decides whether any trade beats it.`;
 }
 // The price gate compares the 95% lower bound of the held ticks with the win
 // rate a quote implies. That is arithmetic the user can be shown before a
@@ -4228,8 +4230,7 @@ function edgeMarginConsentNote(c,isDemo=true){
   // The price of the concession is not a matter of opinion: buying n points
   // under the break-even a quote implies loses n% of the payout per settled
   // trade, on average, for as long as the margin is set.
-  const cents=value=>fmtAccountAmount(Math.round(value*100)/100);
-  const price=payout===null?'':` The price is exact: ${fmtPercent(n)}% of the payout per settled trade, about ${cur} ${cents(n/100*payout)} on a ${cur} ${fmtAccountAmount(payout)} payout, for as long as this margin is set.`;
+  const price=payout===null?'':` The price is exact: ${fmtPercent(n)}% of the payout per settled trade, about ${cur} ${fmtCents(n/100*payout)} on a ${cur} ${fmtAccountAmount(payout)} payout, for as long as this margin is set.`;
   return `\nEDGE MARGIN: this ${isDemo===true?'demo':'REAL-MONEY'} session may buy quotes whose conservative win-rate estimate is up to ${n} ${unit} below the break-even the quote implies.${isDemo===true?'':price} Nothing here makes that profitable; it is a declared loss rate, not a strategy, and the log names every trade it allows.`;
 }
 function autoSettingsFromForm(){
@@ -4482,8 +4483,7 @@ function scoreFilterFloorConflict(){
   const currency=S.auto.currency||'USD';
   // A modelled payout, not a broker quote: rounded to cents so it reads as an
   // estimate rather than a price, which fmtAccountAmount would preserve verbatim.
-  const cents=value=>fmtAccountAmount(Math.round(value*100)/100);
-  const atFilter=cents(100/conf*stake), atFilterProfit=cents(100/conf*stake-stake);
+  const atFilter=fmtCents(100/conf*stake), atFilterProfit=fmtCents(100/conf*stake-stake);
   return `Your ${fmtPercent(conf)}% score filter and your ${currency} ${fmtAccountAmount(floor)} minimum select different contracts: at fair pricing a contract that wins ${fmtPercent(conf)}% of the time pays about ${currency} ${atFilter} on a ${currency} ${fmtAccountAmount(stake)} stake, a profit of ${currency} ${atFilterProfit}, below your minimum. Any quote that clears ${currency} ${fmtAccountAmount(floor)} wins less than ${fmtPercent(ceiling)}% of the time, which the filter will not put forward. Lower the filter to ${fmtPercent(ceiling)}% or less, raise the stake, or lower the minimum.`;
 }
 // Ten counters and four sentences describe a session that bought nothing, and
@@ -4508,8 +4508,8 @@ function tradeBlockerConclusion(){
     const needed=stake+minimum;
     const ratio=Number.isFinite(minimum)&&minimum>0?best/stake:null;
     const stakeFor=ratio>0?minimum/ratio:null;
-    const stakeText=Number.isFinite(stakeFor)&&stakeFor>stake?` At the payout this session actually saw (${currency} ${fmtAccountAmount(best)} of profit on a ${currency} ${fmtAccountAmount(stake)} stake), a ${currency} ${fmtAccountAmount(minimum)} minimum needs a stake of about ${currency} ${fmtAccountAmount(Math.ceil(stakeFor*100)/100)}, or a minimum of ${currency} ${fmtAccountAmount(Math.floor(best*100)/100)} or less.`:'';
-    return `Nothing can trade at these settings, and the minimum is what blocks it: it needs a payout of ${currency} ${fmtAccountAmount(needed)} on a ${currency} ${fmtAccountAmount(stake)} stake. All ${requests.toLocaleString()} quote(s) paid less — the largest paid ${currency} ${fmtAccountAmount(best)}${m.bestBelowTerms?` (${m.bestBelowTerms})`:''}.${stakeText}`;
+    const stakeText=Number.isFinite(stakeFor)&&stakeFor>stake?` At the payout this session actually saw (${currency} ${fmtCents(best)} of profit on a ${currency} ${fmtAccountAmount(stake)} stake), a ${currency} ${fmtAccountAmount(minimum)} minimum needs a stake of about ${currency} ${fmtAccountAmount(Math.ceil(stakeFor*100)/100)}, or a minimum of ${currency} ${fmtCents(Math.floor(best*100)/100)} or less.`:'';
+    return `Nothing can trade at these settings, and the minimum is what blocks it: it needs a payout of ${currency} ${fmtAccountAmount(needed)} on a ${currency} ${fmtAccountAmount(stake)} stake. All ${requests.toLocaleString()} quote(s) paid less — the largest paid ${currency} ${fmtCents(best)}${m.bestBelowTerms?` (${m.bestBelowTerms})`:''}.${stakeText}`;
   }
   // Quotes cleared the floor and were refused on the odds they implied.
   if(noEdge>0 && Number(m.bestEdgeNeed)>0){
@@ -5104,9 +5104,9 @@ function checkAccountBotRisk(stake){
   const maxLossStreak=Math.min(AUTO_MAX_CONSECUTIVE_LOSSES,S.risk.maxLossStreak);
   if(S.auto.trades>=S.auto.maxTrades) return `Bot session limit reached: ${S.auto.trades} trade(s) placed of the ${S.auto.maxTrades} allowed in this session.`;
   if(S.auto.pnl>=S.auto.tp) return `Bot session limit reached: profit USD ${fmtAccountAmount(S.auto.pnl)} met your USD ${fmtAccountAmount(S.auto.tp)} take-profit target for this session.`;
-  if(S.auto.pnl<=-S.auto.sl) return `Bot session limit reached: loss USD ${fmtAccountAmount(-S.auto.pnl)} reached your USD ${fmtAccountAmount(S.auto.sl)} stop-loss for this session.`;
+  if(S.auto.pnl<=-S.auto.sl) return `Bot session limit reached: loss USD ${fmtCents(-S.auto.pnl)} reached your USD ${fmtAccountAmount(S.auto.sl)} stop-loss for this session.`;
   if(S.auto.lossStreak>=maxLossStreak) return `Bot session limit reached: ${S.auto.lossStreak} loss(es) in a row reached the ${maxLossStreak}-loss streak limit; no further order is placed in this session.`;
-  if(S.auto.guard && S.auto.pnl<=-S.auto.startBalance*0.1) return `Bot session limit reached: loss USD ${fmtAccountAmount(-S.auto.pnl)} crossed the 10% guard on a starting balance of USD ${fmtAccountAmount(S.auto.startBalance)}.`;
+  if(S.auto.guard && S.auto.pnl<=-S.auto.startBalance*0.1) return `Bot session limit reached: loss USD ${fmtCents(-S.auto.pnl)} crossed the 10% guard on a starting balance of USD ${fmtAccountAmount(S.auto.startBalance)}.`;
   if(!validRiskSettings(S.risk) || !Number.isFinite(stake) || stake<=0 || !Number.isFinite(S.balance) || stake>S.balance || (stake>S.balance*S.risk.maxStakePct/100 && !(S.auto.confirmedReal===true && S.auto.realOneDollarOverride===true && stake===1))) return 'Account stake exceeds the configured balance or percentage limit.';
   const stopRemaining=S.auto.sl+S.auto.pnl, riskRemaining=S.risk.dailyLoss+Math.min(0,S.auto.pnl);
   if(stake>stopRemaining || stake>riskRemaining){
@@ -5514,7 +5514,7 @@ function autoTick(){
   if(S.auto.pnl>=S.auto.tp){ playBeep(1046,0.15); const why=`Take profit hit — stopping: profit USD ${fmtAccountAmount(S.auto.pnl)} against your USD ${fmtAccountAmount(S.auto.tp)} target.`; autoLog(why,'win'); return stopAutoTrader(why); }
   const streakStop=consecutiveLossReason();
   if(streakStop){ autoLog(streakStop,'warn'); return stopAutoTrader(streakStop); }
-  if(S.auto.pnl<=-S.auto.sl){ playBeep(330,0.25); const why=`Stop loss hit — stopping: loss USD ${fmtAccountAmount(-S.auto.pnl)} against your USD ${fmtAccountAmount(S.auto.sl)} limit.`; autoLog(why,'loss'); return stopAutoTrader(why); }
+  if(S.auto.pnl<=-S.auto.sl){ playBeep(330,0.25); const why=`Stop loss hit — stopping: loss USD ${fmtCents(-S.auto.pnl)} against your USD ${fmtAccountAmount(S.auto.sl)} limit.`; autoLog(why,'loss'); return stopAutoTrader(why); }
   if(S.auto.guard && S.auto.pnl <= -S.auto.startBalance*0.1){ autoLog('Drawdown guard triggered — pausing','warn'); return stopAutoTrader('Drawdown guard triggered — pausing'); }
   // A session cannot place its next fixed-stake order if it exceeds either
   // remaining loss budget. Report that immediately rather than appearing to
