@@ -4067,6 +4067,15 @@ function sessionReportText(){
   const currency=S.auto.currency||'USD';
   lines.push(`Edge margin: ${Number(S.auto.edgeMargin)>0?`${Number(S.auto.edgeMargin)} point(s) below break-even accepted, a declared loss rate of ${fmtPercent(Number(S.auto.edgeMargin))}% of the payout per trade`:'none (a quote must beat its own break-even)'}`);
   lines.push(`Stake: ${currency} ${fmtAccountAmount(S.auto.stake)} · minimum quoted profit: ${currency} ${fmtAccountAmount(S.auto.minProfit)} · score filter: ${fmtPercent(Number(S.auto.conf))}% · recovery: ${S.auto.recovery||'none'}`);
+  // The gate judges a window of ticks, and the report named every setting but
+  // that one, so a copied report could not be checked against the arithmetic.
+  {
+    const window=evidenceSampleSize();
+    const plan=priceGateMarginNeeded();
+    const held=Object.values(S.auto.scanEvaluations||{}).map(row=>Number(row&&row.sample)).filter(n=>Number.isFinite(n)&&n>=5);
+    const spread=held.length?`this session judged ${Math.min(...held)} to ${Math.max(...held)} tick(s) per market`:'no market evaluated yet';
+    lines.push(`Evidence window: ${window} tick(s) is what the gate compares, the middle of the samples this session held (${spread})${plan&&plan.overCap?`; the cap needs a window of about ${plan.sampleFor20||'more than 2000'} tick(s) at this rate`:plan?`; a ${Math.min(20,plan.needed)}-point margin clears it on this window`:''}.`);
+  }
   lines.push(`Stop reason: ${S.auto.stopReason||'still running'}`);
   lines.push(`Trades opened: ${Number(S.auto.trades)||0} · won: ${Number(S.auto.wins)||0} · lost: ${Number(S.auto.losses)||0} · session P/L: ${signedPnl(Number(S.auto.pnl)||0,currency)}`);
   // The figures above are this tab's settled records only. Anything still live is
