@@ -2749,3 +2749,34 @@ function scanDemo(){
  assert.match(wide,/^Evidence window: 100 tick\(s\) is what the gate compares, the middle of the samples this session held \(no market evaluated yet\)/,'with nothing evaluated the old assumption is stated, not hidden: '+wide);
  assert.match(wide,/a 16-point margin clears it on this window\./,'and the reachable margin is named');
 }
+// The chips described the form; a running session uses the settings it started
+// with. After an edit the panel showed numbers the bot was not using, and an
+// edit looked applied when nothing had changed (audit 127).
+{
+ const h=harness();
+ const chips=()=>h.el('autoStartSummary').innerHTML;
+ // Stopped: the form is the truth, and nothing is pending.
+ h.el('autoMinProfit').value='0.09'; h.el('autoConf').value='66'; h.el('autoEdgeMargin').value='0';
+ h.run('renderAutoStartSummary()');
+ assert.match(chips(),/MIN WIN PROFIT|Min win profit/);
+ assert.match(chips(),/<b>USD 0\.09<\/b>/,'a stopped panel shows what the next start would use');
+ assert.match(chips(),/<b>66%<\/b>/,'the score filter is on the chips at all');
+ assert.equal(/Pending/.test(chips()),false,'nothing is pending when no session is running');
+ // Running: the session snapshots its own settings, and the chips follow it.
+ h.run("S.auto={...S.auto,running:true,mode:'account',sessionId:'s1',stake:1,minProfit:0.50,conf:70,maxTrades:15,tp:10,sl:2,edgeMargin:0,recovery:'none',strategy:'unified',scanTrade:true}; renderAutoStartSummary()");
+ assert.match(chips(),/<b>USD 0\.50<\/b>/,'the running session shows its own minimum, not the form 0.09');
+ assert.match(chips(),/<b>70%<\/b>/,'and its own filter, not the form 66');
+ const pending=chips();
+ assert.match(pending,/Pending/,'the difference is named, not silently ignored: '+pending);
+ assert.match(pending,/minimum 0\.09/);
+ assert.match(pending,/score filter 66%/);
+ assert.match(pending,/applies when you start the next session/);
+ // Identical form and session: no pending chip.
+ h.el('autoMinProfit').value='0.50'; h.el('autoConf').value='70';
+ h.el('autoMaxTrades').value='15'; h.el('autoTP').value='10'; h.el('autoSL').value='2'; h.el('autoStake').value='1';
+ h.run('renderAutoStartSummary()');
+ assert.equal(/Pending/.test(chips()),false,'an unchanged form is not reported as pending');
+ // A margin the session is using is shown even though the form says zero.
+ h.run('S.auto.edgeMargin=7; renderAutoStartSummary()');
+ assert.match(chips(),/<b>7 pts below break-even<\/b>/,'the margin the gate is using is on the panel');
+}
