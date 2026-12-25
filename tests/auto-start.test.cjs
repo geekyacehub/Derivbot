@@ -2588,3 +2588,24 @@ function scanDemo(){
  h.run("S.auto.running=false; renderDemoScanMetrics()");
  assert.equal(h.el('autoBlockerNote').textContent,'','and stops saying it when the session stops');
 }
+// A margin spends the session's own limits. The bleed it authorises is stated
+// per trade and against the stop loss (audit 120).
+{
+ const h=harness();
+ const big=h.run("edgeMarginBleedNote({edgeMargin:10,stake:1,minProfit:0.5,maxTrades:15,sl:2,currency:'USD'},'USD')");
+ assert.match(big,/Expected bleed: at 10 point\(s\) below break-even the margin gives up about USD 0\.15 per settled trade on a USD 1\.50 payout/,'it prices the margin per trade: '+big);
+ assert.match(big,/that is USD 2\.25, more than your USD 2\.00 session stop loss: the stop loss will end the session before the trade limit does/,'and compares it with the stop loss');
+ const small=h.run("edgeMarginBleedNote({edgeMargin:5,stake:1,minProfit:0.5,maxTrades:3,sl:10,currency:'USD'},'USD')");
+ assert.match(small,/that is USD 0\.23, inside your USD 10\.00 session stop loss\./,'and says when the limits are not in conflict');
+ assert.equal(h.run("edgeMarginBleedNote({edgeMargin:0,stake:1,minProfit:0.5,maxTrades:3,sl:10},'USD')"),'','no margin, no bleed');
+ assert.equal(h.run("edgeMarginBleedNote({edgeMargin:10,stake:1,minProfit:0.5},'USD')").includes('Over your'),false,'no trade limit or stop loss, no comparison is invented');
+}
+{
+ // Both confirmations print it with the margin they would store.
+ const demo=harness(); let demoPrompt=''; demo.ctx.window.confirm=m=>{demoPrompt=m;return true};
+ demo.el('autoEdgeMargin').value='10'; demo.el('autoMinProfit').value='0.09'; demo.el('autoConf').value='60'; demo.run('startAutoTrader()');
+ assert.match(demoPrompt,/Expected bleed: at 10 point\(s\) below break-even the margin gives up about USD 0\.11 per settled trade on a USD 1\.09 payout/,'the demo confirmation prices it: '+demoPrompt.slice(0,700));
+ const armed=harness(); let armedPrompt=''; armed.ctx.window.confirm=m=>{armedPrompt=m;return true};
+ armed.el('autoEdgeMargin').value='12'; armed.el('autoMinProfit').value='0.09'; armed.el('autoConf').value='60'; armed.run('armDemoAutoStart()');
+ assert.match(armedPrompt,/Expected bleed: at 12 point\(s\) below break-even the margin gives up about USD 0\.13 per settled trade/,'so does the armed consent');
+}
