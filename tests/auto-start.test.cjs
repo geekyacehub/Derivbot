@@ -2632,3 +2632,36 @@ function scanDemo(){
  assert.equal(long.test(String(stop)),false,'the stop-loss sentence is money too: '+stop);
  assert.match(stop,/loss USD 2\.30 reached your USD 2\.00 stop-loss/,'and it rounds to the cent: '+stop);
 }
+// The price gate never fires until a quote clears the floor, so a session stuck
+// on the floor was never told the margin the *next* gate would want. The number
+// is now computed from the session's own settings (audit 122).
+{
+ const h=harness();
+ const set=(conf,min,margin=0)=>h.run(`S.auto.stake=1; S.auto.minProfit=${min}; S.auto.conf=${conf}; S.auto.edgeMargin=${margin}; S.auto.strategy='unified'`);
+ // 70% filter cannot pay a 0.50 minimum: the ceiling comes first, and no margin helps.
+ set(70,0.50);
+ assert.match(h.run('marginShortfallSentence()'),/^ Your 70% filter sits above the 66\.7% ceiling this minimum implies, so no margin can lift the gate: the filter has to come down to 66% or less\./,'the ceiling is named first: '+h.run('marginShortfallSentence()'));
+ // At the ceiling the margin is what is left, and it is a specific number.
+ set(66,0.50);
+ const atCeiling=h.run('marginShortfallSentence()');
+ assert.match(atCeiling,/a margin of 16 point\(s\) or more is what would let a qualifying 66% quote through it/,'the margin is priced at the ceiling: '+atCeiling);
+ // Below the ceiling the number is the gap at *this* filter, not at the ideal one.
+ set(64,0.50);
+ assert.match(h.run('marginShortfallSentence()'),/a margin of 18 point\(s\) or more is what would let a qualifying 64% quote through it/,'the gap is measured at the filter in use: '+h.run('marginShortfallSentence()'));
+ // Under the filter the floor collapses and even the cap cannot lift the gate.
+ set(60,0.50);
+ assert.match(h.run('marginShortfallSentence()'),/Even a 20-point margin would not lift the gate at your 60% filter/,'the cap is admitted rather than hidden');
+ assert.match(h.run('marginShortfallSentence()'),/A filter near 66% \(the rate this payout's break-even implies\) with a margin of about 16 point\(s\)/,'and the nearest clearing pair is named');
+ // The property the number claims: at `needed` the gate passes, at one less it does not.
+ set(66,0.50);
+ assert.equal(h.run(`(()=>{const p=priceGateMarginNeeded();const z=evidenceZ(Math.max(1,autoHypothesisCount(S.auto.strategy)*Math.max(1,scannableMarkets().length)));const lo=wilsonLowerBound(S.auto.conf,100,z)*100;return [lo>p.breakEven-p.needed, lo>p.breakEven-(p.needed-1)]})()`).join(','),'true,false','the stated margin is the first that clears the gate');
+ // An adequate margin says nothing at all.
+ set(66,0.50,20);
+ assert.equal(h.run('marginShortfallSentence()'),'','a session that already has the margin gets no instruction');
+ // It rides with the conclusion, so the floor sentence carries the next step.
+ h.run("S.auto.running=true; S.auto.mode='account'; S.auto.sessionId='s1'; S.auto.currency='USD'; S.auto.scanMetrics=newDemoScanMetrics('s1'); Object.assign(S.auto.scanMetrics,{evaluations:11802,requests:48,below:48,meets:0,bestBelowProfit:0.09})");
+ set(70,0.50);
+ const sentence=h.run('tradeBlockerConclusion()');
+ assert.match(sentence,/the minimum is what blocks it/);
+ assert.match(sentence,/the filter has to come down to 66% or less\.$/,'the floor sentence ends with the next step: '+sentence);
+}
