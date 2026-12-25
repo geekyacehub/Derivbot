@@ -1895,7 +1895,7 @@ for(const scenario of ['confirmed','declined','balance-changed','identity-change
 // Repeated low quotes back off only their bounded key; each recheck needs a
 // fresh signal and quote. Another market remains eligible and no buy is sent.
 {
- const h=harness();h.run("S.auto={...S.auto,running:true,mode:'account',strategy:'unified',sessionId:'one',curStake:1,quoteCooldowns:[]};globalThis.order={symbol:'R_75',type:'DIGITDIFF',barrier:3,dur:5,stake:1,botSessionId:'one'};rememberQuoteCooldown(order,'below')");
+ const h=harness();h.run("S.auto={...S.auto,running:true,mode:'account',strategy:'unified',sessionId:'one',curStake:1,minProfit:0.5,quoteCooldowns:[]};globalThis.order={symbol:'R_75',type:'DIGITDIFF',barrier:3,dur:5,stake:1,botSessionId:'one'};rememberQuoteCooldown(order,'below')");
  const reason="quoteCooldownReason('R_75',{type:'DIGITDIFF',barrier:4,duration:5})";
  assert.match(h.run(reason),/below-minimum/);h.run('Date.now=()=>130001');assert.equal(h.run(reason),'');
  h.run("rememberQuoteCooldown(order,'below');Date.now=()=>190000");assert.match(h.run(reason),/below-minimum/);assert.equal(h.run("quoteCooldownReason('R_50',{type:'DIGITDIFF',barrier:3,duration:5})"),'');
@@ -1921,7 +1921,7 @@ for(const scenario of ['confirmed','declined','balance-changed','identity-change
  const h=harness();h.run("startAutoTrader();S.manualOrder={kind:'auto',phase:'buy',botSessionId:S.auto.sessionId};stopAutoTrader('Deriv connection closed.')");assert.match(h.el('autoRunStatus').textContent,/Deriv connection closed/);assert.match(h.el('autoRunStatus').textContent,/may still settle/);
 }
 {
- const h=harness();h.run("S.auto={...S.auto,running:true,strategy:'unified',sessionId:'one',curStake:1,quoteCooldowns:[]};globalThis.a={symbol:'R_75',type:'DIGITDIFF',barrier:3,dur:5,stake:1,botSessionId:'one'};globalThis.b={...a,symbol:'R_50'};rememberQuoteCooldown(a,'below');rememberQuoteCooldown(b,'below');clearLowQuoteCooldown(a)");
+ const h=harness();h.run("S.auto={...S.auto,running:true,strategy:'unified',sessionId:'one',curStake:1,minProfit:0.5,quoteCooldowns:[]};globalThis.a={symbol:'R_75',type:'DIGITDIFF',barrier:3,dur:5,stake:1,botSessionId:'one'};globalThis.b={...a,symbol:'R_50'};rememberQuoteCooldown(a,'below');rememberQuoteCooldown(b,'below');clearLowQuoteCooldown(a)");
  assert.equal(h.run("quoteCooldownReason('R_75',{type:'DIGITDIFF',barrier:8,duration:5})"),'');assert.match(h.run("quoteCooldownReason('R_50',{type:'DIGITDIFF',barrier:8,duration:5})"),/below-minimum/);assert.equal(h.socket.sent.length,0);
 }
 // A delayed heartbeat stops a Real bot before processing queued callbacks. It
@@ -2664,4 +2664,26 @@ function scanDemo(){
  const sentence=h.run('tradeBlockerConclusion()');
  assert.match(sentence,/the minimum is what blocks it/);
  assert.match(sentence,/the filter has to come down to 66% or less\.$/,'the floor sentence ends with the next step: '+sentence);
+}
+// A below-minimum pause is a statement about one floor. Lowering the minimum
+// frees the contract at once instead of holding it for another two minutes
+// (audit 123).
+{
+ const h=harness();
+ h.run("S.auto={...S.auto,running:true,mode:'account',strategy:'unified',sessionId:'one',curStake:1,minProfit:0.50,quoteCooldowns:[]};globalThis.low={symbol:'R_75',type:'DIGITDIFF',barrier:3,dur:5,stake:1,botSessionId:'one'};rememberQuoteCooldown(low,'below')");
+ const reason="quoteCooldownReason('R_75',{type:'DIGITDIFF',barrier:3,duration:5})";
+ assert.match(h.run(reason),/below-minimum/,'the pause applies at the floor it was recorded under');
+ assert.equal(h.run('S.auto.quoteCooldowns[0].minimum'),0.5,'it records which minimum refused the quote');
+ h.run('S.auto.minProfit=0.09');
+ assert.equal(h.run(reason),'','a lower minimum frees the contract immediately');
+ assert.equal(h.run('S.auto.quoteCooldowns.length'),0,'and the stale pause is dropped, not hidden');
+ h.run('S.auto.minProfit=0.50');
+ assert.equal(h.run(reason),'','raising it again does not resurrect the old pause');
+ // A duration error is about Deriv, not about the minimum, so it survives.
+ h.run("S.auto.quoteCooldowns=[];rememberQuoteCooldown({...low},'duration')");
+ assert.match(h.run(reason),/duration error cooldown/,'a duration pause is not tied to the minimum');
+ h.run('S.auto.minProfit=0.09');
+ assert.match(h.run(reason),/duration error cooldown/,'and changing the minimum does not cancel it');
+ // A pause with no recorded floor cannot be justified against any floor.
+ assert.equal(h.run("(()=>{S.auto.quoteCooldowns=[{kind:'below',key:quoteCooldownKey('R_75','DIGITDIFF',3,5,1,'below'),at:Date.now(),count:1,session:'one'}];return quoteCooldownReason('R_75',{type:'DIGITDIFF',barrier:3,duration:5})})()"),'','a pause with no floor recorded is not honoured');
 }

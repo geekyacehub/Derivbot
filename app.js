@@ -2407,7 +2407,10 @@ function rememberQuoteCooldown(order,kind){
   const previous=S.auto.quoteCooldowns.find(x=>x.kind===kind && x.key===key);
   const count=kind==='below'?Math.min(3,(Number.isInteger(previous?.count)?previous.count:0)+1):1;
   S.auto.quoteCooldowns=S.auto.quoteCooldowns.filter(x=>!(x.kind===kind && x.key===key)).slice(-199);
-  S.auto.quoteCooldowns.push({kind,key,at:now,count,session});
+  // A below-minimum pause is a statement about one floor: record which one, so a
+  // lower minimum frees the contract instead of holding it for two more minutes.
+  const floor=kind==='below'?Number(S.auto.minProfit):null;
+  S.auto.quoteCooldowns.push({kind,key,at:now,count,session,minimum:Number.isFinite(floor)?floor:null});
 }
 function clearLowQuoteCooldown(order){
   if(!S.auto.running || S.auto.sessionId!==order.botSessionId || !Array.isArray(S.auto.quoteCooldowns)) return;
@@ -2420,7 +2423,10 @@ function quoteCooldownReason(symbol,decision){
   if(!Number.isFinite(now)) return 'quote cooldown';
   const session=S.auto.sessionId;
   const keys={duration:S.auto.strategy==='unified'?quoteCooldownKey(symbol,decision?.type,decision?.barrier,dur,S.auto.curStake,'duration'):null,below:quoteCooldownKey(symbol,decision?.type,decision?.barrier,dur,S.auto.curStake,'below')};
-  S.auto.quoteCooldowns=S.auto.quoteCooldowns.filter(x=>x.session===session && Number.isFinite(x.at) && now>=x.at && now-x.at<(x.kind==='below'?LOW_QUOTE_MEMORY_MS:QUOTE_COOLDOWN_MS));
+  const floor=Number(S.auto.minProfit);
+  S.auto.quoteCooldowns=S.auto.quoteCooldowns.filter(x=>x.session===session && Number.isFinite(x.at) && now>=x.at && now-x.at<(x.kind==='below'?LOW_QUOTE_MEMORY_MS:QUOTE_COOLDOWN_MS)
+    // A pause recorded under a different minimum says nothing about this one.
+    && (x.kind!=='below' || (Number.isFinite(x.minimum) && Number.isFinite(floor) && Math.abs(x.minimum-floor)<=1e-9)));
   const match=S.auto.quoteCooldowns.find(x=>keys[x.kind] && x.key===keys[x.kind] && now-x.at<QUOTE_COOLDOWN_MS*(x.kind==='below'?2**Math.min(2,Math.max(0,(x.count||1)-1)):1));
   return match?(match.kind==='duration'?'duration error cooldown':'below-minimum quote cooldown'):'';
 }
