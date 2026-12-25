@@ -2687,3 +2687,22 @@ function scanDemo(){
  // A pause with no recorded floor cannot be justified against any floor.
  assert.equal(h.run("(()=>{S.auto.quoteCooldowns=[{kind:'below',key:quoteCooldownKey('R_75','DIGITDIFF',3,5,1,'below'),at:Date.now(),count:1,session:'one'}];return quoteCooldownReason('R_75',{type:'DIGITDIFF',barrier:3,duration:5})})()"),'','a pause with no floor recorded is not honoured');
 }
+// Not every quote request gets a usable price — a timeout or a rejected
+// proposal never reaches the floor — so the floor conclusion states the
+// shortfall instead of going silent when the counters do not add up (audit 124).
+{
+ const h=harness();
+ const setup=m=>h.run(`S.auto.running=true; S.auto.mode='account'; S.auto.sessionId='s1'; S.auto.stake=1; S.auto.minProfit=0.50; S.auto.conf=70; S.auto.edgeMargin=0; S.auto.currency='USD'; S.auto.strategy='unified'; S.auto.scanMetrics=newDemoScanMetrics('s1'); Object.assign(S.auto.scanMetrics,${JSON.stringify(m)})`);
+ setup({requests:53,below:53,meets:0,bestBelowProfit:0.09});
+ assert.match(h.run('tradeBlockerConclusion()'),/All 53 quote\(s\) paid less — the largest paid USD 0\.09/,'a clean partition still reads as one short sentence');
+ setup({requests:53,below:48,meets:0,bestBelowProfit:0.09});
+ const partial=h.run('tradeBlockerConclusion()');
+ assert.match(partial,/48 of 53 quote request\(s\) answered with a price, none met it, and 5 had no usable price — the largest paid USD 0\.09/,'the unanswered five are counted, not ignored: '+partial);
+ assert.match(partial,/the minimum is what blocks it/,'and the gate is still named');
+ // One quote that met the minimum ends the floor claim, answered or not.
+ setup({requests:53,below:48,meets:1,bestBelowProfit:0.09});
+ assert.equal(h.run('tradeBlockerConclusion()'),'','a session that met the floor is not told the floor is the wall');
+ // No answered quote at all is not a floor claim either.
+ setup({requests:5,below:0,meets:0});
+ assert.equal(h.run('tradeBlockerConclusion()'),'','requests that produced no price say nothing about the floor');
+}

@@ -4544,16 +4544,23 @@ function tradeBlockerConclusion(){
   const noEdge=Number(m.noEdge)||0, evidence=Number(m.evidence)||0, agreement=Number(m.agreement)||0;
   const evaluations=Number(m.evaluations)||0;
   if(!Number.isFinite(stake) || stake<=0) return '';
-  // Every quote this session asked for paid less than the minimum: the floor is
-  // the binding gate, and the payout this session actually saw prices the fix.
-  if(requests>0 && meets===0 && below===requests){
+  // No quote this session met the minimum: the floor is the binding gate, and the
+  // payout this session actually saw prices the fix. Not every request is answered
+  // with a usable price — a timeout, a rejected proposal or an unclear range ends
+  // without a floor comparison — so the sentence states the shortfall instead of
+  // demanding that the counters add up exactly.
+  if(requests>0 && meets===0 && below>0){
     const best=Number(m.bestBelowProfit);
     if(!Number.isFinite(best) || best<0) return '';
     const needed=stake+minimum;
     const ratio=Number.isFinite(minimum)&&minimum>0?best/stake:null;
     const stakeFor=ratio>0?minimum/ratio:null;
     const stakeText=Number.isFinite(stakeFor)&&stakeFor>stake?` At the payout this session actually saw (${currency} ${fmtCents(best)} of profit on a ${currency} ${fmtAccountAmount(stake)} stake), a ${currency} ${fmtAccountAmount(minimum)} minimum needs a stake of about ${currency} ${fmtAccountAmount(Math.ceil(stakeFor*100)/100)}, or a minimum of ${currency} ${fmtCents(Math.floor(best*100)/100)} or less.`:'';
-    return `Nothing can trade at these settings, and the minimum is what blocks it: it needs a payout of ${currency} ${fmtAccountAmount(needed)} on a ${currency} ${fmtAccountAmount(stake)} stake. All ${requests.toLocaleString()} quote(s) paid less — the largest paid ${currency} ${fmtCents(best)}${m.bestBelowTerms?` (${m.bestBelowTerms})`:''}.${stakeText}${marginShortfallSentence()}`;
+    const unanswered=Math.max(0,requests-below);
+    const paidLine=unanswered===0
+      ? `All ${requests.toLocaleString()} quote(s) paid less`
+      : `${below.toLocaleString()} of ${requests.toLocaleString()} quote request(s) answered with a price, none met it, and ${unanswered.toLocaleString()} had no usable price`;
+    return `Nothing can trade at these settings, and the minimum is what blocks it: it needs a payout of ${currency} ${fmtAccountAmount(needed)} on a ${currency} ${fmtAccountAmount(stake)} stake. ${paidLine} — the largest paid ${currency} ${fmtCents(best)}${m.bestBelowTerms?` (${m.bestBelowTerms})`:''}.${stakeText}${marginShortfallSentence()}`;
   }
   // Quotes cleared the floor and were refused on the odds they implied.
   if(noEdge>0 && Number(m.bestEdgeNeed)>0){
