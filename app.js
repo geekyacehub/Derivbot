@@ -4469,6 +4469,47 @@ function scoreFilterFloorConflict(){
   const atFilter=cents(100/conf*stake), atFilterProfit=cents(100/conf*stake-stake);
   return `Your ${fmtPercent(conf)}% score filter and your ${currency} ${fmtAccountAmount(floor)} minimum select different contracts: at fair pricing a contract that wins ${fmtPercent(conf)}% of the time pays about ${currency} ${atFilter} on a ${currency} ${fmtAccountAmount(stake)} stake, a profit of ${currency} ${atFilterProfit}, below your minimum. Any quote that clears ${currency} ${fmtAccountAmount(floor)} wins less than ${fmtPercent(ceiling)}% of the time, which the filter will not put forward. Lower the filter to ${fmtPercent(ceiling)}% or less, raise the stake, or lower the minimum.`;
 }
+// Ten counters and four sentences describe a session that bought nothing, and
+// none of them says which gate is actually doing the blocking or what number
+// would change it. This is that sentence, computed only from what this session
+// observed: the floor, the price gate, the evidence bar or the agreement rule,
+// whichever is binding, with the setting that would move it.
+function tradeBlockerConclusion(){
+  const m=S.auto.mode==='account'?S.auto.scanMetrics:null;
+  if(!m || !S.auto.running) return '';
+  const currency=S.auto.currency||'USD';
+  const stake=Number(S.auto.stake), minimum=Number(S.auto.minProfit);
+  const requests=Number(m.requests)||0, below=Number(m.below)||0, meets=Number(m.meets)||0;
+  const noEdge=Number(m.noEdge)||0, evidence=Number(m.evidence)||0, agreement=Number(m.agreement)||0;
+  const evaluations=Number(m.evaluations)||0;
+  if(!Number.isFinite(stake) || stake<=0) return '';
+  // Every quote this session asked for paid less than the minimum: the floor is
+  // the binding gate, and the payout this session actually saw prices the fix.
+  if(requests>0 && meets===0 && below===requests){
+    const best=Number(m.bestBelowProfit);
+    if(!Number.isFinite(best) || best<0) return '';
+    const needed=stake+minimum;
+    const ratio=Number.isFinite(minimum)&&minimum>0?best/stake:null;
+    const stakeFor=ratio>0?minimum/ratio:null;
+    const stakeText=Number.isFinite(stakeFor)&&stakeFor>stake?` At the payout this session actually saw (${currency} ${fmtAccountAmount(best)} of profit on a ${currency} ${fmtAccountAmount(stake)} stake), a ${currency} ${fmtAccountAmount(minimum)} minimum needs a stake of about ${currency} ${fmtAccountAmount(Math.ceil(stakeFor*100)/100)}, or a minimum of ${currency} ${fmtAccountAmount(Math.floor(best*100)/100)} or less.`:'';
+    return `Nothing can trade at these settings, and the minimum is what blocks it: it needs a payout of ${currency} ${fmtAccountAmount(needed)} on a ${currency} ${fmtAccountAmount(stake)} stake. All ${requests.toLocaleString()} quote(s) paid less — the largest paid ${currency} ${fmtAccountAmount(best)}${m.bestBelowTerms?` (${m.bestBelowTerms})`:''}.${stakeText}`;
+  }
+  // Quotes cleared the floor and were refused on the odds they implied.
+  if(noEdge>0 && Number(m.bestEdgeNeed)>0){
+    const margin=Math.max(0,Math.min(20,Number(S.auto.edgeMargin)||0));
+    return `Nothing can trade at these settings, and the price gate is what blocks it: ${noEdge.toLocaleString()} quote(s) cleared your minimum and were refused on the win rate they implied. The closest supported ${fmtPercent(Number(m.bestEdgeHave))}% against ${fmtPercent(Number(m.bestEdgeNeed))}% needed${margin>0?` after your ${margin}-point margin`:''}. A larger margin accepts worse odds at a known cost; a contract that pays more per stake needs a lower win rate.`;
+  }
+  // The score bar refused the contracts themselves.
+  if(evidence>0 && Number(m.bestEvidenceNeed)>0){
+    return `Nothing can trade at these settings, and your score filter is what blocks it: the closest contract supported ${fmtPercent(Number(m.bestEvidenceHave))}% against the ${fmtPercent(Number(m.bestEvidenceNeed))}% bar once ${Number(m.bestEvidenceTests)||0} check(s) were counted. A lower filter admits more contracts; it does not make them better.`;
+  }
+  // Only the agreement rule refused anything.
+  if(requests===0 && agreement>0){
+    return `Nothing can trade at these settings, and the two-group agreement rule is what blocks it: ${agreement.toLocaleString()} market check(s) had a qualifying contract but fewer than ${Number(m.bestAgreementRequired)||2} distinct groups on it. Related presets share a vote, so this is the rule working as designed, not a fault.`;
+  }
+  if(evaluations>0) return `No contract has qualified yet after ${evaluations.toLocaleString()} strategy check(s). Nothing is being refused on price or evidence, so the strategy has not proposed a contract that passes your filter.`;
+  return '';
+}
 function renderDemoScanMetrics(){
   const out=$('autoScanMetrics'); if(!out) return;
   const m=S.auto.mode==='account' && S.auto.sessionId?S.auto.scanMetrics:null;
@@ -4478,6 +4519,10 @@ function renderDemoScanMetrics(){
   // cause, and it is written before the session checks so it shows either way.
   const settingsLine=$('autoScanSettingsNote');
   if(settingsLine){ let settingsNote=''; try{settingsNote=scoreFilterFloorConflict();}catch(e){ settingsNote=''; } settingsLine.textContent=settingsNote; }
+  // The conclusion is written before the grid checks, because a session with no
+  // counters is exactly when "nothing can trade" needs saying.
+  const blockerLine=$('autoBlockerNote');
+  if(blockerLine){ let blockerNote=''; try{blockerNote=tradeBlockerConclusion();}catch(e){ blockerNote=''; } blockerLine.textContent=blockerNote; }
   // The grid and the sentence under it must always describe the same session. A
   // restart replaces the counters; if the panel still held the old object it would
   // print an old session's reasons beside this one's numbers.
