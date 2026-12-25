@@ -4497,6 +4497,15 @@ function scoreFilterFloorConflict(){
 // never told the margin it would need next. Compute it from the settings the
 // session is running with: the score filter's own promise, discounted to the
 // 95% floor the gate uses, against the break-even of the payout the minimum buys.
+// How many ticks the gate is judging: the middle of this session's own samples,
+// so the arithmetic uses the window the scan actually holds. 100 when nothing
+// has been evaluated yet — the assumption the note used to make always.
+function evidenceSampleSize(){
+  const rows=S.auto.scanEvaluations&&typeof S.auto.scanEvaluations==='object'?Object.values(S.auto.scanEvaluations):[];
+  const sizes=rows.map(row=>Number(row&&row.sample)).filter(n=>Number.isFinite(n)&&n>=5&&n<=2000).sort((a,b)=>a-b);
+  if(!sizes.length) return 100;
+  return sizes[Math.floor((sizes.length-1)/2)];
+}
 function priceGateMarginNeeded(){
   const stake=Number(S.auto.stake), minimum=Number(S.auto.minProfit), conf=Number(S.auto.conf);
   if(!Number.isFinite(stake)||stake<=0||!Number.isFinite(minimum)||minimum<0||!Number.isFinite(conf)||conf<=0) return null;
@@ -4506,7 +4515,13 @@ function priceGateMarginNeeded(){
   try{ markets=Math.max(1, scannableMarkets().length || (Array.isArray(S.auto.scanSymbols)?S.auto.scanSymbols.length:1)); }catch(e){ markets=1; }
   let z;
   try{ z=evidenceZ(Math.max(1,autoHypothesisCount(S.auto.strategy||'over_under')*markets)); }catch(e){ return null; }
-  const lower=wilsonLowerBound(conf,100,z)*100;
+  // The gate judges the ticks the strategy actually held, so the sample size is
+  // not 100 by default: a 26-tick window sits about 10 points lower than a 100-tick
+  // one at the same rate, and a recommendation that assumed 100 would name a
+  // margin the gate would then refuse.
+  const sample=evidenceSampleSize();
+  const hitsAt=sample>0?Math.max(0,Math.min(sample,Math.round(conf/100*sample))):0;
+  const lower=wilsonLowerBound(hitsAt,sample,z)*100;
   if(!Number.isFinite(lower)) return null;
   const needed=Math.ceil(breakEven-lower);
   if(!Number.isFinite(needed)) return null;
@@ -4514,9 +4529,20 @@ function priceGateMarginNeeded(){
   // rate the minimum's payout implies, so that ceiling comes first.
   const ceiling=stake/payout*100;
   const idealFilter=Math.max(1,Math.min(100,Math.floor(Math.min(ceiling,breakEven))));
-  const idealLower=wilsonLowerBound(idealFilter,100,z)*100;
+  const idealHits=sample>0?Math.max(0,Math.min(sample,Math.round(idealFilter/100*sample))):0;
+  const idealLower=wilsonLowerBound(idealHits,sample,z)*100;
   const idealMargin=Number.isFinite(idealLower)?Math.ceil(breakEven-idealLower):null;
-  return {needed:Math.max(0,Math.min(99,needed)), overCap:needed>20, lower, breakEven, ceiling, idealFilter, idealMargin, have:Math.max(0,Math.min(20,Number(S.auto.edgeMargin)||0))};
+  // When the cap cannot reach the bar, the window is what has to grow: find the
+  // smallest sample at this rate that a 20-point margin could clear.
+  let sampleFor20=null;
+  if(needed>20){
+    const capBar=breakEven-20;
+    for(let n=10;n<=2000;n++){
+      const hits=Math.max(0,Math.min(n,Math.round(conf/100*n)));
+      if(wilsonLowerBound(hits,n,z)*100>capBar){ sampleFor20=n; break; }
+    }
+  }
+  return {needed:Math.max(0,Math.min(99,needed)), overCap:needed>20, lower, breakEven, ceiling, idealFilter, idealMargin, sample, sampleFor20, have:Math.max(0,Math.min(20,Number(S.auto.edgeMargin)||0))};
 }
 // Ten counters and four sentences describe a session that bought nothing, and
 // none of them says which gate is actually doing the blocking or what number
@@ -4531,9 +4557,15 @@ function marginShortfallSentence(){
   // Above the ceiling, no margin can help: the quote that pays this minimum wins
   // less often than the filter asks for.
   if(conf>plan.ceiling+0.05) return ` Your ${fmtPercent(conf)}% filter sits above the ${fmtPercent(plan.ceiling)}% ceiling this minimum implies, so no margin can lift the gate: the filter has to come down to ${plan.idealFilter}% or less.`;
-  if(plan.overCap) return ` Even a 20-point margin would not lift the gate at your ${fmtPercent(conf)}% filter: a ${fmtPercent(conf)}% quote has a 95% floor of about ${fmtPercent(plan.lower)}%, and this payout's break-even is ${fmtPercent(plan.breakEven)}%, so the gap is ${Math.ceil(plan.breakEven-plan.lower)} points. A filter near ${plan.idealFilter}% (the rate this payout's break-even implies) with a margin of about ${plan.idealMargin} point(s) is the nearest setting that clears it; you have ${have}.`;
+  if(plan.overCap){
+    const head=` Even a 20-point margin would not lift the gate at your ${fmtPercent(conf)}% filter on the ${plan.sample} tick(s) this session judged: a ${fmtPercent(conf)}% rate has a 95% floor of about ${fmtPercent(plan.lower)}%, and this payout's break-even is ${fmtPercent(plan.breakEven)}%, so the gap is ${Math.ceil(plan.breakEven-plan.lower)} points.`;
+    const windowText=plan.sampleFor20?`at this rate a 20-point margin needs about ${plan.sampleFor20} tick(s)`:'no window length reaches it within the cap';
+    if(Number.isFinite(plan.idealMargin) && plan.idealMargin<=20)
+      return `${head} A filter near ${plan.idealFilter}% (the rate this payout's break-even implies) with a margin of about ${plan.idealMargin} point(s) is the nearest setting that clears it on this window; ${windowText}. You have ${have}.`;
+    return `${head} Even the ${plan.idealFilter}% filter this payout's break-even implies needs about ${plan.idealMargin} point(s) on this window, so the window is what has to grow: ${windowText}. You have ${have}.`;
+  }
   if(plan.needed<=have) return '';
-  return ` The next gate is the price gate, and a margin of ${Math.min(20,plan.needed)} point(s) or more is what would let a qualifying ${fmtPercent(conf)}% quote through it: its 95% floor is about ${fmtPercent(plan.lower)}%, and the gate needs that above ${fmtPercent(plan.breakEven)}% less the margin. You have ${have}.`;
+  return ` The next gate is the price gate, and a margin of ${Math.min(20,plan.needed)} point(s) or more is what would let a qualifying ${fmtPercent(conf)}% quote through it on the ${plan.sample} tick(s) this session judged: that rate's 95% floor is about ${fmtPercent(plan.lower)}%, and the gate needs it above ${fmtPercent(plan.breakEven)}% less the margin. You have ${have}.`;
 }
 function tradeBlockerConclusion(){
   const m=S.auto.mode==='account'?S.auto.scanMetrics:null;
