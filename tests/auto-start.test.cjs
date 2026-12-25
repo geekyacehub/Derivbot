@@ -2706,3 +2706,31 @@ function scanDemo(){
  setup({requests:5,below:0,meets:0});
  assert.equal(h.run('tradeBlockerConclusion()'),'','requests that produced no price say nothing about the floor');
 }
+// The gate judges the ticks the strategy held, not 100 by default. A 26-tick
+// window sits ten points lower at the same rate, so a margin recommended for a
+// 100-tick window was refused by the gate the moment it was typed (audit 125).
+{
+ const h=harness();
+ h.run("S.auto.stake=1; S.auto.strategy='unified'; S.auto.edgeMargin=0; S.auto.scanEvaluations={R_75:{sample:26},R_50:{sample:26},JD100:{sample:50}}");
+ assert.equal(h.run('evidenceSampleSize()'),26,'the middle of the samples, not the largest');
+ h.run("S.auto.scanEvaluations={}; ");
+ assert.equal(h.run('evidenceSampleSize()'),100,'nothing evaluated yet means the old assumption, stated');
+ h.run("S.auto.scanEvaluations={A:{sample:0},B:{sample:null},C:{sample:26}}");
+ assert.equal(h.run('evidenceSampleSize()'),26,'a row with no sample is not a sample');
+ // 91% on a 100-tick window needs 13 points; on a 26-tick window it needs 27 and is capped out.
+ h.run("S.auto.scanEvaluations={}; S.auto.conf=91; S.auto.minProfit=0.09");
+ const wide=h.run('priceGateMarginNeeded()');
+ assert.equal(wide.sample,100); assert.equal(wide.needed,13); assert.equal(wide.overCap,false);
+ h.run("S.auto.scanEvaluations={R_75:{sample:26}}");
+ const narrow=h.run('priceGateMarginNeeded()');
+ assert.equal(narrow.sample,26); assert.equal(narrow.needed,27); assert.equal(narrow.overCap,true);
+ assert.ok(narrow.sampleFor20>26&&narrow.sampleFor20<200,'the window that would make the cap work is named: '+narrow.sampleFor20);
+ // The claim: on that window a 20-point margin clears the bar, and on the session's own window it does not.
+ assert.equal(h.run(`(()=>{const p=priceGateMarginNeeded();const z=evidenceZ(Math.max(1,autoHypothesisCount(S.auto.strategy)*Math.max(1,scannableMarkets().length)));const at=n=>wilsonLowerBound(Math.round(S.auto.conf/100*n),n,z)*100;return [at(26)>p.breakEven-20, at(p.sampleFor20)>p.breakEven-20]})()`).join(','),'false,true','the window number is the first that works');
+ const capped=h.run('marginShortfallSentence()');
+ assert.match(capped,/on the 26 tick\(s\) this session judged/,'the sentence says which window it means: '+capped);
+ assert.match(capped,/the window is what has to grow: at this rate a 20-point margin needs about \d+ tick\(s\)\./,'and points at the window, not at a margin that cannot exist');
+ // A margin that would work on this window is still stated as a margin.
+ h.run("S.auto.scanEvaluations={}; S.auto.conf=66; S.auto.minProfit=0.50");
+ assert.match(h.run('marginShortfallSentence()'),/a margin of 16 point\(s\) or more/,'the reachable case is unchanged');
+}
