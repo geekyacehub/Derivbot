@@ -871,8 +871,21 @@ function autoEvidenceStopReason(){
   const breakEven=stake/(stake+minimum)*100, capBar=breakEven-20;
   const terms=e.terms||'the closest contract';
   const evidenceLine=`None of the ${e.checks.toLocaleString()} contract check(s) this session made cleared your ${fmtPercent(filter)}% score filter — ${terms} held ${fmtPercent(e.have)}% at 95% confidence once ${e.tests.toLocaleString()} check(s) were counted${e.sample>0?` on ${e.sample.toLocaleString()} tick(s)`:''}, and the filter needs ${fmtPercent(e.need)}%.`;
-  if(e.have<=capBar+1e-9)
-    return `${evidenceLine} This payout's break-even is ${fmtPercent(breakEven)}% and even the 20-point margin this app allows needs the ticks above ${fmtPercent(capBar)}%, so no filter and no margin makes them pay it. The session was stopped rather than re-checking the same contracts; no order was sent. A contract whose held ticks win more often, or a payout that pays more per stake, is what changes that.`;
+  if(e.have<=capBar+1e-9){
+    // The bound at this sample is under the margin. That is only hopeless if the
+    // observed rate is too: the bound climbs toward that rate with every tick.
+    const reachable=e.rate>capBar+1e-9?ticksForBound(e.rate,capBar,e.tests):null;
+    if(!reachable)
+      return `${evidenceLine} This payout's break-even is ${fmtPercent(breakEven)}% and even the 20-point margin this app allows needs the ticks above ${fmtPercent(capBar)}%${e.rate>0?`; the ticks themselves won ${fmtPercent(e.rate)}% of the time, and a longer sample converges on that rate rather than above it`:', so no filter and no margin makes them pay it'}. The session was stopped rather than re-checking the same contracts; no order was sent. A contract whose held ticks win more often, or a payout that pays more per stake, is what changes that.`;
+    const now=Date.now(), ext=S.auto.evidenceExtension;
+    if(!ext || ext.sessionId!==S.auto.sessionId){
+      S.auto.evidenceExtension={sessionId:S.auto.sessionId,startedAt:now,until:now+EVIDENCE_COLLECT_MS,target:reachable};
+      autoLog(`Collecting ticks instead of stopping: ${terms} wins ${fmtPercent(e.rate)}% of the time, ${fmtPercent(e.have)}% once counted at 95% confidence on ${e.sample.toLocaleString()} tick(s). The 20-point margin needs ${fmtPercent(capBar)}%, which about ${reachable.toLocaleString()} tick(s) would certify. The session collects until ${new Date(now+EVIDENCE_COLLECT_MS).toLocaleTimeString()} and stops then if the bound has not cleared; no order is sent while it collects.`,'info');
+      return '';
+    }
+    if(now<ext.until && e.sample<ext.target) return '';
+    return `${evidenceLine} The ticks win ${fmtPercent(e.rate)}% of the time, and about ${reachable.toLocaleString()} tick(s) would certify ${fmtPercent(capBar)}% this payout's 20-point margin needs — this session reached ${e.sample.toLocaleString()} and the bound is still ${fmtPercent(e.have)}%. It was stopped rather than re-checking the same contracts; no order was sent. Press Start to collect again, or run a market whose ticks win more often.`;
+  }
   const target=Math.floor(e.have);
   if(!(target>=1) || target>=filter) return '';
   return `${evidenceLine} The session was stopped rather than re-checking the same contracts; press Start and it will set the filter to ${fmtPercent(target)}%, which that evidence supports. The price gate still decides every purchase — a lower filter asks for quotes, it does not buy them, and a lower score is not an edge. No order was sent.`;
@@ -3944,7 +3957,7 @@ function readQuoteEvidence(){
       bestLowerTerms:text(v.bestLowerTerms),
       bestLowerSample:Number.isFinite(Number(v.bestLowerSample))?Number(v.bestLowerSample):0,
       bestEdgeGap:pct(v.bestEdgeGap),bestEdgeHave:pct(v.bestEdgeHave),bestEdgeNeed:pct(v.bestEdgeNeed),
-      bestEvidenceHave:pct(v.bestEvidenceHave),bestEvidenceNeed:pct(v.bestEvidenceNeed),
+      bestEvidenceHave:pct(v.bestEvidenceHave),bestEvidenceNeed:pct(v.bestEvidenceNeed),bestEvidenceRate:pct(v.bestEvidenceRate),
       bestEvidenceTests:Number.isFinite(Number(v.bestEvidenceTests))&&Number(v.bestEvidenceTests)>=0&&Number(v.bestEvidenceTests)<=100000?Math.floor(Number(v.bestEvidenceTests)):0,
       bestEvidenceSample:Number.isFinite(Number(v.bestEvidenceSample))&&Number(v.bestEvidenceSample)>=0&&Number(v.bestEvidenceSample)<=2000?Math.floor(Number(v.bestEvidenceSample)):0,
       bestEvidenceTerms:text(v.bestEvidenceTerms),
@@ -3966,7 +3979,7 @@ function writeQuoteEvidence(patch){
       bestBelowProfit:previous.bestBelowProfit??null,bestBelowTerms:previous.bestBelowTerms||'',
       bestLower:previous.bestLower??null,bestLowerTerms:previous.bestLowerTerms||'',bestLowerSample:previous.bestLowerSample||0,
       bestEdgeGap:previous.bestEdgeGap??null,bestEdgeHave:previous.bestEdgeHave??null,bestEdgeNeed:previous.bestEdgeNeed??null,bestEdgeTerms:previous.bestEdgeTerms||'',
-      bestEvidenceHave:previous.bestEvidenceHave??null,bestEvidenceNeed:previous.bestEvidenceNeed??null,
+      bestEvidenceHave:previous.bestEvidenceHave??null,bestEvidenceNeed:previous.bestEvidenceNeed??null,bestEvidenceRate:previous.bestEvidenceRate??null,
       bestEvidenceTests:previous.bestEvidenceTests||0,bestEvidenceSample:previous.bestEvidenceSample||0,bestEvidenceTerms:previous.bestEvidenceTerms||'',
       bestEdgeRate:previous.bestEdgeRate??null,bestEdgeSample:previous.bestEdgeSample||0,...patch};
     quoteEvidenceMemory=next;
@@ -4831,7 +4844,7 @@ function renderAutoStatusAge(){
 function autoStartError(message){ setAutoRunStatus('Not started: '+message); toast(message); }
 // Session-local operational counters; never inferred from price movements or
 // written as broker trade/settlement data.
-function newDemoScanMetrics(sessionId){return {session:typeof sessionId==='string'?sessionId:'',evaluations:0,offerings:0,unavailable:0,offeringsChanged:0,requests:0,below:0,meets:0,rechecks:0,changed:0,noEdge:0,bestBelowProfit:-1,bestBelowTerms:'',bestEdgeHave:0,bestEdgeNeed:0,bestEdgeMargin:0,bestEdgeTerms:'',evidence:0,bestEvidenceHave:0,bestEvidenceNeed:0,bestEvidenceTests:0,bestEvidenceTerms:'',agreement:0,bestAgreementGroups:0,bestAgreementRequired:0,bestAgreementTerms:'',bestAgreementOther:'',bestAgreementOtherSame:0,agreementSame:0,agreementOther:0};}
+function newDemoScanMetrics(sessionId){return {session:typeof sessionId==='string'?sessionId:'',evaluations:0,offerings:0,unavailable:0,offeringsChanged:0,requests:0,below:0,meets:0,rechecks:0,changed:0,noEdge:0,bestBelowProfit:-1,bestBelowTerms:'',bestEdgeHave:0,bestEdgeNeed:0,bestEdgeMargin:0,bestEdgeTerms:'',evidence:0,bestEvidenceHave:0,bestEvidenceNeed:0,bestEvidenceRate:0,bestEvidenceTests:0,bestEvidenceTerms:'',agreement:0,bestAgreementGroups:0,bestAgreementRequired:0,bestAgreementTerms:'',bestAgreementOther:'',bestAgreementOtherSame:0,agreementSame:0,agreementOther:0};}
 // A page that names its own build. scripts/build-site.sh writes the commit, its
 // date and the number of audit items into the document, so a deployed copy can be
 // compared with the repository without guessing which version is live.
@@ -5067,7 +5080,7 @@ function tradeBlockerConclusion(){
   }
   // The score bar refused the contracts themselves.
   if(evidence>0 && Number(m.bestEvidenceNeed)>0){
-    return `Nothing can trade at these settings, and your score filter is what blocks it: the closest contract supported ${fmtPercent(Number(m.bestEvidenceHave))}% against the ${fmtPercent(Number(m.bestEvidenceNeed))}% bar once ${Number(m.bestEvidenceTests)||0} check(s) were counted. A lower filter admits more contracts; it does not make them better.`;
+    return `Nothing can trade at these settings, and your score filter is what blocks it: the closest contract supported ${fmtPercent(Number(m.bestEvidenceHave))}% against the ${fmtPercent(Number(m.bestEvidenceNeed))}% bar once ${Number(m.bestEvidenceTests)||0} check(s) were counted${Number(m.bestEvidenceRate)>0?`, though its ticks themselves won ${fmtPercent(Number(m.bestEvidenceRate))}% of the time — more ticks can raise the supported rate toward that, and no sample can raise it above it`:''}. A lower filter admits more contracts; it does not make them better.`;
   }
   // Only the agreement rule refused anything.
   if(requests===0 && agreement>0){
@@ -5120,7 +5133,7 @@ function renderDemoScanMetrics(){
     // to end a session with no order, so it is named with the count it was judged on.
     evidenceNote=m.evidence>0
       ? `${belowNote||edgeNote?' ':''}${m.bestEvidenceNeed>0
-        ? `Closest evidence refusal: ${m.bestEvidenceTerms||'an unnamed contract'} supported ${fmtPercent(Number(m.bestEvidenceHave)||0)}% against your ${fmtPercent(Number(m.bestEvidenceNeed)||0)}% bar once ${Number(m.bestEvidenceTests)||0} check(s) were counted; the contract was skipped and no order was sent.`
+        ? `Closest evidence refusal: ${m.bestEvidenceTerms||'an unnamed contract'} supported ${fmtPercent(Number(m.bestEvidenceHave)||0)}% against your ${fmtPercent(Number(m.bestEvidenceNeed)||0)}% bar once ${Number(m.bestEvidenceTests)||0} check(s) were counted${Number(m.bestEvidenceRate)>0?` (its ticks won ${fmtPercent(Number(m.bestEvidenceRate))}% of the time; more ticks raise the supported rate toward that, never above it)`:''}; the contract was skipped and no order was sent.`
         : `${m.evidence.toLocaleString()} contract(s) the ticks could not be counted for were skipped; no order was sent.`}`
       : '';
     // The unified strategy needs two distinct logic groups on the same contract. A
@@ -5183,7 +5196,7 @@ function recordNoEdgeRefusal(order,havePct,needPct,marginPts,ratePct,sample){
 }
 // Remember the evidence refusal that came closest to clearing the bar, so a
 // session that never quoted can say how short it was and on how many checks.
-function recordEvidenceRefusal(order,havePct,needPct,tests,sessionId,sample){
+function recordEvidenceRefusal(order,havePct,needPct,tests,sessionId,sample,ratePct){
   const m=S.auto.scanMetrics;
   if(!S.auto.running || S.auto.mode!=='account' || !m || S.auto.sessionId!==sessionId) return;
   if(!Number.isFinite(havePct) || !Number.isFinite(needPct) || needPct<=0) return;
@@ -5192,6 +5205,9 @@ function recordEvidenceRefusal(order,havePct,needPct,tests,sessionId,sample){
   m.bestEvidenceHave=havePct; m.bestEvidenceNeed=needPct;
   m.bestEvidenceTests=Number.isFinite(tests)?tests:0;
   m.bestEvidenceSample=Number.isFinite(sample)&&sample>0?Math.floor(sample):0;
+  // The observed rate is kept beside the bound: the bound rises toward it as ticks
+  // accumulate, so only the observed rate can say a longer sample is hopeless.
+  m.bestEvidenceRate=Number.isFinite(ratePct)&&ratePct>0&&ratePct<=100?ratePct:0;
   m.bestEvidenceTerms=order?autoOrderTerms(order):'';
   // Keep the closest refusal across visits too (audit 141): a score filter that
   // refuses every contract is the one wall that needs no quote to prove itself,
@@ -5199,7 +5215,24 @@ function recordEvidenceRefusal(order,havePct,needPct,tests,sessionId,sample){
   const stored=readQuoteEvidence();
   if(stored && stored.bestEvidenceNeed>0 && gap<=stored.bestEvidenceHave-stored.bestEvidenceNeed) return;
   writeQuoteEvidence({bestEvidenceHave:Math.round(havePct*10)/10,bestEvidenceNeed:Math.round(needPct*10)/10,
+    bestEvidenceRate:m.bestEvidenceRate>0?Math.round(m.bestEvidenceRate*10)/10:null,
     bestEvidenceTests:m.bestEvidenceTests,bestEvidenceSample:m.bestEvidenceSample,bestEvidenceTerms:m.bestEvidenceTerms});
+}
+// A 95% bound rises toward the observed rate as ticks accumulate, so a rate that is
+// under the margin *at this sample* may clear it a few ticks later. This is the
+// smallest sample whose bound would reach the target, or null when the observed rate
+// itself cannot — the bound converges on the observed rate and never passes it, so no
+// sample would help (audit 142).
+function ticksForBound(ratePct,targetPct,tests){
+  const rate=Number(ratePct), target=Number(targetPct);
+  if(!Number.isFinite(rate) || !Number.isFinite(target) || rate<=0 || rate>=100) return null;
+  if(rate<=target+1e-9) return null;
+  const z=evidenceZ(tests), p=rate/100;
+  for(let n=4;n<=EVIDENCE_COLLECT_MAX_TICKS;n++){
+    const lower=wilsonLowerBound(Math.round(p*n),n,z);
+    if(Number.isFinite(lower) && lower*100>=target-1e-9) return n;
+  }
+  return null;
 }
 // The evidence wall: a score filter the ticks cannot clear means no quote is ever
 // requested, so items 137 and 139 (which need answered quotes) never see it and
@@ -5216,17 +5249,17 @@ function evidenceStopEvidence(){
   if(Number(m.evidence)<20 || Number(m.evaluations)<20) return null;
   if(!(have>0) || !(need>0) || have>=need) return null;
   return {have,need,tests:Number(m.bestEvidenceTests)||0,sample:Number(m.bestEvidenceSample)||0,
-    terms:String(m.bestEvidenceTerms||''),checks:Number(m.evidence)||0,source:'session'};
+    rate:Number(m.bestEvidenceRate)||0,terms:String(m.bestEvidenceTerms||''),checks:Number(m.evidence)||0,source:'session'};
 }
 function storedEvidenceWall(){
   const m=S.auto.mode==='account'?S.auto.scanMetrics:null;
   if(m && Number(m.bestEvidenceNeed)>0 && m.bestEvidenceHave>0 && m.bestEvidenceHave<m.bestEvidenceNeed)
     return {have:Number(m.bestEvidenceHave),need:Number(m.bestEvidenceNeed),tests:Number(m.bestEvidenceTests)||0,
-      sample:Number(m.bestEvidenceSample)||0,terms:String(m.bestEvidenceTerms||''),source:'session'};
+      sample:Number(m.bestEvidenceSample)||0,rate:Number(m.bestEvidenceRate)||0,terms:String(m.bestEvidenceTerms||''),source:'session'};
   const stored=readQuoteEvidence();
   if(stored && quoteEvidenceMatches(stored) && stored.bestEvidenceNeed>0 && stored.bestEvidenceHave>0 && stored.bestEvidenceHave<stored.bestEvidenceNeed)
     return {have:stored.bestEvidenceHave,need:stored.bestEvidenceNeed,tests:stored.bestEvidenceTests,
-      sample:stored.bestEvidenceSample,terms:stored.bestEvidenceTerms,source:'stored'};
+      sample:stored.bestEvidenceSample,rate:Number(stored.bestEvidenceRate)||0,terms:stored.bestEvidenceTerms,source:'stored'};
   return null;
 }
 // The filter the recorded evidence supports: strictly below the closest rate the
@@ -5411,7 +5444,7 @@ MINIMUM LOWERED TO ${S.currency} ${fmtAccountAmount(floorFix.minimum)} FROM ${S.
   // Begin scheduler monitoring at consent, not at a historical timer gap.
   if(accountMode && !S.isDemo){const heartbeatNow=brokerMonotonicNow();feedHeartbeatLast=Number.isFinite(heartbeatNow)?heartbeatNow:null;}
   const autoSessionId=`${startedAt}-${Math.random().toString(36).slice(2)}`;
-  S.auto={...S.auto,edgeMargin:c.edgeMargin||0,running:true,mode:accountMode?'account':'simulation',accountId:accountMode?S.accountId:'',currency:accountMode?S.currency:'USD',confirmedReal:accountMode && !S.isDemo,realOneDollarOverride:accountMode && realOneDollarOverride,confirmedWs:accountMode?S.ws:null,sessionId:autoSessionId,statsResetAt:null,lastDecisionTick:-1,scanTrade:c.scanTrade,scanSymbols,scanCounts:{},scanResets:[],quoteCooldowns:[],scanEvaluations:{},scanMetrics:accountMode?newDemoScanMetrics(autoSessionId):null,lastScanSymbol:'',startedAt,lastClockAt:startedAt,endedAt:null,stopReason:'',startBalance:S.balance,strategy:c.strategy,symbol:c.symbol,stake:c.stake,minProfit:c.minProfit,quoteSearch:c.quoteSearch,guard:c.guard,blocks:c.blocks,maxTrades:c.maxTrades,tp:c.tp,sl:c.sl,conf:c.conf,recovery:c.recovery,trades:0,wins:0,losses:0,breakEven:0,grossWins:0,grossLosses:0,pnl:0,totalStake:0,totalPayout:0,recoveryState:{},curStake:c.stake,lossStreak:0};
+  S.auto={...S.auto,edgeMargin:c.edgeMargin||0,running:true,mode:accountMode?'account':'simulation',accountId:accountMode?S.accountId:'',currency:accountMode?S.currency:'USD',confirmedReal:accountMode && !S.isDemo,realOneDollarOverride:accountMode && realOneDollarOverride,confirmedWs:accountMode?S.ws:null,sessionId:autoSessionId,statsResetAt:null,lastDecisionTick:-1,scanTrade:c.scanTrade,scanSymbols,scanCounts:{},scanResets:[],quoteCooldowns:[],scanEvaluations:{},evidenceExtension:null,scanMetrics:accountMode?newDemoScanMetrics(autoSessionId):null,lastScanSymbol:'',startedAt,lastClockAt:startedAt,endedAt:null,stopReason:'',startBalance:S.balance,strategy:c.strategy,symbol:c.symbol,stake:c.stake,minProfit:c.minProfit,quoteSearch:c.quoteSearch,guard:c.guard,blocks:c.blocks,maxTrades:c.maxTrades,tp:c.tp,sl:c.sl,conf:c.conf,recovery:c.recovery,trades:0,wins:0,losses:0,breakEven:0,grossWins:0,grossLosses:0,pnl:0,totalStake:0,totalPayout:0,recoveryState:{},curStake:c.stake,lossStreak:0};
   $('autoBadge').textContent=accountMode?(S.isDemo?'DEMO ACCOUNT RUNNING':'REAL ACCOUNT RUNNING'):'SIMULATOR RUNNING'; $('autoBadge').classList.add('is-running');
   $('autoPill').textContent='ON'; setAutoStartAffordance(true);
   if(c.scanTrade && $('autoScanDetails')) $('autoScanDetails').open=true;
@@ -5949,6 +5982,9 @@ function barrierFrequency(stats,type,barrier){
 // turn the count into the weakest rate still consistent with it, so the score
 // filter reads as evidence instead of as a forecast.
 const EDGE_CONFIDENCE=0.95; // one-sided; a stricter bar needs more ticks, not more wishes
+// How long a session may keep collecting ticks when the only thing missing is sample
+// size. Bounded, and named in the log with the count it is waiting for (audit 142).
+const EVIDENCE_COLLECT_MS=5*60*1000, EVIDENCE_COLLECT_MAX_TICKS=100000;
 // Inverse standard normal, Acklam's rational approximation (|error| < 1.5e-9).
 function normalQuantile(p){
   if(!(p>0 && p<1)) return null;
@@ -6260,7 +6296,7 @@ function autoTick(){
         evidenceRefused++; evidenceSample=evidence?evidence.n:0;
         // The pass reported this refusal in a status line that the next pass
         // overwrites; count it, and keep the closest one for the panel.
-        recordEvidenceRefusal({symbol,type:candidate.type,barrier:candidate.barrier,dur:Number.isInteger(candidate.duration)?candidate.duration:(Number.isInteger(candidate.dur)?candidate.dur:null)},certain?lower*100:null,S.auto.conf,tests,S.auto.sessionId,evidence?evidence.n:0);
+        recordEvidenceRefusal({symbol,type:candidate.type,barrier:candidate.barrier,dur:Number.isInteger(candidate.duration)?candidate.duration:(Number.isInteger(candidate.dur)?candidate.dur:null)},certain?lower*100:null,S.auto.conf,tests,S.auto.sessionId,evidence?evidence.n:0,evidence?evidence.rate*100:null);
         recordDemoScanMetric('evidence',S.auto.sessionId);
       }
       // Do not consume a competing qualified observation until it is selected.
@@ -6296,7 +6332,7 @@ function autoTick(){
     const tests=autoHypothesisCount(S.auto.strategy);
     const lower=evidence?wilsonLowerBound(evidence.hits,evidence.n,evidenceZ(tests)):null;
     if(!Number.isFinite(lower) || lower*100<S.auto.conf){
-      recordEvidenceRefusal({symbol:sym,type:dec.type,barrier:dec.barrier,dur:Number.isInteger(dec.duration)?dec.duration:(Number.isInteger(dec.dur)?dec.dur:null)},Number.isFinite(lower)?lower*100:null,S.auto.conf,tests,S.auto.sessionId,evidence?evidence.n:0);
+      recordEvidenceRefusal({symbol:sym,type:dec.type,barrier:dec.barrier,dur:Number.isInteger(dec.duration)?dec.duration:(Number.isInteger(dec.dur)?dec.dur:null)},Number.isFinite(lower)?lower*100:null,S.auto.conf,tests,S.auto.sessionId,evidence?evidence.n:0,evidence?evidence.rate*100:null);
       recordDemoScanMetric('evidence',S.auto.sessionId);
       const observed=evidence?`${evidence.rate.toFixed(1)}% on ${evidence.n} ticks is ${(lower*100).toFixed(1)}% at ${Math.round(EDGE_CONFIDENCE*100)}% confidence`:'not countable from the ticks held';
       setAutoRunStatus(`Waiting: ${dec.type}${Number.isInteger(dec.barrier)?' barrier '+dec.barrier:''} observed ${observed}, once ${tests} check(s) are counted; below your ${S.auto.conf}% bar. No order sent.`);
