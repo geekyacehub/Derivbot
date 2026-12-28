@@ -4219,6 +4219,33 @@ function renderAutoFixOffer(){
 // the small space of (minimum, score filter, margin) and return the combination a
 // qualifying quote could actually pass on the window this session holds. Nothing is
 // written without the confirmation that follows.
+// The margin the price gate actually needs, measured from the contracts the held
+// ticks already support. Both gates are statements about the same measured rate: a
+// quote must clear the score filter (the contract's 95% floor) before it is asked
+// for, and it must beat break-even minus the margin after it is priced. The old
+// search assumed a qualifying quote would win at the filter's rate, which neither
+// gate does, so on an 89%-win DIGITDIFF market it recommended a 91% filter nothing
+// could pass and a margin sized for a rate that never existed. This is the same
+// arithmetic the buy path runs, done once, on the numbers the scan recorded.
+function measuredMarginPlan(stake, minimum, filter){
+  const s=Number(stake), m=Number(minimum), f=Number(filter);
+  if(!(s>0) || !Number.isFinite(m) || m<0 || !Number.isFinite(f) || f<=0) return null;
+  let best=null;
+  for(const [sym,e] of Object.entries(S.auto.scanEvaluations||{})){
+    if(!e || !Number.isFinite(e.lower) || e.lower<=0) continue;
+    if(!best || e.lower>best.lower) best={sym,lower:e.lower,type:String(e.type||''),barrier:e.barrier,sample:Number(e.sample)||0};
+  }
+  if(!best) return null;
+  const breakEven=s/(s+m)*100;
+  const needed=Math.ceil(breakEven-best.lower-1e-9);
+  if(!Number.isFinite(needed) || needed>20) return null;
+  const margin=Math.max(0,needed);
+  const previousMargin=edgeMarginPoints($('autoEdgeMargin')?.value);
+  return {stake:s,minProfit:m,conf:f,margin,previousMargin,payout:s+m,bleed:margin/100*(s+m),
+    sample:best.sample||evidenceSampleSize(),breakEven,lower:best.lower,measured:true,
+    bestTerms:`${best.type}${Number.isInteger(best.barrier)?` barrier ${best.barrier}`:''} on ${best.sym}`,
+    filterBlocks:f>best.lower+1e-9};
+}
 function feasibleTradingSettings(){
   // A stopped session plans for the next one, so the stake comes from the form;
   // a running one plans for what it is using now.
@@ -4226,6 +4253,10 @@ function feasibleTradingSettings(){
   try{ const form=autoSettingsFromForm(); formStake=Number(form&&form.stake); }catch(e){ formStake=null; }
   const stake=!S.auto.running && Number.isFinite(formStake) && formStake>0 ? formStake : (Number(S.auto.stake)||DEMO_MIN_USD_STAKE);
   const sample=evidenceSampleSize();
+  // What the gates measured beats what the search assumed: if the scan recorded a
+  // rate for a contract and a margin clears break-even against it, that is the plan.
+  const measured=measuredMarginPlan(stake, Number($('autoMinProfit')?.value), Number($('autoConf')?.value));
+  if(measured) return measured.margin>measured.previousMargin?measured:null;
   const floorPayout=S.isDemo===false?REAL_MIN_USD_WIN_PROFIT:DEMO_MIN_USD_WIN_PROFIT;
   let markets=1;
   try{ markets=Math.max(1, scannableMarkets().length || (Array.isArray(S.auto.scanSymbols)?S.auto.scanSymbols.length:1)); }catch(e){ markets=1; }
@@ -4976,6 +5007,12 @@ function startAutoTraderAttempt(permit,revision){
   // paragraph. Nothing is written to the form unless the session starts.
   const floorFix=unpayableMinimumFix(c.stake);
   if(floorFix) c.minProfit=floorFix.minimum;
+  // And the margin, from the rate the scan recorded rather than from the filter:
+  // the price gate refuses a quote whose measured floor is below break-even minus
+  // the margin, so the margin is what the gap between those two numbers needs.
+  const measuredFix=measuredMarginPlan(c.stake,c.minProfit,c.conf);
+  const marginFix=measuredFix && measuredFix.margin>measuredFix.previousMargin?measuredFix:null;
+  if(marginFix) c.edgeMargin=marginFix.margin;
   saveAutoSettings();
   if(c.strategy==='unified' && permit===DEMO_AUTO_PERMIT) c.blocks=[];
   if(c.strategy==='unified' && c.blocks.length && !validHandoffBlocks(c.blocks)) return autoStartError('Custom flow is incomplete. Complete it or clear the builder before starting.');
@@ -5013,9 +5050,13 @@ function startAutoTraderAttempt(permit,revision){
     const accountAtConfirm=S.accountId, currencyAtConfirm=S.currency, wsAtConfirm=S.ws, demoAtConfirm=S.isDemo, verifiedAtConfirm=verifiedRealConnection, riskAtConfirm=JSON.stringify(S.risk);
     const confirmed=permit===DEMO_AUTO_PERMIT || window.confirm(`START AUTOMATED DERIV ${demoAtConfirm?'DEMO':'REAL-MONEY'} TRADING?${demoAtConfirm?'':'\nREAL MONEY IS AT RISK. Losses are possible and not limited by local controls.'}${realOneDollarOverride?`\n$1 STAKE EXCEPTION: this session permits an exact $1 stake above your ${S.risk.maxStakePct}% maximum stake setting. At the last received USD ${fmtAccountAmount(S.balance)} balance, losing $1 is approximately ${fmtPercent(100/S.balance)}% of the balance. Larger stakes still require the percentage limit. Other limits still apply.`:''}${demoAtConfirm && c.minProfit<REAL_MIN_USD_WIN_PROFIT?'\nReduced DEMO profit minimum: small wins can require a high win rate to offset losses. A $1 loss at $0.09 per win needs about 12 wins to recover, ignoring adjustments.':''}\nAccount: ${accountAtConfirm} (${currencyAtConfirm})\nStrategy: ${STRATEGIES[c.strategy]} on ${c.scanTrade?'approved subscribed markets: '+scanSymbols.join(', '):c.symbol}\n${c.scanTrade?(c.strategy==='unified'?'The first agreeing market in rotating order is checked; other qualifying markets can be re-evaluated after a skip using fresh data. No score ranking. Markets are fixed for this session.\n':'Highest eligible historical frequency is chosen; it is not a forecast. Markets are fixed for this session.\n'):''}${rejectedDemoDurations.filter(x=>x.ws===S.ws && x.accountId===S.accountId && x.currency===S.currency).length?'Exact contracts previously rejected, not listed, outside reported ranges or unverified will be skipped for this connection, and a tick contract type Deriv does not list on a market is skipped there at every barrier until reconnect; see Check market contracts.\n':''}Initial stake: ${c.stake}; max trades: ${c.maxTrades}; take profit: ${c.tp}; maximum session loss: ${c.sl}; stop after 2 consecutive settled losses; minimum strategy score: ${c.conf}%; recovery: ${c.recovery}; minimum quoted win profit: ${c.minProfit}; quote search: ${c.quoteSearch?'up to 18 Over/Under quotes':'off'}; drawdown guard: ${c.guard?'on':'off'}.${c.strategy==='custom'?'\nBuilder blocks: '+c.blocks.map(k=>BLOCKS[k]?.label||'unknown').join(' → '):''}${c.strategy==='unified'?'\nUnified: below-minimum exact quotes pause for 30, 60 or 120 seconds after repeated low quotes; a below-minimum Differs quote pauses all Differs barriers on that market, duration and stake. Duration rejections pause the same market/type/duration across barriers. Other markets and types remain eligible; different barriers may have different payouts. Improved quotes may be missed during a pause. Quotes can change. At least two distinct logic groups must agree on the same contract and duration. Related presets share a vote. Opposite directions or different barriers/durations in the same contract family block that family; unrelated single-group signals do not. Multiple qualifying contracts wait. Conditional fifth-tick methods use overlapping observations from the same feed, including samples conditioned on the last price movement; they are not independent evidence or a forecast. Recovery presets share related votes; simulator-only scanner is excluded. Custom signal blocks: '+(c.blocks.length?c.blocks.map(k=>BLOCKS[k]?.label||'unknown').join(' → '):'none')+'. Recovery and stop blocks are not supported here. No quote search. Agreement is not a prediction.':''}${edgeMarginConsentNote({...c,currency:currencyAtConfirm},demoAtConfirm)}${edgeMarginBleedNote({...c,currency:currencyAtConfirm})}\nRisk settings: session loss ${S.risk.dailyLoss}, max stake ${S.risk.maxStakePct}% of balance, max loss streak ${S.risk.maxLossStreak}, timer ${S.risk.timer} minutes.${oauthLimitNote()}${oauthBudgetNote(c.stake)}${smallBalanceExposureNote()}${autoMinimumShareNote({...c,currency:currencyAtConfirm})}${autoPayoutFeasibilityNote({...c,currency:currencyAtConfirm})}${edgeGateArithmeticNote({...c,currency:currencyAtConfirm,scanSymbols})}${autoRecoveryCapNote({...c,currency:currencyAtConfirm})}\nA quote below the minimum pauses that exact contract for 30 seconds, up to 120 seconds after repeats, so it is not requested again immediately; other contracts and markets stay eligible. Quotes can improve or worsen during a pause. In an Over/Under Sniper session, before pausing it, up to three other barriers of the same contract type that also meet your score filter are quoted in the same pass, and the bot can buy the first of those quotes that pays at least your minimum; requesting a quote costs nothing and no contract is bought below the minimum.\n\n\nA fully echoed InvalidBarrier quote rejection skips that exact contract until reconnect; other validation errors stop the bot.\nScores are counts of held ticks, not forecasts: before a quote is asked for, the contract must clear your ${c.conf}% filter at 95% confidence after counting every contract that pass examined, so a hot window is not enough.\n${hasBuyLock()?'':'Cross-tab coordination is unavailable in this browser; avoid other tabs.\n'}Real automation stops if browser timer callbacks are delayed over 10 seconds, when detected; submitted contracts may still settle. Browser or network interruptions cannot be prevented. Orders will be placed automatically. Limits only track this browser session and cannot guarantee protection; other account activity is not included. This experimental flow needs further live verification. Continue?${floorFix?`
 
-MINIMUM LOWERED TO ${S.currency} ${fmtAccountAmount(floorFix.minimum)} FROM ${S.currency} ${fmtAccountAmount(floorFix.previous)}\nYour minimum of ${S.currency} ${fmtAccountAmount(floorFix.previous)} needs a payout of ${S.currency} ${fmtAccountAmount(floorFix.previous+floorFix.stake)} on a ${S.currency} ${fmtAccountAmount(floorFix.stake)} stake. ${floorFix.quotes.toLocaleString()} quote(s) this tab saw paid less${floorFix.terms?`; the largest paid ${S.currency} ${fmtAccountAmount(floorFix.best)} (${floorFix.terms})`:''}. The session starts with the lower minimum so those quotes can be considered. Nothing else is changed; Cancel keeps ${S.currency} ${fmtAccountAmount(floorFix.previous)}.`:''}`);
+MINIMUM LOWERED TO ${S.currency} ${fmtAccountAmount(floorFix.minimum)} FROM ${S.currency} ${fmtAccountAmount(floorFix.previous)}\nYour minimum of ${S.currency} ${fmtAccountAmount(floorFix.previous)} needs a payout of ${S.currency} ${fmtAccountAmount(floorFix.previous+floorFix.stake)} on a ${S.currency} ${fmtAccountAmount(floorFix.stake)} stake. ${floorFix.quotes.toLocaleString()} quote(s) this tab saw paid less${floorFix.terms?`; the largest paid ${S.currency} ${fmtAccountAmount(floorFix.best)} (${floorFix.terms})`:''}. The session starts with the lower minimum so those quotes can be considered. Cancel keeps ${S.currency} ${fmtAccountAmount(floorFix.previous)}.`:''}${marginFix?`\n\nMARGIN SET TO ${marginFix.margin} POINT(S) FROM ${marginFix.previousMargin}\nYour ticks support ${fmtPercent(marginFix.lower)}% at 95% confidence for the best contract in the window (${marginFix.bestTerms}); this payout's break-even is ${fmtPercent(marginFix.breakEven)}%. A quote can only pass the price gate with at least ${marginFix.margin} point(s) of margin below that. The price is a declared loss rate: about ${S.currency} ${fmtCents(marginFix.bleed)} per settled trade on a ${S.currency} ${fmtAccountAmount(marginFix.payout)} payout.${marginFix.filterBlocks?`\nYour ${fmtPercent(marginFix.conf)}% score filter is above the ${fmtPercent(marginFix.lower)}% the ticks support, so no contract can qualify until the filter comes down to ${fmtPercent(Math.floor(marginFix.lower))}% or the window strengthens.`:''}`:''}`);
     if(!confirmed){setAutoRunStatus('Not started: confirmation cancelled.'); return;}
-    if(floorFix){ const el=$('autoMinProfit'); if(el) el.value=String(floorFix.minimum); saveAutoSettings(); try{renderAutoStartSummary();}catch(e){ /* Visual refresh only. */ } }
+    if(floorFix||marginFix){
+      if(floorFix){ const el=$('autoMinProfit'); if(el) el.value=String(floorFix.minimum); }
+      if(marginFix){ const el=$('autoEdgeMargin'); if(el) el.value=String(marginFix.margin); }
+      saveAutoSettings(); try{renderAutoStartSummary();}catch(e){ /* Visual refresh only. */ }
+    }
     if(revision!==autoIntentRevision || S.auto.running || S.monitor.running || readDemoAutoStart()) return autoStartError('Session or automation consent changed; bot was not started.');
     if(c.scanTrade && scanSymbols.some(sym=>!S.activeMarkets?.includes(sym) || !Object.values(S.tickRequests||{}).includes(sym))) return autoStartError('Approved market subscriptions changed; review and start again.');
     if(!S.connected || S.isDemo!==demoAtConfirm || (!demoAtConfirm && verifiedRealConnection!==verifiedAtConfirm) || S.accountId!==accountAtConfirm || S.currency!==currencyAtConfirm || S.ws!==wsAtConfirm || wsAtConfirm.readyState!==1 || S.manualOrder || S.uncertainOrder || (S.accountContracts||[]).some(x=>x.accountId===accountAtConfirm && x.status==='OPEN') || JSON.stringify(S.risk)!==riskAtConfirm || !Number.isFinite(S.balance) || c.stake>S.balance || (c.stake>S.balance*S.risk.maxStakePct/100 && !realOneDollarOverride) || (REAL_DATA_ONLY && !S.activeMarkets?.includes(c.symbol))) return autoStartError('Account, market, balance or risk settings changed; bot was not started.');
