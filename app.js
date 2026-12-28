@@ -3859,6 +3859,68 @@ function autoProfitFloor(){
 // the server's per-order limit when the server has reported one, the balance, and
 // the Risk Manager's percentage of it. Null when none of the three is known, so a
 // sentence can tell "no bigger stake is allowed" from "we cannot say".
+// What this tab last measured about the prices it was quoted, kept across a
+// reload. Items 135 and 136 correct the minimum and the margin from the session's
+// own evidence, but a reload wipes that evidence, so the first start after refresh
+// always burned a session re-learning a price it had already seen. Only numbers the
+// tab observed are stored: no account, no contract, no balance. It expires, and it
+// is only used for the same account type and currency it was measured under.
+const QUOTE_EVIDENCE_KEY='dbx_quote_evidence', QUOTE_EVIDENCE_MAX_AGE=12*60*60*1000;
+let quoteEvidenceMemory=null;
+function readQuoteEvidence(){
+  if(quoteEvidenceMemory) return quoteEvidenceMemory;
+  try{
+    const raw=typeof localStorage!=='undefined'?localStorage.getItem(QUOTE_EVIDENCE_KEY):null;
+    if(!raw) return null;
+    const v=JSON.parse(raw);
+    const at=Number(v&&v.at);
+    const fresh=Number.isFinite(at) && at>0 && Date.now()>=at && Date.now()-at<=QUOTE_EVIDENCE_MAX_AGE;
+    if(!v || typeof v!=='object' || Array.isArray(v) || v.v!==1 || !fresh || typeof v.isDemo!=='boolean' || typeof v.currency!=='string' || !/^[A-Z]{3}$/.test(v.currency)) return null;
+    const stake=Number(v.stake), profit=Number(v.bestBelowProfit), lower=Number(v.bestLower);
+    const text=x=>typeof x==='string' && x.length>0 && x.length<=120?x:'';
+    const out={at,isDemo:v.isDemo,currency:v.currency,stake:stake>0&&Number.isFinite(stake)?stake:null,
+      bestBelowProfit:Number.isFinite(profit)&&profit>0&&profit<=1000?profit:null,
+      bestBelowTerms:text(v.bestBelowTerms),
+      bestLower:Number.isFinite(lower)&&lower>0&&lower<=100?lower:null,
+      bestLowerTerms:text(v.bestLowerTerms),
+      bestLowerSample:Number.isFinite(Number(v.bestLowerSample))?Number(v.bestLowerSample):0,
+      requests:Number.isFinite(Number(v.requests))&&Number(v.requests)>0&&Number(v.requests)<=100000?Math.floor(Number(v.requests)):0};
+    if(!out.stake || (!out.bestBelowProfit && !out.bestLower)) return null;
+    quoteEvidenceMemory=out; return out;
+  }catch(e){ return null; }
+}
+function writeQuoteEvidence(patch){
+  try{
+    const previous=readQuoteEvidence()||{};
+    const stake=Number(S.auto.stake)||DEMO_MIN_USD_STAKE;
+    if(!(stake>0)) return;
+    const requests=Math.max(Number(previous.requests)||0,Number(patch.requests)||0);
+    const next={v:1,at:Date.now(),isDemo:S.isDemo===true,currency:/^[A-Z]{3}$/.test(String(S.currency||''))?String(S.currency):'USD',stake,requests,
+      bestBelowProfit:previous.bestBelowProfit??null,bestBelowTerms:previous.bestBelowTerms||'',
+      bestLower:previous.bestLower??null,bestLowerTerms:previous.bestLowerTerms||'',bestLowerSample:previous.bestLowerSample||0,...patch};
+    quoteEvidenceMemory=next;
+    if(typeof localStorage!=='undefined') localStorage.setItem(QUOTE_EVIDENCE_KEY,JSON.stringify(next));
+  }catch(e){ /* Storage is a convenience, never a condition. */ }
+}
+function quoteEvidenceMatches(evidence){
+  return !!evidence && evidence.isDemo===(S.isDemo===true) && evidence.currency===String(S.currency||'USD');
+}
+// The floor evidence the next start can act on: this session's counters when they
+// are unambiguous, otherwise what the tab measured before the last reload.
+function quoteFloorEvidence(){
+  const m=S.auto.mode==='account'?S.auto.scanMetrics:null;
+  if(m){
+    const requests=Number(m.requests)||0, below=Number(m.below)||0, meets=Number(m.meets)||0, best=Number(m.bestBelowProfit);
+    if(requests>=5 && below>=5 && meets===0 && Number.isFinite(best) && best>0)
+      return {requests,below,meets,best,terms:String(m.bestBelowTerms||''),stake:Number(S.auto.stake),source:'session'};
+  }
+  const stored=readQuoteEvidence();
+  if(stored && stored.bestBelowProfit && quoteEvidenceMatches(stored) && stored.stake>0){
+    const requests=stored.requests||5;
+    return {requests,below:requests,meets:0,best:stored.bestBelowProfit,terms:stored.bestBelowTerms,stake:stored.stake,source:'stored'};
+  }
+  return null;
+}
 // A stopped session's own quote evidence, priced into the one setting it convicts.
 // Every quote the tab saw paid less than the minimum, so the minimum is what has to
 // move; the largest profit the quotes actually paid is the highest minimum that can
@@ -3866,19 +3928,18 @@ function autoProfitFloor(){
 // (item 133 says so instead). Returns null unless the evidence is unambiguous.
 function unpayableMinimumFix(stake){
   if(S.auto.running) return null;
-  const m=S.auto.mode==='account'?S.auto.scanMetrics:null;
-  if(!m) return null;
-  const requests=Number(m.requests)||0, meets=Number(m.meets)||0, below=Number(m.below)||0, best=Number(m.bestBelowProfit);
-  if(requests<5 || meets>0 || below<5 || !Number.isFinite(best) || best<=0) return null;
-  const evidenceStake=Number(S.auto.stake), formStake=Number(stake);
-  if(!Number.isFinite(evidenceStake) || evidenceStake<=0 || !Number.isFinite(formStake) || formStake<=0) return null;
-  // The quotes were priced at the old session's stake; the form may have changed it.
-  const scaled=best*formStake/evidenceStake;
+  const evidence=quoteFloorEvidence();
+  if(!evidence) return null;
+  const formStake=Number(stake);
+  if(!Number.isFinite(formStake) || formStake<=0) return null;
+  // The quotes were priced at the stake they were measured under; the form may
+  // have changed it since.
+  const scaled=evidence.best*formStake/evidence.stake;
   const floor=autoProfitFloor();
   const minimum=Math.floor(scaled*100+1e-9)/100;
   const current=Number($('autoMinProfit')?.value);
   if(!Number.isFinite(current) || minimum<=0 || minimum<floor-1e-9 || minimum>=current-1e-9) return null;
-  return {minimum,previous:current,quotes:requests,below,best:scaled,terms:String(m.bestBelowTerms||''),stake:formStake,floor};
+  return {minimum,previous:current,quotes:evidence.requests,below:evidence.below,best:scaled,terms:evidence.terms,stake:formStake,floor,source:evidence.source};
 }
 function autoMaxStakeAllowed(){
   const caps=[];
@@ -4257,6 +4318,11 @@ function measuredMarginPlan(stake, minimum, filter){
     if(!e || !Number.isFinite(e.lower) || e.lower<=0) continue;
     if(!best || e.lower>best.lower) best={sym,lower:e.lower,type:String(e.type||''),barrier:e.barrier,sample:Number(e.sample)||0};
   }
+  if(!best){
+    const stored=readQuoteEvidence();
+    if(stored && stored.bestLower && quoteEvidenceMatches(stored))
+      best={label:`${stored.bestLowerTerms||'the best contract seen earlier'} — measured before the last reload`,lower:stored.bestLower,sample:stored.bestLowerSample||0};
+  }
   if(!best) return null;
   const breakEven=s/(s+m)*100;
   const needed=Math.ceil(breakEven-best.lower-1e-9);
@@ -4265,7 +4331,7 @@ function measuredMarginPlan(stake, minimum, filter){
   const previousMargin=edgeMarginPoints($('autoEdgeMargin')?.value);
   return {stake:s,minProfit:m,conf:f,margin,previousMargin,payout:s+m,bleed:margin/100*(s+m),
     sample:best.sample||evidenceSampleSize(),breakEven,lower:best.lower,measured:true,
-    bestTerms:`${best.type}${Number.isInteger(best.barrier)?` barrier ${best.barrier}`:''} on ${best.sym}`,
+    bestTerms:best.label||`${best.type}${Number.isInteger(best.barrier)?` barrier ${best.barrier}`:''} on ${best.sym}`,
     filterBlocks:f>best.lower+1e-9};
 }
 function feasibleTradingSettings(){
@@ -4927,6 +4993,9 @@ function noteBelowMinimumQuote(order,profit){
   // barrier (DIGITOVER 0 is the most likely contract to win), so it is tested for
   // existence, not truthiness, and the duration is named with it.
   m.bestBelowProfit=value; m.bestBelowTerms=autoOrderTerms(order);
+  // Keep the price this tab was actually quoted, so a reload does not have to
+  // re-learn it before the next start can correct the minimum (audit 138).
+  writeQuoteEvidence({bestBelowProfit:value,bestBelowTerms:m.bestBelowTerms,requests:Number(m.requests)||0});
   try{renderDemoScanMetrics();}catch(e){ /* Diagnostics must never affect order flow. */ }
 }
 // Remember the price refusal that came closest to being worth taking, so the
@@ -5072,7 +5141,7 @@ function startAutoTraderAttempt(permit,revision){
     const accountAtConfirm=S.accountId, currencyAtConfirm=S.currency, wsAtConfirm=S.ws, demoAtConfirm=S.isDemo, verifiedAtConfirm=verifiedRealConnection, riskAtConfirm=JSON.stringify(S.risk);
     const confirmed=permit===DEMO_AUTO_PERMIT || window.confirm(`START AUTOMATED DERIV ${demoAtConfirm?'DEMO':'REAL-MONEY'} TRADING?${demoAtConfirm?'':'\nREAL MONEY IS AT RISK. Losses are possible and not limited by local controls.'}${realOneDollarOverride?`\n$1 STAKE EXCEPTION: this session permits an exact $1 stake above your ${S.risk.maxStakePct}% maximum stake setting. At the last received USD ${fmtAccountAmount(S.balance)} balance, losing $1 is approximately ${fmtPercent(100/S.balance)}% of the balance. Larger stakes still require the percentage limit. Other limits still apply.`:''}${demoAtConfirm && c.minProfit<REAL_MIN_USD_WIN_PROFIT?'\nReduced DEMO profit minimum: small wins can require a high win rate to offset losses. A $1 loss at $0.09 per win needs about 12 wins to recover, ignoring adjustments.':''}\nAccount: ${accountAtConfirm} (${currencyAtConfirm})\nStrategy: ${STRATEGIES[c.strategy]} on ${c.scanTrade?'approved subscribed markets: '+scanSymbols.join(', '):c.symbol}\n${c.scanTrade?(c.strategy==='unified'?'The first agreeing market in rotating order is checked; other qualifying markets can be re-evaluated after a skip using fresh data. No score ranking. Markets are fixed for this session.\n':'Highest eligible historical frequency is chosen; it is not a forecast. Markets are fixed for this session.\n'):''}${rejectedDemoDurations.filter(x=>x.ws===S.ws && x.accountId===S.accountId && x.currency===S.currency).length?'Exact contracts previously rejected, not listed, outside reported ranges or unverified will be skipped for this connection, and a tick contract type Deriv does not list on a market is skipped there at every barrier until reconnect; see Check market contracts.\n':''}Initial stake: ${c.stake}; max trades: ${c.maxTrades}; take profit: ${c.tp}; maximum session loss: ${c.sl}; stop after 2 consecutive settled losses; minimum strategy score: ${c.conf}%; recovery: ${c.recovery}; minimum quoted win profit: ${c.minProfit}; quote search: ${c.quoteSearch?'up to 18 Over/Under quotes':'off'}; drawdown guard: ${c.guard?'on':'off'}.${c.strategy==='custom'?'\nBuilder blocks: '+c.blocks.map(k=>BLOCKS[k]?.label||'unknown').join(' → '):''}${c.strategy==='unified'?'\nUnified: below-minimum exact quotes pause for 30, 60 or 120 seconds after repeated low quotes; a below-minimum Differs quote pauses all Differs barriers on that market, duration and stake. Duration rejections pause the same market/type/duration across barriers. Other markets and types remain eligible; different barriers may have different payouts. Improved quotes may be missed during a pause. Quotes can change. At least two distinct logic groups must agree on the same contract and duration. Related presets share a vote. Opposite directions or different barriers/durations in the same contract family block that family; unrelated single-group signals do not. Multiple qualifying contracts wait. Conditional fifth-tick methods use overlapping observations from the same feed, including samples conditioned on the last price movement; they are not independent evidence or a forecast. Recovery presets share related votes; simulator-only scanner is excluded. Custom signal blocks: '+(c.blocks.length?c.blocks.map(k=>BLOCKS[k]?.label||'unknown').join(' → '):'none')+'. Recovery and stop blocks are not supported here. No quote search. Agreement is not a prediction.':''}${edgeMarginConsentNote({...c,currency:currencyAtConfirm},demoAtConfirm)}${edgeMarginBleedNote({...c,currency:currencyAtConfirm})}\nRisk settings: session loss ${S.risk.dailyLoss}, max stake ${S.risk.maxStakePct}% of balance, max loss streak ${S.risk.maxLossStreak}, timer ${S.risk.timer} minutes.${oauthLimitNote()}${oauthBudgetNote(c.stake)}${smallBalanceExposureNote()}${autoMinimumShareNote({...c,currency:currencyAtConfirm})}${autoPayoutFeasibilityNote({...c,currency:currencyAtConfirm})}${edgeGateArithmeticNote({...c,currency:currencyAtConfirm,scanSymbols})}${autoRecoveryCapNote({...c,currency:currencyAtConfirm})}\nA quote below the minimum pauses that exact contract for 30 seconds, up to 120 seconds after repeats, so it is not requested again immediately; other contracts and markets stay eligible. Quotes can improve or worsen during a pause. In an Over/Under Sniper session, before pausing it, up to three other barriers of the same contract type that also meet your score filter are quoted in the same pass, and the bot can buy the first of those quotes that pays at least your minimum; requesting a quote costs nothing and no contract is bought below the minimum.\n\n\nA fully echoed InvalidBarrier quote rejection skips that exact contract until reconnect; other validation errors stop the bot.\nScores are counts of held ticks, not forecasts: before a quote is asked for, the contract must clear your ${c.conf}% filter at 95% confidence after counting every contract that pass examined, so a hot window is not enough.\n${hasBuyLock()?'':'Cross-tab coordination is unavailable in this browser; avoid other tabs.\n'}Real automation stops if browser timer callbacks are delayed over 10 seconds, when detected; submitted contracts may still settle. Browser or network interruptions cannot be prevented. Orders will be placed automatically. Limits only track this browser session and cannot guarantee protection; other account activity is not included. This experimental flow needs further live verification. Continue?${floorFix?`
 
-MINIMUM LOWERED TO ${S.currency} ${fmtAccountAmount(floorFix.minimum)} FROM ${S.currency} ${fmtAccountAmount(floorFix.previous)}\nYour minimum of ${S.currency} ${fmtAccountAmount(floorFix.previous)} needs a payout of ${S.currency} ${fmtAccountAmount(floorFix.previous+floorFix.stake)} on a ${S.currency} ${fmtAccountAmount(floorFix.stake)} stake. ${floorFix.quotes.toLocaleString()} quote(s) this tab saw paid less${floorFix.terms?`; the largest paid ${S.currency} ${fmtAccountAmount(floorFix.best)} (${floorFix.terms})`:''}. The session starts with the lower minimum so those quotes can be considered. Cancel keeps ${S.currency} ${fmtAccountAmount(floorFix.previous)}.`:''}${marginFix?`\n\nMARGIN SET TO ${marginFix.margin} POINT(S) FROM ${marginFix.previousMargin}\nYour ticks support ${fmtPercent(marginFix.lower)}% at 95% confidence for the best contract in the window (${marginFix.bestTerms}); this payout's break-even is ${fmtPercent(marginFix.breakEven)}%. A quote can only pass the price gate with at least ${marginFix.margin} point(s) of margin below that. The price is a declared loss rate: about ${S.currency} ${fmtCents(marginFix.bleed)} per settled trade on a ${S.currency} ${fmtAccountAmount(marginFix.payout)} payout.${marginFix.filterBlocks?`\nYour ${fmtPercent(marginFix.conf)}% score filter is above the ${fmtPercent(marginFix.lower)}% the ticks support, so no contract can qualify until the filter comes down to ${fmtPercent(Math.floor(marginFix.lower))}% or the window strengthens.`:''}`:''}`);
+MINIMUM LOWERED TO ${S.currency} ${fmtAccountAmount(floorFix.minimum)} FROM ${S.currency} ${fmtAccountAmount(floorFix.previous)}\nYour minimum of ${S.currency} ${fmtAccountAmount(floorFix.previous)} needs a payout of ${S.currency} ${fmtAccountAmount(floorFix.previous+floorFix.stake)} on a ${S.currency} ${fmtAccountAmount(floorFix.stake)} stake. ${floorFix.quotes.toLocaleString()} quote(s) ${floorFix.source==='stored'?'this tab saw before the last reload':'this tab saw'} paid less${floorFix.terms?`; the largest paid ${S.currency} ${fmtAccountAmount(floorFix.best)} (${floorFix.terms})`:''}. The session starts with the lower minimum so those quotes can be considered. Cancel keeps ${S.currency} ${fmtAccountAmount(floorFix.previous)}.`:''}${marginFix?`\n\nMARGIN SET TO ${marginFix.margin} POINT(S) FROM ${marginFix.previousMargin}\nYour ticks support ${fmtPercent(marginFix.lower)}% at 95% confidence for the best contract in the window (${marginFix.bestTerms}); this payout's break-even is ${fmtPercent(marginFix.breakEven)}%. A quote can only pass the price gate with at least ${marginFix.margin} point(s) of margin below that. The price is a declared loss rate: about ${S.currency} ${fmtCents(marginFix.bleed)} per settled trade on a ${S.currency} ${fmtAccountAmount(marginFix.payout)} payout.${marginFix.filterBlocks?`\nYour ${fmtPercent(marginFix.conf)}% score filter is above the ${fmtPercent(marginFix.lower)}% the ticks support, so no contract can qualify until the filter comes down to ${fmtPercent(Math.floor(marginFix.lower))}% or the window strengthens.`:''}`:''}`);
     if(!confirmed){setAutoRunStatus('Not started: confirmation cancelled.'); return;}
     if(floorFix||marginFix){
       if(floorFix){ const el=$('autoMinProfit'); if(el) el.value=String(floorFix.minimum); }
@@ -5933,6 +6002,11 @@ function autoTick(){
       const certain=Number.isFinite(lower);
       // Retain only the latest actual evaluation for this session; never infer
       // a trade or a quote from the historical score.
+      if(certain && Number.isFinite(lower)){
+        const stored=readQuoteEvidence();
+        if(!stored || !stored.bestLower || lower*100>stored.bestLower+1e-9)
+          writeQuoteEvidence({bestLower:Math.round(lower*1000)/10,bestLowerTerms:`${candidate.type}${Number.isInteger(candidate.barrier)?` barrier ${candidate.barrier}`:''} on ${symbol}`,bestLowerSample:evidence?evidence.n:0});
+      }
       S.auto.scanEvaluations[symbol]=candidate && Number.isFinite(candidate.win) && typeof candidate.type==='string'
         ?{type:candidate.type,barrier:candidate.barrier,score:candidate.win,lower:certain?Math.round(lower*1000)/10:null,sample:evidence?evidence.n:S.ticks[symbol].length,at:Date.now(),passed:certain && lower*100>=S.auto.conf && !durationBlocked && !cooldown,durationBlocked,cooldown}
         :{at:Date.now(),sample:S.ticks[symbol].length,passed:false,explanation:row.diagnostic?.explanation||'',below:row.diagnostic?.below,minimum:row.diagnostic?.minimum};
