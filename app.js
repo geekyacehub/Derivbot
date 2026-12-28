@@ -111,7 +111,7 @@ function pnlClass(value){ return Number(value)>=0?'value-positive':'value-negati
 // it never evaluates arbitrary source text.
 const CSP_ACTION_DATA_KEYS=new Set(['sym']);
 const CSP_ACTION_NAMES=new Set([
-  'acknowledgeUncertainOrder','addBlock','aiPredict','allowOneDollarStake','approveLiveTradeConfirmation','armDemoAutoStart','autoTraderMarketChanged','buyContract','cancelLiveTradeConfirmation','cancelReadOnlyQuoteComparison','changeChartType','changeTF','checkContractAvailability','clearAlerts','clearAutoBrokerEvents','clearMarketSearch','copySessionReport','fitAutoSettingsToAccount','clearAutoLog','clearBuilder','clearDigitRecorder','clearManualQuoteHistory','clearQuoteMonitor','connectDeriv','deleteWorkspaceBot','disarmDemoAutoStart','disconnectDeriv','dismissStartGuide','editWorkspaceBot','enterDemoMode','exportAllAutoContractHistory','exportAllDerivTradeHistory','exportAutoSessionContracts','exportBotSettings','exportCurrentAutoContractHistory','exportDigitRecorder','exportDigitWorkspace','exportLocalAutoHistory','exportQuoteMonitor','exportTradeStatementPage','fetchPortfolio','fetchStatement','importBotSettings','installBot','invalidatePairQuote','listLocalAutoSessions','loadAllDerivTradeHistory','loadTradeHistoryDate','loginWithToken','moveTradeHistoryResults','pageStatement','prepareBotWorkspace','prepareObservedBarrier','prepareObservedQuote','probeRejectedDemoQuote','refreshAccountBalance','refreshSavedBots','refreshTrackedContracts','removeBlock','renderAutoVisualScanner','renderBotObservedConditions','renderBotWorkspace','renderBuilder','renderDigitWorkspace','renderLocalAutoHistory','renderSignals','renderWatchlist','requestManualQuotePreview','requestPairQuotes','resetAutoStats','retryMarketDiscovery','runBot','runBuilderBot','saveBuilderBot','saveRisk','saveWorkspaceBot','scanSignals','selectSymbol','showView','startDigitRecorder','startQuoteMonitor','startReadOnlyQuoteComparison','startDerivOAuth','stopAllDerivTradeHistory','stopDigitRecorder','stopQuoteMonitor','switchAccountMode','toggleAlerts','toggleAutoTrader','topConnectAction','updateProposal','updateTabReconnect'
+  'acknowledgeUncertainOrder','addBlock','aiPredict','allowOneDollarStake','approveLiveTradeConfirmation','armDemoAutoStart','autoTraderMarketChanged','buyContract','cancelLiveTradeConfirmation','cancelReadOnlyQuoteComparison','changeChartType','changeTF','checkContractAvailability','clearAlerts','clearAutoBrokerEvents','clearMarketSearch','copySessionReport','fitAutoSettingsToAccount','applyTradingSettings','clearAutoLog','clearBuilder','clearDigitRecorder','clearManualQuoteHistory','clearQuoteMonitor','connectDeriv','deleteWorkspaceBot','disarmDemoAutoStart','disconnectDeriv','dismissStartGuide','editWorkspaceBot','enterDemoMode','exportAllAutoContractHistory','exportAllDerivTradeHistory','exportAutoSessionContracts','exportBotSettings','exportCurrentAutoContractHistory','exportDigitRecorder','exportDigitWorkspace','exportLocalAutoHistory','exportQuoteMonitor','exportTradeStatementPage','fetchPortfolio','fetchStatement','importBotSettings','installBot','invalidatePairQuote','listLocalAutoSessions','loadAllDerivTradeHistory','loadTradeHistoryDate','loginWithToken','moveTradeHistoryResults','pageStatement','prepareBotWorkspace','prepareObservedBarrier','prepareObservedQuote','probeRejectedDemoQuote','refreshAccountBalance','refreshSavedBots','refreshTrackedContracts','removeBlock','renderAutoVisualScanner','renderBotObservedConditions','renderBotWorkspace','renderBuilder','renderDigitWorkspace','renderLocalAutoHistory','renderSignals','renderWatchlist','requestManualQuotePreview','requestPairQuotes','resetAutoStats','retryMarketDiscovery','runBot','runBuilderBot','saveBuilderBot','saveRisk','saveWorkspaceBot','scanSignals','selectSymbol','showView','startDigitRecorder','startQuoteMonitor','startReadOnlyQuoteComparison','startDerivOAuth','stopAllDerivTradeHistory','stopDigitRecorder','stopQuoteMonitor','switchAccountMode','toggleAlerts','toggleAutoTrader','topConnectAction','updateProposal','updateTabReconnect'
 ]);
 function splitCspActionParts(source,separator){
   const parts=[];let start=0,quote='',escaped=false,depth=0;
@@ -4153,6 +4153,71 @@ function autoFitSettings(){
   const current={stake:Number($('autoStake')?.value),minProfit:Number($('autoMinProfit')?.value),conf:Number($('autoConf')?.value),recovery:$('autoRecovery')?.value,maxTrades:Number($('autoMaxTrades')?.value),tp:Number($('autoTP')?.value),sl:Number($('autoSL')?.value)};
   const proposed={stake,minProfit:minimum,conf,recovery:'none',maxTrades,tp,sl};
   return {proposed,current,risk,budget};
+}
+// Item 129. Every item before this one ended by telling the user which number to
+// type. The arithmetic is in the app; this turns it into the setting itself: search
+// the small space of (minimum, score filter, margin) and return the combination a
+// qualifying quote could actually pass on the window this session holds. Nothing is
+// written without the confirmation that follows.
+function feasibleTradingSettings(){
+  const stake=Number(S.auto.stake)||DEMO_MIN_USD_STAKE;
+  const sample=evidenceSampleSize();
+  const floorPayout=S.isDemo===false?REAL_MIN_USD_WIN_PROFIT:DEMO_MIN_USD_WIN_PROFIT;
+  let markets=1;
+  try{ markets=Math.max(1, scannableMarkets().length || (Array.isArray(S.auto.scanSymbols)?S.auto.scanSymbols.length:1)); }catch(e){ markets=1; }
+  let z; try{ z=evidenceZ(Math.max(1,autoHypothesisCount(S.auto.strategy||'over_under')*markets)); }catch(e){ return null; }
+  const mins=[0.09,0.12,0.15,0.20,0.25,0.30,0.40,0.50,0.75,1.00].filter(v=>v>=floorPayout-1e-9);
+  const confs=[]; for(let c=50;c<=95;c+=1) confs.push(c);
+  let best=null;
+  for(const minimum of mins){
+    const payout=stake+minimum, breakEven=stake/payout*100, ceiling=breakEven;
+    for(const conf of confs.filter(c=>c<=Math.floor(ceiling))){
+      const hits=Math.max(0,Math.min(sample,Math.round(conf/100*sample)));
+      const lower=wilsonLowerBound(hits,sample,z)*100;
+      if(!Number.isFinite(lower)) continue;
+      const needed=Math.ceil(breakEven-lower);
+      if(needed<0 || needed>20) continue;
+      const bleed=needed/100*payout;
+      const candidate={stake,minProfit:minimum,conf,margin:needed,bleed,sample,breakEven,lower};
+      if(!best || bleed<best.bleed-1e-9 || (Math.abs(bleed-best.bleed)<=1e-9 && (minimum>best.minProfit || (minimum===best.minProfit && conf>best.conf)))) best=candidate;
+    }
+  }
+  if(best) return best;
+  // Nothing clears on this window: report the smallest window that would, at the
+  // rate the demo floor's payout implies.
+  const minimum=mins[0], payout=stake+minimum, breakEven=stake/payout*100;
+  const conf=Math.max(1,Math.min(99,Math.floor(breakEven)));
+  let sampleFor20=null;
+  for(let n=10;n<=2000;n++){
+    const hits=Math.max(0,Math.min(n,Math.round(conf/100*n)));
+    if(wilsonLowerBound(hits,n,z)*100>breakEven-20){ sampleFor20=n; break; }
+  }
+  return {none:true,sample,sampleFor20,breakEven,conf};
+}
+function applyTradingSettings(){
+  const plan=feasibleTradingSettings();
+  if(!plan) return toast('These settings could not be computed; nothing was changed.');
+  if(plan.none){
+    return toast(`No combination of minimum, filter and margin clears the gate on the ${plan.sample} tick(s) this session holds. At the ${plan.conf}% rate this payout implies, a window of about ${plan.sampleFor20||'more than 2000'} tick(s) would be needed; nothing was changed.`);
+  }
+  const currency=String(S.currency||'USD');
+  const lines=[
+    'SET THE BOT SETTINGS THAT CAN TRADE ON THIS WINDOW?',
+    `Evidence window: ${plan.sample} tick(s). A qualifying ${fmtPercent(plan.conf)}% quote would be judged at about ${fmtPercent(plan.lower)}% at 95% confidence, against a break-even of ${fmtPercent(plan.breakEven)}%.`,
+    '',
+    `• Minimum quoted profit: ${currency} ${fmtAccountAmount(plan.minProfit)}`,
+    `• Score filter: ${fmtPercent(plan.conf)}%`,
+    `• Edge margin: ${plan.margin} point(s) — ${fmtPercent(plan.margin)}% of the payout per settled trade, about ${currency} ${fmtCents(plan.bleed)} on a ${currency} ${fmtAccountAmount(plan.stake+plan.minProfit)} payout`,
+    '',
+    'This is the cheapest combination that clears the gate on the evidence window the session actually holds. The margin is a declared loss rate, not an edge: only a smaller margin, a smaller stake or fewer trades moves it. Losses are possible; this places no trade.',
+    'These settings are fixed when a session starts. Press Start after applying them.'
+  ];
+  if(!window.confirm(lines.join('\n'))) return toast('Bot settings unchanged.');
+  const written={autoMinProfit:plan.minProfit,autoConf:plan.conf,autoEdgeMargin:plan.margin};
+  for(const [id,value] of Object.entries(written)){ const el=$(id); if(el) el.value=String(value); }
+  saveAutoSettings();
+  try{ renderAutoStartSummary(); }catch(e){ /* Visual refresh only. */ }
+  toast(`Applied: minimum ${currency} ${fmtAccountAmount(plan.minProfit)}, filter ${fmtPercent(plan.conf)}%, margin ${plan.margin}. Press Start.`);
 }
 function fitAutoSettingsToAccount(){
   const fit=autoFitSettings();

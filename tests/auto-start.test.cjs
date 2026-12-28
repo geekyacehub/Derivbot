@@ -2797,3 +2797,41 @@ function scanDemo(){
  assert.match(h.run('S.auto.latestMessage'),/Market data became stale or precision is unavailable/,'the reason is still named');
  assert.match(h.run('S.auto.latestMessage'),/That candidate is skipped; the session keeps scanning/,'and it is described as one candidate, not a session stop');
 }
+// Item 129. Every item before this one ended by naming a number to type. The
+// app now searches for the combination its own gate would pass on the window the
+// session holds, and applies it after one confirmation.
+{
+ const h=harness();
+ h.run("S.isDemo=true; S.currency='USD'; S.auto={...S.auto,strategy:'unified',stake:1,minProfit:0.50,conf:70,edgeMargin:0}; S.auto.scanEvaluations={R_75:{sample:26}}");
+ const none=h.run('feasibleTradingSettings()');
+ assert.equal(none.none,true,'26 ticks cannot clear the gate at any setting');
+ assert.ok(none.sampleFor20>=40&&none.sampleFor20<=60,'and the window that would is named: '+none.sampleFor20);
+ h.run("S.auto.scanEvaluations={R_75:{sample:46}}");
+ const plan=h.run('feasibleTradingSettings()');
+ assert.equal(plan.none,undefined,'46 ticks can');
+ assert.equal(plan.minProfit,0.09); assert.equal(plan.conf,91);
+ assert.ok(plan.margin>=1&&plan.margin<=20,'the margin is inside the cap: '+plan.margin);
+ // The property: at this margin the gate passes, one point less and it does not.
+ assert.equal(h.run(`(()=>{const p=feasibleTradingSettings();const z=evidenceZ(Math.max(1,autoHypothesisCount(S.auto.strategy)*Math.max(1,scannableMarkets().length)));const lo=wilsonLowerBound(Math.round(p.conf/100*p.sample),p.sample,z)*100;return [lo>p.breakEven-p.margin, lo>p.breakEven-(p.margin-1)]})()`).join(','),'true,false','the margin is the cheapest that clears the gate');
+ // A longer window is cheaper, which is the whole point of the window line.
+ h.run("S.auto.scanEvaluations={R_75:{sample:100}}");
+ const wide=h.run('feasibleTradingSettings()');
+ assert.ok(wide.margin<plan.margin,'a 100-tick window needs a smaller margin: '+wide.margin+' vs '+plan.margin);
+ // Applying writes the three fields, saves them, and says what it did.
+ h.run("S.auto.scanEvaluations={R_75:{sample:46}}");
+ h.el('autoStake').value='1'; h.el('autoMaxTrades').value='15'; h.el('autoTP').value='10'; h.el('autoSL').value='2'; h.el('autoRecovery').value='none'; h.el('autoStrategy').value='unified';
+ let prompt=''; h.ctx.window.confirm=msg=>{prompt=msg;return true};
+ h.run('applyTradingSettings()');
+ assert.match(prompt,/SET THE BOT SETTINGS THAT CAN TRADE ON THIS WINDOW\?/);
+ assert.match(prompt,/Evidence window: 46 tick\(s\)/,'the dialog states the window it used');
+ assert.match(prompt,/Edge margin: \d+ point\(s\) — \d+% of the payout per settled trade, about USD 0\.\d\d/,'and prices the margin');
+ assert.equal(h.el('autoMinProfit').value,'0.09');
+ assert.equal(h.el('autoConf').value,'91');
+ assert.equal(h.el('autoEdgeMargin').value,String(plan.margin));
+ // Declining changes nothing.
+ h.el('autoMinProfit').value='0.50'; h.el('autoConf').value='70'; h.el('autoEdgeMargin').value='0';
+ h.ctx.window.confirm=()=>false;
+ h.run('applyTradingSettings()');
+ assert.equal(h.el('autoMinProfit').value,'0.50','a declined dialog writes nothing');
+ assert.equal(h.el('autoEdgeMargin').value,'0','not even the margin');
+}
