@@ -3475,7 +3475,10 @@ function handleManualOrderMessage(d, ws){
     if(order.kind==='auto'){
       checkAutoTimer();
       if(!autoAccountValid() || S.auto.sessionId!==order.botSessionId || !timestampWithin(order.createdAt,10000)) return failManualOrder('Bot stopped, quote expired, or account changed; no purchase sent.');
-      if(REAL_DATA_ONLY && (!autoMarketTickCurrent(order.symbol) || S.precisionKnown[order.symbol]===undefined)) return failManualOrder('Market data became stale or precision is unavailable; no purchase sent.');
+      // A market that went stale (or lost its precision) while the quote was in
+      // flight is one skipped candidate, not a dead session: another market may be
+      // current, and ending the scan threw away the tick window the gate needs.
+      if(REAL_DATA_ONLY && (!autoMarketTickCurrent(order.symbol) || S.precisionKnown[order.symbol]===undefined)) return failManualOrder('Market data became stale or precision is unavailable; no purchase sent.',false,true);
       if(S.auto.scanTrade && (!S.auto.scanSymbols.includes(order.symbol) || !S.activeMarkets?.includes(order.symbol) || !Object.values(S.tickRequests||{}).includes(order.symbol) || (S.ticks[order.symbol]||[]).length<50)) return failManualOrder('Scanned market is no longer eligible; no purchase sent.');
       const minimum=S.auto.minProfit ?? 0;
       if(!Number.isFinite(minimum) || minimum<0) return failManualOrder('Invalid minimum quoted profit; no purchase sent.');
