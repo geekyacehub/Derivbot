@@ -2835,3 +2835,22 @@ function scanDemo(){
  assert.equal(h.el('autoMinProfit').value,'0.50','a declined dialog writes nothing');
  assert.equal(h.el('autoEdgeMargin').value,'0','not even the margin');
 }
+// The sentence that says nothing can trade carries the way out of it (audit 130).
+{
+ const h=harness();
+ h.run("S.auto={...S.auto,running:false,mode:'account',sessionId:'s1',stake:1,minProfit:0.50,conf:70,edgeMargin:0,strategy:'unified',scanMetrics:newDemoScanMetrics('s1')}; Object.assign(S.auto.scanMetrics,{requests:43,below:43,meets:0,bestBelowProfit:0.09}); S.auto.scanEvaluations={R_75:{sample:697},R_50:{sample:1393}}");
+ h.el('autoStake').value='1';
+ h.run('renderDemoScanMetrics()');
+ assert.equal(h.el('autoFixSettings').hidden,false,'a stopped session with a clearing combination shows the button beside the sentence');
+ // A running session changes nothing: its settings are frozen.
+ h.run("S.auto.running=true; renderDemoScanMetrics()");
+ assert.equal(h.el('autoFixSettings').hidden,true,'a running session offers no settings change');
+ h.run("S.auto.running=false; S.auto.scanEvaluations={R_75:{sample:20}}; renderDemoScanMetrics()");
+ assert.equal(h.el('autoFixSettings').hidden,true,'a window too small to clear at any setting hides it too');
+ // The plan a stopped session computes follows the form's stake, not the last session's.
+ h.run("S.auto.scanEvaluations={R_75:{sample:697}}; S.auto.stake=1");
+ h.el('autoStake').value='2';
+ const plan= h.run('feasibleTradingSettings()');
+ assert.equal(plan.stake,2,'the next session would use the form stake');
+ assert.ok(plan.margin<=20,'and the margin still fits the cap');
+}

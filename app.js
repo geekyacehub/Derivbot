@@ -4160,7 +4160,11 @@ function autoFitSettings(){
 // qualifying quote could actually pass on the window this session holds. Nothing is
 // written without the confirmation that follows.
 function feasibleTradingSettings(){
-  const stake=Number(S.auto.stake)||DEMO_MIN_USD_STAKE;
+  // A stopped session plans for the next one, so the stake comes from the form;
+  // a running one plans for what it is using now.
+  let formStake=null;
+  try{ const form=autoSettingsFromForm(); formStake=Number(form&&form.stake); }catch(e){ formStake=null; }
+  const stake=!S.auto.running && Number.isFinite(formStake) && formStake>0 ? formStake : (Number(S.auto.stake)||DEMO_MIN_USD_STAKE);
   const sample=evidenceSampleSize();
   const floorPayout=S.isDemo===false?REAL_MIN_USD_WIN_PROFIT:DEMO_MIN_USD_WIN_PROFIT;
   let markets=1;
@@ -4720,6 +4724,14 @@ function renderDemoScanMetrics(){
   // counters is exactly when "nothing can trade" needs saying.
   const blockerLine=$('autoBlockerNote');
   if(blockerLine){ let blockerNote=''; try{blockerNote=tradeBlockerConclusion();}catch(e){ blockerNote=''; } blockerLine.textContent=blockerNote; }
+  // A sentence that says nothing can trade should carry the way out of it, not
+  // leave the user to find a button in another fold.
+  const fixButton=$('autoFixSettings');
+  if(fixButton){
+    let show=false;
+    try{ const plan=feasibleTradingSettings(); show=!S.auto.running && !!plan && !plan.none; }catch(e){ show=false; }
+    fixButton.hidden=!show;
+  }
   // The grid and the sentence under it must always describe the same session. A
   // restart replaces the counters; if the panel still held the old object it would
   // print an old session's reasons beside this one's numbers.
