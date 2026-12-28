@@ -2945,3 +2945,51 @@ function scanDemo(){
  h.run("S.oauthRisk=null; S.auto.scanMetrics.bestBelowProfit=0");
  assert.match(h.run('tradeBlockerConclusion()'),/No stake can pay this minimum at the payout this session saw/,'a zero payout leaves no stake to name: '+h.run('tradeBlockerConclusion()'));
 }
+
+// The user asked for one press and one OK. A stored minimum this tab has already
+// measured as unpayable is not left behind a second button: it is applied before
+// consent and named inside the consent itself (audit 135).
+{
+ const evidence=h=>{
+   h.run("S.auto={...S.auto,running:false,mode:'account',confirmedReal:false,stake:1,minProfit:0.50,scanMetrics:newDemoScanMetrics('s0')}");
+   h.run("Object.assign(S.auto.scanMetrics,{requests:36,below:36,meets:0,bestBelowProfit:0.09,bestBelowTerms:'1HZ100V DIGITDIFF barrier 0 · 5 ticks'})");
+   h.el('autoMinProfit').value='0.50'; h.el('autoSL').value='10';
+ };
+ // A demo account may buy at 0.09, and every quote this tab saw paid exactly that.
+ const h=harness(); evidence(h); let prompt=''; h.ctx.window.confirm=m=>{prompt=m;return true};
+ h.run('startAutoTrader()');
+ assert.equal(h.run('S.auto.running'),true,'the session starts');
+ assert.equal(h.run('S.auto.minProfit'),0.09,'with the minimum the quotes actually pay');
+ assert.equal(h.el('autoMinProfit').value,'0.09','the form carries it into the next session and the chips');
+ assert.match(prompt,/MINIMUM LOWERED TO USD 0\.09 FROM USD 0\.50/,'the consent names the change: '+prompt);
+ assert.match(prompt,/Your minimum of USD 0\.50 needs a payout of USD 1\.50 on a USD 1\.00 stake\. 36 quote\(s\) this tab saw paid less; the largest paid USD 0\.09 \(1HZ100V DIGITDIFF barrier 0 · 5 ticks\)\./,'and the evidence behind it: '+prompt);
+ assert.match(prompt,/Cancel keeps USD 0\.50\./,'and what cancelling does');
+ // Cancelling changes nothing at all.
+ const c=harness(); evidence(c); c.ctx.window.confirm=()=>false;
+ c.run('startAutoTrader()');
+ assert.equal(c.run('S.auto.running'),false,'a cancelled start does not run');
+ assert.equal(c.el('autoMinProfit').value,'0.50','and does not keep the lowered minimum');
+ // A real-money floor is not a setting the quotes can meet, so nothing is lowered.
+ const r=harness(); evidence(r); r.run("S.isDemo=false;verifiedRealConnection={ws:socket,accountId:S.accountId,currency:S.currency}");
+ let realPrompt=''; r.ctx.window.confirm=m=>{realPrompt=m;return true};
+ r.run('startAutoTrader()');
+ assert.equal(r.run('S.auto.minProfit'),0.50,'a real-money session keeps its floor');
+ assert.doesNotMatch(realPrompt,/MINIMUM LOWERED/,'and the consent does not claim otherwise: '+realPrompt.slice(0,200));
+ assert.equal(r.el('autoMinProfit').value,'0.50','the form is untouched');
+ // The quotes were priced at 1.00; a 2.00 stake pays twice the profit, so the
+ // minimum the evidence supports scales with it.
+ const s2=harness(); evidence(s2); s2.el('autoStake').value='2'; s2.ctx.window.confirm=()=>true;
+ s2.run('startAutoTrader()');
+ assert.equal(s2.run('S.auto.minProfit'),0.18,'a doubled stake doubles the payable minimum');
+ // The helper itself is where the floor lives, so it is asserted directly.
+ const probe=harness(); evidence(probe);
+ assert.equal(probe.run('(unpayableMinimumFix(1)||{}).minimum'),0.09,'a demo account prices the fix from its own evidence');
+ probe.run('S.isDemo=false');
+ assert.equal(probe.run('unpayableMinimumFix(1)'),null,'and a real-money floor is not a setting the quotes can meet');
+ // No evidence, or a quote that already met the minimum, changes nothing.
+ for(const mutation of ["S.auto.scanMetrics.requests=4; S.auto.scanMetrics.below=4","S.auto.scanMetrics.meets=1","S.auto.scanMetrics.bestBelowProfit=0"]){
+   const n=harness(); evidence(n); n.run(mutation); n.ctx.window.confirm=()=>true;
+   n.run('startAutoTrader()');
+   assert.equal(n.run('S.auto.minProfit'),0.50,'no unambiguous evidence, no change: '+mutation);
+ }
+}
