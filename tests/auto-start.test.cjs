@@ -2993,3 +2993,63 @@ function scanDemo(){
    assert.equal(n.run('S.auto.minProfit'),0.50,'no unambiguous evidence, no change: '+mutation);
  }
 }
+
+// The plan has to be the arithmetic the gate runs. Both gates read the measured
+// rate of the contract's own condition: the filter is compared with its 95% floor
+// and the price gate with break-even minus the margin. A plan built from the
+// filter percent instead named a 91% filter no 89%-win market could pass and a
+// margin for a rate that never existed, so the bot could only watch (audit 136).
+{
+ const h=harness();
+ h.run("S.auto={...S.auto,running:false,mode:'account',stake:1,scanEvaluations:{R_75:{type:'DIGITDIFF',barrier:8,score:90.2,lower:88.2,sample:1392,at:1},R_50:{type:'DIGITDIFF',barrier:1,score:89.4,lower:87.1,sample:1300,at:1}}}");
+ const plan=h.run("measuredMarginPlan(1,0.09,70)");
+ assert.equal(plan.margin,4,'the margin is break-even minus the rate the ticks support: '+JSON.stringify(plan));
+ assert.ok(Math.abs(plan.breakEven-91.7431)<0.001,'against the break-even this payout implies');
+ assert.equal(plan.lower,88.2,'and it names the best rate, not the filter: '+JSON.stringify(plan));
+ assert.equal(plan.filterBlocks,false,'a 70% filter is below the 88.2% the ticks support');
+ assert.equal(h.run("(measuredMarginPlan(1,0.09,91)||{}).filterBlocks"),true,'a 91% filter is above it, and the plan says so');
+ assert.equal(h.run("measuredMarginPlan(1,0.09,70)").payout,1.09,'it prices the payout it is buying');
+ assert.ok(Math.abs(h.run("measuredMarginPlan(1,0.09,70)").bleed-0.0436)<0.0001,'and the bleed per settled trade');
+ h.run("S.auto.scanEvaluations={R_75:{type:'DIGITDIFF',barrier:8,score:60,lower:60,sample:1392,at:1}}");
+ assert.equal(h.run("measuredMarginPlan(1,0.09,70)"),null,'a rate that needs more than 20 points is not a plan');
+ h.run("S.auto.scanEvaluations={}");
+ assert.equal(h.run("measuredMarginPlan(1,0.09,70)"),null,'and no measurement is not a plan');
+}
+{
+ // The start dialogue carries it, so one press and one OK is the whole flow.
+ const h=harness();
+ h.run("S.auto={...S.auto,running:false,mode:'account',confirmedReal:false,stake:1,scanEvaluations:{R_75:{type:'DIGITDIFF',barrier:8,score:90.2,lower:88.2,sample:1392,at:1}}}");
+ h.el('autoMinProfit').value='0.09'; h.el('autoEdgeMargin').value='0'; h.el('autoSL').value='10'; h.el('autoConf').value='70';
+ let prompt=''; h.ctx.window.confirm=m=>{prompt=m;return true};
+ h.run('startAutoTrader()');
+ assert.equal(h.run('S.auto.running'),true,'the session starts');
+ assert.equal(h.run('S.auto.edgeMargin'),4,'with the margin the price gate actually needs');
+ assert.equal(h.el('autoEdgeMargin').value,'4','the form carries it for the next session and the chips');
+ assert.match(prompt,/MARGIN SET TO 4 POINT\(S\) FROM 0/,'the consent names the change: '+prompt.slice(-400));
+ assert.match(prompt,/Your ticks support 88\.2% at 95% confidence for the best contract in the window \(DIGITDIFF barrier 8 on R_75\); this payout's break-even is 91\.7%\./,'with the two numbers the gate compares');
+ assert.match(prompt,/about USD 0\.04 per settled trade on a USD 1\.09 payout/,'and the money it costs');
+ // A margin the user already chose is never lowered.
+ const keep=harness();
+ keep.run("S.auto={...S.auto,running:false,mode:'account',confirmedReal:false,stake:1,scanEvaluations:{R_75:{type:'DIGITDIFF',barrier:8,score:90.2,lower:88.2,sample:1392,at:1}}}");
+ keep.el('autoMinProfit').value='0.09'; keep.el('autoEdgeMargin').value='10'; keep.el('autoSL').value='10'; keep.el('autoConf').value='70';
+ let keepPrompt=''; keep.ctx.window.confirm=m=>{keepPrompt=m;return true};
+ keep.run('startAutoTrader()');
+ assert.equal(keep.run('S.auto.edgeMargin'),10,'a larger user margin is kept');
+ assert.doesNotMatch(keepPrompt,/MARGIN SET TO/,'and the consent does not claim it changed');
+ // Cancelling writes nothing.
+ const no=harness();
+ no.run("S.auto={...S.auto,running:false,mode:'account',confirmedReal:false,stake:1,scanEvaluations:{R_75:{type:'DIGITDIFF',barrier:8,score:90.2,lower:88.2,sample:1392,at:1}}}");
+ no.el('autoMinProfit').value='0.09'; no.el('autoEdgeMargin').value='0'; no.el('autoSL').value='10';
+ no.ctx.window.confirm=()=>false;
+ no.run('startAutoTrader()');
+ assert.equal(no.run('S.auto.running'),false);
+ assert.equal(no.el('autoEdgeMargin').value,'0','a cancelled start leaves the margin alone');
+ // A filter above the measured rate is named, not silently lowered.
+ const filter=harness();
+ filter.run("S.auto={...S.auto,running:false,mode:'account',confirmedReal:false,stake:1,scanEvaluations:{R_75:{type:'DIGITDIFF',barrier:8,score:90.2,lower:88.2,sample:1392,at:1}}}");
+ filter.el('autoMinProfit').value='0.09'; filter.el('autoEdgeMargin').value='0'; filter.el('autoConf').value='91'; filter.el('autoSL').value='10';
+ let filterPrompt=''; filter.ctx.window.confirm=m=>{filterPrompt=m;return true};
+ filter.run('startAutoTrader()');
+ assert.match(filterPrompt,/Your 91% score filter is above the 88\.2% the ticks support, so no contract can qualify until the filter comes down to 88%/,'the filter wall is named: '+filterPrompt.slice(-300));
+ assert.equal(filter.el('autoConf').value,'91','and the filter is not moved behind the user');
+}
