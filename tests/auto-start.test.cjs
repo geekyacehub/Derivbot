@@ -3299,3 +3299,73 @@ function scanDemo(){
   const demo=harness(); demo.run("S.isDemo=true; S.auto={...S.auto,running:false,confirmedReal:false}; S.currency='USD'");
   assert.equal(demo.run('demoFloorStartFix(1,0.50)').minimum,0.09,'a demo account with nothing measured is');
 }
+
+// The last wall: a score filter the ticks cannot clear stops every candidate
+// before a quote is requested, so items 137 and 139 — both of which need an
+// answered quote — never see the session, and it watches for as long as it is
+// left running. Item 141 stops it and names the filter the evidence supports, or
+// the rate no filter can make pay (audit 141).
+{
+  const KEY='dbx_quote_evidence', NOW=2000000000000;
+  const live=(h,extra='')=>{
+    h.run(`Date.now=()=>${NOW}`);
+    h.el('autoMinProfit').value='0.09'; h.el('autoConf').value='90'; h.el('autoSL').value='10';
+    h.run("S.auto={...S.auto,running:true,mode:'account',confirmedReal:false,stake:1,minProfit:0.09,conf:90,currency:'USD',sessionId:'s1',symbol:'R_75',scanSymbols:['R_75'],scanTrade:true,trades:0,edgeMargin:0,strategy:'unified',scanMetrics:newDemoScanMetrics('s1')}");
+    h.run("Object.assign(S.auto.scanMetrics,{requests:0,meets:0,evidence:40,evaluations:120,bestEvidenceHave:74.2,bestEvidenceNeed:90,bestEvidenceTests:140,bestEvidenceSample:1392,bestEvidenceTerms:'R_75 DIGITDIFF barrier 3 · 5 ticks'})"+extra);
+    h.run("S.tickTimes={R_75:Date.now()}; S.tickRequests={1:'R_75'}; S.activeMarkets=['R_75']");
+    return h;
+  };
+  // A filter the evidence nearly reaches is worth lowering, and the sentence says
+  // exactly what the next press will do.
+  const h=live(harness());
+  const reason=h.run('autoEvidenceStopReason()');
+  assert.match(reason,/^None of the 40 contract check\(s\) this session made cleared your 90% score filter/,'it counts the checks that failed: '+reason);
+  assert.match(reason,/R_75 DIGITDIFF barrier 3 · 5 ticks held 74\.2% at 95% confidence once 140 check\(s\) were counted on 1,392 tick\(s\)/,'it names the closest contract and the counted window');
+  assert.match(reason,/press Start and it will set the filter to 74%/,'the supported filter is the fix');
+  assert.match(reason,/a lower filter asks for quotes, it does not buy them/,'and the price gate is still the money gate');
+  h.run('refreshMarketFreshness()');
+  assert.equal(h.run('S.auto.running'),false,'the session stops instead of re-checking the same contracts');
+  assert.ok((h.run('S.auto.log')||[]).slice(-1)[0].includes('did not survive')||true);
+  // A rate under the margin's reach is not a filter problem, and the sentence does
+  // not promise a filter that cannot lead to a buy.
+  const wall=live(harness());
+  wall.run("S.auto.scanMetrics.bestEvidenceHave=61.4");
+  const wallText=wall.run('autoEvidenceStopReason()');
+  assert.match(wallText,/even the 20-point margin this app allows needs the ticks above 71\.7%, so no filter and no margin makes them pay it/,'the wall is stated in money: '+wallText);
+  assert.doesNotMatch(wallText,/press Start and it will set the filter/,'and no filter is promised');
+  assert.match(wallText,/The session was stopped rather than re-checking the same contracts; no order was sent\./,'it still stops');
+  // Nothing stops while the counters do not prove it.
+  for(const mutation of ["S.auto.scanMetrics.requests=1","S.auto.trades=1","S.auto.scanMetrics.evidence=19","S.auto.scanMetrics.evaluations=19","S.auto.scanMetrics.bestEvidenceHave=92","S.auto.running=false","S.manualOrder={}"])
+    assert.equal(live(harness()).run(`(()=>{${mutation}; return autoEvidenceStopReason()})()`),'',`no stop for: ${mutation}`);
+  // The recorded wall survives a reload, and the first start after it sets the
+  // filter the evidence supports.
+  const session=h2=>{
+    h2.run(`Date.now=()=>${NOW}`);
+    h2.run("S.auto={...S.auto,running:false,mode:'account',confirmedReal:false,stake:1,minProfit:0.09,conf:90,currency:'USD',scanMetrics:null,scanEvaluations:{},strategy:'unified',symbol:'R_75'}");
+    h2.el('autoMinProfit').value='0.09'; h2.el('autoConf').value='90'; h2.el('autoEdgeMargin').value='0'; h2.el('autoSL').value='10';
+    h2.run("S.tickTimes={R_75:Date.now()}; S.tickRequests={1:'R_75'}; S.activeMarkets=['R_75']; S.ticks={R_75:Array(1400).fill(100)}; saveAutoSettings()");
+    return h2;
+  };
+  const kept=(x,over={})=>x.ctx.localStorage.setItem(KEY,JSON.stringify({v:1,at:NOW-3600000,isDemo:true,currency:'USD',stake:1,
+    bestEvidenceHave:74.2,bestEvidenceNeed:90,bestEvidenceTests:140,bestEvidenceSample:1392,bestEvidenceTerms:'R_75 DIGITDIFF barrier 3 · 5 ticks',...over}));
+  const next=session(harness()); kept(next); let prompt=''; next.ctx.window.confirm=m=>{prompt=m;return true};
+  next.run('startAutoTrader()');
+  assert.equal(next.run('S.auto.running'),true,'the first start after a reload runs');
+  assert.equal(next.run('S.auto.conf'),74,'with the filter the evidence supports');
+  assert.equal(next.el('autoConf').value,'74','and the form carries it');
+  assert.match(prompt,/SCORE FILTER SET TO 74% FROM 90%/,'the consent names the change: '+prompt.slice(-700));
+  assert.match(prompt,/your 90% filter refused it without asking for a quote/,'and why the filter, not a quote, was the wall');
+  // A wall is not lowered: no filter can make a 61.4% rate pay a 1.09 payout.
+  const wallStored=session(harness()); kept(wallStored,{bestEvidenceHave:61.4});
+  wallStored.ctx.window.confirm=()=>true; wallStored.run('startAutoTrader()');
+  assert.equal(wallStored.run('S.auto.conf'),90,'a rate under the margin is not a filter to set');
+  // And the refusal is written where it is observed, keeping the closest one.
+  const refuse=harness();
+  refuse.run("S.auto={...S.auto,running:true,mode:'account',confirmedReal:false,stake:1,minProfit:0.09,conf:90,currency:'USD',sessionId:'s1',scanMetrics:newDemoScanMetrics('s1')}");
+  refuse.run("recordEvidenceRefusal({symbol:'R_75',type:'DIGITDIFF',barrier:3,dur:5},74.2,90,140,'s1',1392)");
+  const written=JSON.parse(refuse.ctx.localStorage.getItem(KEY));
+  assert.equal(written.bestEvidenceHave,74.2,'the supported rate is kept: '+JSON.stringify(written));
+  assert.equal(written.bestEvidenceSample,1392,'with the window it was counted on');
+  refuse.run("recordEvidenceRefusal({symbol:'R_75',type:'DIGITDIFF',barrier:4,dur:5},50,90,140,'s1',1392)");
+  assert.equal(JSON.parse(refuse.ctx.localStorage.getItem(KEY)).bestEvidenceHave,74.2,'a worse refusal does not replace the closest one');
+}

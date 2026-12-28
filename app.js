@@ -737,6 +737,8 @@ function refreshMarketFreshness(){
       if(floorStop){ autoLog(floorStop,'warn'); stopAutoTrader(floorStop); return; }
       const priceStop=autoPriceGateStopReason();
       if(priceStop){ autoLog(priceStop,'warn'); stopAutoTrader(priceStop); return; }
+      const evidenceStop=autoEvidenceStopReason();
+      if(evidenceStop){ autoLog(evidenceStop,'warn'); stopAutoTrader(evidenceStop); return; }
       const quiet=autoQuietPendingMarket();
       if(quiet) autoLog(`${quiet} has no tick in the last ${(MARKET_FRESH_MS/1000).toFixed(0)} seconds; its quote cannot be bought and the session keeps scanning the markets that are still ticking.`,'warn');
     }
@@ -854,6 +856,26 @@ function autoPriceGateStopReason(){
   if(needed<=margin) return '';
   const payout=stake+minimum;
   return `${met} The session is running with a ${margin}-point margin; press Start and it will set ${needed} point(s), which this quote clears at a declared cost of about ${currency} ${fmtCents(needed/100*payout)} per settled trade on a ${currency} ${fmtAccountAmount(payout)} payout. Betting below break-even loses on average — that cost is the concession, not an edge. The session was stopped so it stops re-quoting a price the gate will keep refusing; no order was sent.`;
+}
+// The last wall: a filter the ticks cannot clear stops every candidate before a
+// quote is requested, so neither quote-based stop can see the session. This one
+// stops it and names the answer in the same breath — the filter the evidence does
+// support when a margin could then buy the quote, or the rate no filter can make
+// pay when it could not.
+function autoEvidenceStopReason(){
+  if(!S.auto.running || S.auto.mode!=='account' || S.manualOrder || S.uncertainOrder) return '';
+  const e=evidenceStopEvidence();
+  if(!e) return '';
+  const currency=S.auto.currency||'USD', stake=Number(S.auto.stake), minimum=Number(S.auto.minProfit), filter=Number(S.auto.conf);
+  if(!(stake>0) || !Number.isFinite(minimum) || !Number.isFinite(filter)) return '';
+  const breakEven=stake/(stake+minimum)*100, capBar=breakEven-20;
+  const terms=e.terms||'the closest contract';
+  const evidenceLine=`None of the ${e.checks.toLocaleString()} contract check(s) this session made cleared your ${fmtPercent(filter)}% score filter — ${terms} held ${fmtPercent(e.have)}% at 95% confidence once ${e.tests.toLocaleString()} check(s) were counted${e.sample>0?` on ${e.sample.toLocaleString()} tick(s)`:''}, and the filter needs ${fmtPercent(e.need)}%.`;
+  if(e.have<=capBar+1e-9)
+    return `${evidenceLine} This payout's break-even is ${fmtPercent(breakEven)}% and even the 20-point margin this app allows needs the ticks above ${fmtPercent(capBar)}%, so no filter and no margin makes them pay it. The session was stopped rather than re-checking the same contracts; no order was sent. A contract whose held ticks win more often, or a payout that pays more per stake, is what changes that.`;
+  const target=Math.floor(e.have);
+  if(!(target>=1) || target>=filter) return '';
+  return `${evidenceLine} The session was stopped rather than re-checking the same contracts; press Start and it will set the filter to ${fmtPercent(target)}%, which that evidence supports. The price gate still decides every purchase — a lower filter asks for quotes, it does not buy them, and a lower score is not an edge. No order was sent.`;
 }
 function autoFeedStopReason(){
   const watched=autoWatchedMarkets();
@@ -3922,11 +3944,15 @@ function readQuoteEvidence(){
       bestLowerTerms:text(v.bestLowerTerms),
       bestLowerSample:Number.isFinite(Number(v.bestLowerSample))?Number(v.bestLowerSample):0,
       bestEdgeGap:pct(v.bestEdgeGap),bestEdgeHave:pct(v.bestEdgeHave),bestEdgeNeed:pct(v.bestEdgeNeed),
+      bestEvidenceHave:pct(v.bestEvidenceHave),bestEvidenceNeed:pct(v.bestEvidenceNeed),
+      bestEvidenceTests:Number.isFinite(Number(v.bestEvidenceTests))&&Number(v.bestEvidenceTests)>=0&&Number(v.bestEvidenceTests)<=100000?Math.floor(Number(v.bestEvidenceTests)):0,
+      bestEvidenceSample:Number.isFinite(Number(v.bestEvidenceSample))&&Number(v.bestEvidenceSample)>=0&&Number(v.bestEvidenceSample)<=2000?Math.floor(Number(v.bestEvidenceSample)):0,
+      bestEvidenceTerms:text(v.bestEvidenceTerms),
       bestEdgeTerms:text(v.bestEdgeTerms),
       bestEdgeRate:pct(v.bestEdgeRate),
       bestEdgeSample:Number.isFinite(Number(v.bestEdgeSample))&&Number(v.bestEdgeSample)>=0&&Number(v.bestEdgeSample)<=2000?Math.floor(Number(v.bestEdgeSample)):0,
       requests:Number.isFinite(Number(v.requests))&&Number(v.requests)>0&&Number(v.requests)<=100000?Math.floor(Number(v.requests)):0};
-    if(!out.stake || (!out.bestBelowProfit && !out.bestLower && !(out.bestEdgeGap>0))) return null;
+    if(!out.stake || (!out.bestBelowProfit && !out.bestLower && !(out.bestEdgeGap>0) && !(out.bestEvidenceHave>0 && out.bestEvidenceNeed>0))) return null;
     quoteEvidenceMemory=out; return out;
   }catch(e){ return null; }
 }
@@ -3940,6 +3966,8 @@ function writeQuoteEvidence(patch){
       bestBelowProfit:previous.bestBelowProfit??null,bestBelowTerms:previous.bestBelowTerms||'',
       bestLower:previous.bestLower??null,bestLowerTerms:previous.bestLowerTerms||'',bestLowerSample:previous.bestLowerSample||0,
       bestEdgeGap:previous.bestEdgeGap??null,bestEdgeHave:previous.bestEdgeHave??null,bestEdgeNeed:previous.bestEdgeNeed??null,bestEdgeTerms:previous.bestEdgeTerms||'',
+      bestEvidenceHave:previous.bestEvidenceHave??null,bestEvidenceNeed:previous.bestEvidenceNeed??null,
+      bestEvidenceTests:previous.bestEvidenceTests||0,bestEvidenceSample:previous.bestEvidenceSample||0,bestEvidenceTerms:previous.bestEvidenceTerms||'',
       bestEdgeRate:previous.bestEdgeRate??null,bestEdgeSample:previous.bestEdgeSample||0,...patch};
     quoteEvidenceMemory=next;
     if(typeof localStorage!=='undefined') localStorage.setItem(QUOTE_EVIDENCE_KEY,JSON.stringify(next));
@@ -5155,7 +5183,7 @@ function recordNoEdgeRefusal(order,havePct,needPct,marginPts,ratePct,sample){
 }
 // Remember the evidence refusal that came closest to clearing the bar, so a
 // session that never quoted can say how short it was and on how many checks.
-function recordEvidenceRefusal(order,havePct,needPct,tests,sessionId){
+function recordEvidenceRefusal(order,havePct,needPct,tests,sessionId,sample){
   const m=S.auto.scanMetrics;
   if(!S.auto.running || S.auto.mode!=='account' || !m || S.auto.sessionId!==sessionId) return;
   if(!Number.isFinite(havePct) || !Number.isFinite(needPct) || needPct<=0) return;
@@ -5163,7 +5191,61 @@ function recordEvidenceRefusal(order,havePct,needPct,tests,sessionId){
   if(m.bestEvidenceNeed>0 && gap<=m.bestEvidenceHave-m.bestEvidenceNeed) return;
   m.bestEvidenceHave=havePct; m.bestEvidenceNeed=needPct;
   m.bestEvidenceTests=Number.isFinite(tests)?tests:0;
+  m.bestEvidenceSample=Number.isFinite(sample)&&sample>0?Math.floor(sample):0;
   m.bestEvidenceTerms=order?autoOrderTerms(order):'';
+  // Keep the closest refusal across visits too (audit 141): a score filter that
+  // refuses every contract is the one wall that needs no quote to prove itself,
+  // and re-learning it after a reload costs another whole session.
+  const stored=readQuoteEvidence();
+  if(stored && stored.bestEvidenceNeed>0 && gap<=stored.bestEvidenceHave-stored.bestEvidenceNeed) return;
+  writeQuoteEvidence({bestEvidenceHave:Math.round(havePct*10)/10,bestEvidenceNeed:Math.round(needPct*10)/10,
+    bestEvidenceTests:m.bestEvidenceTests,bestEvidenceSample:m.bestEvidenceSample,bestEvidenceTerms:m.bestEvidenceTerms});
+}
+// The evidence wall: a score filter the ticks cannot clear means no quote is ever
+// requested, so items 137 and 139 (which need answered quotes) never see it and
+// the session watches for as long as it is left running. This reads the closest
+// refusal the session kept and decides which of the two honest answers applies:
+// a lower filter that the evidence actually supports, or a rate no filter can
+// make payable.
+function evidenceStopEvidence(){
+  if(S.auto.running!==true || S.auto.mode!=='account') return null;
+  const m=S.auto.scanMetrics;
+  if(!m) return null;
+  const have=Number(m.bestEvidenceHave), need=Number(m.bestEvidenceNeed);
+  if(Number(S.auto.trades)>0 || Number(m.requests)>0) return null;
+  if(Number(m.evidence)<20 || Number(m.evaluations)<20) return null;
+  if(!(have>0) || !(need>0) || have>=need) return null;
+  return {have,need,tests:Number(m.bestEvidenceTests)||0,sample:Number(m.bestEvidenceSample)||0,
+    terms:String(m.bestEvidenceTerms||''),checks:Number(m.evidence)||0,source:'session'};
+}
+function storedEvidenceWall(){
+  const m=S.auto.mode==='account'?S.auto.scanMetrics:null;
+  if(m && Number(m.bestEvidenceNeed)>0 && m.bestEvidenceHave>0 && m.bestEvidenceHave<m.bestEvidenceNeed)
+    return {have:Number(m.bestEvidenceHave),need:Number(m.bestEvidenceNeed),tests:Number(m.bestEvidenceTests)||0,
+      sample:Number(m.bestEvidenceSample)||0,terms:String(m.bestEvidenceTerms||''),source:'session'};
+  const stored=readQuoteEvidence();
+  if(stored && quoteEvidenceMatches(stored) && stored.bestEvidenceNeed>0 && stored.bestEvidenceHave>0 && stored.bestEvidenceHave<stored.bestEvidenceNeed)
+    return {have:stored.bestEvidenceHave,need:stored.bestEvidenceNeed,tests:stored.bestEvidenceTests,
+      sample:stored.bestEvidenceSample,terms:stored.bestEvidenceTerms,source:'stored'};
+  return null;
+}
+// The filter the recorded evidence supports: strictly below the closest rate the
+// gate actually computed, so the next pass can clear it. Null when there is no
+// evidence, when the filter already admits that rate, or when even a 20-point
+// margin cannot make the rate pay this payout — lowering a filter that cannot
+// lead to a buy would only spend another session.
+function evidenceFilterFix(stake,minimum,filter){
+  if(S.auto.running) return null;
+  const evidence=storedEvidenceWall();
+  if(!evidence) return null;
+  const s=Number(stake), m=Number(minimum), f=Number(filter);
+  if(!(s>0) || !Number.isFinite(m) || m<0 || !Number.isFinite(f) || f<=0) return null;
+  const breakEven=s/(s+m)*100;
+  if(evidence.have<=breakEven-20+1e-9) return null;
+  const needed=Math.floor(evidence.have);
+  if(!Number.isFinite(needed) || needed<1 || needed>=f) return null;
+  return {filter:needed,previous:f,have:evidence.have,need:evidence.need,tests:evidence.tests,sample:evidence.sample,
+    terms:evidence.terms,breakEven,source:evidence.source};
 }
 // Remember the agreement refusal that came closest to the two-group rule, so a
 // unified session that never traded can say how near the rule it came.
@@ -5245,6 +5327,11 @@ function startAutoTraderAttempt(permit,revision){
   // buy. It starts at the demo floor instead and says so in the same dialog.
   const demoFloorFix=floorFix?null:demoFloorStartFix(c.stake,c.minProfit);
   if(demoFloorFix) c.minProfit=demoFloorFix.minimum;
+  // And the score filter, when the recorded evidence says the current one refuses
+  // every contract before a quote is even asked for (audit 141). Applied before
+  // the margin plan, so the plan is computed against the filter the session runs.
+  const evidenceFix=evidenceFilterFix(c.stake,c.minProfit,c.conf);
+  if(evidenceFix) c.conf=evidenceFix.filter;
   // And the margin, from the rate the scan recorded rather than from the filter:
   // the price gate refuses a quote whose measured floor is below break-even minus
   // the margin, so the margin is what the gap between those two numbers needs.
@@ -5297,11 +5384,12 @@ function startAutoTraderAttempt(permit,revision){
     const accountAtConfirm=S.accountId, currencyAtConfirm=S.currency, wsAtConfirm=S.ws, demoAtConfirm=S.isDemo, verifiedAtConfirm=verifiedRealConnection, riskAtConfirm=JSON.stringify(S.risk);
     const confirmed=permit===DEMO_AUTO_PERMIT || window.confirm(`START AUTOMATED DERIV ${demoAtConfirm?'DEMO':'REAL-MONEY'} TRADING?${demoAtConfirm?'':'\nREAL MONEY IS AT RISK. Losses are possible and not limited by local controls.'}${realOneDollarOverride?`\n$1 STAKE EXCEPTION: this session permits an exact $1 stake above your ${S.risk.maxStakePct}% maximum stake setting. At the last received USD ${fmtAccountAmount(S.balance)} balance, losing $1 is approximately ${fmtPercent(100/S.balance)}% of the balance. Larger stakes still require the percentage limit. Other limits still apply.`:''}${demoAtConfirm && c.minProfit<REAL_MIN_USD_WIN_PROFIT?'\nReduced DEMO profit minimum: small wins can require a high win rate to offset losses. A $1 loss at $0.09 per win needs about 12 wins to recover, ignoring adjustments.':''}\nAccount: ${accountAtConfirm} (${currencyAtConfirm})\nStrategy: ${STRATEGIES[c.strategy]} on ${c.scanTrade?'approved subscribed markets: '+scanSymbols.join(', '):c.symbol}\n${c.scanTrade?(c.strategy==='unified'?'The first agreeing market in rotating order is checked; other qualifying markets can be re-evaluated after a skip using fresh data. No score ranking. Markets are fixed for this session.\n':'Highest eligible historical frequency is chosen; it is not a forecast. Markets are fixed for this session.\n'):''}${rejectedDemoDurations.filter(x=>x.ws===S.ws && x.accountId===S.accountId && x.currency===S.currency).length?'Exact contracts previously rejected, not listed, outside reported ranges or unverified will be skipped for this connection, and a tick contract type Deriv does not list on a market is skipped there at every barrier until reconnect; see Check market contracts.\n':''}Initial stake: ${c.stake}; max trades: ${c.maxTrades}; take profit: ${c.tp}; maximum session loss: ${c.sl}; stop after 2 consecutive settled losses; minimum strategy score: ${c.conf}%; recovery: ${c.recovery}; minimum quoted win profit: ${c.minProfit}; quote search: ${c.quoteSearch?'up to 18 Over/Under quotes':'off'}; drawdown guard: ${c.guard?'on':'off'}.${c.strategy==='custom'?'\nBuilder blocks: '+c.blocks.map(k=>BLOCKS[k]?.label||'unknown').join(' → '):''}${c.strategy==='unified'?'\nUnified: below-minimum exact quotes pause for 30, 60 or 120 seconds after repeated low quotes; a below-minimum Differs quote pauses all Differs barriers on that market, duration and stake. Duration rejections pause the same market/type/duration across barriers. Other markets and types remain eligible; different barriers may have different payouts. Improved quotes may be missed during a pause. Quotes can change. At least two distinct logic groups must agree on the same contract and duration. Related presets share a vote. Opposite directions or different barriers/durations in the same contract family block that family; unrelated single-group signals do not. Multiple qualifying contracts wait. Conditional fifth-tick methods use overlapping observations from the same feed, including samples conditioned on the last price movement; they are not independent evidence or a forecast. Recovery presets share related votes; simulator-only scanner is excluded. Custom signal blocks: '+(c.blocks.length?c.blocks.map(k=>BLOCKS[k]?.label||'unknown').join(' → '):'none')+'. Recovery and stop blocks are not supported here. No quote search. Agreement is not a prediction.':''}${edgeMarginConsentNote({...c,currency:currencyAtConfirm},demoAtConfirm)}${edgeMarginBleedNote({...c,currency:currencyAtConfirm})}\nRisk settings: session loss ${S.risk.dailyLoss}, max stake ${S.risk.maxStakePct}% of balance, max loss streak ${S.risk.maxLossStreak}, timer ${S.risk.timer} minutes.${oauthLimitNote()}${oauthBudgetNote(c.stake)}${smallBalanceExposureNote()}${autoMinimumShareNote({...c,currency:currencyAtConfirm})}${autoPayoutFeasibilityNote({...c,currency:currencyAtConfirm})}${edgeGateArithmeticNote({...c,currency:currencyAtConfirm,scanSymbols})}${autoRecoveryCapNote({...c,currency:currencyAtConfirm})}\nA quote below the minimum pauses that exact contract for 30 seconds, up to 120 seconds after repeats, so it is not requested again immediately; other contracts and markets stay eligible. Quotes can improve or worsen during a pause. In an Over/Under Sniper session, before pausing it, up to three other barriers of the same contract type that also meet your score filter are quoted in the same pass, and the bot can buy the first of those quotes that pays at least your minimum; requesting a quote costs nothing and no contract is bought below the minimum.\n\n\nA fully echoed InvalidBarrier quote rejection skips that exact contract until reconnect; other validation errors stop the bot.\nScores are counts of held ticks, not forecasts: before a quote is asked for, the contract must clear your ${c.conf}% filter at 95% confidence after counting every contract that pass examined, so a hot window is not enough.\n${hasBuyLock()?'':'Cross-tab coordination is unavailable in this browser; avoid other tabs.\n'}Real automation stops if browser timer callbacks are delayed over 10 seconds, when detected; submitted contracts may still settle. Browser or network interruptions cannot be prevented. Orders will be placed automatically. Limits only track this browser session and cannot guarantee protection; other account activity is not included. This experimental flow needs further live verification. Continue?${floorFix?`
 
-MINIMUM LOWERED TO ${S.currency} ${fmtAccountAmount(floorFix.minimum)} FROM ${S.currency} ${fmtAccountAmount(floorFix.previous)}\nYour minimum of ${S.currency} ${fmtAccountAmount(floorFix.previous)} needs a payout of ${S.currency} ${fmtAccountAmount(floorFix.previous+floorFix.stake)} on a ${S.currency} ${fmtAccountAmount(floorFix.stake)} stake. ${floorFix.quotes.toLocaleString()} quote(s) ${floorFix.source==='stored'?'this tab saw before the last reload':'this tab saw'} paid less${floorFix.terms?`; the largest paid ${S.currency} ${fmtAccountAmount(floorFix.best)} (${floorFix.terms})`:''}. The session starts with the lower minimum so those quotes can be considered. Cancel keeps ${S.currency} ${fmtAccountAmount(floorFix.previous)}.`:''}${demoFloorFix?`\n\nSET TO THE DEMO FLOOR ${S.currency} ${fmtAccountAmount(demoFloorFix.minimum)} FROM ${S.currency} ${fmtAccountAmount(demoFloorFix.previous)}\nThis demo account may not buy below ${S.currency} ${fmtAccountAmount(demoFloorFix.minimum)}, and a ${S.currency} ${fmtAccountAmount(demoFloorFix.previous)} win needs a payout of ${S.currency} ${fmtAccountAmount(demoFloorFix.previous+demoFloorFix.stake)} on a ${S.currency} ${fmtAccountAmount(demoFloorFix.stake)} stake. Nothing has been measured on this page yet, so the session starts at the floor so quotes can be considered; a win of ${S.currency} ${fmtAccountAmount(demoFloorFix.minimum)} needs about ${Math.ceil(demoFloorFix.winsToRecover).toLocaleString()} of them to recover one ${S.currency} ${fmtAccountAmount(demoFloorFix.stake)} loss. The price gate still refuses any quote whose ticks do not support its break-even. Cancel keeps ${S.currency} ${fmtAccountAmount(demoFloorFix.previous)}.`:''}${marginFixWins?`\n\nMARGIN SET TO ${marginFix.margin} POINT(S) FROM ${marginFix.previousMargin}\nYour ticks support ${fmtPercent(marginFix.lower)}% at 95% confidence for the best contract in the window (${marginFix.bestTerms}); this payout's break-even is ${fmtPercent(marginFix.breakEven)}%. A quote can only pass the price gate with at least ${marginFix.margin} point(s) of margin below that. The price is a declared loss rate: about ${S.currency} ${fmtCents(marginFix.bleed)} per settled trade on a ${S.currency} ${fmtAccountAmount(marginFix.payout)} payout.${marginFix.filterBlocks?`\nYour ${fmtPercent(marginFix.conf)}% score filter is above the ${fmtPercent(marginFix.lower)}% the ticks support, so no contract can qualify until the filter comes down to ${fmtPercent(Math.floor(marginFix.lower))}% or the window strengthens.`:''}`:''}${priceFixWins?`\n\nMARGIN RAISED TO ${priceFix.margin} POINT(S) FROM ${priceFix.previous}\nA quote this tab already had priced was refused because its ticks supported ${fmtPercent(priceFix.have)}% at 95% confidence against the ${fmtPercent(priceFix.need)}% break-even that quote needed — a gap of ${Math.round(priceFix.gap*10)/10} points. The start sets ${priceFix.margin} point(s) of margin to cover it, at a declared cost of about ${S.currency} ${fmtCents(priceFix.bleed)} per settled trade on a ${S.currency} ${fmtAccountAmount(priceFix.payout)} payout${priceFix.source==='stored'?' (measured before the last reload)':''}. Betting below break-even loses on average; this is the concession that lets an order be placed, not an edge. Cancel keeps ${priceFix.previous}.`:''}`);
+MINIMUM LOWERED TO ${S.currency} ${fmtAccountAmount(floorFix.minimum)} FROM ${S.currency} ${fmtAccountAmount(floorFix.previous)}\nYour minimum of ${S.currency} ${fmtAccountAmount(floorFix.previous)} needs a payout of ${S.currency} ${fmtAccountAmount(floorFix.previous+floorFix.stake)} on a ${S.currency} ${fmtAccountAmount(floorFix.stake)} stake. ${floorFix.quotes.toLocaleString()} quote(s) ${floorFix.source==='stored'?'this tab saw before the last reload':'this tab saw'} paid less${floorFix.terms?`; the largest paid ${S.currency} ${fmtAccountAmount(floorFix.best)} (${floorFix.terms})`:''}. The session starts with the lower minimum so those quotes can be considered. Cancel keeps ${S.currency} ${fmtAccountAmount(floorFix.previous)}.`:''}${demoFloorFix?`\n\nSET TO THE DEMO FLOOR ${S.currency} ${fmtAccountAmount(demoFloorFix.minimum)} FROM ${S.currency} ${fmtAccountAmount(demoFloorFix.previous)}\nThis demo account may not buy below ${S.currency} ${fmtAccountAmount(demoFloorFix.minimum)}, and a ${S.currency} ${fmtAccountAmount(demoFloorFix.previous)} win needs a payout of ${S.currency} ${fmtAccountAmount(demoFloorFix.previous+demoFloorFix.stake)} on a ${S.currency} ${fmtAccountAmount(demoFloorFix.stake)} stake. Nothing has been measured on this page yet, so the session starts at the floor so quotes can be considered; a win of ${S.currency} ${fmtAccountAmount(demoFloorFix.minimum)} needs about ${Math.ceil(demoFloorFix.winsToRecover).toLocaleString()} of them to recover one ${S.currency} ${fmtAccountAmount(demoFloorFix.stake)} loss. The price gate still refuses any quote whose ticks do not support its break-even. Cancel keeps ${S.currency} ${fmtAccountAmount(demoFloorFix.previous)}.`:''}${evidenceFix?`\n\nSCORE FILTER SET TO ${fmtPercent(evidenceFix.filter)}% FROM ${fmtPercent(evidenceFix.previous)}%\nThe closest contract this tab checked held ${fmtPercent(evidenceFix.have)}% at 95% confidence once ${evidenceFix.tests.toLocaleString()} check(s) were counted (${evidenceFix.terms||'contract not recorded'}${evidenceFix.sample>0?`, ${evidenceFix.sample.toLocaleString()} tick(s)`:''}); your ${fmtPercent(evidenceFix.previous)}% filter refused it without asking for a quote. The start sets the filter to ${fmtPercent(evidenceFix.filter)}%, which that evidence supports. The price gate still decides every purchase — a lower filter asks for quotes, it does not buy them. Cancel keeps ${fmtPercent(evidenceFix.previous)}%.`:''}${marginFixWins?`\n\nMARGIN SET TO ${marginFix.margin} POINT(S) FROM ${marginFix.previousMargin}\nYour ticks support ${fmtPercent(marginFix.lower)}% at 95% confidence for the best contract in the window (${marginFix.bestTerms}); this payout's break-even is ${fmtPercent(marginFix.breakEven)}%. A quote can only pass the price gate with at least ${marginFix.margin} point(s) of margin below that. The price is a declared loss rate: about ${S.currency} ${fmtCents(marginFix.bleed)} per settled trade on a ${S.currency} ${fmtAccountAmount(marginFix.payout)} payout.${marginFix.filterBlocks?`\nYour ${fmtPercent(marginFix.conf)}% score filter is above the ${fmtPercent(marginFix.lower)}% the ticks support, so no contract can qualify until the filter comes down to ${fmtPercent(Math.floor(marginFix.lower))}% or the window strengthens.`:''}`:''}${priceFixWins?`\n\nMARGIN RAISED TO ${priceFix.margin} POINT(S) FROM ${priceFix.previous}\nA quote this tab already had priced was refused because its ticks supported ${fmtPercent(priceFix.have)}% at 95% confidence against the ${fmtPercent(priceFix.need)}% break-even that quote needed — a gap of ${Math.round(priceFix.gap*10)/10} points. The start sets ${priceFix.margin} point(s) of margin to cover it, at a declared cost of about ${S.currency} ${fmtCents(priceFix.bleed)} per settled trade on a ${S.currency} ${fmtAccountAmount(priceFix.payout)} payout${priceFix.source==='stored'?' (measured before the last reload)':''}. Betting below break-even loses on average; this is the concession that lets an order be placed, not an edge. Cancel keeps ${priceFix.previous}.`:''}`);
     if(!confirmed){setAutoRunStatus('Not started: confirmation cancelled.'); return;}
-    if(floorFix||demoFloorFix||marginFix||priceFix){
+    if(floorFix||demoFloorFix||marginFix||priceFix||evidenceFix){
       if(floorFix){ const el=$('autoMinProfit'); if(el) el.value=String(floorFix.minimum); }
       else if(demoFloorFix){ const el=$('autoMinProfit'); if(el) el.value=String(demoFloorFix.minimum); }
+      if(evidenceFix){ const el=$('autoConf'); if(el) el.value=String(evidenceFix.filter); }
       if(marginFix||priceFix){ const el=$('autoEdgeMargin'); if(el) el.value=String(c.edgeMargin); }
       saveAutoSettings(); try{renderAutoStartSummary();}catch(e){ /* Visual refresh only. */ }
     }
@@ -6172,7 +6260,7 @@ function autoTick(){
         evidenceRefused++; evidenceSample=evidence?evidence.n:0;
         // The pass reported this refusal in a status line that the next pass
         // overwrites; count it, and keep the closest one for the panel.
-        recordEvidenceRefusal({symbol,type:candidate.type,barrier:candidate.barrier,dur:Number.isInteger(candidate.duration)?candidate.duration:(Number.isInteger(candidate.dur)?candidate.dur:null)},certain?lower*100:null,S.auto.conf,tests,S.auto.sessionId);
+        recordEvidenceRefusal({symbol,type:candidate.type,barrier:candidate.barrier,dur:Number.isInteger(candidate.duration)?candidate.duration:(Number.isInteger(candidate.dur)?candidate.dur:null)},certain?lower*100:null,S.auto.conf,tests,S.auto.sessionId,evidence?evidence.n:0);
         recordDemoScanMetric('evidence',S.auto.sessionId);
       }
       // Do not consume a competing qualified observation until it is selected.
@@ -6208,7 +6296,7 @@ function autoTick(){
     const tests=autoHypothesisCount(S.auto.strategy);
     const lower=evidence?wilsonLowerBound(evidence.hits,evidence.n,evidenceZ(tests)):null;
     if(!Number.isFinite(lower) || lower*100<S.auto.conf){
-      recordEvidenceRefusal({symbol:sym,type:dec.type,barrier:dec.barrier,dur:Number.isInteger(dec.duration)?dec.duration:(Number.isInteger(dec.dur)?dec.dur:null)},Number.isFinite(lower)?lower*100:null,S.auto.conf,tests,S.auto.sessionId);
+      recordEvidenceRefusal({symbol:sym,type:dec.type,barrier:dec.barrier,dur:Number.isInteger(dec.duration)?dec.duration:(Number.isInteger(dec.dur)?dec.dur:null)},Number.isFinite(lower)?lower*100:null,S.auto.conf,tests,S.auto.sessionId,evidence?evidence.n:0);
       recordDemoScanMetric('evidence',S.auto.sessionId);
       const observed=evidence?`${evidence.rate.toFixed(1)}% on ${evidence.n} ticks is ${(lower*100).toFixed(1)}% at ${Math.round(EDGE_CONFIDENCE*100)}% confidence`:'not countable from the ticks held';
       setAutoRunStatus(`Waiting: ${dec.type}${Number.isInteger(dec.barrier)?' barrier '+dec.barrier:''} observed ${observed}, once ${tests} check(s) are counted; below your ${S.auto.conf}% bar. No order sent.`);
