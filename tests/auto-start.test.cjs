@@ -2563,7 +2563,8 @@ function scanDemo(){
  const floor=h.run('tradeBlockerConclusion()');
  assert.match(floor,/^Nothing can trade at these settings, and the minimum is what blocks it: it needs a payout of USD 1\.50 on a USD 1\.00 stake\./,'it names the binding gate: '+floor);
  assert.match(floor,/All 53 quote\(s\) paid less — the largest paid USD 0\.09 \(1HZ75V DIGITDIFF barrier 8 · 5 ticks\)\./);
- assert.match(floor,/a USD 0\.50 minimum needs a stake of about USD 5\.56, or a minimum of USD 0\.09 or less\./,'and prices both ways out: '+floor);
+ // A real-money floor closes the second way out, so only the stake is offered (133).
+ assert.match(floor,/a USD 0\.50 minimum needs a stake of about USD 5\.56; the minimum itself cannot come down, because a real-money session may not buy below USD 0\.50\./,'and prices the way out that is open: '+floor);
  // The same session once quotes clear the floor: the price gate is the binding one.
  set("{requests:9,below:0,meets:9,noEdge:7,bestEdgeHave:81,bestEdgeNeed:91.7}");
  h.run('S.auto.edgeMargin=10');
@@ -2893,4 +2894,54 @@ function scanDemo(){
  assert.equal(h.el('autoFixSettings').hidden,true);
  assert.equal(h.el('autoFixNote').textContent,'');
  assert.equal(h.el('autoFixRow').hidden,true,'nothing is left behind on the panel');
+}
+
+// The sentence that says nothing can trade named two ways out, and on a real
+// account with a 1.00 per-order cap both of them are settings the app itself
+// refuses: a 5.56 stake is above the cap, and a 0.09 minimum is below the floor.
+// Each way out is now stated only when it is one the next check would accept
+// (audit 133).
+{
+ const h=harness();
+ assert.equal(h.run('autoProfitFloor()'),0.5,'without the demo concession the real floor applies');
+ h.run("S.isDemo=true; S.auto.confirmedReal=false");
+ assert.equal(h.run('autoProfitFloor()'),0.09,'a demo account that is not confirmed real keeps the demo floor');
+ h.run("S.auto.confirmedReal=true");
+ assert.equal(h.run('autoProfitFloor()'),0.5,'and a demo account confirmed as real is held to the real one');
+ h.run("S.auto.confirmedReal=false");
+ assert.equal(h.run('autoMaxStakeAllowed()'),50,'the Risk Manager percentage binds first on a 1,000 balance');
+ h.run("S.oauthRisk={currency:'USD',maxOrderStake:'1.00',dailyLossCap:'10.00',dailyUsed:'0',dailyRemaining:'10.00',unit:'USD'}");
+ assert.equal(h.run('autoMaxStakeAllowed()'),1,'and the server per-order limit binds when it is lower');
+ h.run("S.oauthRisk=null; S.balance=0; S.risk=null");
+ assert.equal(h.run('autoMaxStakeAllowed()'),null,'with nothing known, nothing is claimed');
+}
+{
+ const h=harness();
+ h.run("S.auto.running=true; S.auto.mode='account'; S.auto.sessionId='s1'; S.auto.stake=1; S.auto.minProfit=0.50; S.auto.currency='USD'; S.auto.edgeMargin=0; S.auto.scanMetrics=newDemoScanMetrics('s1')");
+ const set=c=>h.run(`Object.assign(S.auto.scanMetrics,${c})`);
+ set("{evaluations:40,requests:8,below:8,meets:0,bestBelowProfit:0.09,bestBelowTerms:'R_75 DIGITDIFF 5 ticks'}");
+ const risk="S.oauthRisk={currency:'USD',maxOrderStake:'1.00',dailyLossCap:'10.00',dailyUsed:'0',dailyRemaining:'10.00',unit:'USD'}";
+ // Real money, 1.00 per-order cap: neither way out is one the app would accept.
+ h.run(`S.isDemo=false; S.auto.confirmedReal=true; ${risk}`);
+ const wall=h.run('tradeBlockerConclusion()');
+ assert.match(wall,/^Nothing can trade at these settings, and the minimum is what blocks it: it needs a payout of USD 1\.50 on a USD 1\.00 stake\./,'the wall is still named: '+wall);
+ assert.match(wall,/No setting can trade these prices on this account: the most one order may stake is USD 1\.00, which pays at most USD 0\.09 at this payout, and a real-money session may not buy below USD 0\.50\. That is a gap between the account type and the payout, not a setting\./,'and both caps are stated in money: '+wall);
+ assert.doesNotMatch(wall,/a stake of about/,'no stake above the server cap is offered: '+wall);
+ assert.doesNotMatch(wall,/or a minimum of/,'and no minimum below the floor is offered: '+wall);
+ assert.doesNotMatch(wall,/Even a 20-point margin/,'a wall is not a margin problem, so the margin sentence is not stapled to it: '+wall);
+ // The demo floor is reachable at the price this session saw, so the minimum is
+ // the exit, and the stake is not offered because the cap forbids it.
+ h.run("S.isDemo=true; S.auto.confirmedReal=false");
+ const demo=h.run('tradeBlockerConclusion()');
+ assert.match(demo,/a bigger stake cannot help: the most one order may use is USD 1\.00, so a minimum of USD 0\.09 or less is the only way out\./,'the demo floor leaves one way out, priced: '+demo);
+ assert.doesNotMatch(demo,/No setting can trade these prices/,'a demo account is not told trading is impossible: '+demo);
+ // A cap that allows the stake: the stake is the exit, and the floor is why the
+ // minimum is not one.
+ h.run("S.isDemo=false; S.auto.confirmedReal=true; S.oauthRisk={currency:'USD',maxOrderStake:'20.00',dailyLossCap:'10.00',dailyUsed:'0',dailyRemaining:'10.00',unit:'USD'}");
+ const open=h.run('tradeBlockerConclusion()');
+ assert.match(open,/a USD 0\.50 minimum needs a stake of about USD 5\.56; the minimum itself cannot come down, because a real-money session may not buy below USD 0\.50\./,'the stake that fits is offered, with the floor as the reason the minimum is not: '+open);
+ assert.doesNotMatch(open,/No setting can trade these prices/,'and the session is not told it is a wall');
+ // A price that pays nothing closes both, without inventing a cap.
+ h.run("S.oauthRisk=null; S.auto.scanMetrics.bestBelowProfit=0");
+ assert.match(h.run('tradeBlockerConclusion()'),/No stake can pay this minimum at the payout this session saw/,'a zero payout leaves no stake to name: '+h.run('tradeBlockerConclusion()'));
 }
