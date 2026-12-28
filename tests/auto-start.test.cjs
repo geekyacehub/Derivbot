@@ -3152,3 +3152,82 @@ function scanDemo(){
  assert.equal(written.isDemo,true,'under the account type it was measured on');
  assert.match(written.bestBelowTerms,/R_75 DIGITDIFF barrier 3 · 5 ticks/,'and the contract it came from');
 }
+
+// A session can meet the minimum and still buy nothing: the quote clears the
+// profit floor, then the price gate refuses it because the ticks support a lower
+// win rate than the payout needs. Item 137's stop requires quotes *below* the
+// minimum, so that session repeated the same refusal pass after pass — a bot that
+// watches. It now stops on its own counters, says whether a margin within the cap
+// clears the gap, and keeps that gap for the next start (audit 139).
+{
+  const KEY='dbx_quote_evidence', NOW=2000000000000;
+  const live=(h,extra='')=>{
+    h.run(`Date.now=()=>${NOW}`);
+    h.el('autoMinProfit').value='0.09'; h.el('autoEdgeMargin').value='4'; h.el('autoSL').value='10'; h.el('autoConf').value='70';
+    h.run("S.auto={...S.auto,running:true,mode:'account',confirmedReal:false,stake:1,minProfit:0.09,currency:'USD',sessionId:'s1',symbol:'R_75',scanSymbols:['R_75'],scanTrade:true,trades:0,edgeMargin:4,strategy:'unified',scanMetrics:newDemoScanMetrics('s1')}");
+    h.run("Object.assign(S.auto.scanMetrics,{requests:9,below:0,meets:9,noEdge:9,bestEdgeGap:4.3,bestEdgeHave:87.4,bestEdgeNeed:91.7,bestEdgeTerms:'R_75 DIGITDIFF barrier 3 · 5 ticks',bestEdgeRate:88.2,bestEdgeSample:1392})"+extra);
+    h.run("S.tickTimes={R_75:Date.now()}; S.tickRequests={1:'R_75'}; S.activeMarkets=['R_75']");
+    return h;
+  };
+  // The gap is 5 points, the session runs 4: the stop names the one press.
+  const h=live(harness());
+  const reason=h.run('autoPriceGateStopReason()');
+  assert.match(reason,/^Every one of the 9 quote\(s\) that met the USD 0\.09 minimum was refused on price/,'it starts from the quotes that met the floor: '+reason);
+  assert.match(reason,/supported 87\.4% at 95% confidence against the 91\.7% break-even that quote needed, a gap of 4\.3 points/,'and names the two rates it compares');
+  assert.match(reason,/press Start and it will set 5 point\(s\)/,'the margin that clears the gap is the fix: '+reason);
+  assert.match(reason,/per settled trade on a USD 1\.09 payout/,'and the cost of that margin is stated in money');
+  assert.match(reason,/loses on average/,'without calling the margin an edge');
+  h.run('refreshMarketFreshness()');
+  assert.equal(h.run('S.auto.running'),false,'the session stops instead of re-quoting the same refusal');
+  assert.ok((h.run('S.auto.log')||[]).slice(-1)[0].includes('The session was stopped'),'the log carries the sentence');
+  // The gap is kept where the refusal is observed, so the next start needs no
+  // second session to re-learn it; the write itself is checked at the end.
+  // Past the cap, a margin is not a setting: the window is the number.
+  const wide=live(harness());
+  wide.run("Object.assign(S.auto.scanMetrics,{bestEdgeGap:21.7,bestEdgeHave:70,bestEdgeNeed:91.7,bestEdgeRate:88.2,bestEdgeSample:40})");
+  const wall=wide.run('autoPriceGateStopReason()');
+  assert.match(wall,/The most this tab accepts is a 20-point margin/,'the cap is stated as the wall: '+wall);
+  assert.match(wall,/a window of about [\d,]+ tick\(s\) would bring the gap inside a 20-point margin, and this session judged 40/,'with the window that would: '+wall);
+  assert.doesNotMatch(wall,/press Start and it will set/,'and no margin is promised');
+  // A rate already under the line is not a window problem, and the sentence says so
+  // instead of promising ticks that cannot help.
+  const slow=live(harness());
+  slow.run("Object.assign(S.auto.scanMetrics,{bestEdgeGap:31.7,bestEdgeHave:60,bestEdgeNeed:91.7,bestEdgeRate:70,bestEdgeSample:120})");
+  const under=slow.run('autoPriceGateStopReason()');
+  assert.match(under,/and even that needs the ticks behind the quote to win more than 71\.7%; they won 70%/,'the rate under the bar is named: '+under);
+  assert.match(under,/Only a contract whose held ticks win more often moves that line/,'and the honest remedy, not a margin');
+  // Nothing stops while the counters do not prove it.
+  for(const mutation of ["S.auto.scanMetrics.meets=4; S.auto.scanMetrics.noEdge=4","S.auto.trades=1","S.auto.scanMetrics.bestEdgeGap=0","S.auto.edgeMargin=6","S.auto.running=false","S.manualOrder={}"])
+    assert.equal(live(harness()).run(`(()=>{${mutation}; return autoPriceGateStopReason()})()`),'',`no stop for: ${mutation}`);
+  // A reload keeps the gap: the first start after it sets the margin itself.
+  const session=h2=>{
+    h2.run(`Date.now=()=>${NOW}`);
+    h2.run("S.auto={...S.auto,running:false,mode:'account',confirmedReal:false,stake:1,minProfit:0.09,currency:'USD',scanMetrics:null,scanEvaluations:{},strategy:'unified',symbol:'R_75'}");
+    h2.el('autoMinProfit').value='0.09'; h2.el('autoEdgeMargin').value='4'; h2.el('autoConf').value='70'; h2.el('autoSL').value='10';
+    h2.run("S.tickTimes={R_75:Date.now()}; S.tickRequests={1:'R_75'}; S.activeMarkets=['R_75']; S.ticks={R_75:Array(1400).fill(100)}");
+    return h2;
+  };
+  const kept=(x,over={})=>x.ctx.localStorage.setItem(KEY,JSON.stringify({v:1,at:NOW-3600000,isDemo:true,currency:'USD',stake:1,
+    bestEdgeGap:7.0,bestEdgeHave:84.7,bestEdgeNeed:91.7,bestEdgeTerms:'R_75 DIGITDIFF barrier 3 · 5 ticks',bestEdgeRate:88.2,bestEdgeSample:1392,requests:9,...over}));
+  const next=session(harness()); kept(next); let prompt=''; next.ctx.window.confirm=m=>{prompt=m;return true};
+  next.run('startAutoTrader()');
+  assert.equal(next.run('S.auto.running'),true,'the first start after a reload runs');
+  assert.equal(next.run('S.auto.edgeMargin'),8,'with the margin the refused quote needed');
+  assert.match(prompt,/MARGIN RAISED TO 8 POINT\(S\) FROM 4/,'the consent names the change: '+prompt.slice(-500));
+  assert.match(prompt,/measured before the last reload/,'and says the evidence is older than this page');
+  // The same record from another account type, or one past its window, is not evidence.
+  const real=session(harness()); kept(real,{isDemo:false});
+  real.ctx.window.confirm=()=>true; real.run('startAutoTrader()'); assert.equal(real.run('S.auto.edgeMargin'),4,'a real-money gap is not a demo one');
+  const stale=session(harness()); kept(stale,{at:NOW-13*60*60*1000});
+  stale.ctx.window.confirm=()=>true; stale.run('startAutoTrader()'); assert.equal(stale.run('S.auto.edgeMargin'),4,'an expired gap is not evidence');
+  // And the refusal writes the gap where it is observed, keeping the closest one.
+  const refuse=harness();
+  refuse.run("S.auto={...S.auto,running:true,mode:'account',confirmedReal:false,stake:1,minProfit:0.09,currency:'USD',sessionId:'s1',scanMetrics:newDemoScanMetrics('s1')}");
+  refuse.run("recordNoEdgeRefusal({symbol:'R_75',type:'DIGITDIFF',barrier:3,dur:5,stake:1,currency:'USD',botSessionId:'s1'},87.4,91.7,4,88.2,1392)");
+  const observed=JSON.parse(refuse.ctx.localStorage.getItem(KEY));
+  assert.equal(observed.bestEdgeGap,4.3,'the price refusal is kept: '+JSON.stringify(observed));
+  refuse.run("recordNoEdgeRefusal({symbol:'R_75',type:'DIGITDIFF',barrier:4,dur:5,stake:1,currency:'USD',botSessionId:'s1'},60,91.7,4,61,1392)");
+  assert.equal(JSON.parse(refuse.ctx.localStorage.getItem(KEY)).bestEdgeGap,31.7,'a wider gap becomes the binding margin');
+  refuse.run("recordNoEdgeRefusal({symbol:'R_75',type:'DIGITDIFF',barrier:5,dur:5,stake:1,currency:'USD',botSessionId:'s1'},80,91.7,4,81,1392)");
+  assert.equal(JSON.parse(refuse.ctx.localStorage.getItem(KEY)).bestEdgeGap,31.7,'a milder gap does not lower it');
+}
