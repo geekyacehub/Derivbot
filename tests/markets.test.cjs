@@ -370,7 +370,9 @@ function searchHarness(){
  const h=harness();h.run("openNewDerivWS('wss://api.derivws.com/ws?otp=demo',{account_id:'VRTC1',account_type:'demo',currency:'USD',balance:1000})");
  const ws=h.sockets[0];ws.open();const discovery=ws.sent.filter(x=>x.active_symbols).at(-1);
  ws.message({req_id:discovery.req_id,active_symbols:[{underlying_symbol:'R_75'}]});
- for(const [id,value] of Object.entries({autoStake:'1',autoMaxTrades:'1',autoTP:'10',autoSL:'1',autoConf:'0',autoMinProfit:'0.50',autoRecovery:'none',autoStrategy:'over_under',autoSymbol:'R_75'}))h.el(id).value=value;
+ // A minimum above the demo floor, so item 140 leaves the form alone and a 1.09
+ // quote is below it in every scenario below.
+ for(const [id,value] of Object.entries({autoStake:'1',autoMaxTrades:'1',autoTP:'10',autoSL:'1',autoConf:'0',autoMinProfit:'0.31',autoRecovery:'none',autoStrategy:'over_under',autoSymbol:'R_75'}))h.el(id).value=value;
  h.el('autoQuoteSearch').checked=true;
  h.run("Date.now=()=>100000; S.balanceReceivedAt=Date.now(); S.ticks.R_75=Array.from({length:100},(_,i)=>100+(i%10<9?0.09:0.02)); S.tickCounts.R_75=100; S.tickTimes.R_75=Date.now(); S.precisionKnown.R_75=2; S.tickEpochs.R_75=Math.floor(Date.now()/1000); S.tickEpochPresent.R_75=true; startAutoTrader(); autoTick()");
  return {h,ws};
@@ -511,7 +513,7 @@ function searchHarness(){
  const {h,ws}=searchHarness();
  for(let i=0;i<6;i++){
   const q=ws.sent.filter(x=>x.proposal).at(-1);
-  ws.message({req_id:q.req_id,proposal:{id:'low-'+i,ask_price:1,payout:1.4}});
+  ws.message({req_id:q.req_id,proposal:{id:'low-'+i,ask_price:1,payout:1.09}});
  }
  const seventh=ws.sent.filter(x=>x.proposal).at(-1);
  assert.equal(ws.sent.filter(x=>x.proposal).length,7);
