@@ -3259,7 +3259,7 @@ function submitCoordinatedBuy(order,ws,quote,ask,quoteReceivedAt){
     checkAutoTimer();
     if(S.manualOrder!==order) return;
     const quotedPayout=Number(quote?.payout), minimum=S.auto.minProfit;
-    const accountFloor=S.auto.confirmedReal===false && S.isDemo===true?DEMO_MIN_USD_WIN_PROFIT:REAL_MIN_USD_WIN_PROFIT;
+    const accountFloor=autoProfitFloor();
     if(order.currency!=='USD' || !Number.isFinite(ask) || ask<DEMO_MIN_USD_STAKE || !Number.isFinite(minimum) || minimum<accountFloor || !Number.isFinite(quotedPayout) || quotedPayout-ask+amountTolerance(quotedPayout,ask,minimum)<minimum) return failManualOrder('Quote does not meet the USD stake and profit minimums; no purchase sent.');
     if(S.auto.scanTrade && (!S.auto.scanSymbols.includes(order.symbol) || !Object.values(S.tickRequests||{}).includes(order.symbol) || (S.ticks[order.symbol]||[]).length<50)) return failManualOrder('Scanned market is no longer eligible; no purchase sent.');
     if(!autoAccountValid() || S.auto.sessionId!==order.botSessionId || !timestampWithin(order.createdAt,10000) || (order.scanStartedAt!=null && !timestampWithin(order.scanStartedAt,10000)) || (REAL_DATA_ONLY && (!autoMarketTickCurrent(order.symbol) || S.precisionKnown[order.symbol]===undefined))) return failManualOrder('Bot or market data changed; no purchase sent.');
@@ -3826,6 +3826,29 @@ const STRATEGIES={unified:'Unified Strategy Bot',multi_market:'Multi-Market Freq
 // USD-only automation does not guess exchange rates. The reduced floor is
 // opt-in and demo-only; manual orders and the real-account floor are unchanged.
 const DEMO_MIN_USD_STAKE=1, DEMO_MIN_USD_WIN_PROFIT=0.09, REAL_MIN_USD_WIN_PROFIT=0.50, AUTO_MAX_CONSECUTIVE_LOSSES=2;
+// The minimum quoted profit a session has to clear. A demo account that has not
+// been confirmed as real is the only one that accepts less than the real-money
+// floor; the buy path and the session start both read it from here so a third
+// copy cannot drift from them.
+function autoProfitFloor(){
+  return S.auto.confirmedReal===false && S.isDemo===true ? DEMO_MIN_USD_WIN_PROFIT : REAL_MIN_USD_WIN_PROFIT;
+}
+// The largest stake one routed order may use, from the caps that would refuse it:
+// the server's per-order limit when the server has reported one, the balance, and
+// the Risk Manager's percentage of it. Null when none of the three is known, so a
+// sentence can tell "no bigger stake is allowed" from "we cannot say".
+function autoMaxStakeAllowed(){
+  const caps=[];
+  try{ if(validOAuthRisk(S.oauthRisk)){ const server=Number(S.oauthRisk.maxOrderStake); if(Number.isFinite(server)&&server>0) caps.push(server); } }catch(e){ /* Untrusted cache. */ }
+  const balance=Number(S.balance);
+  if(Number.isFinite(balance)&&balance>0) caps.push(balance);
+  if(validRiskSettings(S.risk)&&Number.isFinite(balance)&&balance>0){
+    let percent=balance*S.risk.maxStakePct/100;
+    if(S.auto.confirmedReal===true && S.auto.realOneDollarOverride===true) percent=Math.max(percent,DEMO_MIN_USD_STAKE);
+    caps.push(percent);
+  }
+  return caps.length?Math.min(...caps):null;
+}
 // How many subscribed markets one account session may scan. Each market is an
 // independent chance at a qualifying observation, so more markets mean fewer
 // idle minutes; it does not raise any per-order or daily money limit.
@@ -4709,11 +4732,38 @@ function tradeBlockerConclusion(){
     const needed=stake+minimum;
     const ratio=Number.isFinite(minimum)&&minimum>0?best/stake:null;
     const stakeFor=ratio>0?minimum/ratio:null;
-    const stakeText=Number.isFinite(stakeFor)&&stakeFor>stake?` At the payout this session actually saw (${currency} ${fmtCents(best)} of profit on a ${currency} ${fmtAccountAmount(stake)} stake), a ${currency} ${fmtAccountAmount(minimum)} minimum needs a stake of about ${currency} ${fmtAccountAmount(Math.ceil(stakeFor*100)/100)}, or a minimum of ${currency} ${fmtCents(Math.floor(best*100)/100)} or less.`:'';
     const unanswered=Math.max(0,requests-below);
     const paidLine=unanswered===0
       ? `All ${requests.toLocaleString()} quote(s) paid less`
       : `${below.toLocaleString()} of ${requests.toLocaleString()} quote request(s) answered with a price, none met it, and ${unanswered.toLocaleString()} had no usable price`;
+    // Both ways out are settings the app itself can refuse: a bigger stake has to
+    // fit the per-order caps, and a lower minimum has to clear this account's
+    // floor. Naming one that the next check would block is the same dead end this
+    // sentence exists to end, so each way out is stated only when it is open.
+    const floor=autoProfitFloor();
+    const kind=floor===REAL_MIN_USD_WIN_PROFIT?'real-money':'demo';
+    const spent=` At the payout this session actually saw (${currency} ${fmtCents(best)} of profit on a ${currency} ${fmtAccountAmount(stake)} stake), `;
+    const smallerMinimum=fmtCents(Math.floor(best*100)/100);
+    const biggerStake=Number.isFinite(stakeFor)&&stakeFor>stake;
+    const stakeNeeded=biggerStake?`a ${currency} ${fmtAccountAmount(minimum)} minimum needs a stake of about ${currency} ${fmtAccountAmount(Math.ceil(stakeFor*100)/100)}`:'';
+    const minOpen=best>=floor-1e-9;
+    const capStake=autoMaxStakeAllowed();
+    const stakeFits=biggerStake && (capStake===null || stakeFor<=capStake+1e-9);
+    let stakeText='';
+    if(minOpen && stakeFits && capStake===null)
+      stakeText=`${spent}${stakeNeeded} if the account's per-order limit allows it, or a minimum of ${currency} ${smallerMinimum} or less.`;
+    else if(minOpen && stakeFits)
+      stakeText=`${spent}${stakeNeeded}, or a minimum of ${currency} ${smallerMinimum} or less.`;
+    else if(minOpen)
+      stakeText=`${spent}a bigger stake cannot help: the most one order may use is ${currency} ${fmtAccountAmount(capStake)}, so a minimum of ${currency} ${smallerMinimum} or less is the only way out.`;
+    else if(stakeFits)
+      stakeText=`${spent}${stakeNeeded}; the minimum itself cannot come down, because a ${kind} session may not buy below ${currency} ${fmtAccountAmount(floor)}.`;
+    else if(capStake!==null && biggerStake)
+      return `Nothing can trade at these settings, and the minimum is what blocks it: it needs a payout of ${currency} ${fmtAccountAmount(needed)} on a ${currency} ${fmtAccountAmount(stake)} stake. ${paidLine} — the largest paid ${currency} ${fmtCents(best)}${m.bestBelowTerms?` (${m.bestBelowTerms})`:''}. No setting can trade these prices on this account: the most one order may stake is ${currency} ${fmtAccountAmount(capStake)}, which pays at most ${currency} ${fmtCents(capStake*ratio)} at this payout, and a ${kind} session may not buy below ${currency} ${fmtAccountAmount(floor)}. That is a gap between the account type and the payout, not a setting.`;
+    else if(biggerStake)
+      stakeText=`${spent}${stakeNeeded}, and that stake has to fit the account's per-order limit; the minimum itself cannot come down, because a ${kind} session may not buy below ${currency} ${fmtAccountAmount(floor)}.`;
+    else
+      stakeText=` No stake can pay this minimum at the payout this session saw (${currency} ${fmtCents(best)} of profit on a ${currency} ${fmtAccountAmount(stake)} stake), and a ${kind} session may not buy below ${currency} ${fmtAccountAmount(floor)}.`;
     return `Nothing can trade at these settings, and the minimum is what blocks it: it needs a payout of ${currency} ${fmtAccountAmount(needed)} on a ${currency} ${fmtAccountAmount(stake)} stake. ${paidLine} — the largest paid ${currency} ${fmtCents(best)}${m.bestBelowTerms?` (${m.bestBelowTerms})`:''}.${stakeText}${marginShortfallSentence()}`;
   }
   // Quotes cleared the floor and were refused on the odds they implied.
@@ -5304,7 +5354,7 @@ function autoHoldStatus(){
   return '';
 }
 function checkAccountBotRisk(stake){
-  const accountFloor=S.auto.confirmedReal===false && S.isDemo===true?DEMO_MIN_USD_WIN_PROFIT:REAL_MIN_USD_WIN_PROFIT;
+  const accountFloor=autoProfitFloor();
   if(S.currency!=='USD' || !Number.isFinite(stake) || stake<DEMO_MIN_USD_STAKE || !Number.isFinite(S.auto.minProfit) || S.auto.minProfit<accountFloor) return `Bot requires USD stake of at least 1.00 and minimum quoted profit of at least ${accountFloor.toFixed(2)}.`;
   if(!autoAccountValid()) return 'Account connection or session changed.';
   // Five different session limits used to share one sentence, so a session that
