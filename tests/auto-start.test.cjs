@@ -2780,3 +2780,20 @@ function scanDemo(){
  h.run('S.auto.edgeMargin=7; renderAutoStartSummary()');
  assert.match(chips(),/<b>7 pts below break-even<\/b>/,'the margin the gate is using is on the panel');
 }
+// A market that goes stale while its quote is in flight is one skipped
+// candidate. It used to end the whole scan, throwing away the tick window the
+// gate needs (audit 128).
+{
+ const h=scanHarness();h.el('autoStrategy').value='unified';
+ h.run("autoDecision=()=>({type:'DIGITDIFF',barrier:3,win:90});startAutoTrader();autoTick()");
+ acceptUnifiedOfferings(h);
+ const q=h.socket.sent.filter(x=>x.proposal).at(-1);
+ // The ticks age past the freshness limit between request and reply.
+ h.run("S.tickTimes.R_75=Date.now()-120000; S.tickEpochs.R_75=Math.floor((Date.now()-120000)/1000)");
+ h.ctx.reply={req_id:q.req_id,proposal:{id:'stale',ask_price:1,payout:1.09}};
+ h.run('handleManualOrderMessage(reply,socket)');
+ assert.equal(h.socket.sent.some(x=>x.buy),false,'a stale quote is never bought');
+ assert.equal(h.run('S.auto.running'),true,'the session keeps scanning instead of ending');
+ assert.match(h.run('S.auto.latestMessage'),/Market data became stale or precision is unavailable/,'the reason is still named');
+ assert.match(h.run('S.auto.latestMessage'),/That candidate is skipped; the session keeps scanning/,'and it is described as one candidate, not a session stop');
+}
