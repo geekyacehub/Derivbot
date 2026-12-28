@@ -23,6 +23,14 @@ assert.equal((html.match(/href="style\.css\?v=/g)||[]).length,1);
 assert.doesNotMatch(html,/<script(?![^>]*\bsrc=)[^>]*>/i,'production HTML must not contain inline scripts');
 assert.doesNotMatch(html,/<[^>]*\son[a-z]+\s*=/i,'production HTML must not contain inline event handlers');
 assert.doesNotMatch(html,/<[^>]*\sstyle\s*=/i,'production HTML must not contain inline style attributes');
+// One offer button, one trigger. The settings row kept its own copy of "Set the
+// settings that can trade here" after the offer moved under the sentence that says
+// nothing can trade, so the app shipped two controls for one action: the visible
+// copy always showed (and toasted "nothing was changed") while the offer row that
+// carries the live countdown stayed hidden (audit 134).
+assert.equal((html.match(/data-csp-click="applyTradingSettings\(\)"/g)||[]).length,1,'exactly one control applies the settings');
+assert.match(html,/<div class="btn-row space-top-12" id="autoFixRow" hidden><button type="button" class="btn btn-outline btn-sm" id="autoFixSettings" data-csp-click="applyTradingSettings\(\)" hidden>/,'the only one is the offer row, hidden until a plan exists');
+assert.doesNotMatch(html,/<div class="btn-row space-top-12"><button[^>]*data-csp-click="applyTradingSettings\(\)"/,'the settings row does not carry a second copy');
 // The deployed page names the commit it was built from, the commit's date and how
 // many audit items that commit carries, so a live copy can be compared with the
 // repository instead of guessed at. The values come from the checkout, not a clock.
