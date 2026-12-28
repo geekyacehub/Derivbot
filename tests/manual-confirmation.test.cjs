@@ -137,6 +137,9 @@ console.log('Manual confirmation reentrancy and freshness checks passed');
  assert.match(share,/skipped without an order/);
  assert.equal(h.run("autoMinimumShareNote({stake:20,minProfit:0.5,currency:'USD'})"),'','a large stake makes the same minimum easy');
  for(const [id,v] of Object.entries({autoStake:'1',autoMaxTrades:'3',autoTP:'2',autoSL:'2',autoConf:'60',autoMinProfit:'0.5',autoSymbol:'R_75',autoStrategy:'over_under',autoRecovery:'none'}))h.el(id).value=v;
+ // Saved, so item 140's demo-floor default does not replace the 0.50 this block
+ // is about: the dialog has to describe the minimum the user set.
+ h.run('saveAutoSettings()');
  h.run(`S.balance=5.29; S.risk={dailyLoss:20,maxStakePct:50,maxLossStreak:3,timer:0}; localStorage.setItem('dbx_risk',JSON.stringify(S.risk)); S.ticks.R_75=Array(50).fill(100); S.tickTimes.R_75=Date.now(); S.precisionKnown.R_75=2;`);
  let prompt='';h.ctx.window.confirm=text=>{prompt=text;return false};
  h.run('startAutoTrader()');
@@ -162,6 +165,7 @@ console.log('Manual confirmation reentrancy and freshness checks passed');
  // The real dialog prints it for a 70% filter and stays silent at 60%.
  const warn=harness(true);
  for(const [id,v] of Object.entries({autoStake:'1',autoMaxTrades:'3',autoTP:'2',autoSL:'2',autoConf:'70',autoMinProfit:'0.5',autoSymbol:'R_75',autoStrategy:'over_under',autoRecovery:'none'}))warn.el(id).value=v;
+ warn.run('saveAutoSettings()');
  warn.run(`S.balance=20; S.ticks.R_75=Array(50).fill(100); S.tickTimes.R_75=Date.now(); S.precisionKnown.R_75=2;`);
  let prompt='';warn.ctx.window.confirm=text=>{prompt=text;return false};
  warn.run('startAutoTrader()');
