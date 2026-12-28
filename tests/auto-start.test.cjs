@@ -3053,3 +3053,46 @@ function scanDemo(){
  assert.match(filterPrompt,/Your 91% score filter is above the 88\.2% the ticks support, so no contract can qualify until the filter comes down to 88%/,'the filter wall is named: '+filterPrompt.slice(-300));
  assert.equal(filter.el('autoConf').value,'91','and the filter is not moved behind the user');
 }
+
+// A session whose every quote paid less than its minimum is not watching for an
+// opportunity. It stops, says so in money, and keeps the evidence the next start
+// needs — repeating the same refusal for an hour is the "endless watching" the
+// owner has objected to (audit 137).
+{
+ const live=(h,extra='')=>{
+   h.el('autoMinProfit').value='0.50'; h.el('autoSL').value='10'; h.el('autoConf').value='70';
+   h.run("S.auto={...S.auto,running:true,mode:'account',confirmedReal:false,stake:1,minProfit:0.50,currency:'USD',sessionId:'s1',symbol:'R_75',scanSymbols:['R_75'],scanTrade:true,scanMetrics:newDemoScanMetrics('s1')}");
+   h.run("Object.assign(S.auto.scanMetrics,{requests:41,below:41,meets:0,bestBelowProfit:0.09,bestBelowTerms:'R_75 DIGITDIFF barrier 3 · 5 ticks'}"+extra+")");
+   h.run("S.tickTimes={R_75:Date.now()}");
+   return h;
+ };
+ const h=live(harness());
+ const reason=h.run('autoFloorStopReason()');
+ assert.match(reason,/^Every one of the 41 quote\(s\) answered paid less than the USD 0\.50 minimum — the largest paid USD 0\.09\./,'it names the floor and the price: '+reason);
+ assert.match(reason,/press Start and it will set the minimum to USD 0\.09, which these quotes can meet\. No order was sent\./,'and the one press that fixes it: '+reason);
+ // The session stops on its own refresh, and the log keeps the sentence.
+ h.run('refreshMarketFreshness()');
+ assert.equal(h.run('S.auto.running'),false,'the running session stops instead of watching');
+ assert.ok((h.run('S.auto.log')||[]).slice(-1)[0].includes('the session was stopped'),'the log says why');
+ // The evidence survives the stop, so the next start applies it (items 135, 136).
+ const again=live(harness());
+ again.run("S.auto.running=false; S.auto.scanEvaluations={R_75:{type:'DIGITDIFF',barrier:8,score:90.2,lower:88.2,sample:1392,at:1}}");
+ again.run('startAutoTrader()');
+ assert.equal(again.run('S.auto.minProfit'),0.09,'the next start sets the minimum the quotes can pay');
+ assert.equal(again.run('S.auto.edgeMargin'),4,'and the margin the price gate needs');
+ // Nothing is stopped when the evidence does not prove the point.
+ for(const mutation of ["S.auto.running=false","S.auto.scanMetrics.meets=1","S.auto.scanMetrics.requests=4; S.auto.scanMetrics.below=4","S.auto.minProfit=0.09","S.manualOrder={}"])
+   assert.equal(live(harness()).run(`(()=>{${mutation}; return autoFloorStopReason()})()`),'',`no stop for: ${mutation}`);
+ // A real account's floor is above what these prices pay, so there is no lower
+ // minimum to promise: the session still stops, and the sentence names the wall
+ // instead of a fix that does not exist.
+ const real=live(harness());
+ real.run("S.isDemo=false; S.auto.confirmedReal=true");
+ const wall=real.run('autoFloorStopReason()');
+ assert.match(wall,/the largest paid USD 0\.09, which is below the USD 0\.50 floor this account type may not buy under\. No price here can be bought, so the session was stopped; no order was sent\./,'the real-money wall is stated: '+wall);
+ assert.doesNotMatch(wall,/press Start/,'and no lowering is promised');
+ // The same wall when a demo account has only seen prices below its own floor.
+ const hopeless=live(harness());
+ hopeless.run('S.auto.scanMetrics.bestBelowProfit=0.05');
+ assert.match(hopeless.run('autoFloorStopReason()'),/below the USD 0\.09 floor this account type may not buy under/,'a price under the demo floor is a wall too');
+}

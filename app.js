@@ -733,6 +733,8 @@ function refreshMarketFreshness(){
       else recordAutoFeedStopIncident();
       autoLog(feedStop,'warn'); stopAutoTrader(feedStop);
     }else{
+      const floorStop=autoFloorStopReason();
+      if(floorStop){ autoLog(floorStop,'warn'); stopAutoTrader(floorStop); return; }
       const quiet=autoQuietPendingMarket();
       if(quiet) autoLog(`${quiet} has no tick in the last ${(MARKET_FRESH_MS/1000).toFixed(0)} seconds; its quote cannot be bought and the session keeps scanning the markets that are still ticking.`,'warn');
     }
@@ -798,6 +800,26 @@ function autoPendingOrderMarket(){
 // and submitCoordinatedBuy both check that market's own freshness. The session
 // now stops when no watched market has a fresh tick, and real money keeps the
 // stricter rule that a pending order's market going stale stops the session.
+// A session whose every answered quote paid less than its minimum is not waiting
+// for an opportunity: it is waiting for a price this payout cannot pay. Once its
+// own counters prove that, it stops and names the setting the next start will
+// change, instead of repeating the same refusal for an hour. The evidence is kept
+// in the tab, so pressing Start again is all it takes (audit 137).
+function autoFloorStopReason(){
+  if(!S.auto.running || S.auto.mode!=='account' || S.manualOrder || S.uncertainOrder) return '';
+  const m=S.auto.scanMetrics;
+  if(!m) return '';
+  const requests=Number(m.requests)||0, below=Number(m.below)||0, meets=Number(m.meets)||0, best=Number(m.bestBelowProfit);
+  if(requests<5 || below<5 || meets>0 || !Number.isFinite(best) || best<=0) return '';
+  const currency=S.auto.currency||'USD', floor=autoProfitFloor(), minimum=Number(S.auto.minProfit);
+  if(!Number.isFinite(minimum)) return '';
+  // Below the floor this account type may not cross, no setting exists to promise:
+  // stopping is the whole answer, and item 133's sentence is the reason.
+  if(best<floor-1e-9)
+    return `Every one of the ${below.toLocaleString()} quote(s) answered paid less than the ${currency} ${fmtAccountAmount(minimum)} minimum — the largest paid ${currency} ${fmtCents(best)}, which is below the ${currency} ${fmtAccountAmount(floor)} floor this account type may not buy under. No price here can be bought, so the session was stopped; no order was sent.`;
+  if(minimum<=floor+1e-9) return '';
+  return `Every one of the ${below.toLocaleString()} quote(s) answered paid less than the ${currency} ${fmtAccountAmount(minimum)} minimum — the largest paid ${currency} ${fmtCents(best)}. No price this market offers can pay that minimum, so the session was stopped; press Start and it will set the minimum to ${currency} ${fmtAccountAmount(Math.floor(best*100)/100)}, which these quotes can meet. No order was sent.`;
+}
 function autoFeedStopReason(){
   const watched=autoWatchedMarkets();
   if(!watched.length) return '';
