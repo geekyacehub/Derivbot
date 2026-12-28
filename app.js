@@ -881,6 +881,7 @@ function receiveDerivTick(tick,ws){
   if(observedTradeIntent?.symbol===sym) refreshObservedTradeCurrent();
   resolveAI(sym,quote);
   buildCandles(sym,S.tf); monitorObservedTick(sym,quote); maybeStartArmedDemo(sym); onTick(sym);
+  if(!S.auto.running) { try{ renderAutoFixOffer(); }catch(e){ /* A hint must never affect the feed. */ } }
 }
 
 /* ================= DERIV WEBSOCKET ================= */
@@ -4154,6 +4155,21 @@ function autoFitSettings(){
   const proposed={stake,minProfit:minimum,conf,recovery:'none',maxTrades,tp,sl};
   return {proposed,current,risk,budget};
 }
+// The button that sets the settings, and the sentence that explains when it
+// cannot: a window too small for any combination is a wait, not a dead end.
+function renderAutoFixOffer(){
+  const button=$('autoFixSettings'), note=$('autoFixNote');
+  if(!button && !note) return;
+  let plan=null;
+  try{ plan=feasibleTradingSettings(); }catch(e){ plan=null; }
+  const show=!!plan && !plan.none && !S.auto.running;
+  if(button) button.hidden=!show;
+  if(note) note.textContent=!plan||S.auto.running?'':plan.none
+    ?`Not enough ticks yet: ${plan.sample} held, about ${plan.sampleFor20||'more than 2000'} needed at the ${fmtPercent(plan.conf)}% rate this payout implies. This line updates with the feed; the button appears when the count reaches it.`
+    :'';
+  const row=$('autoFixRow');
+  if(row) row.hidden=!(show || (note && note.textContent));
+}
 // Item 129. Every item before this one ended by telling the user which number to
 // type. The arithmetic is in the app; this turns it into the setting itself: search
 // the small space of (minimum, score filter, margin) and return the combination a
@@ -4731,12 +4747,7 @@ function renderDemoScanMetrics(){
   if(blockerLine){ let blockerNote=''; try{blockerNote=tradeBlockerConclusion();}catch(e){ blockerNote=''; } blockerLine.textContent=blockerNote; }
   // A sentence that says nothing can trade should carry the way out of it, not
   // leave the user to find a button in another fold.
-  const fixButton=$('autoFixSettings');
-  if(fixButton){
-    let show=false;
-    try{ const plan=feasibleTradingSettings(); show=!S.auto.running && !!plan && !plan.none; }catch(e){ show=false; }
-    fixButton.hidden=!show;
-  }
+  renderAutoFixOffer();
   // The grid and the sentence under it must always describe the same session. A
   // restart replaces the counters; if the panel still held the old object it would
   // print an old session's reasons beside this one's numbers.
