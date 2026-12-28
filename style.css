@@ -60,6 +60,10 @@ a{color:var(--blue);text-decoration:none}
 .btn-outline{background:transparent;border:1px solid var(--line);color:var(--txt)}.btn-ghost{background:transparent;color:var(--mut)}
 .btn-lg{padding:13px 22px;font-size:14px}.btn-sm{padding:7px 12px;font-size:12px}.btn-block{width:100%}
 .btn-row{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+/* A note that shares the button's row: a full line under it, never wider than it. */
+#autoFixRow{min-width:0;max-width:100%}
+#autoFixRow>.btn{max-width:100%}
+.auto-fix-note{flex:1 1 100%;min-width:0;max-width:100%;margin:0;overflow-wrap:anywhere}
 .select,.input{background:#0d1624;border:1px solid var(--line);color:var(--txt);border-radius:9px;padding:9px 11px;font-size:13px;font-family:inherit}
 .select.full,.input.full{width:100%}
 .lbl{display:block;font-size:11px;font-weight:700;letter-spacing:.06em;color:var(--mut);margin:12px 0 5px;text-transform:uppercase}

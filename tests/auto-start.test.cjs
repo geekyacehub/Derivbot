@@ -4,12 +4,14 @@ const fs=require('node:fs'),vm=require('node:vm');
 const source=fs.readFileSync('app.js','utf8');
 function harness(tab=new Map(),sharedLocal=new Map()){
  const els=new Map(),local=sharedLocal,windowListeners=new Map();
- const el=id=>{if(!els.has(id))els.set(id,{value:'',textContent:'',innerHTML:'',checked:false,style:{},classList:{add(){},remove(){}},appendChild(){}});return els.get(id)};
+ let tmpN=0;
+ const ctx2d=new Proxy({},{get:(t,k)=>k==='measureText'?()=>({width:10}):k==='createLinearGradient'?()=>({addColorStop(){}}):k==='canvas'?{width:600,height:200}:(typeof k==='string'?()=>{}:undefined),set:()=>true});
+ const el=id=>{if(!els.has(id))els.set(id,{value:'',textContent:'',innerHTML:'',checked:false,style:{},classList:{add(){},remove(){},toggle(){},contains(){return false}},appendChild(){},removeChild(){},insertBefore(){},remove(){},addEventListener(){},removeEventListener(){},getAttribute(){return null},setAttribute(){},hasAttribute(){return false},removeAttribute(){},getBoundingClientRect(){return{left:0,top:0,width:600,height:200}},getContext(){return ctx2d},querySelector(){return null},querySelectorAll(){return[]},focus(){},blur(){},click(){},closest(){return null},width:600,height:200,parentElement:null,children:[],dataset:{},classList0:null});return els.get(id)};
  const sessionStorage={getItem:k=>tab.get(k)??null,setItem:(k,v)=>tab.set(k,String(v)),removeItem:k=>tab.delete(k)};
  const localStorage={getItem:k=>local.get(k)??null,setItem:(k,v)=>local.set(k,String(v)),removeItem:k=>local.delete(k)};
  const socket={readyState:1,sent:[],send(s){this.sent.push(JSON.parse(s))}};
  const window={confirm:()=>true,addEventListener(type,fn){if(!windowListeners.has(type))windowListeners.set(type,[]);windowListeners.get(type).push(fn)}};
- const ctx=vm.createContext({console,sessionStorage,localStorage,socket,document:{getElementById:el,createElement:()=>({}),addEventListener(){}},window,setTimeout(){},clearTimeout(){}});
+ const ctx=vm.createContext({console,sessionStorage,localStorage,socket,document:{getElementById:el,createElement:()=>el('tmp'+(++tmpN)),querySelector:()=>null,querySelectorAll:()=>[],addEventListener(){},body:el('body')},window,setTimeout(){},clearTimeout(){}});
  vm.runInContext(source,ctx);const run=s=>vm.runInContext(s,ctx);
  for(const [k,v] of Object.entries({autoStake:'1',autoMaxTrades:'1',autoTP:'1',autoSL:'1',autoConf:'0',autoMinProfit:'0.50',autoRecovery:'none',autoStrategy:'over_under',autoSymbol:'R_75'}))el(k).value=v;
  el('autoGuard').checked=true;
@@ -2869,4 +2871,26 @@ function scanDemo(){
  // Nothing anywhere: the stated assumption.
  h.run("S.auto.scanEvaluations={}; S.ticks={}");
  assert.equal(h.run('evidenceSampleSize()'),100);
+}
+// A window too small is a wait, not a dead end: the row says how many ticks it
+// has, how many it needs, and updates with the feed (audit 132).
+{
+ const h=harness();
+ h.run("S.auto={...S.auto,running:false,mode:'account',stake:1,strategy:'unified',minProfit:0.50,conf:70,edgeMargin:0,scanEvaluations:{}}");
+ h.run("S.ticks={R_75:Array(29).fill(100), R_50:Array(29).fill(100)}; S.tickCounts={R_75:29,R_50:29}");
+ h.run('renderAutoFixOffer()');
+ assert.equal(h.el('autoFixSettings').hidden,true,'no button while no combination clears');
+ assert.equal(h.el('autoFixRow').hidden,false,'but the row itself is shown');
+ assert.match(h.el('autoFixNote').textContent,/^Not enough ticks yet: 29 held, about \d+ needed at the 91% rate this payout implies\./,'the note states both numbers: '+h.el('autoFixNote').textContent);
+ // The feed grows past the requirement: one tick re-offers it, with no reload.
+ h.run("S.ticks={R_75:Array(300).fill(100), R_50:Array(300).fill(100)}; S.tickTimes={}; S.tickEpochs={}; S.tickEpochPresent={}");
+ h.run("S.tickRequests={11:'R_75'}");
+ h.run("handleTickMessage({req_id:11,echo_req:{ticks:'R_75'},tick:{symbol:'R_75',quote:100,epoch:Math.floor(Date.now()/1000),pip_size:2}},S.ws)");
+ assert.equal(h.el('autoFixSettings').hidden,false,'the feed itself re-offers the button');
+ assert.equal(h.el('autoFixNote').textContent,'','and the note goes');
+ // A running session offers nothing and says nothing.
+ h.run("S.auto.running=true; renderAutoFixOffer()");
+ assert.equal(h.el('autoFixSettings').hidden,true);
+ assert.equal(h.el('autoFixNote').textContent,'');
+ assert.equal(h.el('autoFixRow').hidden,true,'nothing is left behind on the panel');
 }
