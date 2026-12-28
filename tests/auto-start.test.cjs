@@ -3096,3 +3096,59 @@ function scanDemo(){
  hopeless.run('S.auto.scanMetrics.bestBelowProfit=0.05');
  assert.match(hopeless.run('autoFloorStopReason()'),/below the USD 0\.09 floor this account type may not buy under/,'a price under the demo floor is a wall too');
 }
+
+// What the tab measured has to survive a reload. Items 135 to 137 correct the
+// minimum and the margin from evidence, but a refresh wiped that evidence, so the
+// first start after every reload burned a session re-learning a price the tab had
+// already seen (audit 138).
+{
+ const KEY='dbx_quote_evidence';
+ const NOW=2000000000000;
+ const stored=(h,over={})=>h.ctx.localStorage.setItem(KEY,JSON.stringify({v:1,at:NOW-3600000,isDemo:true,currency:'USD',stake:1,
+   bestBelowProfit:0.09,bestBelowTerms:'1HZ100V DIGITDIFF barrier 0 · 5 ticks',bestLower:88.2,bestLowerTerms:'DIGITDIFF barrier 8 on R_75',bestLowerSample:1392,requests:41,...over}));
+ const session=h=>{
+   h.run(`Date.now=()=>${NOW}`);
+   h.run("S.auto={...S.auto,running:false,mode:'account',confirmedReal:false,stake:1,minProfit:0.50,scanMetrics:null,scanEvaluations:{}}");
+   h.el('autoMinProfit').value='0.50'; h.el('autoEdgeMargin').value='0'; h.el('autoConf').value='70'; h.el('autoSL').value='10';
+   h.run("S.tickTimes={R_75:Date.now()}; S.tickRequests={1:'R_75'}; S.ticks={R_75:Array(1400).fill(100)}");
+   return h;
+ };
+ // A fresh page with nothing but what the last visit measured.
+ const h=session(harness()); stored(h); let prompt=''; h.ctx.window.confirm=m=>{prompt=m;return true};
+ h.run('startAutoTrader()');
+ assert.equal(h.run('S.auto.running'),true,'the first start after a reload runs');
+ assert.equal(h.run('S.auto.minProfit'),0.09,'with the minimum the earlier quotes paid');
+ assert.equal(h.run('S.auto.edgeMargin'),4,'and the margin the earlier rate needs');
+ assert.match(prompt,/41 quote\(s\) this tab saw before the last reload paid less/,'the consent says the evidence is older: '+prompt.slice(0,400));
+ assert.match(prompt,/measured before the last reload/,'and the rate says so too');
+ // Nothing older than the window is used.
+ const stale=session(harness()); stored(stale,{at:NOW-13*60*60*1000});
+ stale.ctx.window.confirm=()=>true; stale.run('startAutoTrader()');
+ assert.equal(stale.run('S.auto.minProfit'),0.50,'a stale measurement is not evidence');
+ // Nor is another account type's, or another currency's.
+ const other=session(harness()); stored(other,{isDemo:false});
+ other.ctx.window.confirm=()=>true; other.run('startAutoTrader()');
+ assert.equal(other.run('S.auto.minProfit'),0.50,'a real-money measurement is not a demo one');
+ assert.equal(other.run('S.auto.edgeMargin'),0,'nor is its rate');
+ const currency=session(harness()); stored(currency,{currency:'EUR'});
+ currency.ctx.window.confirm=()=>true; currency.run('startAutoTrader()');
+ assert.equal(currency.run('S.auto.minProfit'),0.50,'another currency pays different amounts');
+ // A damaged record is ignored rather than trusted or thrown.
+ const broken=session(harness()); broken.ctx.localStorage.setItem(KEY,'{');
+ broken.ctx.window.confirm=()=>true; broken.run('startAutoTrader()');
+ assert.equal(broken.run('S.auto.minProfit'),0.50,'a damaged record is not evidence');
+ // The quotes were priced at the stake they were measured under.
+ const bigger=session(harness()); stored(bigger); bigger.el('autoStake').value='2'; bigger.el('autoSL').value='10';
+ bigger.ctx.window.confirm=()=>true; bigger.run('startAutoTrader()');
+ assert.equal(bigger.run('S.auto.minProfit'),0.18,'a doubled stake doubles what the earlier quotes pay');
+ // And the evidence is written where it is observed.
+ const live=harness();
+ live.run("S.auto={...S.auto,running:true,mode:'account',confirmedReal:false,stake:1,minProfit:0.50,currency:'USD',sessionId:'s1',scanMetrics:newDemoScanMetrics('s1')}");
+ live.run("Object.assign(S.auto.scanMetrics,{requests:41,below:41,meets:0})");
+ live.run("noteBelowMinimumQuote({symbol:'R_75',type:'DIGITDIFF',barrier:3,dur:5,stake:1,currency:'USD',botSessionId:'s1'},0.09)");
+ const written=JSON.parse(live.ctx.localStorage.getItem(KEY));
+ assert.equal(written.bestBelowProfit,0.09,'the price is kept: '+JSON.stringify(written));
+ assert.equal(written.requests,41,'with how many quotes it came from');
+ assert.equal(written.isDemo,true,'under the account type it was measured on');
+ assert.match(written.bestBelowTerms,/R_75 DIGITDIFF barrier 3 · 5 ticks/,'and the contract it came from');
+}
