@@ -2854,3 +2854,19 @@ function scanDemo(){
  assert.equal(plan.stake,2,'the next session would use the form stake');
  assert.ok(plan.margin<=20,'and the margin still fits the cap');
 }
+// A stopped session has evaluated nothing, but the markets still hold ticks —
+// and that is the window the next session will judge (audit 131).
+{
+ const h=harness();
+ h.run("S.auto.scanEvaluations={}; S.ticks={R_75:Array(697).fill(100), R_50:Array(1393).fill(100), R_10:Array(3).fill(100)}; S.auto={...S.auto,running:false,stake:1,strategy:'unified',minProfit:0.50,conf:70,edgeMargin:0}");
+ assert.equal(h.run('evidenceSampleSize()'),697,'the middle of the ticks the markets are holding');
+ const plan=h.run('feasibleTradingSettings()');
+ assert.equal(plan.sample,697,'and the plan searches that window');
+ assert.ok(plan.margin<10,'so the margin it finds is small: '+plan.margin);
+ // An evaluated session still wins: its samples are the ones the gate judged.
+ h.run("S.auto.scanEvaluations={R_75:{sample:46}}");
+ assert.equal(h.run('evidenceSampleSize()'),46);
+ // Nothing anywhere: the stated assumption.
+ h.run("S.auto.scanEvaluations={}; S.ticks={}");
+ assert.equal(h.run('evidenceSampleSize()'),100);
+}

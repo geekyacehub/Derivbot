@@ -4604,8 +4604,13 @@ function scoreFilterFloorConflict(){
 function evidenceSampleSize(){
   const rows=S.auto.scanEvaluations&&typeof S.auto.scanEvaluations==='object'?Object.values(S.auto.scanEvaluations):[];
   const sizes=rows.map(row=>Number(row&&row.sample)).filter(n=>Number.isFinite(n)&&n>=5&&n<=2000).sort((a,b)=>a-b);
-  if(!sizes.length) return 100;
-  return sizes[Math.floor((sizes.length-1)/2)];
+  if(sizes.length) return sizes[Math.floor((sizes.length-1)/2)];
+  // A stopped session has evaluated nothing, but the markets are still holding
+  // ticks — and those are the window the next session will judge. Without this
+  // the first plan of a fresh page assumed 100 ticks whatever the markets held.
+  const held=Object.values(S.ticks||{}).map(list=>Array.isArray(list)?list.length:0).filter(n=>Number.isFinite(n)&&n>=5&&n<=2000).sort((a,b)=>a-b);
+  if(held.length) return held[Math.floor((held.length-1)/2)];
+  return 100;
 }
 function priceGateMarginNeeded(){
   const stake=Number(S.auto.stake), minimum=Number(S.auto.minProfit), conf=Number(S.auto.conf);
