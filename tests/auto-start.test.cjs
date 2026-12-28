@@ -3369,3 +3369,65 @@ function scanDemo(){
   refuse.run("recordEvidenceRefusal({symbol:'R_75',type:'DIGITDIFF',barrier:4,dur:5},50,90,140,'s1',1392)");
   assert.equal(JSON.parse(refuse.ctx.localStorage.getItem(KEY)).bestEvidenceHave,74.2,'a worse refusal does not replace the closest one');
 }
+
+// Item 142: the 20-point wall was reported as impossible when it was a sample-size
+// shortfall. A 95% bound climbs toward the observed rate as ticks accumulate, so the
+// honest test is the observed rate, not the bound at this pass; when more ticks would
+// certify the margin, the session collects them inside a stated deadline instead of
+// stopping a session that was a few ticks short.
+{
+  const NOW=2000000000000;
+  const live=()=>{
+    const h=harness();
+    h.run(`Date.now=()=>${NOW}`);
+    h.el('autoMinProfit').value='0.09'; h.el('autoConf').value='90'; h.el('autoSL').value='10';
+    h.run("S.auto={...S.auto,running:true,mode:'account',confirmedReal:false,stake:1,minProfit:0.09,conf:90,currency:'USD',sessionId:'s2',symbol:'R_75',scanSymbols:['R_75'],scanTrade:true,trades:0,edgeMargin:0,strategy:'unified',scanMetrics:newDemoScanMetrics('s2')}");
+    h.run("Object.assign(S.auto.scanMetrics,{requests:0,meets:0,evidence:40,evaluations:200,bestEvidenceHave:65.4,bestEvidenceNeed:90,bestEvidenceRate:88.2,bestEvidenceTests:140,bestEvidenceSample:46,bestEvidenceTerms:'R_75 DIGITDIFF barrier 3 · 5 ticks'})");
+    return h;
+  };
+  // The arithmetic: the smallest sample whose bound clears the margin, or nothing
+  // when the observed rate is already under it.
+  const h=live();
+  assert.equal(h.run('ticksForBound(88.2,71.74,140)'),86,'88.2% observed certifies 71.74% at 86 ticks, not before');
+  assert.ok(h.run('wilsonLowerBound(76,86,evidenceZ(140))*100')>=71.74,'the returned count clears the target');
+  assert.ok(h.run('wilsonLowerBound(75,85,evidenceZ(140))*100')<71.74,'and the count below it does not');
+  assert.equal(h.run('ticksForBound(61.4,71.74,140)'),null,'a rate under the target never certifies it');
+  // A bound short at this sample is not a wall: the session collects and says what
+  // it is waiting for, in ticks and in time.
+  const first=h.run('autoEvidenceStopReason()');
+  assert.equal(first,'','it collects instead of stopping a session that is ticks short');
+  assert.match(h.run('S.auto.latestMessage'),/^Collecting ticks instead of stopping: R_75 DIGITDIFF barrier 3 · 5 ticks wins 88\.2% of the time, 65\.4% once counted/,'the log names the observed rate and the bound: '+h.run('S.auto.latestMessage'));
+  assert.match(h.run('S.auto.latestMessage'),/The 20-point margin needs 71\.7%, which about 86 tick\(s\) would certify/,'and the count that would fix it');
+  assert.match(h.run('S.auto.latestMessage'),/collects until .* and stops then if the bound has not cleared/,'with a deadline, not an open-ended wait');
+  assert.equal(h.run('S.auto.evidenceExtension.target'),86,'the window records its target');
+  // Still short and inside the deadline: keep collecting, silently.
+  h.run("S.auto.scanMetrics.bestEvidenceSample=70; S.auto.scanMetrics.bestEvidenceHave=68.9");
+  assert.equal(h.run('autoEvidenceStopReason()'),'','no repeated log lines while collecting');
+  // The bound crosses the margin: the wall becomes the filter fix item 141 names.
+  h.run("S.auto.scanMetrics.bestEvidenceSample=86; S.auto.scanMetrics.bestEvidenceHave=72.1");
+  assert.match(h.run('autoEvidenceStopReason()'),/press Start and it will set the filter to 72%/,'once the margin is certified the filter is the remaining fix');
+  // Short of the target but out of time: stop, with both counts.
+  h.run("S.auto.scanMetrics.bestEvidenceSample=60; S.auto.scanMetrics.bestEvidenceHave=67.2; S.auto.evidenceExtension.until=Date.now()-1");
+  const late=h.run('autoEvidenceStopReason()');
+  assert.match(late,/about 86 tick\(s\) would certify 71\.7% this payout's 20-point margin needs — this session reached 60 and the bound is still 67\.2%/,'the deadline names what was reached: '+late);
+  assert.match(late,/Press Start to collect again, or run a market whose ticks win more often/,'and what to do next');
+  // Reaching the target without clearing it stops at once, not at the deadline.
+  const early=live();
+  early.run('autoEvidenceStopReason()');
+  early.run("S.auto.scanMetrics.bestEvidenceSample=90; S.auto.scanMetrics.bestEvidenceHave=70.1");
+  assert.match(early.run('autoEvidenceStopReason()'),/this session reached 90 and the bound is still 70\.1%/,'the target is enough ticks, not enough time');
+  // A rate under the margin is still a wall, and the sentence says why no sample helps.
+  const wall=live();
+  wall.run("S.auto.scanMetrics.bestEvidenceRate=61.4; S.auto.scanMetrics.bestEvidenceHave=61.4; S.auto.scanMetrics.bestEvidenceSample=1392");
+  const wallText=wall.run('autoEvidenceStopReason()');
+  assert.match(wallText,/the ticks themselves won 61\.4% of the time, and a longer sample converges on that rate rather than above it/,'the observed rate is the ceiling: '+wallText);
+  assert.doesNotMatch(wallText,/Collecting ticks/,'and nothing is collected for a rate that cannot pay');
+  assert.ok(!wall.run('S.auto.evidenceExtension'),'no window is opened');
+  // The observed rate travels with the refusal, across reloads too.
+  const keep=harness();
+  keep.run("S.auto={...S.auto,running:true,mode:'account',confirmedReal:false,stake:1,minProfit:0.09,conf:90,currency:'USD',sessionId:'s3',scanMetrics:newDemoScanMetrics('s3')}");
+  keep.run("recordEvidenceRefusal({symbol:'R_75',type:'DIGITDIFF',barrier:3,dur:5},65.4,90,140,'s3',46,88.2)");
+  assert.equal(JSON.parse(keep.ctx.localStorage.getItem('dbx_quote_evidence')).bestEvidenceRate,88.2,'the observed rate is stored');
+  keep.run("S.auto={...S.auto,running:false,mode:'account',scanMetrics:null}");
+  assert.equal(keep.run('storedEvidenceWall()').rate,88.2,'and read back');
+}
