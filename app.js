@@ -5156,18 +5156,34 @@ function tradeBlockerConclusion(){
       stakeText=` No stake can pay this minimum at the payout this session saw (${currency} ${fmtCents(best)} of profit on a ${currency} ${fmtAccountAmount(stake)} stake), and a ${kind} session may not buy below ${currency} ${fmtAccountAmount(floor)}.`;
     return `Nothing can trade at these settings, and the minimum is what blocks it: it needs a payout of ${currency} ${fmtAccountAmount(needed)} on a ${currency} ${fmtAccountAmount(stake)} stake. ${paidLine} — the largest paid ${currency} ${fmtCents(best)}${m.bestBelowTerms?` (${m.bestBelowTerms})`:''}.${stakeText}${marginShortfallSentence()}`;
   }
-  // Quotes cleared the floor and were refused on the odds they implied.
+  // Whichever gate refused the most checks is the one to name. These sentences used
+  // to be tried in a fixed order — minimum, price, filter, agreement — so the 02:39
+  // run, which refused 1,251 markets on the two-group rule and 2 on the score bar,
+  // told the user their score filter was what blocked it and never mentioned the
+  // rule that actually refused 1,251 times (audit 146). A tie keeps the later gate:
+  // a price refusal means the earlier gates let a contract through and it was
+  // priced, which is a smaller and more specific wall than "nothing qualified".
+  const sentences=[];
   if(noEdge>0 && Number(m.bestEdgeNeed)>0){
     const margin=Math.max(0,Math.min(20,Number(S.auto.edgeMargin)||0));
-    return `Nothing can trade at these settings, and the price gate is what blocks it: ${noEdge.toLocaleString()} quote(s) cleared your minimum and were refused on the win rate they implied. The closest supported ${fmtPercent(Number(m.bestEdgeHave))}% against ${fmtPercent(Number(m.bestEdgeNeed))}% needed${margin>0?` after your ${margin}-point margin`:''}.${marginShortfallSentence()} A larger margin accepts worse odds at a known cost; a contract that pays more per stake needs a lower win rate.`;
+    sentences.push({count:noEdge,text:`Nothing can trade at these settings, and the price gate is what blocks it: ${noEdge.toLocaleString()} quote(s) cleared your minimum and were refused on the win rate they implied. The closest supported ${fmtPercent(Number(m.bestEdgeHave))}% against ${fmtPercent(Number(m.bestEdgeNeed))}% needed${margin>0?` after your ${margin}-point margin`:''}.${marginShortfallSentence()} A larger margin accepts worse odds at a known cost; a contract that pays more per stake needs a lower win rate.`});
   }
-  // The score bar refused the contracts themselves.
   if(evidence>0 && Number(m.bestEvidenceNeed)>0){
-    return `Nothing can trade at these settings, and your score filter is what blocks it: the closest contract supported ${fmtPercent(Number(m.bestEvidenceHave))}% against the ${fmtPercent(Number(m.bestEvidenceNeed))}% bar once ${Number(m.bestEvidenceTests)||0} check(s) were counted${Number(m.bestEvidenceRate)>0?`, though its ticks themselves won ${fmtPercent(Number(m.bestEvidenceRate))}% of the time — more ticks can raise the supported rate toward that, and no sample can raise it above it`:''}. A lower filter admits more contracts; it does not make them better.`;
+    const have=Number(m.bestEvidenceHave), need=Number(m.bestEvidenceNeed);
+    const breakEven=Number.isFinite(stake)&&stake>0&&Number.isFinite(minimum)&&minimum>=0?stake/(stake+minimum)*100:null;
+    // The wall behind the wall: when even the widest margin this app allows is below
+    // the close the filter refused, no filter that admits it can lead to a buy, and
+    // saying so is more use than suggesting one.
+    const capBar=breakEven===null?null:breakEven-20;
+    const unreachable=capBar!==null && have<capBar-1e-9;
+    sentences.push({count:evidence,text:`Nothing can trade at these settings, and your score filter is what blocks it: the closest contract supported ${fmtPercent(have)}% against the ${fmtPercent(need)}% bar once ${Number(m.bestEvidenceTests)||0} check(s) were counted${Number(m.bestEvidenceRate)>0?`, though its ticks themselves won ${fmtPercent(Number(m.bestEvidenceRate))}% of the time — more ticks can raise the supported rate toward that, and no sample can raise it above it`:''}.${unreachable?` Even the widest margin this app allows needs ${fmtPercent(capBar)}% on this payout, ${Math.ceil(capBar-have)} point(s) above what the ticks support, so a lower filter would admit contracts that still could not be bought: at ${fmtPercent(breakEven)}% break-even this payout has nothing to sell these ticks.`:' A lower filter admits more contracts; it does not make them better.'}`});
   }
-  // Only the agreement rule refused anything.
   if(requests===0 && agreement>0){
-    return `Nothing can trade at these settings, and the two-group agreement rule is what blocks it: ${agreement.toLocaleString()} market check(s) had a qualifying contract but fewer than ${Number(m.bestAgreementRequired)||2} distinct groups on it. Related presets share a vote, so this is the rule working as designed, not a fault.`;
+    sentences.push({count:agreement,text:`Nothing can trade at these settings, and the two-group agreement rule is what blocks it: ${agreement.toLocaleString()} market check(s) had a qualifying contract but fewer than ${Number(m.bestAgreementRequired)||2} distinct groups on it${Number(m.agreementOther)>0&&Number(m.agreementSame)===0?`, and the nearest second group named a different contract family every time (${String(m.bestAgreementOther||'another contract')})`:''}. Related presets share a vote, so this is the rule working as designed, not a fault. Trading one condition at a time is the mode that does not need the second group.`});
+  }
+  if(sentences.length){
+    const worst=sentences.reduce((a,b)=>b.count>a.count?b:a);
+    return worst.text;
   }
   if(evaluations>0) return `No contract has qualified yet after ${evaluations.toLocaleString()} strategy check(s). Nothing is being refused on price or evidence, so the strategy has not proposed a contract that passes your filter.`;
   return '';
