@@ -4321,7 +4321,19 @@ function autoPayoutFeasibilityNote(c,currency){
   // for quotes that cannot clear the minimum.
   const highestUsefulRate=100*stake/(stake+minimum)*0.98;
   if(conf<highestUsefulRate) return '';
-  return `\nScore filter vs profit floor: a ${fmtPercent(conf)}% minimum score only accepts contracts observed winning at least ${fmtPercent(conf)}% of the time, and such contracts typically pay far less than the ${fmtPercent(minimum/stake*100)}% of the ${currency} ${fmtAccountAmount(stake)} stake your ${currency} ${fmtAccountAmount(minimum)} minimum needs — above about ${fmtPercent(Math.floor(highestUsefulRate))}% win rate the payout usually cannot reach it. Expect many quotes to be skipped for a low payout; a lower score filter, a lower minimum or an Even/Odd-style contract keeps them eligible. This is arithmetic on typical payouts, not a forecast.`;
+  const head=`\nScore filter vs profit floor: a ${fmtPercent(conf)}% minimum score only accepts contracts observed winning at least ${fmtPercent(conf)}% of the time, and such contracts typically pay far less than the ${fmtPercent(minimum/stake*100)}% of the ${currency} ${fmtAccountAmount(stake)} stake your ${currency} ${fmtAccountAmount(minimum)} minimum needs — above about ${fmtPercent(Math.floor(highestUsefulRate))}% win rate the payout usually cannot reach it. Expect many quotes to be skipped for a low payout.`;
+  // On a Real account one of those levers does not exist: the 0.50 floor cannot be
+  // lowered, and Even/Odd pays about 1.09, which cannot clear 0.50 on a 1.00 stake.
+  // Naming an impossible lever is the same defect as promising a cap the server does
+  // not apply — so the Real sentence names what can actually pay it (audit 151).
+  if(S.isDemo!==true){
+    const floor=REAL_MIN_USD_WIN_PROFIT;
+    const floorText=minimum>floor+1e-9
+      ? `A Real account's profit floor is ${currency} ${fmtAccountAmount(floor)}, so the minimum can come down at most that far`
+      : `A Real account's profit floor is ${currency} ${fmtAccountAmount(floor)} and cannot be set lower`;
+    return `${head} ${floorText}; the other levers are a lower score filter, or a contract that pays at least ${currency} ${fmtAccountAmount(stake+minimum)} on a ${currency} ${fmtAccountAmount(stake)} stake. A Rise/Fall quote near 1.95 can pay that, and so can a high-payout digit barrier such as Differs; Even/Odd at about 1.09 cannot. This is arithmetic on typical payouts, not a forecast.`;
+  }
+  return `${head} A lower score filter, a lower minimum or an Even/Odd-style contract keeps them eligible. This is arithmetic on typical payouts, not a forecast.`;
 }
 // A margin buys trades at a stated price per trade; the session's own limits are
 // what that price actually spends. State both, so a stop loss that is smaller
@@ -5054,7 +5066,14 @@ function scoreFilterFloorConflict(){
   // A modelled payout, not a broker quote: rounded to cents so it reads as an
   // estimate rather than a price, which fmtAccountAmount would preserve verbatim.
   const atFilter=fmtCents(100/conf*stake), atFilterProfit=fmtCents(100/conf*stake-stake);
-  return `Your ${fmtPercent(conf)}% score filter and your ${currency} ${fmtAccountAmount(floor)} minimum select different contracts: at fair pricing a contract that wins ${fmtPercent(conf)}% of the time pays about ${currency} ${atFilter} on a ${currency} ${fmtAccountAmount(stake)} stake, a profit of ${currency} ${atFilterProfit}, below your minimum. Any quote that clears ${currency} ${fmtAccountAmount(floor)} wins less than ${fmtPercent(ceiling)}% of the time, which the filter will not put forward. Lower the filter to ${fmtPercent(ceiling)}% or less, raise the stake, or lower the minimum.`;
+  // Two of the three levers this sentence used to name do not exist on a Real
+  // account: the per-order cap holds the stake at 1.00 and the 0.50 floor cannot be
+  // lowered. Naming them sent a Real user to look for settings they cannot change
+  // (audit 151).
+  const closing=S.isDemo!==true
+    ? ` Lower the filter to ${fmtPercent(ceiling)}% or less; on a Real account the stake cannot go above ${currency} ${fmtAccountAmount(DEMO_MIN_USD_STAKE)} per order and the profit floor cannot go below ${currency} ${fmtAccountAmount(REAL_MIN_USD_WIN_PROFIT)}, so what clears both settings is a contract that pays at least ${currency} ${fmtAccountAmount(stake+floor)} on a ${currency} ${fmtAccountAmount(stake)} stake — a Rise/Fall quote near 1.95, or a high-payout digit barrier such as Differs.`
+    : ` Lower the filter to ${fmtPercent(ceiling)}% or less, raise the stake, or lower the minimum.`;
+  return `Your ${fmtPercent(conf)}% score filter and your ${currency} ${fmtAccountAmount(floor)} minimum select different contracts: at fair pricing a contract that wins ${fmtPercent(conf)}% of the time pays about ${currency} ${atFilter} on a ${currency} ${fmtAccountAmount(stake)} stake, a profit of ${currency} ${atFilterProfit}, below your minimum. Any quote that clears ${currency} ${fmtAccountAmount(floor)} wins less than ${fmtPercent(ceiling)}% of the time, which the filter will not put forward.${closing}`;
 }
 // The price gate is the one gate whose bar moves with a setting, and until a
 // quote clears the floor it never fires — so a session stuck on the floor was
