@@ -2566,7 +2566,8 @@ function scanDemo(){
 // the blocking or what number would move it (audit 119).
 {
  const h=harness(); h.el('autoMinProfit').value='0.50'; h.el('autoStake').value='1';
- h.run("S.auto.running=true; S.auto.mode='account'; S.auto.sessionId='s1'; S.auto.stake=1; S.auto.minProfit=0.50; S.auto.currency='USD'; S.auto.edgeMargin=0; S.auto.scanMetrics=newDemoScanMetrics('s1')");
+ // Real money: the floor sentence this block pins is the real-money one (audit 143).
+ h.run("S.isDemo=false; S.auto.running=true; S.auto.mode='account'; S.auto.confirmedReal=true; S.auto.sessionId='s1'; S.auto.stake=1; S.auto.minProfit=0.50; S.auto.currency='USD'; S.auto.edgeMargin=0; S.auto.scanMetrics=newDemoScanMetrics('s1')");
  const set=code=>h.run(`Object.assign(S.auto.scanMetrics,${code})`);
  set("{evaluations:13267,requests:53,below:53,meets:0,bestBelowProfit:0.09,bestBelowTerms:'1HZ75V DIGITDIFF barrier 8 · 5 ticks'}");
  const floor=h.run('tradeBlockerConclusion()');
@@ -2912,6 +2913,9 @@ function scanDemo(){
 // (audit 133).
 {
  const h=harness();
+ // A real account, so the real floor applies before the demo concession is granted
+ // (the harness connects as demo by default; audit 143 made that difference count).
+ h.run("S.isDemo=false");
  assert.equal(h.run('autoProfitFloor()'),0.5,'without the demo concession the real floor applies');
  h.run("S.isDemo=true; S.auto.confirmedReal=false");
  assert.equal(h.run('autoProfitFloor()'),0.09,'a demo account that is not confirmed real keeps the demo floor');
@@ -3430,4 +3434,44 @@ function scanDemo(){
   assert.equal(JSON.parse(keep.ctx.localStorage.getItem('dbx_quote_evidence')).bestEvidenceRate,88.2,'the observed rate is stored');
   keep.run("S.auto={...S.auto,running:false,mode:'account',scanMetrics:null}");
   assert.equal(keep.run('storedEvidenceWall()').rate,88.2,'and read back');
+}
+
+// Item 143: the floor followed the last session's confirmation instead of the
+// account. On a reloaded page `confirmedReal` is undefined, so a demo account was
+// held at the 0.50 real-money floor: item 137's measured-price fix refused its own
+// 0.09 answer, item 140's demo-floor fix deferred to that fix because evidence
+// existed, and the session started at 0.50 — the 16:05 run, 5 quotes paying 0.09,
+// and the promise that the next Start would set 0.09, which it could not keep.
+{
+  const KEY='dbx_quote_evidence', NOW=2000000000000;
+  const fresh=(h,save=true)=>{
+    h.run(`Date.now=()=>${NOW}`);
+    h.run("S.isDemo=true; S.accountId='VRTC10252137'; S.auto={...S.auto,running:false,stake:1,minProfit:0.50}; delete S.auto.confirmedReal; delete S.auto.mode; delete S.auto.scanMetrics;");
+    h.el('autoMinProfit').value='0.50'; h.el('autoEdgeMargin').value='0'; h.el('autoConf').value='70'; h.el('autoSL').value='10';
+    if(save) h.run('saveAutoSettings()');
+    h.run("S.tickTimes={R_75:Date.now()}; S.tickRequests={1:'R_75'}; S.activeMarkets=['R_75']; S.ticks={R_75:Array(1400).fill(100)}");
+    return h;
+  };
+  const withEvidence=h=>h.ctx.localStorage.setItem(KEY,JSON.stringify({v:1,at:NOW-3*3600*1000,isDemo:true,currency:'USD',stake:1,
+    requests:5,bestBelowProfit:0.09,bestBelowTerms:'1HZ75V DIGITDIFF barrier 4 · 5 ticks'}));
+  // The floor is the account's, so the measured price survives the floor check.
+  const h=fresh(harness()); withEvidence(h);
+  assert.equal(h.run('autoProfitFloor()'),0.09,'a demo account keeps its own floor before the first start of a page');
+  assert.equal(h.run('unpayableMinimumFix(1)').minimum,0.09,'so the measured price is not refused as below the floor');
+  let prompt=''; h.ctx.window.confirm=m=>{prompt=m;return true}; h.run('startAutoTrader()');
+  assert.equal(h.run('S.auto.running'),true,'the first start of a reloaded page runs');
+  assert.equal(h.run('S.auto.minProfit'),0.09,'and starts at the price the quotes paid, not at 0.50');
+  assert.match(prompt,/MINIMUM LOWERED TO USD 0\.09 FROM USD 0\.50/,'the consent names the change: '+prompt.slice(0,500));
+  assert.doesNotMatch(prompt,/SET TO THE DEMO FLOOR/,'the measured price, not the default correction, is what moved it');
+  // With nothing measured at all the demo-floor correction still applies (item 140).
+  const bare=fresh(harness(),false); bare.ctx.window.confirm=()=>true; bare.run('startAutoTrader()');
+  assert.equal(bare.run('S.auto.minProfit'),0.09,'a demo page with no record still starts at the demo floor');
+  // A real account, confirmed or not, keeps the 0.50 floor.
+  const real=fresh(harness()); real.run('S.isDemo=false');
+  assert.equal(real.run('autoProfitFloor()'),0.5,'a real account keeps the real floor before its first start');
+  real.run('S.auto.confirmedReal=true');
+  assert.equal(real.run('autoProfitFloor()'),0.5,'and after it is confirmed');
+  // A confirmed real session is never read as demo just because the flag says so.
+  const mixed=fresh(harness()); mixed.run('S.auto.confirmedReal=true');
+  assert.equal(mixed.run('autoProfitFloor()'),0.5,'a confirmed real session keeps the real floor even beside a demo flag');
 }

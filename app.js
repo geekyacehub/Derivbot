@@ -3922,8 +3922,16 @@ const DEMO_MIN_USD_STAKE=1, DEMO_MIN_USD_WIN_PROFIT=0.09, REAL_MIN_USD_WIN_PROFI
 // been confirmed as real is the only one that accepts less than the real-money
 // floor; the buy path and the session start both read it from here so a third
 // copy cannot drift from them.
+// The floor belongs to the account, not to the last session's confirmation. Before
+// the first start after a reload, `confirmedReal` is still undefined, and reading
+// that as "real" held a demo account at the 0.50 floor: item 137's measured-price
+// fix refused its own 0.09 answer as below the floor, item 140's demo-floor fix
+// deferred to that fix whenever any evidence existed, and the session started at
+// 0.50 with nothing the market offers able to pay it (audit 143). A confirmed real
+// session keeps the real floor, and so does any account that is not demo.
 function autoProfitFloor(){
-  return S.auto.confirmedReal===false && S.isDemo===true ? DEMO_MIN_USD_WIN_PROFIT : REAL_MIN_USD_WIN_PROFIT;
+  if(S.auto.confirmedReal===true) return REAL_MIN_USD_WIN_PROFIT;
+  return S.isDemo===true ? DEMO_MIN_USD_WIN_PROFIT : REAL_MIN_USD_WIN_PROFIT;
 }
 // The largest stake one routed order may use, from the caps that would refuse it:
 // the server's per-order limit when the server has reported one, the balance, and
