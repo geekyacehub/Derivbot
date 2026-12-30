@@ -741,7 +741,7 @@ function acceptUnifiedOfferings(h){
  h.run(`S.balanceReceivedAt=Date.now(); S.ticks.R_75=Array(50).fill(100.09); S.tickCounts.R_75=50; S.tickTimes.R_75=Date.now(); S.tickEpochs.R_75=Math.floor(Date.now()/1000); S.tickEpochPresent.R_75=true; S.precisionKnown.R_75=2;
  const originalDecision=autoDecision; globalThis.agree=true;
  autoDecision=(sym,strat,ticks,blocks)=>strat==='unified'?originalDecision(sym,strat,ticks,blocks):(['over_under','over1_under8'].includes(strat)&&agree?{type:'DIGITOVER',barrier:1,win:80}:null);
- startAutoTrader();autoTick();`);
+ startAutoTrader(); S.auto.edgeMarginUnsized=false;autoTick();`);
  acceptUnifiedOfferings(h);
  assert.equal(h.socket.sent.filter(x=>x.proposal).length,1);
  h.run("handleManualOrderMessage({req_id:S.manualOrder.req,proposal:{id:'small',ask_price:1,payout:1.10}},socket)");
@@ -995,23 +995,25 @@ for(const variant of ['bad-echo','error','changed-signal','cancelled']){
 {
  const h=harness(); h.el('autoConf').value='70'; h.el('autoMinProfit').value='0.09';
  h.run("S.balanceReceivedAt=Date.now(); S.ticks.R_75=Array(92).fill(100.09).concat(Array(8).fill(100.00)); S.tickCounts.R_75=100; S.tickTimes.R_75=Date.now(); S.tickEpochs.R_75=Math.floor(Date.now()/1000); S.tickEpochPresent.R_75=true; S.precisionKnown.R_75=2; startAutoTrader(); autoTick()");
+ assert.equal(h.run('S.auto.edgeMarginUnsized'),true,'nothing measured at start, so the first quote will price the margin');
  const q=h.socket.sent.find(x=>x.proposal);
  assert.ok(q,'the evidence bar is met, so a quote is asked for');
  h.ctx.reply={req_id:q.req_id,proposal:{id:'fair',ask_price:1,payout:1.09}};
  h.run('handleManualOrderMessage(reply,socket)');
- assert.equal(h.socket.sent.some(x=>x.buy),false,'a quote that pays no more than the odds are worth is refused');
- const status=h.el('autoRunStatus').textContent;
- assert.match(status,/^Quote refused: R_75 DIGITOVER barrier 0 · 5 ticks — 92 of 100 held ticks \(92\.0%, 81\.0% at 95% confidence once 20 check\(s\) are counted\) does not beat the 91\.7% win rate this quote needs/,'the refusal prices the contract and the evidence together: '+status);
- assert.equal(h.run('S.auto.running'),true,'a refusal to pay for nothing does not stop the session');
- // The session counts this refusal and names the closest one, or a session that
- // quoted and bought nothing looks like one that never quoted at all.
- assert.equal(h.run('S.auto.scanMetrics.noEdge'),1,'a refusal on price is counted apart from a below-minimum quote');
- assert.equal(h.run('S.auto.scanMetrics.below'),0,'it is not counted as a below-minimum quote');
- h.run('renderDemoScanMetrics()');
- const note=h.el('autoScanNote').textContent;
- assert.match(note,/Closest price refusal: R_75 DIGITOVER barrier 0 · 5 ticks needed a 91\.7% win rate and the held ticks supported 81%/,'the note prices the closest refusal: '+note);
- assert.match(h.el('autoScanMetrics').innerHTML,/Refused on price/,'the panel has a bucket for it');
- assert.match(h.run('sessionReportText()'),/refused on price: 1 \(closest R_75 DIGITOVER barrier 0 · 5 ticks, 81% supported against 91\.7% needed\)/,'the copied report carries it too');
+ // That quote sets the margin it needed (91.7 − 81.0 = 10.7 → 11) instead of
+ // making the user press Start again for a number the tab just computed, and the
+ // contract it priced is bought inside that margin.
+ assert.equal(h.socket.sent.filter(x=>x.buy).length,1,'the quote that priced the margin is bought inside it');
+ assert.equal(h.socket.sent.find(x=>x.buy).buy,'fair');
+ assert.equal(h.run('S.auto.edgeMargin'),11,'the margin is the shortfall this quote measured');
+ assert.equal(h.run('S.auto.edgeMarginUnsized'),false,'measured once per session');
+ assert.equal(h.el('autoEdgeMargin').value,'11','the form carries the accepted margin');
+ assert.match(h.el('autoLog').innerHTML,/MARGIN SET TO 11 POINT\(S\) FROM 0 — the first quote priced this market: 92 of 100 held ticks support 81% at 95% confidence against the 91\.7% break-even it needs/,'the log says why: '+h.el('autoLog').innerHTML.slice(0,900));
+ assert.match(h.el('autoLog').innerHTML,/this is the concession, not an edge/,'and does not dress it up as an edge');
+ assert.equal(h.run('S.auto.running'),true,'the session keeps running');
+ // The same payout now clears the margin those ticks paid for, and is bought.
+ assert.equal(h.run('S.auto.scanMetrics.noEdge'),0,'a quote bought inside its own margin is not a refusal');
+ assert.equal(h.run('S.auto.scanMetrics.below'),0,'and it is not a below-minimum quote');
  h.run("stopAutoTrader('test cleanup'); resetAutoStats()");
  assert.equal(h.run('S.auto.scanMetrics.noEdge'),0,'a reset forgets the price refusals');
  assert.equal(h.run('S.auto.scanMetrics.bestEdgeNeed'),0,'a reset forgets the closest refusal');
@@ -1094,7 +1096,7 @@ for(const variant of ['bad-echo','error','changed-signal','cancelled']){
 // own sentence.
 {
  const h=harness();h.el('autoStrategy').value='unified';
- h.run("S.ticks.R_75=Array.from({length:50},(_,k)=>100.01+k*0.1);S.tickCounts.R_75=50;S.tickTimes.R_75=Date.now();S.tickEpochs.R_75=Math.floor(Date.now()/1000);S.tickEpochPresent.R_75=true;S.precisionKnown.R_75=2;autoDecision=()=>({type:'CALL',win:80,barrier:0});startAutoTrader();autoTick();globalThis.picked=S.manualOrder;globalThis.allTicks=S.ticks.R_75");
+ h.run("S.ticks.R_75=Array.from({length:50},(_,k)=>100.01+k*0.1);S.tickCounts.R_75=50;S.tickTimes.R_75=Date.now();S.tickEpochs.R_75=Math.floor(Date.now()/1000);S.tickEpochPresent.R_75=true;S.precisionKnown.R_75=2;autoDecision=()=>({type:'CALL',win:80,barrier:0});startAutoTrader();S.auto.edgeMarginUnsized=false;autoTick();globalThis.picked=S.manualOrder;globalThis.allTicks=S.ticks.R_75");
  assert.ok(h.run('picked && picked.type'),'the harness holds a pending selection');
  const issue=()=>h.run('demoOrderSignalIssue(picked)');
  assert.equal(issue(),'','a selection that still matches has no issue');
@@ -1122,7 +1124,7 @@ for(const variant of ['bad-echo','error','changed-signal','cancelled']){
 // An unclear range requests a quote but never buys without complete exact terms.
 for(const variant of ['missing','partial','mismatch','below','valid']){
  const h=harness();h.el('autoStrategy').value='unified';
- h.run("S.balanceReceivedAt=Date.now();S.ticks.R_75=Array.from({length:50},(_,i)=>100+i/100);S.tickCounts.R_75=50;S.tickTimes.R_75=Date.now(); S.tickEpochs.R_75=Math.floor(Date.now()/1000); S.tickEpochPresent.R_75=true;S.precisionKnown.R_75=2;autoDecision=()=>({type:'CALL',win:80,barrier:0});startAutoTrader();autoTick();handleAutoOfferingsMessage({req_id:S.manualOrder.req,contracts_for:{available:[]}},socket)");
+ h.run("S.balanceReceivedAt=Date.now();S.ticks.R_75=Array.from({length:50},(_,i)=>100+i/100);S.tickCounts.R_75=50;S.tickTimes.R_75=Date.now(); S.tickEpochs.R_75=Math.floor(Date.now()/1000); S.tickEpochPresent.R_75=true;S.precisionKnown.R_75=2;autoDecision=()=>({type:'CALL',win:80,barrier:0});startAutoTrader();S.auto.edgeMarginUnsized=false;autoTick();handleAutoOfferingsMessage({req_id:S.manualOrder.req,contracts_for:{available:[]}},socket)");
  const q=h.socket.sent.find(x=>x.proposal);assert.ok(q,variant);assert.equal(h.socket.sent.some(x=>x.buy),false);
  const echo=variant==='missing'?undefined:variant==='partial'?{req_id:q.req_id}:variant==='mismatch'?{...q,duration:1}:{...q};
  h.ctx.msg={req_id:q.req_id,...(echo?{echo_req:echo}:{}),proposal:{id:'test-quote',ask_price:1,payout:variant==='below'?1.1:2}};
@@ -1141,7 +1143,7 @@ for(const variant of ['missing','partial','mismatch','below','valid']){
 // Live sessions use the same full-term and account checks in the fallback path.
 for(const variant of ['valid','account-change','socket-change','wrong-duration','stopped']){
  const h=harness();h.el('autoStrategy').value='unified';
- h.run("S.isDemo=false;verifiedRealConnection={ws:socket,accountId:S.accountId,currency:S.currency};S.balanceReceivedAt=Date.now();S.ticks.R_75=Array.from({length:50},(_,k)=>100.01+k*0.1);S.tickCounts.R_75=50;S.tickTimes.R_75=Date.now(); S.tickEpochs.R_75=Math.floor(Date.now()/1000); S.tickEpochPresent.R_75=true;S.precisionKnown.R_75=2;autoDecision=()=>({type:'CALL',win:80,barrier:0});startAutoTrader();autoTick();handleAutoOfferingsMessage({req_id:S.manualOrder.req,contracts_for:{available:[]}},socket)");
+ h.run("S.isDemo=false;verifiedRealConnection={ws:socket,accountId:S.accountId,currency:S.currency};S.balanceReceivedAt=Date.now();S.ticks.R_75=Array.from({length:50},(_,k)=>100.01+k*0.1);S.tickCounts.R_75=50;S.tickTimes.R_75=Date.now(); S.tickEpochs.R_75=Math.floor(Date.now()/1000); S.tickEpochPresent.R_75=true;S.precisionKnown.R_75=2;autoDecision=()=>({type:'CALL',win:80,barrier:0});startAutoTrader();S.auto.edgeMarginUnsized=false;autoTick();handleAutoOfferingsMessage({req_id:S.manualOrder.req,contracts_for:{available:[]}},socket)");
  const q=h.socket.sent.find(x=>x.proposal);assert.ok(q,variant);
  if(variant==='account-change')h.run("S.accountId='other'");
  if(variant==='socket-change')h.run('verifiedRealConnection=null');
@@ -1779,7 +1781,7 @@ for(const variant of ['generic','noEcho','mismatch','expired','accountChanged','
 // End-to-end offline regression uses the full unified strategy, not a stubbed
 // decision. Synthetic input and broker responses are test fixtures only; they
 // are not evidence of live prices, execution probability or profitability.
-for(const quotedPayout of [1.09,2.00]){
+for(const quotedPayout of [1.08,1.09,2.00]){
  const h=scanHarness();h.el('autoStrategy').value='unified';h.el('autoConf').value='70';
  h.run(`globalThis.seedRegression=42;globalThis.nextFixture=()=>{seedRegression=(1664525*seedRegression+1013904223)>>>0;return seedRegression/4294967296};
  globalThis.fixture=()=>Array.from({length:800},()=>100+Math.floor(nextFixture()*100)/100);fixture();S.ticks.R_75=fixture();S.tickCounts.R_75=800;
@@ -1787,7 +1789,14 @@ for(const quotedPayout of [1.09,2.00]){
  assert.equal(h.run('S.auto.running'),true);const check=h.socket.sent.find(x=>x.contracts_for);assert.ok(check,'actual strategy finds the fixture agreement');
  assert.equal(check.contracts_for,'R_75');acceptUnifiedOfferings(h);const quote=h.socket.sent.find(x=>x.proposal);assert.ok(quote);assert.equal(quote.contract_type,'DIGITDIFF');
  h.ctx.reply={req_id:quote.req_id,proposal:{id:'offline-fixture',ask_price:1,payout:quotedPayout}};h.run('handleManualOrderMessage(reply,socket)');
- assert.equal(h.socket.sent.some(x=>x.buy),quotedPayout===2,'quoted profit minimum and actual signal must both pass');
+ // 1.08 pays less than the 0.09 minimum the session was started with, so it is
+ // refused before price is even considered. 1.09 clears the minimum and, with the
+ // measured margin in place, is bought — the session declares the margin it set.
+ assert.equal(h.socket.sent.some(x=>x.buy),quotedPayout!==1.08,'quoted profit minimum and actual signal must both pass: '+quotedPayout);
+ if(quotedPayout===1.09){
+   assert.ok(h.run('S.auto.edgeMargin')>0,'the 1.09 quote set the margin it needed instead of stopping: '+h.run('S.auto.edgeMargin'));
+   assert.match(h.el('autoLog').innerHTML,/MARGIN SET TO \d+ POINT\(S\) FROM 0/,'and said so: '+h.el('autoLog').innerHTML.slice(0,700));
+ }
 }
 // An early market that repeatedly reaches preflight but changes signal must
 // not starve later approved markets. This tests ordering only; every candidate
@@ -2175,11 +2184,20 @@ for(const phase of ['proposal','buy']){
  const seed=h=>h.run("S.ticks.R_75=Array(44).fill(100.01).concat(Array(6).fill(100.02)); S.tickCounts.R_75=50; S.tickTimes.R_75=Date.now(); S.tickEpochs.R_75=Math.floor(Date.now()/1000); S.tickEpochPresent.R_75=true; S.precisionKnown.R_75=2; S.balanceReceivedAt=Date.now();");
  const ask=h=>{h.run('startAutoTrader(); autoTick()'); const req=h.run('S.manualOrder && S.manualOrder.req'); assert.ok(req,'the bot asked for a quote'); h.run(`handleManualOrderMessage({req_id:${req},proposal:{id:'q1',ask_price:1,payout:1.10}},socket)`);};
  {
+  // Nothing measured at start: the first quote prices the market, the session sets
+  // the margin to the shortfall it measured (audit 145), and buys inside it.
   const h=fresh(); seed(h); ask(h);
-  assert.equal(h.run('S.auto.edgeMargin'),0,'no concession unless the user asks for one');
-  assert.equal(h.run('S.auto.scanMetrics.noEdge'),1,'the quote is refused on price');
-  assert.equal(h.socket.sent.some(x=>x.buy),false,'nothing is bought without the margin');
-  assert.match(h.run('sessionReportText()'),/Edge margin: none \(a quote must beat its own break-even\)/,'the report states the strict rule');
+  const sized=h.run('S.auto.edgeMargin');
+  assert.ok(sized>0,'the session sizes its own margin: '+sized);
+  assert.equal(h.run('S.auto.scanMetrics.noEdge'),0,'so the quote is not refused');
+  assert.equal(h.socket.sent.filter(x=>x.buy).length,1,'and the quote inside it is bought');
+  assert.match(h.el('autoLog').innerHTML,new RegExp('MARGIN SET TO '+sized+' POINT\\(S\\) FROM 0'),'the log names the number it set: '+h.el('autoLog').innerHTML.slice(0,700));
+  assert.match(h.run('sessionReportText()'),/Edge margin: \d+ point\(s\) below break-even accepted/,'the report carries the margin the session set itself');
+  // A real-money session is not given that concession: it is never marked unsized.
+  const real=fresh(); seed(real); real.el('autoMinProfit').value='0.50';
+  real.run("S.isDemo=false;verifiedRealConnection={ws:socket,accountId:S.accountId,currency:S.currency};startAutoTrader()");
+  assert.equal(real.run('S.auto.running'),true,'the real session starts');
+  assert.equal(real.run('S.auto.edgeMarginUnsized'),false,'real money is never sized by a quote');
  }
  {
   const h=fresh(); h.el('autoEdgeMargin').value='20'; seed(h); ask(h);
@@ -2189,7 +2207,11 @@ for(const phase of ['proposal','buy']){
   assert.match(h.run('sessionReportText()'),/Edge margin: 20 point\(s\) below break-even accepted, a declared loss rate of 20% of the payout per trade/,'the report carries it');
  }
  {
-  const h=fresh(); h.el('autoEdgeMargin').value='1'; seed(h); ask(h);
+  // A user's one point, with the automatic sizing switched off, still refuses.
+  const h=fresh(); h.el('autoEdgeMargin').value='1'; seed(h);
+  h.run('startAutoTrader(); autoTick()'); const req=h.run('S.manualOrder && S.manualOrder.req'); assert.ok(req);
+  h.run('S.auto.edgeMarginUnsized=false');
+  h.run(`handleManualOrderMessage({req_id:${req},proposal:{id:'q1',ask_price:1,payout:1.10}},socket)`);
   assert.equal(h.socket.sent.some(x=>x.buy),false,'a one-point margin does not cover a twelve-point gap');
   assert.equal(h.run('S.auto.scanMetrics.noEdge'),1,'it is still a price refusal');
  }
@@ -2395,7 +2417,7 @@ function scanDemo(){
 // happens with a margin set must say the margin was already spent (audit 113).
 {
  const scan=(margin)=>{ const h=harness(); h.el('autoConf').value='70'; h.el('autoMinProfit').value='0.09'; h.el('autoEdgeMargin').value=String(margin);
-  h.run("S.balanceReceivedAt=Date.now(); S.ticks.R_75=Array(92).fill(100.09).concat(Array(8).fill(100.00)); S.tickCounts.R_75=100; S.tickTimes.R_75=Date.now(); S.tickEpochs.R_75=Math.floor(Date.now()/1000); S.tickEpochPresent.R_75=true; S.precisionKnown.R_75=2; startAutoTrader(); autoTick()");
+  h.run("S.balanceReceivedAt=Date.now(); S.ticks.R_75=Array(92).fill(100.09).concat(Array(8).fill(100.00)); S.tickCounts.R_75=100; S.tickTimes.R_75=Date.now(); S.tickEpochs.R_75=Math.floor(Date.now()/1000); S.tickEpochPresent.R_75=true; S.precisionKnown.R_75=2; startAutoTrader(); S.auto.edgeMarginUnsized=false; autoTick()");
   const q=h.socket.sent.find(x=>x.proposal); assert.ok(q,'a quote is asked for');
   h.ctx.reply={req_id:q.req_id,proposal:{id:'fair',ask_price:1,payout:1.09}};
   h.run('handleManualOrderMessage(reply,socket)');
@@ -3533,4 +3555,88 @@ function scanDemo(){
   assert.equal(measured.run('S.auto.minProfit'),0.09,'a measured price still sets the minimum');
   assert.match(measuredPrompt,/MINIMUM LOWERED TO USD 0\.09/,'with the measured sentence, not the floor one');
   assert.doesNotMatch(measuredPrompt,/SET TO THE DEMO FLOOR/,'and only one of the two explanations is shown');
+}
+
+// Item 145: the margin plan was built from a stored bound measured on a 1,392-tick
+// window while the gate judged the 239 ticks the tab held, so the plan promised a
+// 4-point margin where 12 were needed and every quote the consent said would pass
+// was refused; and with nothing measured the margin stayed 0, which asks the gate
+// for a 95% floor at break-even itself — unreachable at any sample on a 1.09 payout.
+// The plan now recomputes the bound at the window the tab holds, and a session with
+// nothing measured asks one quote to price the market and sets the margin from it.
+{
+ const KEY='dbx_quote_evidence', NOW=2000000000000;
+ const page=({stored=null,ticks=239,margin='0',demo=true}={})=>{
+   const h=harness();
+   h.run(`Date.now=()=>${NOW}; S.isDemo=${demo}; S.connected=true; S.balanceReceivedAt=${NOW};`);
+   h.run("S.auto={...S.auto,running:false,strategy:'unified',edgeMargin:0,mode:'account',scanMetrics:null,scanEvaluations:{}};");
+   for(const [id,v] of Object.entries({autoStake:'1',autoMinProfit:'0.09',autoConf:'70',autoEdgeMargin:margin,autoSL:'10',autoStrategy:'unified',autoMaxTrades:'15',autoTP:'10',autoRecovery:'none'})) h.el(id).value=v;
+   h.run(`S.ticks.R_75=Array(${ticks}).fill(100.01); S.tickCounts.R_75=${ticks}; S.tickTimes.R_75=Date.now(); S.tickEpochs.R_75=Math.floor(Date.now()/1000); S.tickEpochPresent.R_75=true; S.precisionKnown.R_75=2; saveAutoSettings();`);
+   if(stored) h.ctx.localStorage.setItem(KEY,JSON.stringify(stored));
+   return h;
+ };
+ const longWindow={v:1,at:NOW-3600000,isDemo:true,currency:'USD',stake:1,requests:5,bestBelowProfit:0.09,
+   bestLower:88.2,bestLowerTerms:'R_75 DIGITDIFF barrier 8 · 5 ticks',bestLowerSample:1392};
+ // The stored bound is not the planned margin: the rate behind it is recomputed at
+ // the window the gate will judge.
+ const h=page({stored:longWindow});
+ const rate=h.run('storedObservedRate(140)');
+ assert.ok(rate>89 && rate<93,'the rate behind the stored bound is recovered: '+rate);
+ const plan=h.run('measuredMarginPlan(1,0.09,70)');
+ assert.equal(plan.window,239,'the plan uses the window the tab holds');
+ assert.ok(plan.lower>83 && plan.lower<85,'the 95% floor at that window: '+plan.lower);
+ assert.ok(plan.margin>=7 && plan.margin<=9,'so the margin covers it: '+plan.margin+' '+JSON.stringify(plan));
+ assert.ok(plan.margin>4,'not the four points the stale bound implied');
+ // A rate recorded directly is used as it is.
+ const direct=page({stored:{...longWindow,bestEdgeRate:91.1}});
+ assert.ok(Math.abs(direct.run('storedObservedRate(140)')-91.1)<0.01,'a recorded rate wins over the inversion');
+ // A window too short for even the 20-point cap is not a plan, and the stop says
+ // how many ticks would be needed instead of promising a margin that cannot pass.
+ const short=page({stored:longWindow,ticks:46});
+ const shortPlan=short.run('measuredMarginPlan(1,0.09,70)');
+ assert.ok(shortPlan && shortPlan.margin>=13 && shortPlan.margin<=20,'a 46-tick window needs most of the cap: '+JSON.stringify(shortPlan));
+ const tiny=page({stored:longWindow,ticks:12});
+ assert.equal(tiny.run('measuredMarginPlan(1,0.09,70)'),null,'a window too short for the cap is not a plan');
+ // Nothing measured: the session says how it will price the margin, then does it.
+ let prompt=''; const bare=page(); bare.ctx.window.confirm=m=>{prompt=m;return true};
+ bare.run('startAutoTrader()');
+ assert.equal(bare.run('S.auto.running'),true,'the session starts');
+ assert.equal(bare.run('S.auto.edgeMarginUnsized'),true,'marked for the first quote to price');
+ assert.match(prompt,/MARGIN NOT SET YET\nNothing has been measured on this page/, 'the consent states it: '+prompt.slice(-700));
+ assert.match(prompt,/at most the 20 points this app allows/,'with the cap');
+ assert.match(prompt,/a declared concession, not an edge/,'and no promise of profit');
+ assert.match(prompt,/Cancel keeps 0/,'and the way out');
+ // A real-money session is never marked for automatic sizing.
+ const real=page({demo:false});
+ real.run("verifiedRealConnection={ws:socket,accountId:S.accountId,currency:S.currency};");
+ real.el('autoMinProfit').value='0.50';
+ real.run('startAutoTrader()');
+ assert.equal(real.run('S.auto.running'),true,'the real session starts: '+real.el('autoRunStatus').textContent+' | '+real.run('typeof autoStartError')+' '+real.run('String(S.auto.lastError||\'\')'));
+ assert.notEqual(real.run('S.auto.edgeMarginUnsized'),true,'real money is never sized by a quote');
+}
+// The sizing itself: one quote, the gap it measured, the margin it set, the buy.
+{
+ const h=harness();
+ const page=()=>h;
+ {
+   const payout=1.09;
+   const h=harness(); h.el('autoConf').value='70'; h.el('autoMinProfit').value='0.09'; h.el('autoEdgeMargin').value='0';
+   h.run("S.balanceReceivedAt=Date.now(); S.ticks.R_75=Array(92).fill(100.09).concat(Array(8).fill(100.00)); S.tickCounts.R_75=100; S.tickTimes.R_75=Date.now(); S.tickEpochs.R_75=Math.floor(Date.now()/1000); S.tickEpochPresent.R_75=true; S.precisionKnown.R_75=2; startAutoTrader(); autoTick()");
+   const q=h.socket.sent.find(x=>x.proposal); assert.ok(q,'a quote is asked for at '+payout);
+   h.ctx.reply={req_id:q.req_id,proposal:{id:'sized',ask_price:1,payout}};
+   h.run('handleManualOrderMessage(reply,socket)');
+   assert.equal(h.run('S.auto.edgeMargin'),11,'the margin is the gap this quote measured (91.7 − 81.0): '+h.run('S.auto.edgeMargin'));
+   assert.equal(h.socket.sent.filter(x=>x.buy).length,1,'and the quote is bought inside it');
+   assert.match(h.el('autoLog').innerHTML,/MARGIN SET TO 11 POINT\(S\) FROM 0/,'the log names it');
+   assert.equal(h.run('S.auto.edgeMarginUnsized'),false,'sized once');
+   assert.equal(h.el('autoEdgeMargin').value,'11','the panel carries it');
+   assert.equal(h.run('readSavedAutoSettings().values.edgeMargin'),11,'and so does the next load');
+ }
+ // The boundary is arithmetic: a gap past the 20-point cap is a wall, not a margin.
+ const b=page();
+ assert.equal(b.run('firstQuoteMargin(0.917431,0.81)').margin,11,'10.7 points rounds up to 11');
+ assert.equal(b.run('firstQuoteMargin(0.917431,0.718)').margin,20,'19.9 points is the cap');
+ assert.equal(b.run('firstQuoteMargin(0.917431,0.710)'),null,'20.7 points is past the cap');
+ assert.equal(b.run('firstQuoteMargin(0.917431,0.92)'),null,'a quote the ticks already beat needs no margin');
+ assert.equal(b.run('firstQuoteMargin(0.917431,null)'),null,'and no usable evidence sizes nothing');
 }
