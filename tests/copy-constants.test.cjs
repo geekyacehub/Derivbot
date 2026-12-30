@@ -126,7 +126,7 @@ claim(readme,`only the OAuth backend's own ${perOrderCap} per-order cap (plus an
 const handover=fs.readFileSync('OAUTH_TERMINAL_HANDOVER.md','utf8');
 claim(handover,`The cap is **${perOrderCap} account-currency per routed order**, on both account modes`,'the handover caps');
 claim(handover,`no daily gross-buy cap** unless the operator sets \`OAUTH_MAIN_DAILY_GROSS_CAP\` (for example \`${dailyCap}\`, which restores a ${dailyCap} ceiling per UTC day)`,'the handover daily-cap policy');
-claim(handover,`the ${perOrderCap}/${dailyCap} gate`,'the handover gate summary');
+claim(handover,`the ${perOrderCap} per-order gate, plus the optional \`OAUTH_MAIN_DAILY_GROSS_CAP\` daily ceiling`,'the handover gate summary');
 
 // The small-balance example is arithmetic over those caps, not an estimate, and
 // the thresholds that decide when it appears are stated in both places.

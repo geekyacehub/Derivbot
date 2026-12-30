@@ -361,6 +361,24 @@ for(const raw of ['not json','{}','{"version":2,"values":{}}','{"version":1,"val
  assert.equal(h.el('autoMaxTrades').value,'4');assert.equal(h.el('autoTP').value,'0.53');assert.equal(h.el('autoSL').value,'1.06');
  assert.equal(h.sent.length,0,'applying settings sends nothing');
 }
+// With no daily cap configured the same dialog must not print a day total. It used
+// to read "USD 0.00 of USD 0.00 left today", which is the item-147 defect in the
+// bot's own settings dialog: a limit that does not exist, described as exhausted
+// (audit 150).
+{
+ const risk={currency:'USD',maxOrderStake:'1',dailyLossCap:'0',dailyUsed:'6.00',dailyRemaining:'0',unit:'account-currency gross stake at risk',budgetLimited:false};
+ const h=harness(false);
+ for(const [id,v] of Object.entries({autoStake:'1',autoMinProfit:'0.90',autoConf:'70',autoRecovery:'martingale',autoMaxTrades:'15',autoTP:'10',autoSL:'2'}))h.el(id).value=v;
+ h.run(`S.connected=true; S.accountId='ROT92136506'; S.currency='USD'; S.balance=5.29; S.connectionMethod='oauth'; S.oauthRisk=${JSON.stringify(risk)}; S.risk={dailyLoss:20,maxStakePct:5,maxLossStreak:3,timer:0};`);
+ const fit=h.run('autoFitSettings()');
+ assert.equal(fit.budget.unlimited,true,'the fit reads the snapshot as uncapped');
+ assert.equal(fit.proposed.maxTrades,10,'with no day budget the trade count falls back to its own default, not to zero');
+ let prompt='';h.ctx.window.confirm=text=>{prompt=text;return false};
+ h.run('fitAutoSettingsToAccount()');
+ assert.match(prompt,/server limit USD 1\.00 per order, no daily gross-buy cap on either account mode/,'the dialog states the policy instead of a zero total: '+prompt);
+ assert.doesNotMatch(prompt,/of USD 0\.00 left today/,'no day total is printed when there is none');
+ assert.doesNotMatch(prompt,/Max trades: 15 → 0/,'an absent budget is not zero trades');
+}
 // Fitting refuses politely when it cannot help, and does nothing when the
 // settings already fit.
 {

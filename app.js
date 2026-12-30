@@ -1065,12 +1065,12 @@ function validOAuthActiveOrder(order){
 // Pre-flight copy for the server's OAuth limits. The server remains
 // authoritative; this only stops an order that is already certain to be
 // rejected, before a purchase request is written or sent.
-// Whether the server's daily gross-buy cap applies to this connection. A virtual
-// account has no funds to protect, so the ledger reports budgetLimited:false and the
-// page must not turn that into "the day is spent" — that is what stopped the 03:00
-// demo session at ten orders and told the user a limit had been reached (audit 148).
-// A real account keeps the 10.00 per UTC day, and a page that has no snapshot yet is
-// treated as limited, which is the conservative reading.
+// Whether the server's daily gross-buy cap applies to this connection. The cap is an
+// operator setting, off by default, so the ledger reports budgetLimited:false on both
+// account modes and the page must not turn that into "the day is spent" — that is what
+// stopped the 03:00 demo session at ten orders and told the user a limit had been
+// reached (audit 147/148), and what item 149 extended to Real accounts. A page with no
+// snapshot yet is treated as limited, the conservative reading for a refusal.
 function oauthDailyCapEnforced(){
   return !(S.connectionMethod==='oauth' && validOAuthRisk(S.oauthRisk) && S.oauthRisk.budgetLimited===false);
 }
@@ -1148,7 +1148,7 @@ function renderAutoSessionScope(){
   const oauth=S.connected && S.connectionMethod==='oauth';
   const caps=oauthCapCopy();
   el.textContent=oauth
-    ? `Connected Demo and Real sessions send Deriv quote and buy requests through the server-verified terminal. The server caps every routed order at ${caps.order} in a durable ledger, ${caps.dailyLimit?`and this deployment also caps routed gross buy exposure at ${caps.day} per UTC day`:`and applies no daily gross-buy cap${S.isDemo===true?' to this demo account':''} on either account mode`}, and refuses an order it cannot record. Starting the bot explicitly authorizes automatic buys for that session; Real mode can lose actual funds. Those caps cover orders routed through this service only: they are not net profit or loss, they cannot see trades placed elsewhere on the account, and there is no account-wide limit. Verify orders and open contracts in Deriv.`
+    ? `Connected Demo and Real sessions send Deriv quote and buy requests through the server-verified terminal. The server caps every routed order at ${caps.order} in a durable ledger, ${caps.dailyLimit?`and this deployment also caps routed gross buy exposure at ${caps.day} per UTC day`:`and applies no daily gross-buy cap on either account mode${S.isDemo===true?' (this is a demo account)':''}`}, and refuses an order it cannot record. Starting the bot explicitly authorizes automatic buys for that session; Real mode can lose actual funds. Those caps cover orders routed through this service only: they are not net profit or loss, they cannot see trades placed elsewhere on the account, and there is no account-wide limit. Verify orders and open contracts in Deriv.`
     : "Connected Demo and Real sessions send Deriv quote and buy requests directly from this browser. Starting the bot explicitly authorizes automatic buys for that session; Real mode can lose actual funds. Risk checks and same-origin coordination, where available, are browser-local—not server-enforced or account-wide. Verify orders and open contracts in Deriv.";
 }
 // The server's caps are fixed amounts, so on a small balance they are a large
@@ -1178,7 +1178,7 @@ function renderManualOrderScope(){
   const el=$('manualOrderScope'); if(!el) return;
   const routed=S.connected && S.connectionMethod==='oauth';
   el.textContent=routed
-    ? `This verified terminal sends proposal and purchase requests through the server, which caps each routed order${oauthDailyCapEnforced()?' and the daily gross buy exposure':' and applies no daily cap'}. A fresh quote and explicit confirmation are required; Real-account trades can lose the full stake. If the last balance is over ${BALANCE_MAX_AGE_MS/1000} seconds old, the app refreshes it before buying. Trades placed elsewhere are outside that budget.`
+    ? `This verified terminal sends proposal and purchase requests through the server, which caps each routed order${oauthCapCopy().dailyLimit?' and the daily gross buy exposure':' and applies no daily cap'}. A fresh quote and explicit confirmation are required; Real-account trades can lose the full stake. If the last balance is over ${BALANCE_MAX_AGE_MS/1000} seconds old, the app refreshes it before buying. Trades placed elsewhere are outside ${oauthCapCopy().dailyLimit?'that budget':'those caps'}.`
     : 'The static app sends proposal and purchase requests directly from this browser to Deriv. A fresh quote and explicit confirmation are required; Real-account trades can lose the full stake. If the last balance is over 30 seconds old, the app refreshes it before buying. Browser-local checks do not cover other devices or total account activity.';
 }
 function renderOAuthTradingStatus(){
@@ -4705,7 +4705,7 @@ function fitAutoSettingsToAccount(){
   if(!changes.length && !needsPercent) return toast('These bot settings already fit this account.');
   const lines=[
     `FIT BOT SETTINGS TO ${S.accountId} (${S.isDemo?'DEMO':'REAL'})?`,
-    `Last received balance: USD ${fmtAccountAmount(S.balance)}${budget?` · server limit ${budget.risk.currency} ${fmtAccountAmount(budget.risk.maxOrderStake)} per order, ${budget.risk.currency} ${fmtAccountAmount(budget.risk.dailyRemaining)} of ${budget.risk.currency} ${fmtAccountAmount(budget.risk.dailyLossCap)} left today`:''}.`,
+    `Last received balance: USD ${fmtAccountAmount(S.balance)}${budget?` · server limit ${budget.risk.currency} ${fmtAccountAmount(budget.risk.maxOrderStake)} per order, ${budget.unlimited===true?'no daily gross-buy cap on either account mode':`${budget.risk.currency} ${fmtAccountAmount(budget.risk.dailyRemaining)} of ${budget.risk.currency} ${fmtAccountAmount(budget.risk.dailyLossCap)} left today`}`:''}.`,
     '',
     changes.length?changes.join('\n'):'No bot setting needs to change.',
     '',
@@ -5162,7 +5162,7 @@ function tradeBlockerConclusion(){
     }
     const maxTrades=Number(S.auto.maxTrades);
     if(Number.isFinite(maxTrades) && maxTrades>0 && placed>=maxTrades)
-      return `This session placed ${placed.toLocaleString()} order(s) and stopped at your MAX TRADES setting of ${maxTrades.toLocaleString()}. Nothing is refusing the next one; the session limit is. Raising it is a choice, and the server's per-order and daily limits still apply on top.`;
+      return `This session placed ${placed.toLocaleString()} order(s) and stopped at your MAX TRADES setting of ${maxTrades.toLocaleString()}. Nothing is refusing the next one; the session limit is. Raising it is a choice, and the server's ${oauthDailyCapEnforced()?'per-order and daily limits still apply':'per-order limit still applies'} on top.`;
     return '';
   }
   // No quote this session met the minimum: the floor is the binding gate, and the
@@ -6927,7 +6927,9 @@ function renderRisk(){
   }
   if(REAL_DATA_ONLY && !S.connected){ $('riskStatus').textContent='Connect to Deriv to use account trading. Limits are local and not account-wide.'; $('riskStats').textContent='No account statistics available.'; return; }
   if(S.connected){
-    const server=S.connectionMethod==='oauth'&&validOAuthRisk(S.oauthRisk)?` The server also enforces ${S.oauthRisk.currency} ${S.oauthRisk.maxOrderStake} per order and ${S.oauthRisk.currency} ${S.oauthRisk.dailyLossCap} gross buy exposure per UTC day for orders routed through this service (${S.oauthRisk.currency} ${S.oauthRisk.dailyRemaining} remaining). Those server limits do not track net profit, losses or trades placed elsewhere.`:'';
+    const server=S.connectionMethod==='oauth'&&validOAuthRisk(S.oauthRisk)
+      ? ` The server also enforces ${S.oauthRisk.currency} ${S.oauthRisk.maxOrderStake} per order${oauthDailyCapEnforced()?` and ${S.oauthRisk.currency} ${S.oauthRisk.dailyLossCap} gross buy exposure per UTC day for orders routed through this service (${S.oauthRisk.currency} ${S.oauthRisk.dailyRemaining} remaining)`:', with no daily gross-buy cap on either account mode, for orders routed through this service'}. Those server limits do not track net profit, losses or trades placed elsewhere.`
+      :'';
     // The sentence stated a limit and never printed it. The percentage is the one
     // this panel's own form saves, so it can name it instead of a placeholder.
     $('riskStatus').textContent=`Manual account orders check only the maximum stake limit (${fmtPercent(S.risk.maxStakePct)}% of the last received balance). A confirmed Real bot may use exactly $1 above that percentage; other bot limits still apply. Account-wide loss and other devices are not tracked.`+server;

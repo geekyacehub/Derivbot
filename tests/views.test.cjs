@@ -399,7 +399,16 @@ for(const [view,[title]] of Object.entries(viewMeta)){
  assert.match(risk,/maximum stake limit \(18\.9% of the last received balance\)/,'the panel names the limit it enforces: '+risk);
  run("S.risk={dailyLoss:20,maxStakePct:5,maxLossStreak:5,timer:0}; renderRisk()");
  assert.match(el('riskStatus').textContent,/\(5% of the last received balance\)/,'the figure follows the saved limit');
- run("S.connected=false; S.risk={dailyLoss:20,maxStakePct:5,maxLossStreak:5,timer:0}; renderRisk()");
+ run("S.connected=false; S.risk={dailyLoss:20,maxStakePct:5,maxLossStreak:5,timer:0}; renderRisk()"); // The OAuth sentence under it repeated the server's daily cap unconditionally, so a
+ // deployment with no cap reported "0 gross buy exposure per UTC day … 0 remaining"
+ // — the day described as spent when no day limit exists (audit 150).
+ const oauthRisk=extra=>JSON.stringify({currency:'USD',maxOrderStake:'1',dailyLossCap:'0',dailyUsed:'6',dailyRemaining:'0',unit:'account-currency gross stake at risk',budgetLimited:false,...extra});
+ run(`S.connected=true; S.connectionMethod='oauth'; S.accountId='DEMO1'; S.oauthRisk=${oauthRisk({})}; S.risk={dailyLoss:20,maxStakePct:5,maxLossStreak:5,timer:0}; renderRisk()`);
+ assert.match(el('riskStatus').textContent,/no daily gross-buy cap on either account mode/,'an uncapped server says so: '+el('riskStatus').textContent);
+ assert.doesNotMatch(el('riskStatus').textContent,/0 gross buy exposure per UTC day/,'no day total is invented');
+ run(`S.oauthRisk=${oauthRisk({dailyLossCap:'10',dailyRemaining:'4',budgetLimited:true})}; renderRisk()`);
+ assert.match(el('riskStatus').textContent,/USD 10 gross buy exposure per UTC day[^.]*USD 4 remaining/,'an operator-set cap is stated with its remainder');
+ run("S.connected=false; S.connectionMethod=''; S.oauthRisk=null; S.risk={dailyLoss:20,maxStakePct:5,maxLossStreak:5,timer:0}; renderRisk()");
 }
 // A "%" standing alone in a sentence is a value that never arrived. Every other
 // percentage in the interface is either a digit or an interpolation.
