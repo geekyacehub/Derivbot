@@ -75,9 +75,22 @@ function intent(overrides={}){
    assert.equal((await firstStore.markSettled({...daily.order,contractId:String(700000000+i)})).ok,true);
   }
   const dailyStatus=await firstStore.riskStatus({accountId:'CR_DAILY',mode:'real',currency:'USD'});
-  assert.deepEqual(dailyStatus,{currency:'USD',maxOrderStake:'1',dailyLossCap:'10',dailyUsed:'10',dailyRemaining:'0',unit:'account-currency gross stake at risk'});
+  assert.deepEqual(dailyStatus,{currency:'USD',maxOrderStake:'1',dailyLossCap:'10',dailyUsed:'10',dailyRemaining:'0',unit:'account-currency gross stake at risk',budgetLimited:true});
   const overDaily=await secondStore.prepare(intent({accountId:'CR_DAILY',requestedAmount:1,askPrice:0.01}));
   assert.equal(overDaily.ok,false);assert.equal(overDaily.error,'daily-loss-limit');assert.equal(overDaily.risk.dailyRemaining,'0');
+  // The daily cap protects real money. A virtual account has none to protect, so the
+  // same ladder on a demo account keeps being accepted past 10.00 of gross exposure
+  // while the per-order cap still refuses a stake above 1.00 (audit 148).
+  for(let i=0;i<14;i++){
+   const demoDaily=await firstStore.prepare(intent({accountId:'CR_DAILY_DEMO',mode:'demo',requestedAmount:1,askPrice:1}));
+   assert.equal(demoDaily.ok,true,`demo order ${i+1} after 10.00 of exposure: ${JSON.stringify(demoDaily)}`);
+   assert.equal((await firstStore.markSubmitting(demoDaily.order)).ok,true);
+   assert.equal((await firstStore.markAccepted({...demoDaily.order,contractId:String(800000000+i)})).ok,true);
+   assert.equal((await firstStore.markSettled({...demoDaily.order,contractId:String(800000000+i)})).ok,true);
+  }
+  const demoStatus=await firstStore.riskStatus({accountId:'CR_DAILY_DEMO',mode:'demo',currency:'USD'});
+  assert.deepEqual(demoStatus,{currency:'USD',maxOrderStake:'1',dailyLossCap:'10',dailyUsed:'14',dailyRemaining:'0',unit:'account-currency gross stake at risk',budgetLimited:false});
+  await assert.rejects(()=>firstStore.prepare(intent({accountId:'CR_DAILY_DEMO',mode:'demo',requestedAmount:1.01,askPrice:1})),/Invalid order intent/,'a demo order above the per-order cap is still rejected');
 
   // Definitely pre-send intents may be cancelled; post-send ambiguity has no
   // automatic release operation and therefore blocks further orders.

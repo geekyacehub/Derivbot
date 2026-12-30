@@ -116,10 +116,10 @@ assert.ok(capCopyBody.includes(`'${dailyCap}'`),'the pre-session fallback states
 
 // Both documents quote the caps as fixed amounts, and both quote the same pair.
 const readme=fs.readFileSync('README.md','utf8');
-claim(readme,`capped at ${perOrderCap} account-currency units each and ${dailyCap} gross buy exposure per UTC day`,'the README caps');
-claim(readme,`only the OAuth backend's own ${perOrderCap}/${dailyCap} gross-exposure caps are enforced outside the browser`,'the README limitation caps');
+claim(readme,`capped at ${perOrderCap} account-currency units each, and a Real account is also capped at ${dailyCap} gross buy exposure per UTC day`,'the README caps');
+claim(readme,`only the OAuth backend's own ${perOrderCap} per-order cap (plus its ${dailyCap} per UTC day cap on Real accounts) is enforced outside the browser`,'the README limitation caps');
 const handover=fs.readFileSync('OAUTH_TERMINAL_HANDOVER.md','utf8');
-claim(handover,`Caps are **${perOrderCap} account-currency per routed order** and **${dailyCap} gross buy price per UTC day**`,'the handover caps');
+claim(handover,`Caps are **${perOrderCap} account-currency per routed order** and, on a Real account, **${dailyCap} gross buy price per UTC day**`,'the handover caps');
 claim(handover,`the ${perOrderCap}/${dailyCap} gate`,'the handover gate summary');
 
 // The small-balance example is arithmetic over those caps, not an estimate, and

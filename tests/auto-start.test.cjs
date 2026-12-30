@@ -3721,3 +3721,45 @@ function scanDemo(){
  assert.match(pre,/^Nothing can trade at these settings, and the two-group agreement rule is what blocks it: 2,827 market check\(s\)/,'the rule that refused most checks is named after quotes too: '+pre);
  assert.doesNotMatch(pre,/your score filter is what blocks it/,'not the eight refusals behind it');
 }
+
+// Item 148: the daily gross-buy cap protects real money. A demo account has none to
+// protect, so the ledger stops applying it there and reports budgetLimited:false —
+// and the page must not turn that snapshot into "the day is spent".
+{
+ const risk=demo=>({currency:'USD',maxOrderStake:'1',dailyLossCap:'10',dailyUsed:'10',dailyRemaining:'0',unit:'account-currency gross stake at risk',...(demo?{budgetLimited:false}:{budgetLimited:true})});
+ const h=harness();
+ h.run("S.connectionMethod='oauth'; S.oauthRisk="+JSON.stringify(risk(true)));
+ const budget=h.run('oauthBudgetOrders(1)');
+ assert.equal(budget.unlimited,true,'a demo snapshot is not a spent budget: '+JSON.stringify(budget));
+ assert.equal(budget.orders,null,'and it has no order count to run out of');
+ assert.equal(h.run("oauthBudgetRefusal(oauthBudgetOrders(1))"),'','no refusal is produced for an uncapped demo budget');
+ const note=h.run('oauthBudgetNote(1)');
+ assert.match(note,/this demo account has no daily gross-buy cap/,'the consent says it: '+note);
+ assert.match(note,/only the USD 1\.00 per-order limit applies/,'with the limit that does apply');
+ assert.match(note,/A real account keeps USD 10\.00 per UTC day\./,'and the rule that still protects real money');
+ assert.equal(h.run('oauthDailyCapEnforced()'),false,'the page knows the day is not a limit');
+ // A session that already placed ten orders gets no budget wall, because there is none.
+ h.el('autoConf').value='70'; h.el('autoMinProfit').value='0.09';
+ h.run("S.auto={...S.auto,running:true,mode:'account',sessionId:'s1',stake:1,minProfit:0.09,conf:70,strategy:'unified',currency:'USD',edgeMargin:7,trades:10,maxTrades:15}; S.auto.scanMetrics=newDemoScanMetrics('s1')");
+ assert.equal(h.run('tradeBlockerConclusion()'),'','ten orders and a full day of usage is not a wall on a demo account');
+ // And the start is not refused for a budget that does not apply.
+ const s=harness();
+ s.run("S.connectionMethod='oauth'; S.oauthRisk="+JSON.stringify(risk(true)));
+ s.el('autoStrategy').value='over_under'; s.el('autoStake').value='1'; s.el('autoMinProfit').value='0.09'; s.el('autoConf').value='70';
+ s.run("S.balanceReceivedAt=Date.now(); S.ticks.R_75=Array(80).fill(100.01); S.tickCounts.R_75=80; S.tickTimes.R_75=Date.now(); S.tickEpochs.R_75=Math.floor(Date.now()/1000); S.tickEpochPresent.R_75=true; S.precisionKnown.R_75=2;");
+ s.ctx.window.confirm=()=>true;
+ s.run('startAutoTrader()');
+ assert.equal(s.run('S.auto.running'),true,'a demo session starts with 0.00 of a cap that is not applied: '+s.el('autoRunStatus').textContent);
+ // A real snapshot keeps the cap and every sentence that goes with it.
+ const r=harness();
+ r.run("S.connectionMethod='oauth'; S.oauthRisk="+JSON.stringify(risk(false)));
+ const real=h=>h;
+ assert.equal(r.run('oauthDailyCapEnforced()'),true,'a real account keeps the daily cap');
+ assert.equal(r.run('oauthBudgetOrders(1)').reason,'budget-exhausted','and its budget can be spent');
+ assert.match(r.run("oauthBudgetRefusal(oauthBudgetOrders(1))"),/^The server's daily exposure budget for today \(UTC\) is used up/, 'with the same refusal it always had');
+ // A snapshot from a server that does not report the flag is read conservatively.
+ const old=harness();
+ old.run("S.connectionMethod='oauth'; S.oauthRisk={currency:'USD',maxOrderStake:'1',dailyLossCap:'10',dailyUsed:'10',dailyRemaining:'0',unit:'account-currency gross stake at risk'}");
+ assert.equal(old.run('oauthDailyCapEnforced()'),true,'an unstated policy is the cautious one');
+ assert.equal(old.run('oauthBudgetOrders(1)').orders,0,'and a spent day stays spent');
+}
