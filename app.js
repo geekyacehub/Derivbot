@@ -1054,6 +1054,7 @@ function validOAuthRisk(risk){
   return !!risk && typeof risk==='object' && !Array.isArray(risk) &&
     typeof risk.currency==='string' && OAUTH_TERMINAL_CURRENCY_CODE.test(risk.currency) &&
     [risk.maxOrderStake,risk.dailyLossCap,risk.dailyUsed,risk.dailyRemaining].every(value=>typeof value==='string' && OAUTH_TERMINAL_AMOUNT.test(value)) &&
+    (risk.budgetLimited===undefined || typeof risk.budgetLimited==='boolean') &&
     typeof risk.unit==='string' && risk.unit.length>0 && risk.unit.length<=80;
 }
 function validOAuthActiveOrder(order){
@@ -1064,6 +1065,15 @@ function validOAuthActiveOrder(order){
 // Pre-flight copy for the server's OAuth limits. The server remains
 // authoritative; this only stops an order that is already certain to be
 // rejected, before a purchase request is written or sent.
+// Whether the server's daily gross-buy cap applies to this connection. A virtual
+// account has no funds to protect, so the ledger reports budgetLimited:false and the
+// page must not turn that into "the day is spent" — that is what stopped the 03:00
+// demo session at ten orders and told the user a limit had been reached (audit 148).
+// A real account keeps the 10.00 per UTC day, and a page that has no snapshot yet is
+// treated as limited, which is the conservative reading.
+function oauthDailyCapEnforced(){
+  return !(S.connectionMethod==='oauth' && validOAuthRisk(S.oauthRisk) && S.oauthRisk.budgetLimited===false);
+}
 function oauthLimitMessage(amount){
   if(S.connectionMethod!=='oauth' || !validOAuthRisk(S.oauthRisk)) return '';
   const value=Number(amount), risk=S.oauthRisk;
@@ -1071,7 +1081,7 @@ function oauthLimitMessage(amount){
   if(!Number.isFinite(value) || value<=0 || !Number.isFinite(max) || !Number.isFinite(remaining)) return '';
   const tolerance=amountTolerance(value,max,remaining);
   if(value>max+tolerance) return `This order's ${risk.currency} ${fmtApproxAmount(value)} is above the server's ${risk.currency} ${risk.maxOrderStake} per-order limit; no purchase was sent.`;
-  if(value>remaining+tolerance) return `This order's ${risk.currency} ${fmtApproxAmount(value)} is above the ${risk.currency} ${risk.dailyRemaining} of gross buy exposure the server allows today (UTC); no purchase was sent.`;
+  if(oauthDailyCapEnforced() && value>remaining+tolerance) return `This order's ${risk.currency} ${fmtApproxAmount(value)} is above the ${risk.currency} ${risk.dailyRemaining} of gross buy exposure the server allows today (UTC); no purchase was sent.`;
   return '';
 }
 // Shown inside the manual and Auto-Trader confirmations so the server's limits
@@ -1079,6 +1089,8 @@ function oauthLimitMessage(amount){
 function oauthLimitNote(){
   if(S.connectionMethod!=='oauth' || !validOAuthRisk(S.oauthRisk)) return '';
   const risk=S.oauthRisk;
+  if(!oauthDailyCapEnforced())
+    return `\nServer-enforced limit: max ${risk.currency} ${risk.maxOrderStake} per order. This is a demo account, so the server applies no daily gross-buy cap to it (real accounts keep ${risk.currency} ${risk.dailyLossCap} per UTC day); ${risk.currency} ${risk.dailyUsed} of routed stake has been bought today. Orders placed outside this service are not counted.`;
   return `\nServer-enforced limit: max ${risk.currency} ${risk.maxOrderStake} per order; ${risk.currency} ${risk.dailyUsed} of ${risk.currency} ${risk.dailyLossCap} gross buy exposure used today (UTC), ${risk.currency} ${risk.dailyRemaining} remaining. Orders placed outside this service are not counted.`;
 }
 // The caps live on the server. Print whatever the server last reported so the
@@ -1086,7 +1098,8 @@ function oauthLimitNote(){
 // fallback used before any session exists.
 function oauthCapCopy(){
   const risk=validOAuthRisk(S.oauthRisk)?S.oauthRisk:null;
-  return {order:risk?fmtAccountAmount(risk.maxOrderStake):'1.00', day:risk?fmtAccountAmount(risk.dailyLossCap):'10.00'};
+  return {order:risk?fmtAccountAmount(risk.maxOrderStake):'1.00', day:risk?fmtAccountAmount(risk.dailyLossCap):'10.00',
+    dailyLimit:oauthDailyCapEnforced()};
 }
 // How many more routed orders today's server budget covers at a given stake.
 // The budget is gross buy exposure per UTC day, so it caps the number of orders,
@@ -1100,6 +1113,8 @@ function oauthBudgetOrders(stake){
   // no matter what the daily budget holds. The two zero cases are different
   // problems and must not be reported as the same one.
   if(value>max+amountTolerance(value,max)) return {orders:0,reason:'stake-above-cap',remaining,stake:value,risk};
+  // No daily cap on this account: only the per-order ceiling can refuse it.
+  if(!oauthDailyCapEnforced()) return {orders:null,unlimited:true,reason:'',remaining,stake:value,risk};
   // A budget that cannot cover this stake is not the same as one with nothing
   // left in it: the first still has money the user can see, so saying it is
   // "used up" next to a positive remainder contradicts itself.
@@ -1108,7 +1123,7 @@ function oauthBudgetOrders(stake){
   return {orders:Math.floor(remaining/value+amountTolerance(remaining,value)),reason:'',remaining,stake:value,risk};
 }
 function oauthBudgetRefusal(budget){
-  if(!budget || budget.orders>0) return '';
+  if(!budget || budget.unlimited===true || budget.orders>0) return '';
   if(budget.reason==='stake-above-cap') return `The next stake of ${budget.risk.currency} ${fmtAccountAmount(budget.stake)} is above the server's ${budget.risk.currency} ${fmtAccountAmount(budget.risk.maxOrderStake)} per-order limit, so it cannot be routed; no order is sent.`;
   if(budget.reason==='budget-below-stake') return `Only ${budget.risk.currency} ${fmtAccountAmount(budget.remaining)} is left of the server's ${budget.risk.currency} ${fmtAccountAmount(budget.risk.dailyLossCap)} gross buy exposure for today (UTC), which cannot cover the ${budget.risk.currency} ${fmtAccountAmount(budget.stake)} stake, so no order is sent. The budget resets at 00:00 UTC.`;
   return `The server's daily exposure budget for today (UTC) is used up: ${budget.risk.currency} ${fmtAccountAmount(budget.remaining)} left of the ${budget.risk.currency} ${fmtAccountAmount(budget.risk.dailyLossCap)} gross buy exposure allowed. No order can be routed until 00:00 UTC.`;
@@ -1116,6 +1131,8 @@ function oauthBudgetRefusal(budget){
 function oauthBudgetNote(stake){
   const budget=oauthBudgetOrders(stake);
   if(!budget) return '';
+  if(budget.unlimited===true)
+    return `\nServer budget: this demo account has no daily gross-buy cap from the server — only the ${budget.risk.currency} ${fmtAccountAmount(budget.risk.maxOrderStake)} per-order limit applies, and ${budget.risk.currency} ${fmtAccountAmount(budget.risk.dailyUsed)} of routed stake has been bought today. A real account keeps ${budget.risk.currency} ${fmtAccountAmount(budget.risk.dailyLossCap)} per UTC day.`;
   const risk=budget.risk, orders=budget.orders;
   const room=orders===0
     ? 'no further ordered stake is available today'
@@ -1129,7 +1146,7 @@ function renderAutoSessionScope(){
   const oauth=S.connected && S.connectionMethod==='oauth';
   const caps=oauthCapCopy();
   el.textContent=oauth
-    ? `Connected Demo and Real sessions send Deriv quote and buy requests through the server-verified terminal. The server caps every routed order at ${caps.order} and routed gross buy exposure at ${caps.day} per UTC day in a durable ledger, and refuses an order it cannot record. Starting the bot explicitly authorizes automatic buys for that session; Real mode can lose actual funds. Those caps cover orders routed through this service only: they are not net profit or loss, they cannot see trades placed elsewhere on the account, and there is no account-wide limit. Verify orders and open contracts in Deriv.`
+    ? `Connected Demo and Real sessions send Deriv quote and buy requests through the server-verified terminal. The server caps every routed order at ${caps.order} in a durable ledger, and a real account is also held to ${caps.day} per UTC day of routed gross buy exposure${S.isDemo===true?' — this demo account has no daily cap, only the per-order one':''}, and refuses an order it cannot record. Starting the bot explicitly authorizes automatic buys for that session; Real mode can lose actual funds. Those caps cover orders routed through this service only: they are not net profit or loss, they cannot see trades placed elsewhere on the account, and there is no account-wide limit. Verify orders and open contracts in Deriv.`
     : "Connected Demo and Real sessions send Deriv quote and buy requests directly from this browser. Starting the bot explicitly authorizes automatic buys for that session; Real mode can lose actual funds. Risk checks and same-origin coordination, where available, are browser-local—not server-enforced or account-wide. Verify orders and open contracts in Deriv.";
 }
 // The server's caps are fixed amounts, so on a small balance they are a large
@@ -1141,6 +1158,10 @@ function smallBalanceExposureNote(){
   const order=Number(risk.maxOrderStake), day=Number(risk.dailyLossCap);
   if(!Number.isFinite(balance) || balance<=0 || !Number.isFinite(order) || !Number.isFinite(day) || order<=0 || day<=0) return '';
   const orderShare=order/balance*100, dayShare=day/balance*100;
+  if(!oauthDailyCapEnforced()){
+    if(orderShare<5) return '';
+    return ` Small-balance warning: at the last received ${risk.currency} ${fmtAccountAmount(balance)} balance, one routed order of ${risk.currency} ${risk.maxOrderStake} is about ${fmtPercent(orderShare)}% of the account. There is no daily cap on this demo account.`;
+  }
   if(orderShare<5 && dayShare<50) return '';
   // A daily cap larger than the balance can only be reached if earlier trades pay
   // out, so say that instead of implying the whole cap is spendable now.
@@ -1155,7 +1176,7 @@ function renderManualOrderScope(){
   const el=$('manualOrderScope'); if(!el) return;
   const routed=S.connected && S.connectionMethod==='oauth';
   el.textContent=routed
-    ? `This verified terminal sends proposal and purchase requests through the server, which caps each routed order and the daily gross buy exposure. A fresh quote and explicit confirmation are required; Real-account trades can lose the full stake. If the last balance is over ${BALANCE_MAX_AGE_MS/1000} seconds old, the app refreshes it before buying. Trades placed elsewhere are outside that budget.`
+    ? `This verified terminal sends proposal and purchase requests through the server, which caps each routed order${oauthDailyCapEnforced()?' and the daily gross buy exposure':' (no daily cap on this demo account)'}. A fresh quote and explicit confirmation are required; Real-account trades can lose the full stake. If the last balance is over ${BALANCE_MAX_AGE_MS/1000} seconds old, the app refreshes it before buying. Trades placed elsewhere are outside that budget.`
     : 'The static app sends proposal and purchase requests directly from this browser to Deriv. A fresh quote and explicit confirmation are required; Real-account trades can lose the full stake. If the last balance is over 30 seconds old, the app refreshes it before buying. Browser-local checks do not cover other devices or total account activity.';
 }
 function renderOAuthTradingStatus(){
@@ -1163,7 +1184,7 @@ function renderOAuthTradingStatus(){
   renderManualOrderScope();
   const el=$('oauthTradingLimits'); if(!el) return;
   if(!S.connected || S.connectionMethod!=='oauth'){
-    const caps=oauthCapCopy(); el.textContent=`Each OAuth order is limited to ${caps.order} account-currency units and ${caps.day} gross buy exposure per UTC day. The server reports usage only after it verifies a connected account.`;
+    const caps=oauthCapCopy(); el.textContent=`Each OAuth order is limited to ${caps.order} account-currency units${caps.dailyLimit?`, and a real account to ${caps.day} gross buy exposure per UTC day`:''}. The server reports usage only after it verifies a connected account.`;
     return;
   }
   const risk=S.oauthRisk;
@@ -1172,7 +1193,9 @@ function renderOAuthTradingStatus(){
     return;
   }
   const blocking=S.oauthBlockingOrder?' An unresolved order is blocking new purchases; check Deriv and reconnect after it is settled.':'';
-  el.textContent=`Server-enforced limits for ${S.accountId}: at most ${risk.currency} ${risk.maxOrderStake} per order; ${risk.currency} ${risk.dailyUsed} of ${risk.dailyLossCap} gross buy exposure used today (UTC); ${risk.currency} ${risk.dailyRemaining} remaining. Only orders routed through this service are counted.${smallBalanceExposureNote()}${blocking}`;
+  el.textContent=oauthDailyCapEnforced()
+    ? `Server-enforced limits for ${S.accountId}: at most ${risk.currency} ${risk.maxOrderStake} per order; ${risk.currency} ${risk.dailyUsed} of ${risk.dailyLossCap} gross buy exposure used today (UTC); ${risk.currency} ${risk.dailyRemaining} remaining. Only orders routed through this service are counted.${smallBalanceExposureNote()}${blocking}`
+    : `Server-enforced limits for ${S.accountId}: at most ${risk.currency} ${risk.maxOrderStake} per order. This is a demo account, so the server applies no daily gross-buy cap; ${risk.currency} ${risk.dailyUsed} of routed stake has been bought today. A real account is held to ${risk.currency} ${risk.dailyLossCap} per UTC day. Only orders routed through this service are counted.${smallBalanceExposureNote()}${blocking}`;
 }
 function applyOAuthTerminalStatus(message){
   if(!message || typeof message!=='object' || Array.isArray(message)) return false;
@@ -3544,7 +3567,7 @@ function handleManualOrderMessage(d, ws){
     if(order.kind==='auto') recordAutoBrokerError(order,d.error);
     // The OAuth terminal's server-side risk gate rejects before any purchase is
     // forwarded; label that separately from a broker-side order error.
-    if(d.error?.code==='RiskLimitExceeded'){ const caps=oauthCapCopy(); return failManualOrder(`The server risk limit rejected this order; no purchase was sent. Each OAuth order is capped at ${caps.order} account-currency units and routed gross exposure at ${caps.day} per UTC day. Check the limits shown in Connect.`,true); }
+    if(d.error?.code==='RiskLimitExceeded'){ const caps=oauthCapCopy(); return failManualOrder(`The server risk limit rejected this order; no purchase was sent. Each OAuth order is capped at ${caps.order} account-currency units${caps.dailyLimit?`, and routed gross exposure at ${caps.day} per UTC day`:''}. Check the limits shown in Connect.`,true); }
     if(S.connectionMethod==='oauth' && d.error?.code==='RequestRejected'){
       const detail=order.phase==='buy'?'The terminal rejected the purchase request. Check Deriv for this order before trying again.':'The terminal rejected this request before any purchase was sent. Check the market, duration and any unresolved order shown in Connect.';
       return failManualOrder(detail,order.phase!=='buy');
@@ -4428,7 +4451,10 @@ function sessionReportText(){
     if(floorVerdict) lines.push(floorVerdict);
   }
   const budget=oauthBudgetOrders(S.auto.curStake);
-  if(budget) lines.push(`Server budget today (UTC): ${budget.risk.currency} ${fmtAccountAmount(budget.risk.dailyRemaining)} of ${budget.risk.currency} ${fmtAccountAmount(budget.risk.dailyLossCap)} left · per-order limit ${budget.risk.currency} ${fmtAccountAmount(budget.risk.maxOrderStake)}`);
+  if(budget && budget.unlimited===true)
+    lines.push(`Server budget: no daily gross-buy cap on this demo account · per-order limit ${budget.risk.currency} ${fmtAccountAmount(budget.risk.maxOrderStake)} · ${budget.risk.currency} ${fmtAccountAmount(budget.risk.dailyUsed)} routed today`);
+  else if(budget)
+    lines.push(`Server budget today (UTC): ${budget.risk.currency} ${fmtAccountAmount(budget.risk.dailyRemaining)} of ${budget.risk.currency} ${fmtAccountAmount(budget.risk.dailyLossCap)} left · per-order limit ${budget.risk.currency} ${fmtAccountAmount(budget.risk.maxOrderStake)}`);
   return lines.join('\n');
 }
 function renderSessionReport(){
@@ -5120,7 +5146,7 @@ function tradeBlockerConclusion(){
   // the server budget, then the session's own trade cap (audit 147).
   if(placed>0){
     const budget=oauthBudgetOrders(stake);
-    if(budget && budget.orders===0){
+    if(budget && budget.unlimited!==true && budget.orders===0){
       const cur=budget.risk.currency, left=`${cur} ${fmtAccountAmount(budget.remaining)}`, cap=`${cur} ${fmtAccountAmount(budget.risk.dailyLossCap)}`;
       if(budget.reason==='budget-below-stake')
         return `This session placed ${placed.toLocaleString()} order(s), and what stops the next one is the server's daily budget: ${left} of ${cap} gross buy exposure left today (UTC) cannot cover a ${cur} ${fmtAccountAmount(stake)} stake. No order can be routed until 00:00 UTC. Neither your filter nor the price gate is the wall — the orders were routed, and the budget is what ran out.`;
@@ -5512,7 +5538,7 @@ function startAutoTraderAttempt(permit,revision){
   if(c.scanTrade && (!accountMode || permit===DEMO_AUTO_PERMIT || !['over_under','unified'].includes(c.strategy))) return autoStartError('Market scanning requires a manually confirmed account session using Unified Strategy Bot or Over/Under Sniper.');
   // A session that cannot route a single order today would only look busy.
   const startBudget=accountMode?oauthBudgetOrders(c.stake):null;
-  if(startBudget && startBudget.orders<1) return autoStartError(oauthBudgetRefusal(startBudget));
+  if(startBudget && startBudget.unlimited!==true && startBudget.orders<1) return autoStartError(oauthBudgetRefusal(startBudget));
   let scanSymbols=[], realOneDollarOverride=false;
   if(accountMode){
     if(!S.isDemo && (permit===DEMO_AUTO_PERMIT || !verifiedRealConnection || verifiedRealConnection.ws!==S.ws || verifiedRealConnection.accountId!==S.accountId || verifiedRealConnection.currency!==S.currency)) return autoStartError('Real account identity could not be verified. Reconnect before starting.');
