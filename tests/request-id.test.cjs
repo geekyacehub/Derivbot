@@ -41,7 +41,7 @@ const smoke=fs.readFileSync('scripts/check-deriv-public.cjs','utf8');
 assert.match(trading,/require\('\.\/request-id\.cjs'\)/,'the trading path uses the shared rule');
 assert.doesNotMatch(trading,/sameRequestId\s*=/,'the trading path does not define its own copy of the rule');
 assert.match(smoke,/require\('\.\.\/server\/request-id\.cjs'\)/,'the public smoke test uses the shared rule');
-assert.equal(trading.includes('module.exports={createTradingUpgrade,verifyBrokerAccount,balanceFromMessage,sameRequestId}'),true,'the trading path still exports the rule its tests import');
+assert.equal(trading.includes('module.exports={createTradingUpgrade,serverBuildTag,verifyBrokerAccount,balanceFromMessage,sameRequestId}'),true,'the trading path still exports the rule its tests import');
 
 // The smoke test compares against the id it actually sent. If either literal is
 // changed without the other, the script would ignore every reply.

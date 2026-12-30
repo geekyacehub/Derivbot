@@ -83,7 +83,7 @@ function readJournal(){
 }
 const savedAccountState=readAccountState();
 const S = {
-  connected:false, ws:null, token:'', connectionMethod:'', oauthAccount:null, oauthRisk:null, oauthBlockingOrder:null, appId:'1089', balance:10000, currency:'USD', isDemo:true, accountName:'Demo',
+  connected:false, ws:null, token:'', connectionMethod:'', oauthAccount:null, oauthRisk:null, oauthBlockingOrder:null, oauthServerBuild:'', appId:'1089', balance:10000, currency:'USD', isDemo:true, accountName:'Demo',
   selected:'R_75', tf:60, chartType:'candles',
   ticks:{}, tickCounts:{}, tickTimes:{}, tickEpochs:{}, tickEpochPresent:{}, precisionKnown:{}, activeMarkets:null, marketRequest:null, tickRequests:{}, tickSubscriptions:new Map(), tickCorrelationWarned:false, tickDiagnostics:null, candles:{}, history:{}, feed:'simulation', feedGeneration:0, simulationState:null, // per symbol arrays
   openContracts:[], journal: readJournal(),
@@ -1046,7 +1046,7 @@ function oauthTerminalStatus(text){
   try{ const api=window.__DERIV_MAIN_OAUTH; if(api && typeof api.setTerminalStatus==='function') api.setTerminalStatus(String(text).slice(0,480)); }catch(e){}
 }
 function clearOAuthTerminalState(){
-  S.connectionMethod=''; S.oauthAccount=null; S.oauthRisk=null; S.oauthBlockingOrder=null;
+  S.connectionMethod=''; S.oauthAccount=null; S.oauthRisk=null; S.oauthBlockingOrder=null; S.oauthServerBuild='';
   try{ window.__DERIV_OAUTH_TERMINAL_CONNECTED=false; window.__DERIV_OAUTH_TERMINAL_CONNECTING=false; }catch(e){}
 }
 // Only fixed, validated fields are accepted; broker text is never displayed.
@@ -1195,14 +1195,19 @@ function renderOAuthTradingStatus(){
     return;
   }
   const blocking=S.oauthBlockingOrder?' An unresolved order is blocking new purchases; check Deriv and reconnect after it is settled.':'';
+  const buildText=S.oauthServerBuild?` Server build ${S.oauthServerBuild}.`:'';
   el.textContent=oauthDailyCapEnforced()
-    ? `Server-enforced limits for ${S.accountId}: at most ${risk.currency} ${risk.maxOrderStake} per order; ${risk.currency} ${risk.dailyUsed} of ${risk.dailyLossCap} gross buy exposure used today (UTC); ${risk.currency} ${risk.dailyRemaining} remaining. Only orders routed through this service are counted.${smallBalanceExposureNote()}${blocking}`
-    : `Server-enforced limits for ${S.accountId}: at most ${risk.currency} ${risk.maxOrderStake} per order. The server applies no daily gross-buy cap on either account mode; ${risk.currency} ${risk.dailyUsed} of routed stake has been bought today. Only orders routed through this service are counted.${smallBalanceExposureNote()}${blocking}`;
+    ? `Server-enforced limits for ${S.accountId}: at most ${risk.currency} ${risk.maxOrderStake} per order; ${risk.currency} ${risk.dailyUsed} of ${risk.dailyLossCap} gross buy exposure used today (UTC); ${risk.currency} ${risk.dailyRemaining} remaining. Only orders routed through this service are counted.${buildText}${smallBalanceExposureNote()}${blocking}`
+    : `Server-enforced limits for ${S.accountId}: at most ${risk.currency} ${risk.maxOrderStake} per order. The server applies no daily gross-buy cap on either account mode; ${risk.currency} ${risk.dailyUsed} of routed stake has been bought today. Only orders routed through this service are counted.${buildText}${smallBalanceExposureNote()}${blocking}`;
 }
 function applyOAuthTerminalStatus(message){
   if(!message || typeof message!=='object' || Array.isArray(message)) return false;
   if(!validOAuthRisk(message.risk) || message.risk.currency!==S.currency) return false;
   if(message.activeOrder!==undefined && !validOAuthActiveOrder(message.activeOrder)) return false;
+  // The backend names the commit it was built from so a stale deploy is visible
+  // instead of guessed at. A malformed or absent tag is ignored rather than trusted
+  // or echoed, and never stops a verified connection from being used (audit 152).
+  if(message.build!==undefined) S.oauthServerBuild=/^[a-f0-9]{7,40}$/.test(String(message.build))?String(message.build):'';
   S.oauthRisk=message.risk;
   if(message.activeOrder!==undefined) S.oauthBlockingOrder=message.activeOrder||null;
   renderOAuthTradingStatus();
@@ -1241,7 +1246,10 @@ function acceptOAuthTerminalReady(message,selection){
   if(typeof balance!=='number' || !Number.isFinite(balance) || balance<0) return null;
   if(!validOAuthRisk(message.risk) || message.risk.currency!==currency) return null;
   if(!validOAuthActiveOrder(message.activeOrder)) return null;
-  return {accountId,mode,currency,balance,risk:message.risk,activeOrder:message.activeOrder||null};
+  // The backend's build tag travels with the verified account so the panel can name
+  // the server build. Only a hex commit is kept; anything else is ignored (audit 152).
+  const build=/^[a-f0-9]{7,40}$/.test(String(message.build??''))?String(message.build):'';
+  return {accountId,mode,currency,balance,risk:message.risk,activeOrder:message.activeOrder||null,build};
 }
 function activateOAuthTerminal(ws,ready){
   // Activate the live feed first so the saved simulation snapshot keeps the
@@ -1253,7 +1261,7 @@ function activateOAuthTerminal(ws,ready){
   S.accountId=ready.accountId; S.accountName=ready.accountId;
   S.connectionMethod='oauth'; S.token='';
   S.oauthAccount={accountId:ready.accountId,mode:ready.mode,currency:ready.currency};
-  S.oauthRisk=ready.risk; S.oauthBlockingOrder=ready.activeOrder;
+  S.oauthRisk=ready.risk; S.oauthBlockingOrder=ready.activeOrder; S.oauthServerBuild=ready.build||'';
   verifiedRealConnection=ready.mode==='real'?{ws,accountId:ready.accountId,currency:ready.currency}:null;
   try{localStorage.setItem('dbx_isdemo',S.isDemo?'1':'0');}catch(e){}
   clearBalanceRequest(); clearTimeout(_connTimer);
@@ -4470,6 +4478,7 @@ function sessionReportText(){
     const floorVerdict=quoteFloorVerdict()||scoreFilterFloorConflict();
     if(floorVerdict) lines.push(floorVerdict);
   }
+  if(S.oauthServerBuild) lines.push(`Server build: ${S.oauthServerBuild}`);
   const budget=oauthBudgetOrders(S.auto.curStake);
   if(budget && budget.unlimited===true)
     lines.push(`Server budget: no daily gross-buy cap · per-order limit ${budget.risk.currency} ${fmtAccountAmount(budget.risk.maxOrderStake)} · ${budget.risk.currency} ${fmtAccountAmount(budget.risk.dailyUsed)} routed today`);
