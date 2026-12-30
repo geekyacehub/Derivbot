@@ -36,7 +36,7 @@ function harness(origin=MAIN){
  return {ctx,run,el,statuses,sockets,timers,local,tab,get last(){return sockets.at(-1);}};
 }
 const selection={accountId:'DEMO1',mode:'demo',currency:'USD'};
-const ready=(overrides={})=>({type:'ready',account:{accountId:'DEMO1',mode:'demo',currency:'USD',balance:1234.56,...(overrides.account||{})},risk:{...RISK,...(overrides.risk||{})},activeOrder:overrides.activeOrder===undefined?null:overrides.activeOrder});
+const ready=(overrides={})=>({type:'ready',build:overrides.build,account:{accountId:'DEMO1',mode:'demo',currency:'USD',balance:1234.56,...(overrides.account||{})},risk:{...RISK,...(overrides.risk||{})},activeOrder:overrides.activeOrder===undefined?null:overrides.activeOrder});
 (async()=>{
  // 1. The page only connects through the server-side socket and never sees a
  //    token, OTP URL or account detail before the verification message.
@@ -95,7 +95,6 @@ const ready=(overrides={})=>({type:'ready',account:{accountId:'DEMO1',mode:'demo
   h.run('S.oauthRisk=null; renderOAuthTradingStatus(); updateConnUI()');
   assert.equal(h.el('connSub').textContent,'Trading through the server-verified Deriv account. Each order is limited to 1.00.','before a snapshot the sidebar claims no daily total');
   assert.doesNotMatch(h.el('oauthTradingLimits').textContent,/10\.00/,'and the limits panel prints no cap it has not been told');
-  h.run(`S.oauthRisk=${JSON.stringify(RISK)}; renderOAuthTradingStatus(); updateConnUI()`);
   // Both account modes are told the same policy and neither is promised a day
   // total it does not have (audit 150: every fix here has to hold for a demo bot
   // and a live-account bot, not just the one the screenshot came from).
@@ -118,6 +117,32 @@ const ready=(overrides={})=>({type:'ready',account:{accountId:'DEMO1',mode:'demo
   assert.equal(h.local.get('dbx_isdemo'),'1');
   const serialized=JSON.stringify(h.last.sent)+JSON.stringify(h.statuses);
   assert.doesNotMatch(serialized,/otp|access_token|authorization/i,'no credential or one-time socket URL reaches the page');
+ }
+ // 1b. The backend names the commit it was built from. The panel repeats it so a stale
+ // deploy is visible instead of guessed at, a pasted report proves which backend served
+ // the run, and a malformed tag is ignored rather than echoed or allowed to break a
+ // verified connection (audit 152).
+ {
+  const h=harness();
+  const pending=h.ctx.connectDerivOAuth(selection);
+  h.last.open(); h.last.message(ready({build:'abc1234'}));
+  assert.equal(await pending,true);
+  assert.equal(h.run('S.oauthServerBuild'),'abc1234','the build tag is kept with the verified account');
+  assert.match(h.el('oauthTradingLimits').textContent,/Server build abc1234\./,'the panel names the server build');
+  h.run("S.auto={...S.auto,sessionId:'s1',mode:'account',startedAt:1700000000000,endedAt:1700000060000}");
+  assert.match(h.run('sessionReportText()'),/^Server build: abc1234$/m,'and a pasted report proves which backend served it');
+  const bad=harness();
+  const badPending=bad.ctx.connectDerivOAuth(selection);
+  bad.last.open(); bad.last.message(ready({build:'<script>alert(1)</script>'}));
+  assert.equal(await badPending,true,'a malformed build tag does not break a verified connection');
+  assert.equal(bad.run('S.oauthServerBuild'),'','and it is not kept');
+  assert.doesNotMatch(bad.el('oauthTradingLimits').textContent,/Server build/,'nothing is echoed');
+  const silent=harness();
+  const silentPending=silent.ctx.connectDerivOAuth(selection);
+  silent.last.open(); silent.last.message(ready());
+  assert.equal(await silentPending,true);
+  assert.equal(silent.run('S.oauthServerBuild'),'','an older backend that reports no build is not invented');
+  assert.doesNotMatch(silent.el('oauthTradingLimits').textContent,/Server build/,'and the panel stays quiet');
  }
  // 2. Mismatched or incomplete verification is rejected without adopting data.
  for(const [name,message] of [

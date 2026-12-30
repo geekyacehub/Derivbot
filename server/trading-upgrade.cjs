@@ -71,7 +71,13 @@ function verifyBrokerAccount(upstream,account,alive){
     try{upstream.send(JSON.stringify({balance:1,req_id:reqId}));}catch{finish(Error('Account verification unavailable'));}
   });
 }
-function createTradingUpgrade({origin,clientOrigins=[origin],manager,accounts,orderStore,connectUpstream,now=Date.now,report,reportClose}={}){
+// The commit this service was built from, shown to the page so a browser can tell
+// which backend build is serving it. Only a hex commit is accepted: anything else is
+// reported as 'unknown' rather than echoed (audit 152).
+function serverBuildTag(value){
+  return typeof value==='string'&&/^[a-f0-9]{7,40}$/.test(value)?value:'unknown';
+}
+function createTradingUpgrade({origin,clientOrigins=[origin],manager,accounts,orderStore,connectUpstream,now=Date.now,build='unknown',report,reportClose}={}){
   let base;try{base=new URL(origin);}catch{throw Error('Invalid trading upgrade configuration');}
   const requiredOrderMethods=['prepare','markSubmitting','cancelBeforeSend','markUncertain','markAccepted','markSettled','blocking','riskStatus'];
   if(base.origin!==origin||!Array.isArray(clientOrigins)||(base.protocol!=='https:'&&!(base.protocol==='http:'&&['localhost','127.0.0.1'].includes(base.hostname)))||manager?.redirectUri!==`${origin}/auth/callback`||typeof manager?.getSession!=='function'||typeof accounts?.withAccountSocket!=='function'||!orderStore||requiredOrderMethods.some(method=>typeof orderStore[method]!=='function')||typeof now!=='function')throw Error('Invalid trading upgrade configuration');
@@ -87,6 +93,7 @@ function createTradingUpgrade({origin,clientOrigins=[origin],manager,accounts,or
   if(report!==undefined&&typeof report!=='function')throw Error('Invalid trading failure reporter');
   if(reportClose!==undefined&&typeof reportClose!=='function')throw Error('Invalid trading close reporter');
   const tagForVerification=message=>/timed out/i.test(message)?'timeout':/session/i.test(message)?'session':'unavailable';
+  const buildTag=serverBuildTag(build);
   const wss=new WebSocketServer({noServer:true,maxPayload:16*1024,perMessageDeflate:false,clientTracking:false});
   const counts=new Map();let total=0;
   const reject=socket=>{try{socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\nCache-Control: no-store\r\nContent-Length: 0\r\n\r\n');}catch{socket.destroy();}};
@@ -164,7 +171,7 @@ function createTradingUpgrade({origin,clientOrigins=[origin],manager,accounts,or
               browser.off('message',select);
               bridge=createTradingBridge({browser,upstream,session,manager,accountId:listedAccount.accountId,mode:listedAccount.mode,currency:listedAccount.currency,orderStore,activeOrder,now,reportClose});
               clearTimeout(deadline);clearInterval(sessionTimer);
-              browser.send(JSON.stringify({type:'ready',account:{accountId:listedAccount.accountId,mode:listedAccount.mode,currency:listedAccount.currency,balance:brokerBalance},risk,activeOrder:activeOrder?{state:activeOrder.state,contractId:activeOrder.contractId??null}:null}));
+              browser.send(JSON.stringify({type:'ready',build:buildTag,account:{accountId:listedAccount.accountId,mode:listedAccount.mode,currency:listedAccount.currency,balance:brokerBalance},risk,activeOrder:activeOrder?{state:activeOrder.state,contractId:activeOrder.contractId??null}:null}));
               bridge.startReconciliation();
               return finish;
             });}
@@ -178,4 +185,4 @@ function createTradingUpgrade({origin,clientOrigins=[origin],manager,accounts,or
   }
   return {accept};
 }
-module.exports={createTradingUpgrade,verifyBrokerAccount,balanceFromMessage,sameRequestId};
+module.exports={createTradingUpgrade,serverBuildTag,verifyBrokerAccount,balanceFromMessage,sameRequestId};

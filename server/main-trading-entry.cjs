@@ -77,7 +77,11 @@ function createMainTradingService(config,{fetchImpl=globalThis.fetch,now=Date.no
   // environment amount (for example 10.00), never a client value: nothing the page
   // sends can raise or remove a limit the ledger applies (audit 149).
   const orderStore=createDerivOrderStore({db:orderDb,dailyCap:config.dailyCap});
-  const trading=createTradingUpgrade({origin:config.origin,clientOrigins:[config.uiOrigin],manager,accounts,orderStore,now,
+  // Render sets RENDER_GIT_COMMIT for a service deployed from a repository. It is
+  // validated inside the upgrade and reported to the page as the server build, so an
+  // owner can see whether the backend has been redeployed on the same commit as the
+  // page (audit 152). Unset or malformed means 'unknown', never an echoed value.
+  const trading=createTradingUpgrade({origin:config.origin,clientOrigins:[config.uiOrigin],manager,accounts,orderStore,now,build:process.env.RENDER_GIT_COMMIT,
     // Fixed stage/tag only: never account data, cookies, URLs or broker text.
     report:({stage,tag})=>console.error(`Main OAuth terminal upgrade failed: ${stage}${tag?` (${tag})`:''}.`),
     // Fixed reason only: 'session', 'client-rate', 'socket', 'ledger' and so on.

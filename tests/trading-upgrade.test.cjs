@@ -5,7 +5,7 @@ const http=require('node:http');
 const WebSocket=require('ws');
 const {WebSocketServer}=WebSocket;
 const {createDerivAccounts}=require('../server/deriv-accounts.cjs');
-const {createTradingUpgrade,sameRequestId}=require('../server/trading-upgrade.cjs');
+const {createTradingUpgrade,serverBuildTag,sameRequestId}=require('../server/trading-upgrade.cjs');
 const session='b'.repeat(43),cookie=`__Host-deriv_session=${session}`,origin='https://example.test',clientOrigin='https://ui.example.test';
 const once=(emitter,event)=>new Promise((resolve,reject)=>{const timer=setTimeout(()=>reject(Error('Timed out waiting for '+event)),5000);emitter.once(event,(...args)=>{clearTimeout(timer);resolve(args);});});
 const demo={account_id:'DEMO1',account_type:'demo',currency:'USD',balance:100,status:'active'};
@@ -94,8 +94,14 @@ for(const rejected of [43,'43','042',' 42','42.0','',null,undefined,{},[]])asser
  });
  // ws does not expose the HTTP upgrade request on WebSocketServer connections;
  // map the approved OTP URL to its selected account in the connector closure.
- const reports=[];
- const upgrade=createTradingUpgrade({origin,clientOrigins:[clientOrigin],manager,accounts,orderStore,report:value=>reports.push(value),connectUpstream:url=>{
+ // The build tag is what lets an owner see whether the backend has been redeployed on
+// the same commit as the page, so it is pinned here: a hex commit is reported as
+// itself and nothing else is ever echoed (audit 152).
+for(const [value,expected] of [['abc1234','abc1234'],['deadbeefcafe0123','deadbeefcafe0123'],['abc123','unknown'],['ABC1234','unknown'],['<script>','unknown'],['unknown','unknown'],['', 'unknown'],[undefined,'unknown'],[null,'unknown']]){
+ assert.equal(serverBuildTag(value),expected,`build tag ${JSON.stringify(value)}`);
+}
+const reports=[];
+ const upgrade=createTradingUpgrade({origin,clientOrigins:[clientOrigin],manager,accounts,orderStore,build:'abc1234',report:value=>reports.push(value),connectUpstream:url=>{
   const selectedAccountId=url.includes('/real?')?'REAL1':'DEMO1';
   assert.ok(['DEMO1','REAL1'].includes(selectedAccountId));
   return new WebSocket(`ws://127.0.0.1:${upstreamServer.address().port}/${selectedAccountId==='REAL1'?'real':'demo'}`,{perMessageDeflate:false});
@@ -142,7 +148,7 @@ for(const rejected of [43,'43','042',' 42','42.0','',null,undefined,{},[]])asser
   const ws=await opened();
   const reportsBeforeReady=reports.length;
   const ready=await select(ws,'DEMO1','demo');
-  assert.deepEqual(ready,{type:'ready',account:{accountId:'DEMO1',mode:'demo',currency:'USD',balance:99.5},risk:riskStatus('USD',0),activeOrder:null});
+  assert.deepEqual(ready,{type:'ready',build:'abc1234',account:{accountId:'DEMO1',mode:'demo',currency:'USD',balance:99.5},risk:riskStatus('USD',0),activeOrder:null});
   assert.doesNotMatch(JSON.stringify(ready),/private|otp|token/);
   assert.equal(accountRequests,3,'account listing and OTP are revalidated server-side');
   assert.equal(otpRequests,1);assert.equal(upstreamConnections,1);
@@ -179,7 +185,7 @@ for(const rejected of [43,'43','042',' 42','42.0','',null,undefined,{},[]])asser
   // after a broker balance response confirms mode, currency and identity.
   const realWs=await opened();
   const realReady=await select(realWs,'REAL1','real');
-  assert.deepEqual(realReady,{type:'ready',account:{accountId:'REAL1',mode:'real',currency:'EUR',balance:198.25},risk:riskStatus('EUR',0),activeOrder:null});
+  assert.deepEqual(realReady,{type:'ready',build:'abc1234',account:{accountId:'REAL1',mode:'real',currency:'EUR',balance:198.25},risk:riskStatus('EUR',0),activeOrder:null});
   const realClosed=once(realWs,'close');realWs.close();await realClosed;
 
   // A decimal-string request ID still identifies the server's balance request.
