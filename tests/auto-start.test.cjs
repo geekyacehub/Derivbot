@@ -2108,6 +2108,17 @@ for(const phase of ['proposal','buy']){
  assert.match(verdict,/at fair pricing a contract that wins 70% of the time pays about USD 1\.43 on a USD 1\.00 stake, a profit of USD 0\.43, below your minimum/,'it prices the contract the filter selects');
  assert.match(verdict,/Any quote that clears USD 0\.50 wins less than 66\.7% of the time, which the filter will not put forward\./,'it names the win rate a clearing quote must have');
  assert.match(verdict,/Lower the filter to 66\.7% or less, raise the stake, or lower the minimum\./,'it names the settings that can move');
+ // On a Real account the stake is held at 1.00 by the per-order cap and the floor
+ // cannot be lowered, so the same sentence must name what actually can move
+ // (audit 151). The live-account reading is asserted too, not only the demo one.
+ h.run("S.isDemo=false");
+ const live=h.run('scoreFilterFloorConflict()');
+ assert.match(live,/on a Real account the stake cannot go above USD 1\.00 per order and the profit floor cannot go below USD 0\.50/,'the Real limits are stated as limits: '+live);
+ assert.match(live,/a contract that pays at least USD 1\.50 on a USD 1\.00 stake/,'with the payout that clears both settings');
+ assert.match(live,/Rise\/Fall quote near 1\.95/,'and a contract that can pay it');
+ assert.doesNotMatch(live,/raise the stake, or lower the minimum/,'no lever a Real account does not have');
+ h.run("S.isDemo=true");
+ assert.match(h.run('scoreFilterFloorConflict()'),/raise the stake, or lower the minimum\./,'the demo sentence is unchanged');
  assert.match(h.el('autoScanSettingsNote').textContent,/Your 70% score filter and your USD 0\.50 minimum select different contracts/,'the panel states it on its own line');
  assert.doesNotMatch(h.el('autoScanNote').textContent,/select different contracts/,'a settings conflict is not mixed into the refusal sentence');
  assert.match(h.run('sessionReportText()'),/Your 70% score filter and your USD 0\.50 minimum select different contracts/,'the copied report states it');

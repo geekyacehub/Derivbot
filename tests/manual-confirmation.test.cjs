@@ -161,6 +161,23 @@ console.log('Manual confirmation reentrancy and freshness checks passed');
  assert.match(note,/50% of the USD 1\.00 stake/);
  assert.match(note,/above about 65% win rate the payout usually cannot reach it/);
  assert.match(note,/not a forecast/);
+ // The levers differ by account type. A demo account may lower the minimum; a Real
+ // one cannot go below the 0.50 floor, and Even/Odd at about 1.09 cannot pay 0.50 on
+ // a 1.00 stake — telling a Real user to lower the minimum or pick Even/Odd is advice
+ // that cannot work (audit 151). Both texts are asserted here.
+ assert.match(note,/A lower score filter, a lower minimum or an Even\/Odd-style contract/,'the demo advice names the levers a demo account has');
+ assert.doesNotMatch(note,/cannot be set lower/);
+ const real=h.run("S.isDemo=false; autoPayoutFeasibilityNote({stake:1,minProfit:0.5,conf:70},'USD')");
+ assert.match(real,/A Real account's profit floor is USD 0\.50 and cannot be set lower\b/,'the Real floor is stated as a floor: '+real);
+ assert.match(real,/pays at least USD 1\.50 on a USD 1\.00 stake/,'with the payout the floor demands');
+ assert.match(real,/Rise\/Fall quote near 1\.95 can pay that/,'and a contract that can reach it');
+ assert.match(real,/Even\/Odd at about 1\.09 cannot/,'and the one that cannot');
+ assert.doesNotMatch(real,/lower minimum or an Even\/Odd-style contract/,'no lever a Real account does not have');
+ // A Real minimum above the floor can still come down, and the sentence says how far.
+ const above=h.run("S.isDemo=false; autoPayoutFeasibilityNote({stake:1,minProfit:0.9,conf:80},'USD')");
+ assert.match(above,/the minimum can come down at most that far/,'a minimum above the floor is not called fixed: '+above);
+ assert.doesNotMatch(above,/cannot be set lower/);
+ h.run('S.isDemo=true');
  for(const c of [{stake:1,minProfit:0.5,conf:60},{stake:1,minProfit:0.5,conf:65},{stake:1,minProfit:0.09,conf:70},{stake:2,minProfit:0.5,conf:70},{stake:1,minProfit:0,conf:90}]){
   assert.equal(h.run(`autoPayoutFeasibilityNote(${JSON.stringify(c)},'USD')`),'','no warning for '+JSON.stringify(c));
  }
