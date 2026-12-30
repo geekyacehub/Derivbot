@@ -66,7 +66,7 @@ const ready=(overrides={})=>({type:'ready',account:{accountId:'DEMO1',mode:'demo
   assert.equal(h.run('S.oauthRisk.dailyRemaining'),'10','the fixture cap is adopted unchanged');
   assert.match(h.el('oauthTradingLimits').textContent,/at most USD 1 per order/);
   assert.match(h.el('oauthTradingLimits').textContent,/no daily gross-buy cap/,'a demo snapshot is not a spent day');
-  assert.match(h.el('oauthTradingLimits').textContent,/A real account is held to USD 10 per UTC day/,'and the real-account rule is still stated');
+  assert.match(h.el('oauthTradingLimits').textContent,/on either account mode/,'and that the policy covers real accounts too');
   assert.match(h.statuses.at(-1),/Connected to Demo account DEMO1/);
   // The Auto-Trader panel must not claim browser-only enforcement once the
   // verified terminal is routing orders through the server ledger.
@@ -77,13 +77,25 @@ const ready=(overrides={})=>({type:'ready',account:{accountId:'DEMO1',mode:'demo
   assert.match(h.el('oauthTradingLimits').textContent,/18\.9%/);
   h.run('S.balance=9847.37; renderOAuthTradingStatus()');
   assert.doesNotMatch(h.el('oauthTradingLimits').textContent,/Small-balance warning/,'a large balance needs no warning');
-  assert.match(h.el('autoSessionScope').textContent,/10\.00 per UTC day/,'the panel prints the cap the server reported');
+  assert.match(h.el('autoSessionScope').textContent,/applies no daily gross-buy cap/,'the panel prints the policy the server reported');
   assert.match(h.el('autoSessionScope').textContent,/every routed order at 1\.00/,'the per-order cap is unchanged');
   // The daily cap protects real money, so a demo account is told it has none rather
   // than that the day is spent (audit 148).
-  assert.match(h.el('autoSessionScope').textContent,/this demo account has no daily cap/,'a demo account is told the day is not a limit');
+  assert.match(h.el('autoSessionScope').textContent,/no daily gross-buy cap/,'the day is not a limit');
   assert.match(h.el('oauthTradingLimits').textContent,/no daily gross-buy cap/,'and the limits panel says the same');
   assert.doesNotMatch(h.el('autoSessionScope').textContent,/directly from this browser/);
+  // The one-line sidebar repeats the same limits: no invented day total without a
+  // snapshot, no cap claim that contradicts the snapshot (audit 149).
+  assert.equal(h.el('connSub').textContent,'Trading through the server-verified Deriv account. Each order is limited to 1.00, with no daily gross-buy cap.');
+  h.run(`S.oauthRisk=${JSON.stringify({...RISK,budgetLimited:true})}; renderOAuthTradingStatus(); updateConnUI()`);
+  assert.equal(h.el('connSub').textContent,'Trading through the server-verified Deriv account. Each order is limited to 1.00 and gross exposure to 10.00 per UTC day.','an operator-set cap is stated, not hidden');
+  assert.match(h.el('autoSessionScope').textContent,/caps routed gross buy exposure at 10\.00 per UTC day/,'the panel follows the same snapshot');
+  assert.doesNotMatch(h.el('autoSessionScope').textContent,/applies no daily gross-buy cap/,'the panel does not deny a cap the server reports');
+  h.run(`S.oauthRisk=${JSON.stringify(RISK)}; renderOAuthTradingStatus()`);
+  h.run('S.oauthRisk=null; renderOAuthTradingStatus(); updateConnUI()');
+  assert.equal(h.el('connSub').textContent,'Trading through the server-verified Deriv account. Each order is limited to 1.00.','before a snapshot the sidebar claims no daily total');
+  assert.doesNotMatch(h.el('oauthTradingLimits').textContent,/10\.00/,'and the limits panel prints no cap it has not been told');
+  h.run(`S.oauthRisk=${JSON.stringify(RISK)}; renderOAuthTradingStatus(); updateConnUI()`);
   assert.equal(h.local.get('dbx_isdemo'),'1');
   const serialized=JSON.stringify(h.last.sent)+JSON.stringify(h.statuses);
   assert.doesNotMatch(serialized,/otp|access_token|authorization/i,'no credential or one-time socket URL reaches the page');

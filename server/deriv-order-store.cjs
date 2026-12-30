@@ -3,7 +3,8 @@
 // Durable OAuth trading-order ledger and conservative server-side risk gate.
 // Each buy is persisted as `submitting` before it is sent. Uncertain results
 // remain blocking. Risk is measured conservatively as gross buy price at risk:
-// $1.00 account-currency units maximum per order and $10.00 total per UTC day.
+// $1.00 account-currency units maximum per order, and an optional $10.00 total per
+// UTC day that an operator restores with OAUTH_MAIN_DAILY_GROSS_CAP.
 // This is an upper bound for trades routed through this service, not account
 // P/L from activity on Deriv or another device outside this service.
 const crypto=require('node:crypto');
@@ -19,11 +20,21 @@ const BARRIER_CONTRACTS=new Set(['DIGITOVER','DIGITUNDER','DIGITMATCH','DIGITDIF
 const ALLOWED_INPUT=new Set(['accountId','mode','idempotencyKey','currency','symbol','contractType','duration','barrier','requestedAmount','proposalId','askPrice','quoteExpiresAtMs']);
 const SCALE=100_000_000n;
 const MAX_ORDER_STAKE=SCALE;
-// The daily gross-buy cap protects real money. A virtual (demo) account has none to
-// protect, so the daily cap is not applied there — the per-order cap still is, and a
-// real account keeps exactly the 10.00 per UTC day it always had (audit 148).
+// The daily gross-buy cap is optional. It used to be a fixed 10.00 per UTC day on every
+// routed order; the owner asked for it to be removed on both account modes, so it is no
+// longer applied unless the operator asks for it with OAUTH_MAIN_DAILY_GROSS_CAP.
+// The per-order cap of 1.00 is always applied, and a ledger row is still required for
+// every order. DAILY_LOSS_CAP is kept as the documented default an operator can restore.
 const DAILY_LOSS_CAP=10n*SCALE;
-const dailyCapFor=mode=>mode==='real'?DAILY_LOSS_CAP:null;
+// A daily cap passed to the factory. null means none; otherwise the exact amount.
+function dailyCapValue(raw){
+  if(raw===null||raw===undefined||raw==='')return null;
+  const text=typeof raw==='bigint'?amountText(raw):String(raw).trim();
+  const parsed=decimal(text);
+  if(!parsed)throw Error('Invalid daily exposure cap');
+  if(parsed.scaled===0n)return null;
+  return parsed.scaled;
+}
 const BLOCKING_STATES="'prepared','submitting','uncertain','open'";
 const sha256=value=>crypto.createHash('sha256').update(value).digest();
 
@@ -69,9 +80,10 @@ function parseScaled(value){
   if(!parsed||parsed.scaled<0n)throw Error('Risk ledger unavailable');
   return parsed.scaled;
 }
-function createDerivOrderStore({db,schema='main_oauth'}={}){
+function createDerivOrderStore({db,schema='main_oauth',dailyCap=null}={}){
   if(!db||typeof db.connect!=='function'||typeof db.query!=='function'||typeof schema!=='string'||!/^[a-z_][a-z0-9_]{0,62}$/.test(schema))throw Error('Transaction-capable order database required');
   const table=`"${schema}"."deriv_order_intent"`;
+  const cap=dailyCapValue(dailyCap);
   async function transaction(action){
     const client=await db.connect();let inTransaction=false;
     try{
@@ -96,13 +108,14 @@ function createDerivOrderStore({db,schema='main_oauth'}={}){
     return parseScaled(result.rows[0].spent);
   }
   // `budgetLimited` is what the client reads to know whether the daily numbers mean
-  // anything: a demo snapshot reports budgetLimited:false and its daily fields are not
-  // a limit, so the page must not print "0.00 remaining" as if the day were spent.
-  function snapshot(currency,spent,mode){
-    if(dailyCapFor(mode)===null)
-      return {currency,maxOrderStake:'1',dailyLossCap:amountText(DAILY_LOSS_CAP),dailyUsed:amountText(spent),dailyRemaining:amountText(DAILY_LOSS_CAP>spent?DAILY_LOSS_CAP-spent:0n),unit:'account-currency gross stake at risk',budgetLimited:false};
-    const remaining=DAILY_LOSS_CAP>spent?DAILY_LOSS_CAP-spent:0n;
-    return {currency,maxOrderStake:'1',dailyLossCap:'10',dailyUsed:amountText(spent),dailyRemaining:amountText(remaining),unit:'account-currency gross stake at risk',budgetLimited:true};
+  // anything: with no operator cap the snapshot reports budgetLimited:false and its
+  // daily fields are not a limit, so the page must not print "0.00 remaining" as if the
+  // day were spent (audit 149).
+  function snapshot(currency,spent){
+    if(cap===null)
+      return {currency,maxOrderStake:'1',dailyLossCap:'0',dailyUsed:amountText(spent),dailyRemaining:'0',unit:'account-currency gross stake at risk',budgetLimited:false};
+    const remaining=cap>spent?cap-spent:0n;
+    return {currency,maxOrderStake:'1',dailyLossCap:amountText(cap),dailyUsed:amountText(spent),dailyRemaining:amountText(remaining),unit:'account-currency gross stake at risk',budgetLimited:true};
   }
   async function prepare(input){
     const {normalized:intent,fingerprint,keyHash,stake,atRisk}=normalizeIntent(input),orderId=crypto.randomUUID();
@@ -113,8 +126,7 @@ function createDerivOrderStore({db,schema='main_oauth'}={}){
         return same?{ok:true,replayed:true,order:orderFromRow(row)}:{ok:false,error:'idempotency-conflict'};
       }
       const spent=await spentFor(client,intent);
-      const cap=dailyCapFor(intent.mode);
-      if(cap!==null && spent+atRisk>cap)return {ok:false,error:'daily-loss-limit',risk:snapshot(intent.currency,spent,intent.mode)};
+      if(cap!==null && spent+atRisk>cap)return {ok:false,error:'daily-loss-limit',risk:snapshot(intent.currency,spent)};
       const inserted=await client.query(`INSERT INTO ${table}(
         order_id,account_id,mode,state,idempotency_key_hash,request_fingerprint,currency,symbol,contract_type,duration,barrier,
         requested_amount,proposal_id,ask_price,quote_expires_ms)
@@ -125,7 +137,7 @@ function createDerivOrderStore({db,schema='main_oauth'}={}){
         orderId,intent.accountId,intent.mode,keyHash,fingerprint,intent.currency,intent.symbol,intent.contractType,intent.duration,
         intent.barrier,intent.requestedAmount,intent.proposalId,intent.askPrice,intent.quoteExpiresAtMs
       ]);
-      if(inserted.rows.length===1)return {ok:true,replayed:false,order:orderFromRow(inserted.rows[0]),risk:snapshot(intent.currency,spent+atRisk,intent.mode)};
+      if(inserted.rows.length===1)return {ok:true,replayed:false,order:orderFromRow(inserted.rows[0]),risk:snapshot(intent.currency,spent+atRisk)};
       const active=await client.query(`SELECT order_id,state FROM ${table} WHERE account_id=$1 AND state IN (${BLOCKING_STATES}) ORDER BY created_at DESC LIMIT 1 FOR UPDATE`,[intent.accountId]);
       if(active.rows.length===1)return {ok:false,error:'active-order',active:{orderId:String(active.rows[0].order_id),state:active.rows[0].state}};
       const usedQuote=await client.query(`SELECT order_id,state FROM ${table} WHERE account_id=$1 AND proposal_id=$2 FOR UPDATE`,[intent.accountId,intent.proposalId]);
@@ -204,7 +216,7 @@ function createDerivOrderStore({db,schema='main_oauth'}={}){
   async function riskStatus({accountId,mode,currency}={}){
     if(typeof accountId!=='string'||!ACCOUNT.test(accountId)||!['demo','real'].includes(mode)||typeof currency!=='string'||!CURRENCY.test(currency))throw Error('Invalid risk identity');
     const spent=await spentFor(db,{accountId,mode,currency});
-    return snapshot(currency,spent,mode);
+    return snapshot(currency,spent);
   }
   return Object.freeze({prepare,markSubmitting,cancelBeforeSend,markUncertain,markAccepted,markSettled,status,blocking,riskStatus});
 }

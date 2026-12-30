@@ -3734,9 +3734,10 @@ function scanDemo(){
  assert.equal(budget.orders,null,'and it has no order count to run out of');
  assert.equal(h.run("oauthBudgetRefusal(oauthBudgetOrders(1))"),'','no refusal is produced for an uncapped demo budget');
  const note=h.run('oauthBudgetNote(1)');
- assert.match(note,/this demo account has no daily gross-buy cap/,'the consent says it: '+note);
+ assert.match(note,/NO DAILY BUY-EXPOSURE CAP/,'the consent says it in full: '+note);
+ assert.match(note,/The server applies no daily gross-buy cap to this connection, on either account mode/,'on either mode, real or demo');
  assert.match(note,/only the USD 1\.00 per-order limit applies/,'with the limit that does apply');
- assert.match(note,/A real account keeps USD 10\.00 per UTC day\./,'and the rule that still protects real money');
+ assert.match(note,/this session's own maximum loss, maximum trades and stop rules are the only things that end it early/,'and what is left to end the session');
  assert.equal(h.run('oauthDailyCapEnforced()'),false,'the page knows the day is not a limit');
  // A session that already placed ten orders gets no budget wall, because there is none.
  h.el('autoConf').value='70'; h.el('autoMinProfit').value='0.09';

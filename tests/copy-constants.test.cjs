@@ -108,18 +108,24 @@ assert.equal(perOrderCap,'1.00','the per-order cap quoted here is the one the le
 assert.equal(dailyCap,'10.00','the daily cap quoted here is the one the ledger enforces');
 
 // The fallback the confirmation copy uses before a session has reported a risk
-// snapshot must state the same numbers the server will enforce.
+// snapshot must state the same numbers the server will enforce — and must not
+// invent a daily cap the operator has not set (audit 149: the daily ceiling is
+// an opt-in setting, off by default, so pre-snapshot there is no day total to
+// print and the page claims none).
 const capCopy=src.slice(src.indexOf('function oauthCapCopy()'));
 const capCopyBody=capCopy.slice(0,capCopy.indexOf('\n}'));
 assert.ok(capCopyBody.includes(`'${perOrderCap}'`),'the pre-session fallback states the server per-order cap');
-assert.ok(capCopyBody.includes(`'${dailyCap}'`),'the pre-session fallback states the server daily cap');
+assert.equal(capCopyBody.includes(`'${dailyCap}'`),false,'the pre-session fallback invents no daily cap');
+assert.ok(capCopyBody.includes(`dailyLimit:risk?oauthDailyCapEnforced():false`),'the pre-session fallback claims no daily cap it has not seen');
 
 // Both documents quote the caps as fixed amounts, and both quote the same pair.
 const readme=fs.readFileSync('README.md','utf8');
-claim(readme,`capped at ${perOrderCap} account-currency units each, and a Real account is also capped at ${dailyCap} gross buy exposure per UTC day`,'the README caps');
-claim(readme,`only the OAuth backend's own ${perOrderCap} per-order cap (plus its ${dailyCap} per UTC day cap on Real accounts) is enforced outside the browser`,'the README limitation caps');
+claim(readme,`capped at ${perOrderCap} account-currency units each`,'the README caps');
+claim(readme,`no daily gross-buy cap unless the operator sets \`OAUTH_MAIN_DAILY_GROSS_CAP\` to an amount (${dailyCap} restores the old per-UTC-day limit)`,'the README daily-cap policy');
+claim(readme,`only the OAuth backend's own ${perOrderCap} per-order cap (plus any daily cap the operator configures with OAUTH_MAIN_DAILY_GROSS_CAP) is enforced outside the browser`,'the README limitation caps');
 const handover=fs.readFileSync('OAUTH_TERMINAL_HANDOVER.md','utf8');
-claim(handover,`Caps are **${perOrderCap} account-currency per routed order** and, on a Real account, **${dailyCap} gross buy price per UTC day**`,'the handover caps');
+claim(handover,`The cap is **${perOrderCap} account-currency per routed order**, on both account modes`,'the handover caps');
+claim(handover,`no daily gross-buy cap** unless the operator sets \`OAUTH_MAIN_DAILY_GROSS_CAP\` (for example \`${dailyCap}\`, which restores a ${dailyCap} ceiling per UTC day)`,'the handover daily-cap policy');
 claim(handover,`the ${perOrderCap}/${dailyCap} gate`,'the handover gate summary');
 
 // The small-balance example is arithmetic over those caps, not an estimate, and
@@ -154,10 +160,10 @@ assert.ok(orderSentences>=4,`at least four sentences state the per-order cap (fo
 assert.ok(daySentences>=6,`at least six sentences state the daily cap (found ${daySentences})`);
 
 const serverReadme=fs.readFileSync('server/README.md','utf8');
-claim(serverReadme,`the server caps each routed order at ${perOrderCap} account-currency units and routed gross buy exposure at ${dailyCap} per UTC day`,'the server README caps');
-claim(serverReadme,`the conservative ${perOrderCap}/${dailyCap} gross-exposure budget`,'the server README budget');
-claim(serverReadme,`applies the ${perOrderCap}-per-order and ${dailyCap}-per-UTC-day gross buy-exposure`,'the server README gate summary');
+claim(serverReadme,`the server caps each routed order at ${perOrderCap} account-currency units, and an operator can add a daily ceiling of ${dailyCap} gross buy exposure per UTC day with OAUTH_MAIN_DAILY_GROSS_CAP`,'the server README caps');
+claim(serverReadme,`the conservative ${perOrderCap} per-order budget, plus a ${dailyCap} per UTC day gross-exposure ceiling when the operator sets one`,'the server README budget');
+claim(serverReadme,`applies the ${perOrderCap}-per-order cap, applies the ${dailyCap}-per-UTC-day gross buy-exposure cap only when OAUTH_MAIN_DAILY_GROSS_CAP names an amount`,'the server README gate summary');
 claim(handover,`and is ${dailyCap} now`,'the handover records the current daily cap');
 // The ledger's own header states the numbers it enforces, so it drifts with them.
 const ledger=fs.readFileSync('server/deriv-order-store.cjs','utf8');
-claim(ledger,`$${perOrderCap} account-currency units maximum per order and $${dailyCap} total per UTC day`,'the ledger header');
+claim(ledger,`$${perOrderCap} account-currency units maximum per order, and an optional $${dailyCap} total per`,'the ledger header');
