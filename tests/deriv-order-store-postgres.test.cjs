@@ -65,18 +65,31 @@ function intent(overrides={}){
   assert.deepEqual(await secondStore.markAccepted({...next.order,contractId:'123456789'}),{ok:false,error:'contract-conflict'});
   assert.equal((await firstStore.status(next.order)).state,'submitting','a reused contract ID leaves the order blocking');
 
-  // Gross buy cost is conservatively counted against the $10 UTC-day loss
-  // budget. Profitable outcomes do not increase the budget and settlement
-  // cannot clear the already-used exposure from the purchase day.
+  // Gross buy cost is conservatively counted as the UTC day's routed exposure, and
+  // that figure is what a configured cap is measured against. Profitable outcomes do
+  // not increase it and settlement cannot clear the already-used exposure from the
+  // purchase day.
   for(let i=0;i<10;i++){
    const daily=await firstStore.prepare(intent({accountId:'CR_DAILY',requestedAmount:1,askPrice:1}));assert.equal(daily.ok,true);
    const dailySubmitting=await firstStore.markSubmitting(daily.order);assert.equal(dailySubmitting.ok,true);assert.equal(dailySubmitting.order.state,'submitting');
    const acceptedDaily=await firstStore.markAccepted({...daily.order,contractId:String(700000000+i)});assert.equal(acceptedDaily.ok,true);
    assert.equal((await firstStore.markSettled({...daily.order,contractId:String(700000000+i)})).ok,true);
   }
+  // No daily cap is configured for this ledger, so ten orders of exposure do not stop
+  // an eleventh on either account mode — only the per-order cap and the ledger do
+  // (audit 149). A ledger the operator creates with a cap still refuses the eleventh.
   const dailyStatus=await firstStore.riskStatus({accountId:'CR_DAILY',mode:'real',currency:'USD'});
-  assert.deepEqual(dailyStatus,{currency:'USD',maxOrderStake:'1',dailyLossCap:'10',dailyUsed:'10',dailyRemaining:'0',unit:'account-currency gross stake at risk',budgetLimited:true});
-  const overDaily=await secondStore.prepare(intent({accountId:'CR_DAILY',requestedAmount:1,askPrice:0.01}));
+  assert.deepEqual(dailyStatus,{currency:'USD',maxOrderStake:'1',dailyLossCap:'0',dailyUsed:'10',dailyRemaining:'0',unit:'account-currency gross stake at risk',budgetLimited:false});
+  // The same ledger built with a cap reports one, and refuses the order that would
+  // take the day past it. The cap is a property of the store, not of the spend.
+  const cappedStore=createDerivOrderStore({db:pool,schema,dailyCap:'10.00'});
+  const cappedStatus=await cappedStore.riskStatus({accountId:'CR_DAILY',mode:'real',currency:'USD'});
+  assert.deepEqual(cappedStatus,{currency:'USD',maxOrderStake:'1',dailyLossCap:'10',dailyUsed:'10',dailyRemaining:'0',unit:'account-currency gross stake at risk',budgetLimited:true});
+  // The eleventh order goes through the store with no cap, on the same account with
+  // the same 10.00 already spent: only the per-order ceiling is left to refuse it.
+  const eleventh=await secondStore.prepare(intent({accountId:'CR_DAILY',requestedAmount:1,askPrice:1}));
+  assert.equal(eleventh.ok,true,'an eleventh real order is accepted with no daily cap configured');
+  const overDaily=await cappedStore.prepare(intent({accountId:'CR_DAILY',requestedAmount:1,askPrice:0.01}));
   assert.equal(overDaily.ok,false);assert.equal(overDaily.error,'daily-loss-limit');assert.equal(overDaily.risk.dailyRemaining,'0');
   // The daily cap protects real money. A virtual account has none to protect, so the
   // same ladder on a demo account keeps being accepted past 10.00 of gross exposure
@@ -89,7 +102,7 @@ function intent(overrides={}){
    assert.equal((await firstStore.markSettled({...demoDaily.order,contractId:String(800000000+i)})).ok,true);
   }
   const demoStatus=await firstStore.riskStatus({accountId:'CR_DAILY_DEMO',mode:'demo',currency:'USD'});
-  assert.deepEqual(demoStatus,{currency:'USD',maxOrderStake:'1',dailyLossCap:'10',dailyUsed:'14',dailyRemaining:'0',unit:'account-currency gross stake at risk',budgetLimited:false});
+  assert.deepEqual(demoStatus,{currency:'USD',maxOrderStake:'1',dailyLossCap:'0',dailyUsed:'14',dailyRemaining:'0',unit:'account-currency gross stake at risk',budgetLimited:false});
   await assert.rejects(()=>firstStore.prepare(intent({accountId:'CR_DAILY_DEMO',mode:'demo',requestedAmount:1.01,askPrice:1})),/Invalid order intent/,'a demo order above the per-order cap is still rejected');
 
   // Definitely pre-send intents may be cancelled; post-send ambiguity has no
@@ -120,7 +133,10 @@ function intent(overrides={}){
    await pool.query("UPDATE deriv_order_intent SET created_at=created_at-interval '3 days', settled_at=settled_at-interval '3 days', updated_at=updated_at-interval '3 days' WHERE order_id=$1",[oldSettled.order.orderId]);
    let status=await firstStore.riskStatus({accountId:'CR_DAY',mode:'real',currency:'USD'});
    assert.equal(status.dailyUsed,'0','an order settled on an earlier UTC day no longer consumes today\'s budget');
-   assert.equal(status.dailyRemaining,'10');
+   // No daily cap is configured here, so there is no remainder to report — the used
+   // figure is still the day's, which is what this check is about (audit 149).
+   assert.equal(status.dailyRemaining,'0');
+   assert.equal(status.budgetLimited,false);
 
    const oldOpen=await firstStore.prepare(intent({accountId:'CR_DAY_OPEN',askPrice:1}));
    assert.equal(oldOpen.ok,true);

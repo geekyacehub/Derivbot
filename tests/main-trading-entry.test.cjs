@@ -10,7 +10,15 @@ const BACKEND='https://oauth.derivbot.geekyacedigitalhub.com';
 const UI='https://derivbot.geekyacedigitalhub.com';
 const env={OAUTH_MAIN_ENABLE:'1',OAUTH_MAIN_ORIGIN:BACKEND,OAUTH_MAIN_UI_ORIGIN:UI,OAUTH_MAIN_RETURN_URL:UI+'/',OAUTH_MAIN_CLIENT_ID:'oauth-client-test',OAUTH_MAIN_DATABASE_URL:'postgresql://derivbot_main_oauth_runtime:synthetic-password@db.example:5432/main_oauth',OAUTH_MAIN_STORAGE_KEY:Buffer.alloc(32,17).toString('base64url'),OAUTH_MAIN_STORAGE_KEY_ID:'v1',OAUTH_MAIN_LISTEN:'127.0.0.1',OAUTH_MAIN_DERIV_APP_ID:'3537r7fsf72xi3NPXfIaH'};
 const config=readConfig(env);
-assert.deepEqual(config,{origin:BACKEND,uiOrigin:UI,returnUrl:UI+'/',clientId:'oauth-client-test',port:3000,host:'127.0.0.1',tradingEnabled:true,derivAppId:'3537r7fsf72xi3NPXfIaH'});
+assert.deepEqual(config,{origin:BACKEND,uiOrigin:UI,returnUrl:UI+'/',clientId:'oauth-client-test',port:3000,host:'127.0.0.1',tradingEnabled:true,derivAppId:'3537r7fsf72xi3NPXfIaH',dailyCap:null});
+// The daily gross-buy cap is an operator setting, not a client one. Unset means no cap
+// on either account mode; an amount restores one; anything else refuses to start
+// rather than silently running uncapped on a value someone mistyped (audit 149).
+assert.equal(readConfig({...env,OAUTH_MAIN_DAILY_GROSS_CAP:'10.00'}).dailyCap,'10.00');
+assert.equal(readConfig({...env,OAUTH_MAIN_DAILY_GROSS_CAP:'0'}).dailyCap,'0');
+assert.equal(readConfig({...env,OAUTH_MAIN_DAILY_GROSS_CAP:''}).dailyCap,null);
+assert.throws(()=>readConfig({...env,OAUTH_MAIN_DAILY_GROSS_CAP:'ten'}),error=>error.code==='MAIN_OAUTH_CONFIG_DAILY_GROSS_CAP');
+assert.throws(()=>readConfig({...env,OAUTH_MAIN_DAILY_GROSS_CAP:'-5'}),error=>error.code==='MAIN_OAUTH_CONFIG_DAILY_GROSS_CAP');
 const neonConfig=readConfig({...env,OAUTH_MAIN_DATABASE_URL:env.OAUTH_MAIN_DATABASE_URL+'?sslmode=require&channel_binding=require'});
 assert.equal(neonConfig.storage.database.connectionString,env.OAUTH_MAIN_DATABASE_URL);
 assert.deepEqual(neonConfig.storage.database.ssl,{rejectUnauthorized:true});

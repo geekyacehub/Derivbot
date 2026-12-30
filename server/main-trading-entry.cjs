@@ -44,7 +44,16 @@ function readConfig(env){
   const derivAppId=env.OAUTH_MAIN_DERIV_APP_ID;
   if(typeof derivAppId!=='string'||!validDerivAppId(derivAppId))throw configError('DERIV_APP_ID','Invalid OAUTH_MAIN_DERIV_APP_ID');
   const storage=readMainOAuthStorageConfig(env);
-  const config={origin,uiOrigin,returnUrl,clientId,port:Number(rawPort),host,tradingEnabled:true,derivAppId};
+  // Optional, operator-set daily gross-buy cap. Unset means no daily cap: the request
+  // was to trade without one on both account modes, so the ledger applies only the
+  // per-order cap unless this is set to an amount (for example 10.00) to restore one.
+  const rawCap=env.OAUTH_MAIN_DAILY_GROSS_CAP;
+  let dailyCap=null;
+  if(rawCap!==undefined&&rawCap!==null&&String(rawCap).trim()!==''){
+    if(!/^(?:0|[1-9][0-9]{0,6})(?:\.[0-9]{1,8})?$/.test(String(rawCap).trim()))throw configError('DAILY_GROSS_CAP','Invalid OAUTH_MAIN_DAILY_GROSS_CAP');
+    dailyCap=String(rawCap).trim();
+  }
+  const config={origin,uiOrigin,returnUrl,clientId,port:Number(rawPort),host,tradingEnabled:true,derivAppId,dailyCap};
   Object.defineProperty(config,'storage',{value:storage,enumerable:false});
   return config;
 }
@@ -64,7 +73,10 @@ function createMainTradingService(config,{fetchImpl=globalThis.fetch,now=Date.no
     const fieldText=typeof field==='string'?` (field ${field})`:'';
     console.error(`Main OAuth Deriv account request failed: ${kind}${fieldText}${statusText}.`);
   }});
-  const orderStore=createDerivOrderStore({db:orderDb});
+  // The daily gross-buy cap is off unless the operator asks for one. It is an
+  // environment amount (for example 10.00), never a client value: nothing the page
+  // sends can raise or remove a limit the ledger applies (audit 149).
+  const orderStore=createDerivOrderStore({db:orderDb,dailyCap:config.dailyCap});
   const trading=createTradingUpgrade({origin:config.origin,clientOrigins:[config.uiOrigin],manager,accounts,orderStore,now,
     // Fixed stage/tag only: never account data, cookies, URLs or broker text.
     report:({stage,tag})=>console.error(`Main OAuth terminal upgrade failed: ${stage}${tag?` (${tag})`:''}.`),
@@ -156,6 +168,7 @@ if(require.main===module){
       MAIN_OAUTH_CONFIG_DERIV_APP_ID:'OAUTH_MAIN_DERIV_APP_ID validation',
       MAIN_OAUTH_CONFIG_RETURN_URL:'OAUTH_MAIN_RETURN_URL validation',
       MAIN_OAUTH_CONFIG_PORT:'PORT validation',
+      MAIN_OAUTH_CONFIG_DAILY_GROSS_CAP:'OAUTH_MAIN_DAILY_GROSS_CAP validation',
       MAIN_OAUTH_CONFIG_LISTEN_ADDRESS:'OAUTH_MAIN_LISTEN validation',
       MAIN_OAUTH_CONFIG_DATABASE_URL:'OAUTH_MAIN_DATABASE_URL validation',
       MAIN_OAUTH_CONFIG_DATABASE_URL_FORMAT:'OAUTH_MAIN_DATABASE_URL format validation',

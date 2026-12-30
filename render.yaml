@@ -79,6 +79,10 @@ services:
       # succeeded once this header was sent. Reuse the OAuth client/app ID.
       - key: OAUTH_MAIN_DERIV_APP_ID
         sync: false
+      # Optional daily ceiling on routed gross buy exposure. Unset (or 0) means no
+      # daily cap on either account mode; set it to e.g. 10.00 to restore one.
+      - key: OAUTH_MAIN_DAILY_GROSS_CAP
+        sync: false
       - key: OAUTH_MAIN_DATABASE_URL
         sync: false
       - key: OAUTH_MAIN_STORAGE_KEY
