@@ -5110,7 +5110,27 @@ function tradeBlockerConclusion(){
   const requests=Number(m.requests)||0, below=Number(m.below)||0, meets=Number(m.meets)||0;
   const noEdge=Number(m.noEdge)||0, evidence=Number(m.evidence)||0, agreement=Number(m.agreement)||0;
   const evaluations=Number(m.evaluations)||0;
+  const placed=Number(S.auto.trades)||0;
   if(!Number.isFinite(stake) || stake<=0) return '';
+  // A session that placed orders is not a session where "nothing can trade": the 03:00
+  // run bought ten contracts, won all ten, and then stopped because the server's 10.00
+  // daily budget was spent — and the panel under it said its score filter was what
+  // blocked it, because that sentence only ever looked at 8 refusals and never at the
+  // 10 orders. Once anything is placed the conclusion names the wall that ended it:
+  // the server budget, then the session's own trade cap (audit 147).
+  if(placed>0){
+    const budget=oauthBudgetOrders(stake);
+    if(budget && budget.orders===0){
+      const cur=budget.risk.currency, left=`${cur} ${fmtAccountAmount(budget.remaining)}`, cap=`${cur} ${fmtAccountAmount(budget.risk.dailyLossCap)}`;
+      if(budget.reason==='budget-below-stake')
+        return `This session placed ${placed.toLocaleString()} order(s), and what stops the next one is the server's daily budget: ${left} of ${cap} gross buy exposure left today (UTC) cannot cover a ${cur} ${fmtAccountAmount(stake)} stake. No order can be routed until 00:00 UTC. Neither your filter nor the price gate is the wall — the orders were routed, and the budget is what ran out.`;
+      return `This session placed ${placed.toLocaleString()} order(s), and what stops the next one is the server's daily budget: ${left} of ${cap} gross buy exposure left today (UTC). No order can be routed until 00:00 UTC. Neither your filter nor the price gate is the wall — the orders were routed, and the budget is what ran out.`;
+    }
+    const maxTrades=Number(S.auto.maxTrades);
+    if(Number.isFinite(maxTrades) && maxTrades>0 && placed>=maxTrades)
+      return `This session placed ${placed.toLocaleString()} order(s) and stopped at your MAX TRADES setting of ${maxTrades.toLocaleString()}. Nothing is refusing the next one; the session limit is. Raising it is a choice, and the server's per-order and daily limits still apply on top.`;
+    return '';
+  }
   // No quote this session met the minimum: the floor is the binding gate, and the
   // payout this session actually saw prices the fix. Not every request is answered
   // with a usable price — a timeout, a rejected proposal or an unclear range ends
@@ -5178,7 +5198,7 @@ function tradeBlockerConclusion(){
     const unreachable=capBar!==null && have<capBar-1e-9;
     sentences.push({count:evidence,text:`Nothing can trade at these settings, and your score filter is what blocks it: the closest contract supported ${fmtPercent(have)}% against the ${fmtPercent(need)}% bar once ${Number(m.bestEvidenceTests)||0} check(s) were counted${Number(m.bestEvidenceRate)>0?`, though its ticks themselves won ${fmtPercent(Number(m.bestEvidenceRate))}% of the time — more ticks can raise the supported rate toward that, and no sample can raise it above it`:''}.${unreachable?` Even the widest margin this app allows needs ${fmtPercent(capBar)}% on this payout, ${Math.ceil(capBar-have)} point(s) above what the ticks support, so a lower filter would admit contracts that still could not be bought: at ${fmtPercent(breakEven)}% break-even this payout has nothing to sell these ticks.`:' A lower filter admits more contracts; it does not make them better.'}`});
   }
-  if(requests===0 && agreement>0){
+  if(agreement>0){
     sentences.push({count:agreement,text:`Nothing can trade at these settings, and the two-group agreement rule is what blocks it: ${agreement.toLocaleString()} market check(s) had a qualifying contract but fewer than ${Number(m.bestAgreementRequired)||2} distinct groups on it${Number(m.agreementOther)>0&&Number(m.agreementSame)===0?`, and the nearest second group named a different contract family every time (${String(m.bestAgreementOther||'another contract')})`:''}. Related presets share a vote, so this is the rule working as designed, not a fault. Trading one condition at a time is the mode that does not need the second group.`});
   }
   if(sentences.length){

@@ -3683,3 +3683,41 @@ function scanDemo(){
  set("{noEdge:2,evidence:2}");
  assert.match(h.run('tradeBlockerConclusion()'),/the price gate is what blocks it/,'a tie keeps the gate that priced the contract');
 }
+
+// Item 147: the 03:00 session placed ten orders, won all ten, and stopped because the
+// server's USD 10.00 daily budget was spent — and the panel under it still said
+// "Nothing can trade at these settings, and your score filter is what blocks it",
+// because that sentence only counted 8 refusals and never looked at the 10 orders.
+// Once anything is placed, the conclusion names the wall that ended the session.
+{
+ const h=harness();
+ h.el('autoConf').value='70'; h.el('autoMinProfit').value='0.09';
+ h.run("S.auto={...S.auto,running:true,mode:'account',sessionId:'s1',stake:1,minProfit:0.09,conf:70,strategy:'unified',currency:'USD',edgeMargin:7,confirmedReal:false,trades:10,maxTrades:15}; S.auto.scanMetrics=newDemoScanMetrics('s1')");
+ const set=code=>h.run(`Object.assign(S.auto.scanMetrics,${code})`);
+ // The 03:00 session, counter for counter.
+ set("{evaluations:5256,requests:54,below:0,meets:54,noEdge:0,evidence:8,bestEvidenceHave:69.8,bestEvidenceNeed:70,bestEvidenceTests:26,bestEvidenceRate:90.1,agreement:2827,bestAgreementGroups:1,bestAgreementRequired:2}");
+ h.run("S.connectionMethod='oauth'; S.oauthRisk={currency:'USD',maxOrderStake:'1.00',dailyLossCap:'10.00',dailyUsed:'10.00',dailyRemaining:'0.00',unit:'USD'}");
+ const wall=h.run('tradeBlockerConclusion()');
+ assert.doesNotMatch(wall,/Nothing can trade at these settings/,'a session that placed ten orders makes no such claim: '+wall);
+ assert.match(wall,/^This session placed 10 order\(s\), and what stops the next one is the server's daily budget: USD 0\.00 of USD 10\.00 gross buy exposure left today \(UTC\)\. No order can be routed until 00:00 UTC\./,'it names the wall that ended it: '+wall);
+ assert.match(wall,/Neither your filter nor the price gate is the wall — the orders were routed, and the budget is what ran out\./,'and says the gates were not it');
+ // A budget that is short of this stake rather than empty says so, with the amount.
+ h.run("S.oauthRisk={currency:'USD',maxOrderStake:'1.00',dailyLossCap:'10.00',dailyUsed:'9.50',dailyRemaining:'0.50',unit:'USD'}");
+ const short=h.run('tradeBlockerConclusion()');
+ assert.match(short,/USD 0\.50 of USD 10\.00 gross buy exposure left today \(UTC\) cannot cover a USD 1\.00 stake/,'a short budget is priced: '+short);
+ // A budget with room left is not a wall, and a session under its trade limit gets
+ // no blocker sentence at all.
+ h.run("S.oauthRisk={currency:'USD',maxOrderStake:'1.00',dailyLossCap:'10.00',dailyUsed:'4.00',dailyRemaining:'6.00',unit:'USD'}");
+ assert.equal(h.run('tradeBlockerConclusion()'),'','no wall, no claim');
+ // The session's own trade cap is a wall too, and it is named as the setting it is.
+ h.run("S.auto.trades=15; S.auto.maxTrades=15");
+ const capped=h.run('tradeBlockerConclusion()');
+ assert.match(capped,/^This session placed 15 order\(s\) and stopped at your MAX TRADES setting of 15\./,'the session limit is named: '+capped);
+ assert.match(capped,/Raising it is a choice, and the server's per-order and daily limits still apply on top\./,'and it stays a choice');
+ // Nothing placed: the refusal sentence is still the right one, and now the agreement
+ // rule can be named even though the session quoted 54 times.
+ h.run("S.auto.trades=0; S.auto.maxTrades=15; S.connectionMethod=''");
+ const pre=h.run('tradeBlockerConclusion()');
+ assert.match(pre,/^Nothing can trade at these settings, and the two-group agreement rule is what blocks it: 2,827 market check\(s\)/,'the rule that refused most checks is named after quotes too: '+pre);
+ assert.doesNotMatch(pre,/your score filter is what blocks it/,'not the eight refusals behind it');
+}
