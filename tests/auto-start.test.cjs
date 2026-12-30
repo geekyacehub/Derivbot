@@ -3714,6 +3714,15 @@ function scanDemo(){
  const capped=h.run('tradeBlockerConclusion()');
  assert.match(capped,/^This session placed 15 order\(s\) and stopped at your MAX TRADES setting of 15\./,'the session limit is named: '+capped);
  assert.match(capped,/Raising it is a choice, and the server's per-order and daily limits still apply on top\./,'and it stays a choice');
+ // With no daily cap configured the same sentence must not promise one. It used to
+ // read "the server's per-order and daily limits still apply on top" whatever the
+ // snapshot said, which on an uncapped deployment names a limit that is not there
+ // (audit 150).
+ h.run("S.oauthRisk={currency:'USD',maxOrderStake:'1.00',dailyLossCap:'0',dailyUsed:'6.00',dailyRemaining:'0',unit:'USD',budgetLimited:false}");
+ const cappedUncapped=h.run('tradeBlockerConclusion()');
+ assert.match(cappedUncapped,/Raising it is a choice, and the server's per-order limit still applies on top\./,'an uncapped server is promised only the per-order limit: '+cappedUncapped);
+ assert.doesNotMatch(cappedUncapped,/per-order and daily limits/,'no daily limit is claimed');
+ h.run("S.auto.trades=15; S.oauthRisk={currency:'USD',maxOrderStake:'1.00',dailyLossCap:'10.00',dailyUsed:'4.00',dailyRemaining:'6.00',unit:'USD'}");
  // Nothing placed: the refusal sentence is still the right one, and now the agreement
  // rule can be named even though the session quoted 54 times.
  h.run("S.auto.trades=0; S.auto.maxTrades=15; S.connectionMethod=''");
@@ -3751,13 +3760,26 @@ function scanDemo(){
  s.ctx.window.confirm=()=>true;
  s.run('startAutoTrader()');
  assert.equal(s.run('S.auto.running'),true,'a demo session starts with 0.00 of a cap that is not applied: '+s.el('autoRunStatus').textContent);
- // A real snapshot keeps the cap and every sentence that goes with it.
- const r=harness();
- r.run("S.connectionMethod='oauth'; S.oauthRisk="+JSON.stringify(risk(false)));
- const real=h=>h;
- assert.equal(r.run('oauthDailyCapEnforced()'),true,'a real account keeps the daily cap');
- assert.equal(r.run('oauthBudgetOrders(1)').reason,'budget-exhausted','and its budget can be spent');
- assert.match(r.run("oauthBudgetRefusal(oauthBudgetOrders(1))"),/^The server's daily exposure budget for today \(UTC\) is used up/, 'with the same refusal it always had');
+ // The cap is a deployment setting, not an account one (audit 149): a snapshot that
+ // reports one keeps every sentence that goes with it, on either mode, and the same
+ // account type without one gets the uncapped sentences instead.
+ for(const demo of [true,false]){
+  const r=harness();
+  r.run("S.connectionMethod='oauth'; S.isDemo="+demo+"; S.oauthRisk="+JSON.stringify(risk(false)));
+  assert.equal(r.run('oauthDailyCapEnforced()'),true,(demo?'demo':'real')+' with a configured cap: the cap applies');
+  assert.equal(r.run('oauthBudgetOrders(1)').reason,'budget-exhausted','and its budget can be spent');
+  assert.match(r.run("oauthBudgetRefusal(oauthBudgetOrders(1))"),/^The server's daily exposure budget for today \(UTC\) is used up/, 'with the same refusal it always had');
+  assert.doesNotMatch(r.run('oauthBudgetNote(1)'),/NO DAILY BUY-EXPOSURE CAP/,'and the consent does not deny the cap');
+ }
+ for(const demo of [true,false]){
+  const u=harness();
+  u.run("S.connectionMethod='oauth'; S.isDemo="+demo+"; S.oauthRisk="+JSON.stringify(risk(true)));
+  assert.equal(u.run('oauthDailyCapEnforced()'),false,(demo?'demo':'real')+' with no configured cap: no daily limit');
+  assert.equal(u.run('oauthBudgetOrders(1)').unlimited,true,'and no order budget to run out of');
+  const note=u.run('oauthBudgetNote(1)');
+  assert.match(note,/NO DAILY BUY-EXPOSURE CAP/,(demo?'demo':'real')+' consent states the policy: '+note);
+  assert.doesNotMatch(note,/of USD 10\.00/,'and quotes no day total it does not have');
+ }
  // A snapshot from a server that does not report the flag is read conservatively.
  const old=harness();
  old.run("S.connectionMethod='oauth'; S.oauthRisk={currency:'USD',maxOrderStake:'1',dailyLossCap:'10',dailyUsed:'10',dailyRemaining:'0',unit:'account-currency gross stake at risk'}");

@@ -103,7 +103,7 @@ Closed-socket reasons: `session` (the OAuth session ended), `socket` (the browse
 - `server/main-trading-entry.cjs` — service composition, HTTP routes, startup checks.
 - `server/trading-upgrade.cjs` — `/auth/trading` gate, account verification, failure reporting.
 - `server/trading-bridge.cjs` — request allowlist, quote/buy protocol, settlement.
-- `server/deriv-order-store.cjs` — durable order ledger and the 1.00/10.00 gate.
+- `server/deriv-order-store.cjs` — durable order ledger and the 1.00 per-order gate, plus the optional `OAUTH_MAIN_DAILY_GROSS_CAP` daily ceiling.
 - `server/deriv-accounts.cjs` — account list, one-time ticket, socket URL validation.
 - `server/sql/main-oauth-storage.sql`, `server/sql/002-main-oauth-trading-orders.sql` — schema.
 - `scripts/check-main-oauth.cjs` — read-only deployment check.

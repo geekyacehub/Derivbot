@@ -96,6 +96,25 @@ const ready=(overrides={})=>({type:'ready',account:{accountId:'DEMO1',mode:'demo
   assert.equal(h.el('connSub').textContent,'Trading through the server-verified Deriv account. Each order is limited to 1.00.','before a snapshot the sidebar claims no daily total');
   assert.doesNotMatch(h.el('oauthTradingLimits').textContent,/10\.00/,'and the limits panel prints no cap it has not been told');
   h.run(`S.oauthRisk=${JSON.stringify(RISK)}; renderOAuthTradingStatus(); updateConnUI()`);
+  // Both account modes are told the same policy and neither is promised a day
+  // total it does not have (audit 150: every fix here has to hold for a demo bot
+  // and a live-account bot, not just the one the screenshot came from).
+  for(const demo of [true,false]){
+   h.run(`S.isDemo=${demo}; S.oauthRisk=${JSON.stringify(RISK)}; renderOAuthTradingStatus(); updateConnUI()`);
+   const scope=h.el('autoSessionScope').textContent, limits=h.el('oauthTradingLimits').textContent, side=h.el('connSub').textContent, manual=h.el('manualOrderScope').textContent;
+   assert.match(scope,/applies no daily gross-buy cap on either account mode/,(demo?'demo':'real')+' bot scope: '+scope);
+   assert.match(limits,/no daily gross-buy cap on either account mode/,(demo?'demo':'real')+' limits panel: '+limits);
+   assert.equal(side,'Trading through the server-verified Deriv account. Each order is limited to 1.00, with no daily gross-buy cap.',(demo?'demo':'real')+' sidebar');
+   assert.match(manual,/applies no daily cap/,(demo?'demo':'real')+' manual order card: '+manual);
+   for(const text of [scope,limits,side,manual]) assert.doesNotMatch(text,/0\.00 of|gross exposure to 0/,(demo?'demo':'real')+' copy invents a spent day: '+text);
+  }
+  // The operator-set cap is stated on a live-account bot too, not only on demo.
+  h.run(`S.isDemo=false; S.oauthRisk=${JSON.stringify({...RISK,budgetLimited:true})}; renderOAuthTradingStatus(); updateConnUI()`);
+  assert.match(h.el('autoSessionScope').textContent,/caps routed gross buy exposure at 10\.00 per UTC day/);
+  assert.equal(h.el('connSub').textContent,'Trading through the server-verified Deriv account. Each order is limited to 1.00 and gross exposure to 10.00 per UTC day.');
+  assert.match(h.el('manualOrderScope').textContent,/caps each routed order and the daily gross buy exposure/);
+  h.run('S.isDemo=true');
+  h.run(`S.oauthRisk=${JSON.stringify(RISK)}; renderOAuthTradingStatus(); updateConnUI()`);
   assert.equal(h.local.get('dbx_isdemo'),'1');
   const serialized=JSON.stringify(h.last.sent)+JSON.stringify(h.statuses);
   assert.doesNotMatch(serialized,/otp|access_token|authorization/i,'no credential or one-time socket URL reaches the page');
