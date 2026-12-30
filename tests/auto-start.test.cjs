@@ -3640,3 +3640,46 @@ function scanDemo(){
  assert.equal(b.run('firstQuoteMargin(0.917431,0.92)'),null,'a quote the ticks already beat needs no margin');
  assert.equal(b.run('firstQuoteMargin(0.917431,null)'),null,'and no usable evidence sizes nothing');
 }
+
+// Item 146: the 02:39 run refused 1,251 markets on the two-group rule and 2 on the
+// score bar, and the app told the user "your score filter is what blocks it" — the
+// sentence for the smaller refusal, chosen because the sentences were tried in a
+// fixed order. Whichever gate refused the most checks is the one to name.
+{
+ const h=harness();
+ h.el('autoConf').value='70'; h.el('autoMinProfit').value='0.09';
+ h.run("S.auto={...S.auto,running:true,mode:'account',sessionId:'s1',stake:1,minProfit:0.09,conf:70,strategy:'unified',currency:'USD',edgeMargin:0,confirmedReal:false}; S.auto.scanMetrics=newDemoScanMetrics('s1')");
+ const set=code=>h.run(`Object.assign(S.auto.scanMetrics,${code})`);
+ // The 02:39 session, counter for counter.
+ set("{evaluations:2100,requests:0,below:0,meets:0,noEdge:0,evidence:2,bestEvidenceHave:38,bestEvidenceNeed:70,bestEvidenceTests:26,bestEvidenceRate:52,bestEvidenceSample:133,agreement:1251,bestAgreementGroups:1,bestAgreementRequired:2,bestAgreementTerms:'1HZ75V DIGITDIFF barrier 7 · 5 ticks',bestAgreementOther:'1HZ75V CALL · 5 ticks',agreementOther:1251,agreementSame:0}");
+ const run=h.run('tradeBlockerConclusion()');
+ assert.match(run,/^Nothing can trade at these settings, and the two-group agreement rule is what blocks it: 1,251 market check\(s\) had a qualifying contract but fewer than 2 distinct groups on it/,'the gate that refused the most checks is named: '+run);
+ assert.doesNotMatch(run,/your score filter is what blocks it/,'two refusals do not outshout 1,251: '+run);
+ assert.match(run,/the nearest second group named a different contract family every time \(1HZ75V CALL · 5 ticks\)/,'it says how far apart the groups were: '+run);
+ assert.match(run,/Trading one condition at a time is the mode that does not need the second group\./,'and names the mode that does not need it');
+ // The same rule, when the second group was the same family at another barrier, does
+ // not claim the groups were unrelated.
+ set("{agreementSame:12,agreementOther:0,bestAgreementOther:''}");
+ assert.doesNotMatch(h.run('tradeBlockerConclusion()'),/different contract family/);
+ // A filter refusal that outnumbers everything is named, and when even the widest
+ // margin cannot reach the close it refused, the sentence says that instead of
+ // suggesting a lower filter that could not lead to a buy.
+ set("{agreement:0,bestAgreementOther:'',evidence:900,bestEvidenceHave:38,bestEvidenceNeed:70,bestEvidenceTests:26,bestEvidenceRate:52}");
+ const wall=h.run('tradeBlockerConclusion()');
+ assert.match(wall,/your score filter is what blocks it: the closest contract supported 38% against the 70% bar/,'the larger refusal is named: '+wall);
+ assert.match(wall,/though its ticks themselves won 52% of the time/,'with the rate behind it');
+ assert.match(wall,/Even the widest margin this app allows needs 71\.7% on this payout, 34 point\(s\) above what the ticks support, so a lower filter would admit contracts that still could not be bought: at 91\.7% break-even this payout has nothing to sell these ticks\./,'and the wall behind the wall, with both numbers: '+wall);
+ assert.doesNotMatch(wall,/A lower filter admits more contracts/,'it does not suggest a filter that cannot help');
+ // A close the cap can reach keeps the plain advice.
+ set("{bestEvidenceHave:75}");
+ const near=h.run('tradeBlockerConclusion()');
+ assert.match(near,/A lower filter admits more contracts; it does not make them better\./,'a reachable close keeps the plain sentence: '+near);
+ assert.doesNotMatch(near,/widest margin this app allows/);
+ // Price refusals outnumber evidence refusals: the price gate is named.
+ set("{evidence:2,bestEvidenceHave:38,bestEvidenceNeed:70,noEdge:50,bestEdgeHave:80,bestEdgeNeed:91.7}");
+ assert.match(h.run('tradeBlockerConclusion()'),/the price gate is what blocks it: 50 quote\(s\)/,'price is named when it refused more: '+h.run('tradeBlockerConclusion()'));
+ // A tie keeps the later gate: a price refusal means a contract was priced and
+ // cleared the earlier gates, which is the more specific wall.
+ set("{noEdge:2,evidence:2}");
+ assert.match(h.run('tradeBlockerConclusion()'),/the price gate is what blocks it/,'a tie keeps the gate that priced the contract');
+}
