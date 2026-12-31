@@ -1957,6 +1957,21 @@ for(const scenario of ['confirmed','declined','balance-changed','identity-change
  assert.equal(status,'Stopped: '+reason,'the reason is stated once');
  assert.doesNotMatch(status,/Last event:/,'a stop reason is not replayed as its own last event');
  assert.match(h.el('autoLog').innerHTML,/■ Auto-Trader stopped: /,'the log still records the stop');
+ // The same stop wrote the sentence twice — once as the rule's own warning and once
+ // as the stop line under it (audit 155). The line that carries the reason becomes
+ // the stop line instead of being repeated word for word below it.
+ assert.equal(h.run('S.auto.log.length'),1,'the reason is in the log once, not twice: '+h.run('S.auto.log.join(" | ")'));
+ assert.equal(h.run("S.auto.log[0].split('Deriv order error').length-1"),1,'the sentence appears once');
+ assert.match(h.run('S.auto.log[0]'),/■ Auto-Trader stopped: Deriv order error: TradingDurationNotAllowed\./,'and that line is the stop line');
+ // A stop that reports something else keeps its own line under the earlier event,
+ // and still says whether an exposure may settle.
+ const h2=harness();
+ h2.run("S.auto.running=true; S.auto.mode='account'; autoLog('quote pending','warn'); stopAutoTrader('Session timer reached — stopping')");
+ assert.equal(h2.run('S.auto.log.length'),2,'an unrelated last event keeps both lines');
+ assert.match(h2.run('S.auto.log[0]'),/■ Auto-Trader stopped: Session timer reached — stopping<\/div>$/,'the stop is its own line');
+ h2.run("S.auto.running=true; S.auto.mode='account'; S.auto.sessionId='s9'; S.manualOrder={kind:'auto',phase:'buy',botSessionId:'s9',symbol:'R_75'}; autoLog('still exposed','warn'); stopAutoTrader('still exposed')");
+ assert.equal(h2.run('S.auto.log.filter(l=>l.indexOf(\'still exposed\')>=0).length'),1,'the sentence is still written once');
+ assert.match(h2.run('S.auto.log[0]'),/■ Auto-Trader stopped: still exposed A submitted or open contract may still settle\./,'and the exposure note survives the merge');
 }
 // Stop reasons distinguish explicit user action from an unrelated last quote.
 {
