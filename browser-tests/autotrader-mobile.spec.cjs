@@ -41,11 +41,16 @@ test('Auto-Trader selectors, settings and movement rings fit a narrow phone',asy
   const rect=element=>{const box=element.getBoundingClientRect();return {left:box.left,right:box.right,top:box.top,bottom:box.bottom,width:box.width,height:box.height};};
   return {controls:[...document.querySelectorAll('#autoSettingsPanel .form-grid .input,#autoSettingsPanel .form-grid .select')].map(rect),checks:[...document.querySelectorAll('#autoSettingsPanel label.check')].filter(element=>element.getClientRects().length).map(rect),summary:rect(document.querySelector('#autoSettingsPanel>summary'))};
  });
- expect(settings.controls).toHaveLength(8);expect(settings.controls.every(item=>item.height>=44&&item.left>=0&&item.right<=layout.width+1)).toBe(true);
+ expect(settings.controls).toHaveLength(7);expect(settings.controls.every(item=>item.height>=44&&item.left>=0&&item.right<=layout.width+1)).toBe(true);
  expect(settings.checks).toHaveLength(2);expect(settings.checks.every(item=>item.height>=44&&item.left>=0&&item.right<=layout.width+1)).toBe(true);
  expect(settings.summary.height).toBeGreaterThanOrEqual(48);
- // The demo edge margin is the eighth control; on a phone it still has to be a
+ // The demo edge margin is the last control; on a phone it still has to be a
  // full 44px touch target inside the panel rather than a squeezed remainder.
+ // There is no Max Trades field: a session has no trade cap (audit 156), and the
+ // note that replaces the field says what does end one.
+ await expect(page.locator('#autoMaxTrades')).toHaveCount(0);
+ await expect(page.locator('#autoTradeCapNote')).toContainText('No trade cap');
+ await expect(page.locator('#autoTradeCapNote')).toContainText('two settled losses in a row');
  await expect(page.locator('#autoEdgeMargin')).toHaveValue('0');
  expect(await page.evaluate(()=>{const r=document.getElementById('autoEdgeMargin').getBoundingClientRect();return r.width>=200&&r.height>=44&&r.left>=0;})).toBe(true);
  await expect(page.locator('#autoStartBtn')).toBeVisible();

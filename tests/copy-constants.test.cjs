@@ -167,3 +167,16 @@ claim(handover,`and is ${dailyCap} now`,'the handover records the current daily 
 // The ledger's own header states the numbers it enforces, so it drifts with them.
 const ledger=fs.readFileSync('server/deriv-order-store.cjs','utf8');
 claim(ledger,`$${perOrderCap} account-currency units maximum per order, and an optional $${dailyCap} total per`,'the ledger header');
+
+// 9. The bot settings panel offers no trade cap, and says what does end a
+// session instead (audit 156). A removed control that leaves its label behind,
+// or a note that names a limit which no longer exists, both fail here.
+assert.equal(html.includes('autoMaxTrades'),false,'the Max Trades field is gone from the panel');
+assert.equal(/Max Trades/.test(html),false,'no label promises a trade cap');
+assert.equal(src.includes('autoMaxTrades'),false,'no code reads a field the panel no longer has');
+claim(html,'No trade cap: a session keeps trading until your take profit','the panel states that a session keeps trading');
+claim(html,'two settled losses in a row','and names the streak that does stop it');
+const lossLimit=constant('AUTO_MAX_CONSECUTIVE_LOSSES');
+assert.equal(lossLimit,2,'the streak the copy quotes is the one the code uses');
+claim(html,`the smallest streak Risk Manager allows`,'the panel says the Risk Manager can be stricter');
+assert.ok(src.includes('Math.min(AUTO_MAX_CONSECUTIVE_LOSSES,S.risk.maxLossStreak)'),'and the code takes the stricter of the two');
