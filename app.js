@@ -4834,7 +4834,7 @@ function readSavedAutoSettings(){
   if(!raw || raw.length>2000) return null;
   let data; try{ data=JSON.parse(raw); }catch(e){ return null; }
   if(!data || data.version!==1 || !autoSettingsValid(data.values)) return null;
-  return {values:data.values,savedAt:Number.isFinite(data.savedAt)?data.savedAt:null,accountId:typeof data.accountId==='string' && /^[A-Za-z0-9]{2,20}$/.test(data.accountId)?data.accountId:null};
+  return {values:data.values,savedAt:Number.isFinite(data.savedAt)?data.savedAt:null,accountId:typeof data.accountId==='string' && /^[A-Za-z0-9]{2,20}$/.test(data.accountId)?data.accountId:null,minProfitTyped:data.minProfitTyped===true};
 }
 // Scanning every market is the default way to run the bot. Only these strategies
 // evaluate more than one market; the scope helper keeps the checkbox honest
@@ -4926,6 +4926,15 @@ function renderAutoStartSummary(){
   }catch(e){ box.innerHTML=''; }
 }
 function installAutoStartSummary(){
+  // A minimum typed into the field is the owner's own value and is never moved by
+  // the restore correction; every other field is watched because it changes the
+  // read-out, this one also because it changes what a reload may correct.
+  const minimumField=$('autoMinProfit');
+  if(minimumField && typeof minimumField.addEventListener==='function'){
+    const typed=()=>{ autoMinProfitTyped=true; };
+    minimumField.addEventListener('input',typed);
+    minimumField.addEventListener('change',typed);
+  }
   for(const id of ['autoStake','autoTP','autoSL','autoConf','autoRecovery','autoStrategy','autoSymbol','autoScanTrade','autoEdgeMargin']){
     const field=$(id); if(!field || typeof field.addEventListener!=='function') continue;
     field.addEventListener('input',renderAutoStartSummary);
@@ -4937,7 +4946,7 @@ function saveAutoSettings(){
   const values=autoSettingsFromForm();
   if(!autoSettingsValid(values)) return false;
   let saved=false;
-  try{ localStorage.setItem(AUTO_SETTINGS_KEY,JSON.stringify({version:1,savedAt:Date.now(),accountId:S.accountId||null,values})); saved=true; }
+  try{ localStorage.setItem(AUTO_SETTINGS_KEY,JSON.stringify({version:1,savedAt:Date.now(),accountId:S.accountId||null,values,minProfitTyped:autoMinProfitTyped===true})); saved=true; }
   catch(e){ saved=false; }
   // Only the tooltip changes here: this runs on a blur or a settings edit, and
   // rewriting a paragraph above the controls would move them under the pointer
@@ -4954,9 +4963,38 @@ function markAutoSettingsSaved(saved){
 function renderAutoSettingsSaved(){
   const el=$('autoSettingsSaved'); if(!el) return;
   const saved=readSavedAutoSettings();
-  el.textContent=saved
+  const moved=autoMinimumMigratedFrom;
+  const migration=moved!==null && Number.isFinite(moved)
+    ?` The demo minimum was saved at ${S.currency||'USD'} ${fmtAccountAmount(moved)} — about ${Math.ceil(DEMO_MIN_USD_STAKE/Math.max(moved,0.01))} wins to recover one ${S.currency||'USD'} ${fmtAccountAmount(DEMO_MIN_USD_STAKE)} loss — so it was moved to ${S.currency||'USD'} ${fmtAccountAmount(DEMO_RECOVERY_WIN_PROFIT)}, which recovers one in ${DEMO_RECOVERY_WINS}. Type ${fmtAccountAmount(moved)} in the field yourself to keep it.`
+    :'';
+  el.textContent=(saved
     ?`Kept in this browser${saved.accountId?` from ${saved.accountId}`:''}${saved.savedAt?` on ${new Date(saved.savedAt).toLocaleString()}`:''} and restored after a reload. Restoring never connects, arms or buys; the start confirmation still applies every check.`
-    :'These settings are kept in this browser and restored after a reload. Restoring never connects, arms or buys.';
+    :'These settings are kept in this browser and restored after a reload. Restoring never connects, arms or buys.')+migration;
+}
+// A minimum the owner typed into the field is theirs and survives every reload.
+// A minimum the app shipped is not: a profile written under the 0.09 default
+// restored twelve-win arithmetic into the form, and the chips above the Start
+// button then described a session the owner had already rejected — the 00:15 run
+// at USD 0.09 was still on screen after both the default and the measured-price
+// rule had moved to USD 0.25. A restored demo minimum below the four-wins target
+// is moved to it once, at load, and the line under the settings says what moved
+// and why; typing 0.09 in the field marks the value as the owner's own and nothing
+// moves it again (audit 163).
+let autoMinProfitTyped=false, autoMinimumMigratedFrom=null;
+function demoMinimumRestoreFix(){
+  const saved=readSavedAutoSettings();
+  if(!saved || saved.minProfitTyped===true) return null;
+  const el=$('autoMinProfit'); if(!el) return null;
+  const current=Number(el.value);
+  if(!Number.isFinite(current) || current<=0) return null;
+  if(current>=DEMO_RECOVERY_WIN_PROFIT-1e-9) return null;
+  // A real account reads its own floor and refuses this value at start; the
+  // correction belongs to the demo page the old default was shipped to.
+  if(S.isDemo===false) return null;
+  el.value=DEMO_RECOVERY_WIN_PROFIT.toFixed(2);
+  autoMinimumMigratedFrom=current;
+  try{ saveAutoSettings(); }catch(e){ /* The form is already corrected. */ }
+  return {from:current,to:DEMO_RECOVERY_WIN_PROFIT};
 }
 function restoreAutoSettings(){
   const saved=readSavedAutoSettings();
@@ -4964,6 +5002,7 @@ function restoreAutoSettings(){
   // before a field existed must leave that field at its shipped value, not write
   // the string "undefined" into it.
   if(saved){ for(const [key,id] of Object.entries(AUTO_SETTINGS_FIELDS)){ const el=$(id); if(el && saved.values[key]!==undefined) el.value=String(saved.values[key]); } }
+  try{ demoMinimumRestoreFix(); }catch(e){ /* A restore must never block the page. */ }
   renderAutoSettingsSaved();
   try{ renderAutoVisualScanner(); }catch(e){ /* Visual refresh only. */ }
   return !!saved;
