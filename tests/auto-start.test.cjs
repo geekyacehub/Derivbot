@@ -793,11 +793,17 @@ function acceptUnifiedOfferings(h){
 {
  const h=harness();h.run("S.balanceReceivedAt=Date.now(); S.ticks.R_75=Array(50).fill(100.01); S.tickCounts.R_75=50; S.tickTimes.R_75=Date.now(); S.tickEpochs.R_75=Math.floor(Date.now()/1000); S.tickEpochPresent.R_75=true; S.precisionKnown.R_75=2; startAutoTrader();autoTick();handleManualOrderMessage({req_id:S.manualOrder.req,error:{code:'InvalidContractProposal',message:'secret-token-123'}},socket)");
  assert.equal(h.run('S.auto.running'),false);assert.equal(h.socket.sent.some(x=>x.buy),false);
- assert.match(h.el('autoLog').innerHTML,/InvalidContractProposal/);assert.match(h.el('autoLog').innerHTML,/Quote request rejected; no purchase sent/);assert.doesNotMatch(h.el('autoLog').innerHTML,/secret-token/);
+ assert.match(h.el('autoLog').innerHTML,/InvalidContractProposal/);
+ assert.match(h.el('autoLog').innerHTML,/Quote request failed: InvalidContractProposal\. No purchase was sent — a quote is a price, not an order\./,'the refused quote is named as a quote, not an order');
+ assert.doesNotMatch(h.el('autoLog').innerHTML,/Deriv order error/,'nothing was ordered, so nothing says order error');
+ assert.doesNotMatch(h.el('autoLog').innerHTML,/secret-token/);
 }
 {
  const h=harness();h.run("S.balanceReceivedAt=Date.now(); S.ticks.R_75=Array(50).fill(100.01); S.tickCounts.R_75=50; S.tickTimes.R_75=Date.now(); S.tickEpochs.R_75=Math.floor(Date.now()/1000); S.tickEpochPresent.R_75=true; S.precisionKnown.R_75=2; startAutoTrader();autoTick();handleManualOrderMessage({req_id:S.manualOrder.req,error:{code:'private-token',message:'private-token'}},socket)");
- assert.equal(h.run('S.auto.running'),false);assert.match(h.el('autoLog').innerHTML,/unclassified broker error/);assert.doesNotMatch(h.el('autoLog').innerHTML,/private-token/);assert.equal(h.socket.sent.some(x=>x.buy),false);
+ assert.equal(h.run('S.auto.running'),false);assert.match(h.el('autoLog').innerHTML,/unclassified broker error/);
+ assert.match(h.el('autoLog').innerHTML,/Quote request failed: unclassified broker error\. No purchase was sent/,'an unknown code still names the phase that failed');
+ assert.doesNotMatch(h.el('autoLog').innerHTML,/Deriv order error/,'no order existed to fail');
+ assert.doesNotMatch(h.el('autoLog').innerHTML,/private-token/);assert.equal(h.socket.sent.some(x=>x.buy),false);
 }
 // A correlated duration rejection still stops the bot. A later manually
 // confirmed session avoids only that exact contract in the same connection.
@@ -1989,7 +1995,7 @@ for(const scenario of ['confirmed','declined','balance-changed','identity-change
 // last event: in one line, "Stopped: X … Last event: X" reads as two events.
 {
  const h=harness();
- const reason='Deriv order error: TradingDurationNotAllowed. Check Deriv. Quote rejected; no purchase sent. This exact contract will be skipped until reconnect.';
+ const reason='Quote request failed: TradingDurationNotAllowed. No purchase was sent — a quote is a price, not an order. This exact contract will be skipped until the connection is renewed.';
  h.run(`S.auto.running=true; S.auto.mode='account'; autoLog(${JSON.stringify(reason)},'warn'); stopAutoTrader(${JSON.stringify(reason)})`);
  const status=h.el('autoRunStatus').textContent;
  assert.equal(status,'Stopped: '+reason,'the reason is stated once');
@@ -1999,8 +2005,8 @@ for(const scenario of ['confirmed','declined','balance-changed','identity-change
  // as the stop line under it (audit 155). The line that carries the reason becomes
  // the stop line instead of being repeated word for word below it.
  assert.equal(h.run('S.auto.log.length'),1,'the reason is in the log once, not twice: '+h.run('S.auto.log.join(" | ")'));
- assert.equal(h.run("S.auto.log[0].split('Deriv order error').length-1"),1,'the sentence appears once');
- assert.match(h.run('S.auto.log[0]'),/■ Auto-Trader stopped: Deriv order error: TradingDurationNotAllowed\./,'and that line is the stop line');
+ assert.equal(h.run("S.auto.log[0].split('Quote request failed').length-1"),1,'the sentence appears once');
+ assert.match(h.run('S.auto.log[0]'),/■ Auto-Trader stopped: Quote request failed: TradingDurationNotAllowed\./,'and that line is the stop line');
  // A stop that reports something else keeps its own line under the earlier event,
  // and still says whether an exposure may settle.
  const h2=harness();
