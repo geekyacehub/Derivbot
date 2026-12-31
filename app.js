@@ -3615,8 +3615,12 @@ function handleManualOrderMessage(d, ws){
     // silently retry: the broker's untrusted message is intentionally hidden.
     // A refused quote is not a failed order, so it is not called one, and the
     // instruction is given once (audit 158).
+    // Name the contract in the failure itself. A 14-market session can fail on one
+    // of them, and a stop line that does not say which leaves the owner to match it
+    // against a list of the last ten broker replies (audit 159).
+    const terms=brokerFailureTerms(order);
     if(order.phase!=='buy'){
-      const what=`Quote request failed: ${code}. No purchase was sent — a quote is a price, not an order.`;
+      const what=`Quote request for ${terms} failed: ${code}. No purchase was sent — a quote is a price, not an order.`;
       const next=durationRejected
         ? ' This exact contract will be skipped until the connection is renewed.'
         : order.kind==='auto'
@@ -3625,8 +3629,9 @@ function handleManualOrderMessage(d, ws){
       failManualOrder(what+next,true); return;
     }
     // The purchase had already been sent, so its outcome is not knowable here;
-    // failManualOrder appends the account-history warning for this phase.
-    failManualOrder('Deriv order error: '+code+'. Check Deriv.',false); return;
+    // failManualOrder appends the account-history warning for this phase. The
+    // contract is named so that warning can be acted on in Deriv.
+    failManualOrder(`Deriv order error on ${terms}: ${code}. Check Deriv.`,false); return;
   }
   if(order.phase==='proposal' && d.req_id===order.req && d.proposal){
     if(!proposalEchoMatches(d,order) || (order.requireCompleteEcho && !completeProposalEcho(d,order))) return failManualOrder('Quote request details missing or mismatched; no purchase sent.');
@@ -6033,6 +6038,13 @@ function checkAccountBotRisk(stake){
 // refusals that print a failed check — Not quoted, Not quoted after the duration
 // check, Not bought — take the same terms, because they repeat once per market in
 // a scan and their reasons are otherwise identical from one market to the next.
+// The contract a failed request was for, in the same terms the quote lines use.
+// A record without a usable symbol says so rather than printing "undefined".
+function brokerFailureTerms(order){
+  const symbol=order && typeof order.symbol==='string'?order.symbol:'';
+  if(!/^[A-Za-z0-9_.-]{1,32}$/.test(symbol) || typeof order.type!=='string' || !order.type) return 'this contract';
+  return autoOrderTerms(order);
+}
 function autoOrderTerms(order){
   // A barrier of 0 is a barrier, so it is tested for wholeness, not truthiness. A
   // record written before these terms were stored has neither field and simply

@@ -794,14 +794,14 @@ function acceptUnifiedOfferings(h){
  const h=harness();h.run("S.balanceReceivedAt=Date.now(); S.ticks.R_75=Array(50).fill(100.01); S.tickCounts.R_75=50; S.tickTimes.R_75=Date.now(); S.tickEpochs.R_75=Math.floor(Date.now()/1000); S.tickEpochPresent.R_75=true; S.precisionKnown.R_75=2; startAutoTrader();autoTick();handleManualOrderMessage({req_id:S.manualOrder.req,error:{code:'InvalidContractProposal',message:'secret-token-123'}},socket)");
  assert.equal(h.run('S.auto.running'),false);assert.equal(h.socket.sent.some(x=>x.buy),false);
  assert.match(h.el('autoLog').innerHTML,/InvalidContractProposal/);
- assert.match(h.el('autoLog').innerHTML,/Quote request failed: InvalidContractProposal\. No purchase was sent — a quote is a price, not an order\./,'the refused quote is named as a quote, not an order');
+ assert.match(h.el('autoLog').innerHTML,/Quote request for R_75 [A-Z]+(?: barrier \d+)?(?: · \d+ ticks)? failed: InvalidContractProposal\. No purchase was sent — a quote is a price, not an order\./,'the refused quote names the contract and is not called an order');
  assert.doesNotMatch(h.el('autoLog').innerHTML,/Deriv order error/,'nothing was ordered, so nothing says order error');
  assert.doesNotMatch(h.el('autoLog').innerHTML,/secret-token/);
 }
 {
  const h=harness();h.run("S.balanceReceivedAt=Date.now(); S.ticks.R_75=Array(50).fill(100.01); S.tickCounts.R_75=50; S.tickTimes.R_75=Date.now(); S.tickEpochs.R_75=Math.floor(Date.now()/1000); S.tickEpochPresent.R_75=true; S.precisionKnown.R_75=2; startAutoTrader();autoTick();handleManualOrderMessage({req_id:S.manualOrder.req,error:{code:'private-token',message:'private-token'}},socket)");
  assert.equal(h.run('S.auto.running'),false);assert.match(h.el('autoLog').innerHTML,/unclassified broker error/);
- assert.match(h.el('autoLog').innerHTML,/Quote request failed: unclassified broker error\. No purchase was sent/,'an unknown code still names the phase that failed');
+ assert.match(h.el('autoLog').innerHTML,/Quote request for R_75 [A-Z]+(?: barrier \d+)?(?: · \d+ ticks)? failed: unclassified broker error\. No purchase was sent/,'an unknown code still names the phase and the contract that failed');
  assert.doesNotMatch(h.el('autoLog').innerHTML,/Deriv order error/,'no order existed to fail');
  assert.doesNotMatch(h.el('autoLog').innerHTML,/private-token/);assert.equal(h.socket.sent.some(x=>x.buy),false);
 }

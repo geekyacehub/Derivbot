@@ -526,7 +526,7 @@ function searchHarness(){
  const {h,ws}=searchHarness(); const q=ws.sent.filter(x=>x.proposal).at(-1);
  ws.message({req_id:q.req_id,error:{message:'<script>service refused quote</script>'}});
  assert.equal(ws.sent.filter(x=>x.buy).length,0);
- assert.match(h.el('autoLog').innerHTML,/Quote request failed: unclassified broker error\. No purchase was sent/,'a refused quote is not reported as an order error (audit 158)');
+ assert.match(h.el('autoLog').innerHTML,/Quote request for R_\d+ [A-Z]+(?: barrier \d+)?(?: · \d+ ticks)? failed: unclassified broker error\. No purchase was sent/,'a refused quote names the contract and is not reported as an order error');
  assert.doesNotMatch(h.el('autoLog').innerHTML,/Deriv order error/,'no order was sent');assert.doesNotMatch(h.el('autoLog').innerHTML,/service refused quote|script/,'raw broker error text must not be shown');
 }
 for(const change of ['stopAutoTrader()', 'S.balance=0.5', 'Date.now=()=>110001', "S.accountId='VRTC2'"]){
@@ -1775,7 +1775,7 @@ for(const kind of ['new','legacy']){
  const buy=ws.sent.filter(x=>x.buy).at(-1); assert.ok(buy,'a qualified quote sends a purchase');
  ws.message({req_id:buy.req_id,error:{code:'PermissionDenied',message:'private'}});
  const text=h.el('autoLog').innerHTML;
- assert.match(text,/Deriv order error: PermissionDenied\./,'an error after a purchase keeps the order wording');
+ assert.match(text,/Deriv order error on R_\d+ [A-Z]+(?: barrier \d+)?(?: · \d+ ticks)?: PermissionDenied\./,'an error after a purchase keeps the order wording and names the contract to check');
  assert.match(text,/Buy status is unknown\. Check Deriv account history before trading again\./,'and says the outcome cannot be known here');
  assert.doesNotMatch(text,/No purchase was sent/,'nothing claims the purchase was not sent');
  assert.doesNotMatch(text,/private/,'raw broker text stays hidden');
@@ -1789,6 +1789,23 @@ for(const kind of ['new','legacy']){
  assert.equal((line.match(/check /gi)||[]).length,1,'one instruction, not two: '+line);
  assert.equal((line.match(/in Deriv/g)||[]).length,1,'Deriv is named once: '+line);
  assert.match(line,/The session is stopping/,'and it says the session stopped because of the quote');
+}
+// A failure names the contract it was for, so the stop line, the copied report and
+// the broker card agree on which of the markets failed (audit 159).
+{
+ const {h,ws}=searchHarness(); const q=ws.sent.filter(x=>x.proposal).at(-1);
+ ws.message({req_id:q.req_id,error:{code:'not-a-public-code',message:'private'}});
+ const report=h.run('sessionReportText()');
+ assert.match(report,/Stop reason: Quote request for R_\d+ [A-Z]+(?: barrier \d+)?(?: · \d+ ticks)? failed: unclassified broker error\./,'the copied report names the contract: '+report.split('Stop reason: ')[1]);
+ const card=h.el('autoBrokerEventList').textContent;
+ assert.match(card,new RegExp(q.contract_type),'the broker card names the same contract family');
+ assert.equal(report.includes('undefined'),false,'no field prints as undefined');
+}
+// A record without a usable symbol still says which kind of failure it was.
+{
+ const {h}=searchHarness();
+ assert.equal(h.run("brokerFailureTerms({symbol:'',type:''})"),'this contract','nothing is invented about a nameless record');
+ assert.match(h.run("brokerFailureTerms({symbol:'R_75',type:'DIGITOVER',barrier:4,dur:5})"),/^R_75 DIGITOVER barrier 4 · 5 ticks$/,'and a named contract is stated in the usual terms');
 }
 // Rechecking a rejected quote is opt-in and cannot submit, retain or retry a buy.
 {
