@@ -101,15 +101,16 @@ for(const change of ["S.isDemo=false", "S.accountId='VRTC2'", "S.currency='EUR'"
  assert.match(running,/Started: .* ended: .* still running|Started: .*ended:/);
  // The stake and the minimum are money: in a report copied out of the app they
  // read "1.00" and "0.09" with no unit, beside a P/L that did name its currency.
- // (The minimum is the demo floor here because nothing has been measured yet —
- // item 140 — not the form's real-money default.)
- assert.match(running,/Stake: USD 1\.00 · minimum quoted profit: USD 0\.09 · score filter: 0%/,'the harness leaves the score filter at its 0% default, and both figures state their currency');
+ // (The minimum is the demo recovery target here — four wins per USD 1.00 loss,
+ // audit 161 — because nothing has been measured yet, not the form's real-money
+ // default.)
+ assert.match(running,/Stake: USD 1\.00 · minimum quoted profit: USD 0\.25 · score filter: 0%/,'the harness leaves the score filter at its 0% default, and both figures state their currency');
  assert.doesNotMatch(running,/Stake: 1\.00/,'no unitless stake in the copyable report');
  {
   const currency=h.run('S.auto.currency');
   h.run("S.auto.currency='EUR'; renderSessionReport()");
   const eur=h.run('sessionReportText()');
-  assert.match(eur,/Stake: EUR 1\.00 · minimum quoted profit: EUR 0\.09/,'the figures follow the session currency, not a fixed USD');
+  assert.match(eur,/Stake: EUR 1\.00 · minimum quoted profit: EUR 0\.25/,'the figures follow the session currency, not a fixed USD');
   assert.match(eur,/session P\/L: EUR 0\.00/);
   h.run(`S.auto.currency=${JSON.stringify(currency)}; renderSessionReport()`);
  }
@@ -402,7 +403,7 @@ for(const mode of ['running','armed']){
 // Consent persists its approved risk snapshot; changes across reload cancel instead of starting.
 for(const change of ["S.risk.dailyLoss=21","S.risk.maxStakePct=6","S.risk.maxLossStreak=4","S.risk.timer=1"]){
  const tab=new Map(),h=harness(tab);let text='';h.ctx.window.confirm=x=>{text=x;return true};h.run('armDemoAutoStart()');assert.match(text,/Risk settings: session loss 20, max stake 5%/);
- const saved=JSON.parse([...tab.values()][0]);assert.equal(saved.version,15);assert.deepEqual(saved.risk,{dailyLoss:20,maxStakePct:5,maxLossStreak:3,timer:0});
+ const saved=JSON.parse([...tab.values()][0]);assert.equal(saved.version,16,'a consent written under the four-wins policy, not the 0.09 one');assert.deepEqual(saved.risk,{dailyLoss:20,maxStakePct:5,maxLossStreak:3,timer:0});
  const restored=harness(tab);restored.run(`S.ticks.R_75=Array(50).fill(100.01); S.precisionKnown.R_75=2; S.tickTimes.R_75=Date.now(); S.tickEpochs.R_75=Math.floor(Date.now()/1000); S.tickEpochPresent.R_75=true; ${change}; maybeStartArmedDemo('R_75')`);
  assert.equal(restored.run('S.auto.running'),false,change);assert.equal(tab.size,0,'changed risk cancels consent');assert.equal(restored.socket.sent.length,0);
 }
@@ -1268,7 +1269,7 @@ for(const variant of ['valid','account-change','socket-change','wrong-duration',
 // Previously armed unified auto-start consent must not silently authorize a
 // less restrictive policy after an app update.
 {
- const h=harness();h.el('autoStrategy').value='unified';h.run('armDemoAutoStart()');const key=[...h.tab.keys()][0],c=JSON.parse(h.tab.get(key));assert.equal(c.version,15);c.version=9;h.tab.set(key,JSON.stringify(c));
+ const h=harness();h.el('autoStrategy').value='unified';h.run('armDemoAutoStart()');const key=[...h.tab.keys()][0],c=JSON.parse(h.tab.get(key));assert.equal(c.version,16);c.version=9;h.tab.set(key,JSON.stringify(c));
  h.run("S.ticks.R_75=Array(50).fill(100.01);S.precisionKnown.R_75=2;S.tickTimes.R_75=Date.now(); S.tickEpochs.R_75=Math.floor(Date.now()/1000); S.tickEpochPresent.R_75=true;maybeStartArmedDemo('R_75')");assert.equal(h.run('S.auto.running'),false);assert.equal(h.socket.sent.some(x=>x.buy||x.proposal),false);
 }
 // If same-family dissent appears while awaiting a proposal, it cannot buy.
@@ -1300,7 +1301,7 @@ for(const variant of ['valid','account-change','socket-change','wrong-duration',
 }
 // Previous unified demo auto-start consent cannot authorize the new method.
 {
- const h=harness();h.el('autoStrategy').value='unified';h.run('armDemoAutoStart()');const key=[...h.tab.keys()][0],c=JSON.parse(h.tab.get(key));assert.equal(c.version,15);c.version=9;h.tab.set(key,JSON.stringify(c));
+ const h=harness();h.el('autoStrategy').value='unified';h.run('armDemoAutoStart()');const key=[...h.tab.keys()][0],c=JSON.parse(h.tab.get(key));assert.equal(c.version,16);c.version=9;h.tab.set(key,JSON.stringify(c));
  h.run("S.ticks.R_75=Array(50).fill(100.01);S.precisionKnown.R_75=2;S.tickTimes.R_75=Date.now(); S.tickEpochs.R_75=Math.floor(Date.now()/1000); S.tickEpochPresent.R_75=true;maybeStartArmedDemo('R_75')");assert.equal(h.run('S.auto.running'),false);assert.equal(h.socket.sent.some(x=>x.buy||x.proposal),false);
 }
 // Mock end-to-end: conditional and ordinary methods can agree, but the
@@ -1485,13 +1486,16 @@ for(const scenario of ['below','changed','qualifies']){
 }
 // Explicit reduced minimum is demo-only. The default remains 0.50; both
 // account modes keep the USD 1 stake floor. Quotes shown here are mock data.
-// A saved 0.50 on a demo page is corrected at start (audit 144), so a 0.09 payout
-// is now buyable there; the 0.50 floor's refusal is asserted on a real account below.
-for(const [profit,payout,expectBuy] of [['0.09',1.09,true],['0.09',1.08,false],['0.10',1.09,false],['0.50',1.09,true]]){
+// A saved 0.50 on a demo page is corrected at start (audit 144) and, since audit
+// 161, to the four-wins recovery number rather than the 0.09 floor: a 1.09 payout
+// no longer qualifies, and a 1.30 one does. A typed 0.09 is still the user's own
+// choice and still buys a 1.09 payout.
+for(const [profit,payout,expectBuy] of [['0.09',1.09,true],['0.09',1.08,false],['0.10',1.09,false],['0.50',1.09,false],['0.50',1.30,true]]){
  const h=harness();h.el('autoMinProfit').value=profit;h.run('saveAutoSettings()');let prompt='';h.ctx.window.confirm=x=>(prompt=x,true);
  h.run("S.balanceReceivedAt=Date.now();S.ticks.R_75=Array(100).fill(100.09);S.tickCounts.R_75=100;S.tickTimes.R_75=Date.now(); S.tickEpochs.R_75=Math.floor(Date.now()/1000); S.tickEpochPresent.R_75=true;S.precisionKnown.R_75=2;startAutoTrader();autoTick()");
- assert.match(prompt,/minimum quoted win profit/);if(Number(profit)<0.5)assert.match(prompt,/12 wins/);
- if(Number(profit)===0.5)assert.match(prompt,/SET TO THE DEMO FLOOR USD 0\.09 FROM USD 0\.50/,'the demo floor correction is what lets this quote through: '+prompt.slice(-400));
+ assert.match(prompt,/minimum quoted win profit/);
+ if(Number(profit)<0.25)assert.match(prompt,new RegExp(`needs about ${Math.ceil(1/Number(profit))} wins to recover`),'the warning counts the wins at this minimum: '+prompt.slice(0,400));
+ if(Number(profit)===0.5)assert.match(prompt,/MINIMUM SET TO USD 0\.25 FROM USD 0\.50/,'the demo correction names the four-wins number: '+prompt.slice(-500));
  h.ctx.reply={req_id:h.run('S.manualOrder.req'),proposal:{id:'test-demo-only',ask_price:1,payout}};h.run('handleManualOrderMessage(reply,socket)');
  assert.equal(h.socket.sent.some(x=>x.buy),expectBuy,`${profit} ${payout}`);
 }
@@ -1509,7 +1513,7 @@ for(const profit of ['0.09','0.49']){
 // cannot silently start under the revised demo policy.
 {
  const h=harness();h.el('autoMinProfit').value='0.09';let prompt='';h.ctx.window.confirm=x=>(prompt=x,true);h.run('armDemoAutoStart()');
- assert.match(prompt,/Reduced DEMO/);assert.match(prompt,/12 wins/);const key=[...h.tab.keys()][0],consent=JSON.parse(h.tab.get(key));assert.equal(consent.version,15);consent.version=3;h.tab.set(key,JSON.stringify(consent));
+ assert.match(prompt,/Reduced DEMO/);assert.match(prompt,/needs about 12 wins to recover/);assert.match(prompt,/\$0\.25 per win is 4 wins/,'and names the number that does recover a loss in four');const key=[...h.tab.keys()][0],consent=JSON.parse(h.tab.get(key));assert.equal(consent.version,16,'the consent is written under the four-wins policy');consent.version=3;h.tab.set(key,JSON.stringify(consent));
  h.run("S.ticks.R_75=Array(50).fill(100.01);S.precisionKnown.R_75=2;S.tickTimes.R_75=Date.now(); S.tickEpochs.R_75=Math.floor(Date.now()/1000); S.tickEpochPresent.R_75=true;maybeStartArmedDemo('R_75')");
  assert.equal(h.run('S.auto.running'),false);assert.equal(h.socket.sent.some(x=>x.proposal||x.buy),false);
 }
@@ -1858,13 +1862,12 @@ for(const quotedPayout of [1.08,1.09,2.00]){
  assert.equal(h.run('S.auto.running'),true);const check=h.socket.sent.find(x=>x.contracts_for);assert.ok(check,'actual strategy finds the fixture agreement');
  assert.equal(check.contracts_for,'R_75');acceptUnifiedOfferings(h);const quote=h.socket.sent.find(x=>x.proposal);assert.ok(quote);assert.equal(quote.contract_type,'DIGITDIFF');
  h.ctx.reply={req_id:quote.req_id,proposal:{id:'offline-fixture',ask_price:1,payout:quotedPayout}};h.run('handleManualOrderMessage(reply,socket)');
- // 1.08 pays less than the 0.09 minimum the session was started with, so it is
- // refused before price is even considered. 1.09 clears the minimum and, with the
- // measured margin in place, is bought — the session declares the margin it set.
- assert.equal(h.socket.sent.some(x=>x.buy),quotedPayout!==1.08,'quoted profit minimum and actual signal must both pass: '+quotedPayout);
- if(quotedPayout===1.09){
-   assert.ok(h.run('S.auto.edgeMargin')>0,'the 1.09 quote set the margin it needed instead of stopping: '+h.run('S.auto.edgeMargin'));
-   assert.match(h.el('autoLog').innerHTML,/MARGIN SET TO \d+ POINT\(S\) FROM 0/,'and said so: '+h.el('autoLog').innerHTML.slice(0,700));
+ // Audit 161: the demo session now starts at the four-wins minimum of 0.25, so
+ // 1.08 and 1.09 both pay less than that and are refused before price is even
+ // considered; 2.00 clears it and is bought.
+ assert.equal(h.socket.sent.some(x=>x.buy),quotedPayout===2.00,'quoted profit minimum and actual signal must both pass: '+quotedPayout);
+ if(quotedPayout!==2.00){
+   assert.match(h.el('autoLog').innerHTML,/below (your )?minimum/,'the refusal names the minimum it fell short of: '+h.el('autoLog').innerHTML.slice(0,700));
  }
 }
 // An early market that repeatedly reaches preflight but changes signal must
@@ -2734,6 +2737,38 @@ function scanDemo(){
  assert.equal(h.run("edgeMarginBleedNote({edgeMargin:0,stake:1,minProfit:0.5,sl:10},'USD')"),'','no margin, no bleed');
  assert.match(h.run("edgeMarginBleedNote({edgeMargin:10,stake:1,minProfit:0.5},'USD')"),/2 settled losses in a row stop the session; there is no trade cap\./,'no stop loss still states the streak rule');
 }
+// Audit 161: a consent armed under the old 0.09 policy cannot start a session now.
+{
+ const h=harness(); h.el('autoMinProfit').value='0.09'; h.ctx.window.confirm=()=>true;
+ h.run('armDemoAutoStart()');
+ const key=[...h.tab.keys()][0], c=JSON.parse(h.tab.get(key));
+ assert.equal(c.version,16);
+ c.version=15; h.tab.set(key,JSON.stringify(c));
+ assert.equal(h.run('readDemoAutoStart()'),null,'a 0.09 consent written under the older policy is not honoured');
+ h.run("S.ticks.R_75=Array(50).fill(100.01);S.precisionKnown.R_75=2;S.tickTimes.R_75=Date.now(); S.tickEpochs.R_75=Math.floor(Date.now()/1000); S.tickEpochPresent.R_75=true;maybeStartArmedDemo('R_75')");
+ assert.equal(h.run('S.auto.running'),false,'and no session starts from it');
+ assert.equal(h.socket.sent.some(x=>x.proposal||x.buy),false,'nothing is quoted or bought');
+}
+// Audit 161: the fit proposes the four-wins minimum on a demo account instead of
+// the absolute floor, and real money keeps its own floor. The score filter is
+// capped by the payout that minimum implies.
+{
+ const h=harness();
+ h.run("S.connected=true; S.accountId='VRTC1'; S.currency='USD'; S.balance=100; S.isDemo=true; S.oauthRisk=null");
+ const demo=h.run('autoFitSettings()');
+ assert.equal(demo.proposed.minProfit,0.25,'a demo fit starts from the four-wins minimum');
+ assert.equal(demo.proposed.conf,73,'and the filter is capped by the 1.25 payout that minimum needs');
+ h.run("S.isDemo=false");
+ const real=h.run('autoFitSettings()');
+ assert.equal(real.proposed.minProfit,0.5,'real money keeps its 0.50 floor');
+}
+// Audit 161: a 0.09 win is no longer what a demo page chooses for you.
+{
+ const h=harness();
+ assert.equal(h.run('DEMO_RECOVERY_WIN_PROFIT'),0.25,'the recovery minimum is a quarter of the stake');
+ assert.equal(h.run('DEMO_RECOVERY_WINS'),4,'so four wins recover one USD 1.00 loss');
+ assert.ok(h.run('DEMO_MIN_USD_WIN_PROFIT')<h.run('DEMO_RECOVERY_WIN_PROFIT'),'the old floor is still reachable, below the recovery target');
+}
 // Audit 157: the summary and both confirmations quote the streak the session
 // will actually use. Risk Manager's Max Consecutive Losses can be stricter than
 // two - never looser - and the copy has to name which number applies.
@@ -3154,10 +3189,11 @@ function scanDemo(){
  for(const mutation of ["S.auto.scanMetrics.requests=4; S.auto.scanMetrics.below=4","S.auto.scanMetrics.meets=1","S.auto.scanMetrics.bestBelowProfit=0"]){
    const n=harness(); evidence(n); n.run(mutation); n.ctx.window.confirm=()=>true;
    assert.equal(n.run('unpayableMinimumFix(1)'),null,'no unambiguous evidence, no evidence fix: '+mutation);
-   // The demo-floor correction is a separate rule and still lands the session on the
-   // floor; what matters here is that no phantom measurement moved it (item 144).
+   // The demo correction is a separate rule and still lands the session on the
+   // four-wins minimum; what matters here is that no phantom measurement moved it
+   // (items 144, 161).
    n.run('startAutoTrader()');
-   assert.equal(n.run('S.auto.minProfit'),0.09,'the start lands on the demo floor, not on an invented price: '+mutation);
+   assert.equal(n.run('S.auto.minProfit'),0.25,'the start lands on the four-wins minimum, not on an invented price: '+mutation);
  }
 }
 
@@ -3297,7 +3333,7 @@ function scanDemo(){
  assert.equal(stale.run('unpayableMinimumFix(1)'),null,'a stale measurement is not evidence for the fix');
  let stalePrompt=''; stale.ctx.window.confirm=m=>{stalePrompt=m;return true}; stale.run('startAutoTrader()');
  assert.doesNotMatch(stalePrompt,/MINIMUM LOWERED/,'and the consent does not claim it');
- assert.match(stalePrompt,/SET TO THE DEMO FLOOR/,'the session starts at the demo floor by its own rule');
+ assert.match(stalePrompt,/MINIMUM SET TO USD 0\.25 FROM USD 0\.50/,'the session starts at the four-wins minimum by its own rule');
  // Nor is another account type's, or another currency's.
  const other=session(harness()); stored(other,{isDemo:false});
  assert.equal(other.run('unpayableMinimumFix(1)'),null,'a real-money measurement is not a demo one');
@@ -3428,11 +3464,13 @@ function scanDemo(){
   const h=session(harness()); let prompt=''; h.ctx.window.confirm=m=>{prompt=m;return true};
   h.run('startAutoTrader()');
   assert.equal(h.run('S.auto.running'),true,'a demo session with nothing measured still starts');
-  assert.equal(h.run('S.auto.minProfit'),0.09,'at the demo floor instead of the real-money default');
-  assert.match(prompt,/SET TO THE DEMO FLOOR USD 0\.09 FROM USD 0\.50/,'the dialog names the change: '+prompt.slice(-600));
-  assert.match(prompt,/needs about 12 of them to recover one USD 1\.00 loss/,'and what a 9c win costs in money');
+  assert.equal(h.run('S.auto.minProfit'),0.25,'at the four-wins minimum instead of the real-money default');
+  assert.match(prompt,/MINIMUM SET TO USD 0\.25 FROM USD 0\.50/,'the dialog names the change: '+prompt.slice(-600));
+  assert.match(prompt,/needs about 4 wins to recover one USD 1\.00 loss/,'and what a win of that size recovers');
+  assert.match(prompt,/you are not trading twelve of them for one loss/,'with the model this replaces named');
+  assert.match(prompt,/USD 0\.09 is the absolute floor/,'and the floor still reachable by typing it');
   assert.match(prompt,/Cancel keeps USD 0\.50/,'with the way out stated');
-  assert.equal(h.el('autoMinProfit').value,'0.09','the form carries what the session runs with');
+  assert.equal(h.el('autoMinProfit').value,'0.25','the form carries what the session runs with');
   // A measured price beats the floor default.
   const measured=session(harness());
   measured.ctx.localStorage.setItem(KEY,JSON.stringify({v:1,at:NOW-3600000,isDemo:true,currency:'USD',stake:1,bestBelowProfit:0.30,bestBelowTerms:'R_75 DIGITDIFF barrier 3 · 5 ticks',requests:9}));
@@ -3442,7 +3480,7 @@ function scanDemo(){
   // reproduced the same dead session on every start after a reload (audit 144).
   const saved=session(harness());
   saved.run('saveAutoSettings()'); saved.ctx.window.confirm=()=>true; saved.run('startAutoTrader()');
-  assert.equal(saved.run('S.auto.minProfit'),0.09,'a saved 0.50 is corrected too (audit 144)');
+  assert.equal(saved.run('S.auto.minProfit'),0.25,'a saved 0.50 is corrected too (audits 144, 161)');
   const typed=session(harness(),'0.30');
   typed.ctx.window.confirm=()=>true; typed.run('startAutoTrader()');
   assert.equal(typed.run('S.auto.minProfit'),0.30,'a typed minimum is not overwritten');
@@ -3460,7 +3498,9 @@ function scanDemo(){
   real.run("S.isDemo=false; S.auto={...S.auto,running:false,confirmedReal:true}; S.currency='USD'");
   assert.equal(real.run('demoFloorStartFix(1,0.50)'),null,'a real account is never moved to the demo floor');
   const demo=harness(); demo.run("S.isDemo=true; S.auto={...S.auto,running:false,confirmedReal:false}; S.currency='USD'");
-  assert.equal(demo.run('demoFloorStartFix(1,0.50)').minimum,0.09,'a demo account with nothing measured is');
+  assert.equal(demo.run('demoFloorStartFix(1,0.50)').minimum,0.25,'a demo account with nothing measured gets the four-wins minimum');
+  assert.equal(demo.run('demoFloorStartFix(1,0.50)').floor,0.09,'and the absolute floor is still reported');
+  assert.equal(demo.run('demoFloorStartFix(1,0.50)').winsToRecover,4,'so four wins recover one USD 1.00 loss');
 }
 
 // The last wall: a score filter the ticks cannot clear stops every candidate
@@ -3619,12 +3659,16 @@ function scanDemo(){
   assert.equal(h.run('unpayableMinimumFix(1)').minimum,0.09,'so the measured price is not refused as below the floor');
   let prompt=''; h.ctx.window.confirm=m=>{prompt=m;return true}; h.run('startAutoTrader()');
   assert.equal(h.run('S.auto.running'),true,'the first start of a reloaded page runs');
+  // A tab that measured 0.09 moves the minimum to what it measured: that is
+  // evidence about the quotes this page actually saw, not a default (audit 161
+  // changed only the default, not this rule).
   assert.equal(h.run('S.auto.minProfit'),0.09,'and starts at the price the quotes paid, not at 0.50');
   assert.match(prompt,/MINIMUM LOWERED TO USD 0\.09 FROM USD 0\.50/,'the consent names the change: '+prompt.slice(0,500));
-  assert.doesNotMatch(prompt,/SET TO THE DEMO FLOOR/,'the measured price, not the default correction, is what moved it');
-  // With nothing measured at all the demo-floor correction still applies (item 140).
+  assert.doesNotMatch(prompt,/MINIMUM SET TO USD 0\.25/,'the measured price, not the default correction, is what moved it');
+  // With nothing measured at all the demo correction applies, and since audit 161
+  // it lands on the four-wins minimum rather than the absolute floor.
   const bare=fresh(harness(),false); bare.ctx.window.confirm=()=>true; bare.run('startAutoTrader()');
-  assert.equal(bare.run('S.auto.minProfit'),0.09,'a demo page with no record still starts at the demo floor');
+  assert.equal(bare.run('S.auto.minProfit'),0.25,'a demo page with no record starts at the four-wins minimum');
   // A real account, confirmed or not, keeps the 0.50 floor.
   const real=fresh(harness()); real.run('S.isDemo=false');
   assert.equal(real.run('autoProfitFloor()'),0.5,'a real account keeps the real floor before its first start');
@@ -3659,11 +3703,12 @@ function scanDemo(){
   assert.ok(h.run('demoFloorStartFix(1,0.5)'),'a saved 0.50 no longer hides the demo-floor correction');
   let prompt=''; h.ctx.window.confirm=m=>{prompt=m;return true}; h.run('startAutoTrader()');
   assert.equal(h.run('S.auto.running'),true,'the start runs');
-  assert.equal(h.run('S.auto.minProfit'),0.09,'at the demo floor');
-  assert.match(prompt,/SET TO THE DEMO FLOOR USD 0\.09 FROM USD 0\.50/,'the consent names the change: '+prompt.slice(-700));
-  assert.match(prompt,/a USD 0\.50 win needs a payout of USD 1\.50 on a USD 1\.00 stake — the tick contracts this bot quotes pay about USD 0\.09 on USD 1\.00, so that minimum can never be met here/,'and prices why 0.50 cannot be met: '+prompt.slice(-700));
-  assert.equal(h.el('autoMinProfit').value,'0.09','the form carries the floor');
-  assert.equal(h.run('readSavedAutoSettings().values.minProfit'),0.09,'and the saved setting does, so the next load starts there');
+  assert.equal(h.run('S.auto.minProfit'),0.25,'at the four-wins minimum');
+  assert.match(prompt,/MINIMUM SET TO USD 0\.25 FROM USD 0\.50/,'the consent names the change: '+prompt.slice(-700));
+  assert.match(prompt,/A USD 0\.50 win needs a payout of USD 1\.50 on a USD 1\.00 stake/,'and prices why 0.50 cannot be met: '+prompt.slice(-700));
+  assert.match(prompt,/needs about 4 wins to recover one USD 1\.00 loss/,'with the recovery arithmetic: '+prompt);
+  assert.equal(h.el('autoMinProfit').value,'0.25','the form carries it');
+  assert.equal(h.run('readSavedAutoSettings().values.minProfit'),0.25,'and the saved setting does, so the next load starts there');
   // Any other saved minimum is still the user's choice.
   const typed=page(harness(),'0.30'); typed.ctx.window.confirm=()=>true; typed.run('startAutoTrader()');
   assert.equal(typed.run('S.auto.minProfit'),0.30,'a chosen 0.30 is left alone');
@@ -3677,7 +3722,7 @@ function scanDemo(){
   let measuredPrompt=''; measured.ctx.window.confirm=m=>{measuredPrompt=m;return true}; measured.run('startAutoTrader()');
   assert.equal(measured.run('S.auto.minProfit'),0.09,'a measured price still sets the minimum');
   assert.match(measuredPrompt,/MINIMUM LOWERED TO USD 0\.09/,'with the measured sentence, not the floor one');
-  assert.doesNotMatch(measuredPrompt,/SET TO THE DEMO FLOOR/,'and only one of the two explanations is shown');
+  assert.doesNotMatch(measuredPrompt,/MINIMUM SET TO USD 0\.25/,'and only one of the two explanations is shown');
 }
 
 // Item 145: the margin plan was built from a stored bound measured on a 1,392-tick
