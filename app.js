@@ -4665,6 +4665,24 @@ function firstQuoteMargin(breakEven, lower){
   if(!(short>-1e-9) || short>20+1e-9) return null;
   return {margin:Math.max(0,Math.ceil(short-1e-9)),short};
 }
+// One paragraph for whichever way the margin moved. It is the number this payout
+// and the measured rate need, so a margin carried over from an older payout has to
+// be able to come down as well as up; the sentence says which happened and what the
+// number costs per settled trade (audit 164).
+function marginConsentNote(fix){
+  const cur=typeof S.currency==='string'&&S.currency?S.currency:'USD';
+  const move=fix.lowered
+    ?(fix.margin>0?`MARGIN LOWERED TO ${fix.margin} POINT(S) FROM ${fix.previousMargin}`:`MARGIN CLEARED — WAS ${fix.previousMargin} POINT(S)`)
+    :`MARGIN SET TO ${fix.margin} POINT(S) FROM ${fix.previousMargin}`;
+  const evidence=`Your ticks support ${fmtPercent(fix.lower)}% at 95% confidence for the best contract in the window (${fix.bestTerms}); this payout's break-even is ${fmtPercent(fix.breakEven)}%.`;
+  if(fix.lowered){
+    const tail=fix.margin>0
+      ?` The price is a declared loss rate: about ${cur} ${fmtCents(fix.bleed)} per settled trade on a ${cur} ${fmtAccountAmount(fix.payout)} payout.`
+      :` No quote below that break-even is bought.`;
+    return `\n\n${move}\n${evidence} The margin this gap needs is ${fix.margin} point(s) — the ${fix.previousMargin}-point margin was set for an older payout and would have bought quotes this evidence does not support.${tail}`;
+  }
+  return `\n\n${move}\n${evidence} A quote can only pass the price gate with at least ${fix.margin} point(s) of margin below that. The price is a declared loss rate: about ${cur} ${fmtCents(fix.bleed)} per settled trade on a ${cur} ${fmtAccountAmount(fix.payout)} payout.${fix.filterBlocks?`\nYour ${fmtPercent(fix.conf)}% score filter is above the ${fmtPercent(fix.lower)}% the ticks support, so no contract can qualify until the filter comes down to ${fmtPercent(Math.floor(fix.lower))}% or the window strengthens.`:''}`;
+}
 function measuredMarginPlan(stake, minimum, filter){
   const s=Number(stake), m=Number(minimum), f=Number(filter);
   if(!(s>0) || !Number.isFinite(m) || m<0 || !Number.isFinite(f) || f<=0) return null;
@@ -4702,6 +4720,7 @@ function measuredMarginPlan(stake, minimum, filter){
   const margin=Math.max(0,raw);
   const previousMargin=edgeMarginPoints($('autoEdgeMargin')?.value);
   return {stake:s,minProfit:m,conf:f,margin,previousMargin,payout:s+m,bleed:margin/100*(s+m),
+    lowered:margin<previousMargin,raised:margin>previousMargin,
     sample:best.sample||window,window,breakEven,lower,measured:true,rate:rate||0,
     bestTerms:best.label||`${best.type}${Number.isInteger(best.barrier)?` barrier ${best.barrier}`:''} on ${best.sym}`,
     filterBlocks:f>lower+1e-9};
@@ -4909,7 +4928,10 @@ function renderAutoStartSummary(){
       ['Max session loss',money(values.sl)],
       ['Min win profit',money(values.minProfit)],
       ['Score filter',Number.isFinite(values.conf)?`${fmtPercent(values.conf)}%`:'—'],
-      ...(values.edgeMargin>0?[['Edge margin',`${values.edgeMargin} pts below break-even`]]:[])
+      // The margin is priced in the panel, not only in the start dialog: at n points
+      // the session gives up n% of the payout per settled trade, which is the number
+      // a saved 16-point margin was hiding (audit 164).
+      ...(values.edgeMargin>0?[['Edge margin',`${values.edgeMargin} pts below break-even${Number.isFinite(values.stake)&&Number.isFinite(values.minProfit)?` · about ${currency} ${fmtCents(values.edgeMargin/100*(values.stake+values.minProfit))} per settled trade`:''}`]]:[])
     ];
     // What the form would change, named once, so an edit cannot look applied.
     if(live){
@@ -4935,6 +4957,14 @@ function installAutoStartSummary(){
     minimumField.addEventListener('input',typed);
     minimumField.addEventListener('change',typed);
   }
+  // Same for the margin: a margin the owner typed is a concession they chose, and
+  // only a margin the app wrote is re-derived when the payout changes (audit 164).
+  const marginField=$('autoEdgeMargin');
+  if(marginField && typeof marginField.addEventListener==='function'){
+    const typed=()=>{ autoEdgeMarginTyped=true; };
+    marginField.addEventListener('input',typed);
+    marginField.addEventListener('change',typed);
+  }
   for(const id of ['autoStake','autoTP','autoSL','autoConf','autoRecovery','autoStrategy','autoSymbol','autoScanTrade','autoEdgeMargin']){
     const field=$(id); if(!field || typeof field.addEventListener!=='function') continue;
     field.addEventListener('input',renderAutoStartSummary);
@@ -4946,7 +4976,7 @@ function saveAutoSettings(){
   const values=autoSettingsFromForm();
   if(!autoSettingsValid(values)) return false;
   let saved=false;
-  try{ localStorage.setItem(AUTO_SETTINGS_KEY,JSON.stringify({version:1,savedAt:Date.now(),accountId:S.accountId||null,values,minProfitTyped:autoMinProfitTyped===true})); saved=true; }
+  try{ localStorage.setItem(AUTO_SETTINGS_KEY,JSON.stringify({version:1,savedAt:Date.now(),accountId:S.accountId||null,values,minProfitTyped:autoMinProfitTyped===true,edgeMarginTyped:autoEdgeMarginTyped===true})); saved=true; }
   catch(e){ saved=false; }
   // Only the tooltip changes here: this runs on a blur or a settings edit, and
   // rewriting a paragraph above the controls would move them under the pointer
@@ -4980,7 +5010,7 @@ function renderAutoSettingsSaved(){
 // is moved to it once, at load, and the line under the settings says what moved
 // and why; typing 0.09 in the field marks the value as the owner's own and nothing
 // moves it again (audit 163).
-let autoMinProfitTyped=false, autoMinimumMigratedFrom=null;
+let autoMinProfitTyped=false, autoEdgeMarginTyped=false, autoMinimumMigratedFrom=null;
 function demoMinimumRestoreFix(){
   const saved=readSavedAutoSettings();
   if(!saved || saved.minProfitTyped===true) return null;
@@ -5655,7 +5685,12 @@ function startAutoTraderAttempt(permit,revision){
   // the price gate refuses a quote whose measured floor is below break-even minus
   // the margin, so the margin is what the gap between those two numbers needs.
   const measuredFix=measuredMarginPlan(c.stake,c.minProfit,c.conf);
-  const marginFix=measuredFix && measuredFix.margin>measuredFix.previousMargin?measuredFix:null;
+  // The margin is a number the payout and the measured rate decide, not a setting
+  // that only grows. It was only ever raised, so a 16-point margin written for a
+  // 0.09 payout (break-even 91.7%) survived the move to 0.25, where the same ticks
+  // need none — and the session kept buying 16 points under an 80% break-even, a
+  // declared loss of about 16% of the payout on every settled trade (audit 164).
+  const marginFix=measuredFix && measuredFix.margin!==measuredFix.previousMargin && !(measuredFix.lowered && autoEdgeMarginTyped===true)?measuredFix:null;
   if(marginFix) c.edgeMargin=marginFix.margin;
   // And when the gate has already refused a quote this tab held, its own gap is the
   // smaller answer of the two: the scan's best rate can belong to a contract the
@@ -5705,7 +5740,7 @@ function startAutoTraderAttempt(permit,revision){
 
 MINIMUM LOWERED TO ${S.currency} ${fmtAccountAmount(floorFix.minimum)} FROM ${S.currency} ${fmtAccountAmount(floorFix.previous)}\nYour minimum of ${S.currency} ${fmtAccountAmount(floorFix.previous)} needs a payout of ${S.currency} ${fmtAccountAmount(floorFix.previous+floorFix.stake)} on a ${S.currency} ${fmtAccountAmount(floorFix.stake)} stake. ${floorFix.quotes.toLocaleString()} quote(s) ${floorFix.source==='stored'?'this tab saw before the last reload':'this tab saw'} paid less${floorFix.terms?`; the largest paid ${S.currency} ${fmtAccountAmount(floorFix.best)} (${floorFix.terms})`:''}. ${floorFix.minimum>floorFix.measured+1e-9
   ?`The session starts at ${S.currency} ${fmtAccountAmount(floorFix.minimum)} — ${Math.ceil(floorFix.stake/floorFix.minimum)} wins to one ${S.currency} ${fmtAccountAmount(floorFix.stake)} loss — rather than at the ${S.currency} ${fmtAccountAmount(floorFix.measured)} those quotes paid, because a win that size needs about ${Math.ceil(floorFix.stake/Math.max(floorFix.measured,0.01))} of them. Fewer quotes will qualify.`
-  :`The session starts with the lower minimum so those quotes can be considered.`} Cancel keeps ${S.currency} ${fmtAccountAmount(floorFix.previous)}.`:''}${demoFloorFix?`\n\nMINIMUM SET TO ${S.currency} ${fmtAccountAmount(demoFloorFix.minimum)} FROM ${S.currency} ${fmtAccountAmount(demoFloorFix.previous)}\nA ${S.currency} ${fmtAccountAmount(demoFloorFix.previous)} win needs a payout of ${S.currency} ${fmtAccountAmount(demoFloorFix.previous+demoFloorFix.stake)} on a ${S.currency} ${fmtAccountAmount(demoFloorFix.stake)} stake, which these tick contracts do not pay. The session starts at ${S.currency} ${fmtAccountAmount(demoFloorFix.minimum)} instead: a win that size needs about ${Math.ceil(demoFloorFix.winsToRecover).toLocaleString()} wins to recover one ${S.currency} ${fmtAccountAmount(demoFloorFix.stake)} loss, so you are not trading twelve of them for one loss. Fewer quotes qualify at this minimum — a contract that pays less is skipped and the next one is tried — and the price gate still refuses any quote whose ticks do not support its break-even. Type a lower minimum in Bot settings if you would rather have small wins; ${S.currency} ${fmtAccountAmount(demoFloorFix.floor)} is the absolute floor. Cancel keeps ${S.currency} ${fmtAccountAmount(demoFloorFix.previous)}.`:''}${evidenceFix?`\n\nSCORE FILTER SET TO ${fmtPercent(evidenceFix.filter)}% FROM ${fmtPercent(evidenceFix.previous)}%\nThe closest contract this tab checked held ${fmtPercent(evidenceFix.have)}% at 95% confidence once ${evidenceFix.tests.toLocaleString()} check(s) were counted (${evidenceFix.terms||'contract not recorded'}${evidenceFix.sample>0?`, ${evidenceFix.sample.toLocaleString()} tick(s)`:''}); your ${fmtPercent(evidenceFix.previous)}% filter refused it without asking for a quote. The start sets the filter to ${fmtPercent(evidenceFix.filter)}%, which that evidence supports. The price gate still decides every purchase — a lower filter asks for quotes, it does not buy them. Cancel keeps ${fmtPercent(evidenceFix.previous)}%.`:''}${marginFixWins?`\n\nMARGIN SET TO ${marginFix.margin} POINT(S) FROM ${marginFix.previousMargin}\nYour ticks support ${fmtPercent(marginFix.lower)}% at 95% confidence for the best contract in the window (${marginFix.bestTerms}); this payout's break-even is ${fmtPercent(marginFix.breakEven)}%. A quote can only pass the price gate with at least ${marginFix.margin} point(s) of margin below that. The price is a declared loss rate: about ${S.currency} ${fmtCents(marginFix.bleed)} per settled trade on a ${S.currency} ${fmtAccountAmount(marginFix.payout)} payout.${marginFix.filterBlocks?`\nYour ${fmtPercent(marginFix.conf)}% score filter is above the ${fmtPercent(marginFix.lower)}% the ticks support, so no contract can qualify until the filter comes down to ${fmtPercent(Math.floor(marginFix.lower))}% or the window strengthens.`:''}`:''}${accountMode && S.isDemo===true && !marginFix && !priceFix && edgeMarginPoints(c.edgeMargin)<20?`\n\nMARGIN NOT SET YET\nNothing has been measured on this page, so no margin can be justified until a quote is priced. The session asks for one quote; if the ticks behind it fall short of the break-even that quote needs, the session sets the margin to that shortfall itself — at most the 20 points this app allows — and keeps running, and it says the number in the log when it does. A bet below break-even loses on average, so that margin is a declared concession, not an edge. If the shortfall needs more than 20 points, the session stops and says so. Cancel keeps ${edgeMarginPoints(c.edgeMargin)}.`:''}${priceFixWins?`\n\nMARGIN RAISED TO ${priceFix.margin} POINT(S) FROM ${priceFix.previous}\nA quote this tab already had priced was refused because its ticks supported ${fmtPercent(priceFix.have)}% at 95% confidence against the ${fmtPercent(priceFix.need)}% break-even that quote needed — a gap of ${Math.round(priceFix.gap*10)/10} points. The start sets ${priceFix.margin} point(s) of margin to cover it, at a declared cost of about ${S.currency} ${fmtCents(priceFix.bleed)} per settled trade on a ${S.currency} ${fmtAccountAmount(priceFix.payout)} payout${priceFix.source==='stored'?' (measured before the last reload)':''}. Betting below break-even loses on average; this is the concession that lets an order be placed, not an edge. Cancel keeps ${priceFix.previous}.`:''}`);
+  :`The session starts with the lower minimum so those quotes can be considered.`} Cancel keeps ${S.currency} ${fmtAccountAmount(floorFix.previous)}.`:''}${demoFloorFix?`\n\nMINIMUM SET TO ${S.currency} ${fmtAccountAmount(demoFloorFix.minimum)} FROM ${S.currency} ${fmtAccountAmount(demoFloorFix.previous)}\nA ${S.currency} ${fmtAccountAmount(demoFloorFix.previous)} win needs a payout of ${S.currency} ${fmtAccountAmount(demoFloorFix.previous+demoFloorFix.stake)} on a ${S.currency} ${fmtAccountAmount(demoFloorFix.stake)} stake, which these tick contracts do not pay. The session starts at ${S.currency} ${fmtAccountAmount(demoFloorFix.minimum)} instead: a win that size needs about ${Math.ceil(demoFloorFix.winsToRecover).toLocaleString()} wins to recover one ${S.currency} ${fmtAccountAmount(demoFloorFix.stake)} loss, so you are not trading twelve of them for one loss. Fewer quotes qualify at this minimum — a contract that pays less is skipped and the next one is tried — and the price gate still refuses any quote whose ticks do not support its break-even. Type a lower minimum in Bot settings if you would rather have small wins; ${S.currency} ${fmtAccountAmount(demoFloorFix.floor)} is the absolute floor. Cancel keeps ${S.currency} ${fmtAccountAmount(demoFloorFix.previous)}.`:''}${evidenceFix?`\n\nSCORE FILTER SET TO ${fmtPercent(evidenceFix.filter)}% FROM ${fmtPercent(evidenceFix.previous)}%\nThe closest contract this tab checked held ${fmtPercent(evidenceFix.have)}% at 95% confidence once ${evidenceFix.tests.toLocaleString()} check(s) were counted (${evidenceFix.terms||'contract not recorded'}${evidenceFix.sample>0?`, ${evidenceFix.sample.toLocaleString()} tick(s)`:''}); your ${fmtPercent(evidenceFix.previous)}% filter refused it without asking for a quote. The start sets the filter to ${fmtPercent(evidenceFix.filter)}%, which that evidence supports. The price gate still decides every purchase — a lower filter asks for quotes, it does not buy them. Cancel keeps ${fmtPercent(evidenceFix.previous)}%.`:''}${marginFixWins?marginConsentNote(marginFix):''}${accountMode && S.isDemo===true && !marginFix && !priceFix && edgeMarginPoints(c.edgeMargin)<20?`\n\nMARGIN NOT SET YET\nNothing has been measured on this page, so no margin can be justified until a quote is priced. The session asks for one quote; if the ticks behind it fall short of the break-even that quote needs, the session sets the margin to that shortfall itself — at most the 20 points this app allows — and keeps running, and it says the number in the log when it does. A bet below break-even loses on average, so that margin is a declared concession, not an edge. If the shortfall needs more than 20 points, the session stops and says so. Cancel keeps ${edgeMarginPoints(c.edgeMargin)}.`:''}${priceFixWins?`\n\nMARGIN RAISED TO ${priceFix.margin} POINT(S) FROM ${priceFix.previous}\nA quote this tab already had priced was refused because its ticks supported ${fmtPercent(priceFix.have)}% at 95% confidence against the ${fmtPercent(priceFix.need)}% break-even that quote needed — a gap of ${Math.round(priceFix.gap*10)/10} points. The start sets ${priceFix.margin} point(s) of margin to cover it, at a declared cost of about ${S.currency} ${fmtCents(priceFix.bleed)} per settled trade on a ${S.currency} ${fmtAccountAmount(priceFix.payout)} payout${priceFix.source==='stored'?' (measured before the last reload)':''}. Betting below break-even loses on average; this is the concession that lets an order be placed, not an edge. Cancel keeps ${priceFix.previous}.`:''}`);
     if(!confirmed){setAutoRunStatus('Not started: confirmation cancelled.'); return;}
     if(floorFix||demoFloorFix||marginFix||priceFix||evidenceFix){
       if(floorFix){ const el=$('autoMinProfit'); if(el) el.value=String(floorFix.minimum); }
