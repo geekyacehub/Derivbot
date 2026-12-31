@@ -3797,6 +3797,53 @@ function scanDemo(){
   assert.equal(bare.run('recoveryWaitNote(0.25)'),'','no measurement, no note');
 }
 
+// Item 163: the panel still promised USD 0.09 after both rules moved to 0.25,
+// because a profile saved under the old default restores into the form and the
+// chips read the form. On a demo page that saved minimum is now moved to the
+// four-wins target at load and the line under the settings says so; a value the
+// owner typed is the owner's and is never moved.
+{
+  const KEY='dbx_auto_settings';
+  const values=over=>({stake:1,minProfit:0.09,conf:70,recovery:'none',tp:10,sl:2,edgeMargin:16,...over});
+  const page=(record,extra={})=>{
+    const h=harness();
+    h.ctx.localStorage.setItem(KEY,JSON.stringify({version:1,savedAt:2000000000000,accountId:'VRTC10252137',values:values(),...record}));
+    for(const [k,v] of Object.entries(extra)) h.run(`${k}=${JSON.stringify(v)}`);
+    h.run('restoreAutoSettings()');
+    return h;
+  };
+  // The 00:15 profile: 0.09 saved by the old default, no typed flag.
+  const h=page({});
+  assert.equal(h.el('autoMinProfit').value,'0.25','a saved 0.09 is moved to the four-wins minimum at load');
+  assert.equal(h.run('readSavedAutoSettings().values.minProfit'),0.25,'and the moved value is what the next load restores');
+  const note=h.el('autoSettingsSaved').textContent;
+  assert.match(note,/The demo minimum was saved at USD 0\.09 — about 12 wins to recover one USD 1\.00 loss — so it was moved to USD 0\.25, which recovers one in 4\./,'the note prices what moved: '+note);
+  assert.match(note,/Type 0\.09 in the field yourself to keep it\./,'and leaves 0.09 to the owner: '+note);
+  // The chips above Start describe the corrected value, not the saved one.
+  h.run('installAutoStartSummary(); renderAutoStartSummary()');
+  assert.match(h.el('autoStartSummary').innerHTML,/Min win profit<\/span><b>USD 0\.25<\/b>/,'the chip reads the four-wins minimum: '+h.el('autoStartSummary').innerHTML);
+  // A minimum the owner typed is theirs: the restore never touches it.
+  const typed=page({minProfitTyped:true});
+  assert.equal(typed.el('autoMinProfit').value,'0.09','a typed 0.09 is restored exactly as typed');
+  assert.doesNotMatch(typed.el('autoSettingsSaved').textContent,/was moved to/,'and nothing claims to have moved it: '+typed.el('autoSettingsSaved').textContent);
+  // Typing the field marks the value, and that survives the round trip.
+  const marking=page({});
+  marking.el('autoMinProfit').value='0.09'; marking.run('autoMinProfitTyped=true; saveAutoSettings()');
+  assert.equal(marking.run('readSavedAutoSettings().minProfitTyped'),true,'a typed value is recorded as typed');
+  const after=harness();
+  after.ctx.localStorage.setItem(KEY,marking.ctx.localStorage.getItem(KEY));
+  after.run('restoreAutoSettings()');
+  assert.equal(after.el('autoMinProfit').value,'0.09','so it is not moved on the next load');
+  // Values at or above the target, and real accounts, are left alone.
+  const higher=page({values:values({minProfit:0.30})});
+  assert.equal(higher.el('autoMinProfit').value,'0.3','a chosen 0.30 is not a migration');
+  assert.doesNotMatch(higher.el('autoSettingsSaved').textContent,/was moved to/,'and says nothing');
+  const ship=page({values:values({minProfit:0.50,edgeMargin:0})});
+  assert.equal(ship.el('autoMinProfit').value,'0.5','the shipped 0.50 still goes to the start dialog, not this rule');
+  const real=page({}, {'S.isDemo':false});
+  assert.equal(real.el('autoMinProfit').value,'0.09','a real page keeps its own floor logic and is not rewritten');
+}
+
 // Item 145: the margin plan was built from a stored bound measured on a 1,392-tick
 // window while the gate judged the 239 ticks the tab held, so the plan promised a
 // 4-point margin where 12 were needed and every quote the consent said would pass
