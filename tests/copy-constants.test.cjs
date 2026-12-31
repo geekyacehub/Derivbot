@@ -181,3 +181,16 @@ assert.equal(lossLimit,2,'the streak the copy quotes is the one the code uses');
 claim(html,`Max Consecutive Losses`,'the panel names the Risk Manager field that can make the streak stricter');
 claim(html,`never looser`,'and says it cannot make the streak looser');
 assert.ok(src.includes('Math.min(AUTO_MAX_CONSECUTIVE_LOSSES,risk)'),'and the code takes the stricter of the two, in one place');
+
+// 10. The recovery arithmetic the panel quotes is the arithmetic the code runs
+// (audit 161): if the demo recovery minimum moves, the sentence must move with it.
+const recovery=(src.match(/\bDEMO_RECOVERY_WIN_PROFIT=(0?\.\d+)/)||[])[1];
+assert.ok(recovery,'DEMO_RECOVERY_WIN_PROFIT must be a plain number so the copy can be recomputed');
+const recoveryWins=Math.round(1/Number(recovery));
+assert.equal(recoveryWins,4,'a quarter of the stake is recovered in four wins');
+claim(html,`at $0.25 a win, four wins recover one $1.00 loss`,'the panel states the recovery arithmetic');
+claim(html,`at $0.09, twelve do`,'and the model it replaces, priced');
+claim(html,`the smallest demo minimum that recovers a loss in four wins`,'and says which number the session will pick');
+assert.ok(src.includes('demoFloorStartFix'),'the demo correction still exists');
+assert.ok(src.includes('minimum:DEMO_RECOVERY_WIN_PROFIT'),'and proposes the recovery minimum, not the floor');
+assert.equal(/minimum:DEMO_MIN_USD_WIN_PROFIT/.test(src),false,'the absolute floor is never what the page picks for you');
