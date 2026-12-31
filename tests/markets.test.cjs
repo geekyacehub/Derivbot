@@ -526,7 +526,8 @@ function searchHarness(){
  const {h,ws}=searchHarness(); const q=ws.sent.filter(x=>x.proposal).at(-1);
  ws.message({req_id:q.req_id,error:{message:'<script>service refused quote</script>'}});
  assert.equal(ws.sent.filter(x=>x.buy).length,0);
- assert.match(h.el('autoLog').innerHTML,/Deriv order error: unclassified broker error/);assert.doesNotMatch(h.el('autoLog').innerHTML,/service refused quote|script/,'raw broker error text must not be shown');
+ assert.match(h.el('autoLog').innerHTML,/Quote request failed: unclassified broker error\. No purchase was sent/,'a refused quote is not reported as an order error (audit 158)');
+ assert.doesNotMatch(h.el('autoLog').innerHTML,/Deriv order error/,'no order was sent');assert.doesNotMatch(h.el('autoLog').innerHTML,/service refused quote|script/,'raw broker error text must not be shown');
 }
 for(const change of ['stopAutoTrader()', 'S.balance=0.5', 'Date.now=()=>110001', "S.accountId='VRTC2'"]){
  const {h,ws}=searchHarness();const q=ws.sent.filter(x=>x.proposal).at(-1);
@@ -1765,6 +1766,29 @@ for(const kind of ['new','legacy']){
  h.run("checkContractAvailability('last')");const second=ws.sent.filter(x=>x.contracts_for).at(-1);
  ws.close();ws.message({req_id:second.req_id,contracts_for:{available:[]}});
  assert.equal(h.el('autoAvailabilityLast').hidden,true);assert.doesNotMatch(h.el('autoAvailabilityStatus').textContent,/no supported tick/);
+}
+// The two phases are different events. A refused quote is not an order, and an
+// error after a purchase was sent must not claim that nothing was sent (audit 158).
+{
+ const {h,ws}=searchHarness(); const q=ws.sent.filter(x=>x.proposal).at(-1);
+ ws.message({req_id:q.req_id,proposal:{id:'ok',ask_price:1,payout:1.75}});
+ const buy=ws.sent.filter(x=>x.buy).at(-1); assert.ok(buy,'a qualified quote sends a purchase');
+ ws.message({req_id:buy.req_id,error:{code:'PermissionDenied',message:'private'}});
+ const text=h.el('autoLog').innerHTML;
+ assert.match(text,/Deriv order error: PermissionDenied\./,'an error after a purchase keeps the order wording');
+ assert.match(text,/Buy status is unknown\. Check Deriv account history before trading again\./,'and says the outcome cannot be known here');
+ assert.doesNotMatch(text,/No purchase was sent/,'nothing claims the purchase was not sent');
+ assert.doesNotMatch(text,/private/,'raw broker text stays hidden');
+}
+// A refused quote tells the owner what to check once: the live stop line repeated
+// "Check Deriv" and then pointed at Deriv again for a different reason.
+{
+ const {h,ws}=searchHarness(); const q=ws.sent.filter(x=>x.proposal).at(-1);
+ ws.message({req_id:q.req_id,error:{code:'not-a-public-code',message:'private'}});
+ const line=h.run('S.auto.log[0]');
+ assert.equal((line.match(/check /gi)||[]).length,1,'one instruction, not two: '+line);
+ assert.equal((line.match(/in Deriv/g)||[]).length,1,'Deriv is named once: '+line);
+ assert.match(line,/The session is stopping/,'and it says the session stopped because of the quote');
 }
 // Rechecking a rejected quote is opt-in and cannot submit, retain or retry a buy.
 {

@@ -3611,10 +3611,22 @@ function handleManualOrderMessage(d, ws){
       rememberQuoteCooldown(order,'duration');
       skipDemoBotQuote(order,'Deriv rejected this duration; skipping this exact contract until reconnect.');return;
     }
-    // A proposal error occurs before any buy is sent. Do not infer its cause
-    // or silently retry: the broker's untrusted message is intentionally hidden.
-    const detail=order.kind==='auto' && order.phase==='proposal'?(durationRejected?' Quote rejected; no purchase sent. This exact contract will be skipped until reconnect.':' Quote request rejected; no purchase sent. Check contract availability, duration, account and connection in Deriv before restarting.'):'';
-    failManualOrder('Deriv order error: '+code+'. Check Deriv.'+detail,order.phase!=='buy'); return;
+    // A proposal error happens before any buy is sent. Do not infer its cause or
+    // silently retry: the broker's untrusted message is intentionally hidden.
+    // A refused quote is not a failed order, so it is not called one, and the
+    // instruction is given once (audit 158).
+    if(order.phase!=='buy'){
+      const what=`Quote request failed: ${code}. No purchase was sent — a quote is a price, not an order.`;
+      const next=durationRejected
+        ? ' This exact contract will be skipped until the connection is renewed.'
+        : order.kind==='auto'
+          ? ' The session is stopping; check contract availability, duration, the account and the connection in Deriv before restarting.'
+          : ' Check the market, duration and the account in Deriv before trying again.';
+      failManualOrder(what+next,true); return;
+    }
+    // The purchase had already been sent, so its outcome is not knowable here;
+    // failManualOrder appends the account-history warning for this phase.
+    failManualOrder('Deriv order error: '+code+'. Check Deriv.',false); return;
   }
   if(order.phase==='proposal' && d.req_id===order.req && d.proposal){
     if(!proposalEchoMatches(d,order) || (order.requireCompleteEcho && !completeProposalEcho(d,order))) return failManualOrder('Quote request details missing or mismatched; no purchase sent.');
