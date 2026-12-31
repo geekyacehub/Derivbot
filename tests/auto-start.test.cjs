@@ -3797,3 +3797,64 @@ function scanDemo(){
  assert.equal(old.run('oauthDailyCapEnforced()'),true,'an unstated policy is the cautious one');
  assert.equal(old.run('oauthBudgetOrders(1)').orders,0,'and a spent day stays spent');
 }
+
+// Item 153: an uncapped connection could never reach a quote. The pre-order budget
+// guard asked for an order count, an uncapped budget answers orders:null, and
+// null < 1 is true, so the guard fired with a refusal sentence that is empty for
+// that budget. The session logged a bare timestamp, stopped with "Stopped: " and no
+// stop reason, the report underneath said "Stop reason: still running", and no
+// quote was ever requested - on either account mode, on the very configuration the
+// no-cap policy creates. Only a numeric zero is a refusal.
+{
+ const uncapped="S.connectionMethod='oauth'; S.oauthRisk={currency:'USD',maxOrderStake:'1.00',dailyLossCap:'0',dailyUsed:'10.00',dailyRemaining:'0',unit:'USD',budgetLimited:false}";
+ for(const demo of [true,false]){
+  const mode=demo?'demo':'real';
+  const h=scanHarness();
+  h.run('S.isDemo='+demo+'; S.balanceReceivedAt=Date.now(); '+(demo?'':'verifiedRealConnection={ws:socket,accountId:S.accountId,currency:S.currency}; ')+uncapped);
+  h.ctx.window.confirm=()=>true;
+  h.run('startAutoTrader()');
+  assert.equal(h.run('S.auto.running'),true,mode+': a session starts on an uncapped connection');
+  assert.equal(h.run('oauthBudgetOrders(1).orders'),null,mode+': an uncapped budget reports no order count');
+  assert.equal(h.run('null<1'),true,mode+': and null still compares below one');
+  assert.equal(h.run('oauthBudgetRefusal(oauthBudgetOrders(1))'),'',mode+': with no refusal sentence to give');
+  h.run("requestDemoBotOrder({type:'DIGITDIFF',barrier:5,duration:5,win:80},'R_75')");
+  assert.equal(h.run('S.auto.running'),true,mode+': the first qualifying candidate does not end the session');
+  assert.equal(h.run("S.auto.stopReason||''"),'',mode+': and no stop reason is written');
+  assert.equal(h.socket.sent.filter(x=>x.proposal).length,1,mode+': the quote is actually requested');
+  assert.equal(h.socket.sent.some(x=>x.buy),false,mode+': still a quote first, never a purchase');
+  assert.equal(h.run("S.auto.log.join('').indexOf('Auto-Trader stopped')"),-1,mode+': no stop is logged');
+  assert.equal(h.el('autoRunStatus').textContent.indexOf('Stopped:'),-1,mode+': the status line still describes work');
+ }
+ // A spent cap is unchanged: it still refuses before asking for a quote, in words.
+ {
+  const h=scanHarness();
+  h.run("S.connectionMethod='oauth'; S.oauthRisk={currency:'USD',maxOrderStake:'1.00',dailyLossCap:'10.00',dailyUsed:'4.00',dailyRemaining:'6.00',unit:'USD'}");
+  h.ctx.window.confirm=()=>true; h.run('startAutoTrader()');
+  h.run("S.oauthRisk={...S.oauthRisk,dailyUsed:'10.00',dailyRemaining:'0'}");
+  h.run("requestDemoBotOrder({type:'DIGITDIFF',barrier:5,duration:5,win:80},'R_75')");
+  assert.equal(h.run('S.auto.running'),false,'a spent cap still stops the session');
+  assert.match(h.run('S.auto.stopReason'),/^The server's daily exposure budget for today \(UTC\) is used up/,'with the refusal that names it');
+  assert.equal(h.socket.sent.filter(x=>x.proposal).length,0,'and the quote is not requested');
+ }
+ // A stop is never recorded with a blank reason, whatever a caller computed.
+ {
+  const h=scanHarness();
+  h.run("stopAutoTrader('')");
+  assert.equal(h.run('S.auto.stopReason'),'Stop reason was not recorded.','an empty reason is replaced');
+  assert.equal(h.el('autoRunStatus').textContent,'Stopped: Stop reason was not recorded.','the panel line carries it');
+  assert.equal(h.run("S.auto.log[0].indexOf('stopped: </div>')"),-1,'the log line carries it too: '+h.run('S.auto.log[0]'));
+  h.run("stopAutoTrader('   ')");
+  assert.equal(h.run('S.auto.stopReason'),'Stop reason was not recorded.','so is a reason of spaces');
+  h.run('stopAutoTrader(null)');
+  assert.equal(h.run('S.auto.stopReason'),'Stop reason was not recorded.','and so is a missing one');
+ }
+ // A report of a finished session cannot claim it is still running.
+ {
+  const h=scanHarness();
+  const stopLine=()=>h.run("sessionReportText().split(String.fromCharCode(10)).filter(l=>l.indexOf('Stop reason:')===0)[0]");
+  h.run("S.auto.sessionId='s1'; S.auto.startedAt=1000; S.auto.endedAt=2000; S.auto.stopReason=''");
+  assert.equal(stopLine(),'Stop reason: not recorded (the session ended without a reason)','an ended session is not running');
+  h.run('S.auto.endedAt=null');
+  assert.equal(stopLine(),'Stop reason: still running','a running one still says so');
+ }
+}

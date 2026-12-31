@@ -4455,7 +4455,7 @@ function sessionReportText(){
     const spread=held.length?`this session judged ${Math.min(...held)} to ${Math.max(...held)} tick(s) per market`:'no market evaluated yet';
     lines.push(`Evidence window: ${window} tick(s) is what the gate compares, the middle of the samples this session held (${spread})${plan&&plan.overCap?`; the cap needs a window of about ${plan.sampleFor20||'more than 2000'} tick(s) at this rate`:plan?`; a ${Math.min(20,plan.needed)}-point margin clears it on this window`:''}.`);
   }
-  lines.push(`Stop reason: ${S.auto.stopReason||'still running'}`);
+  lines.push(`Stop reason: ${S.auto.stopReason||(Number.isFinite(ended)?'not recorded (the session ended without a reason)':'still running')}`);
   lines.push(`Trades opened: ${Number(S.auto.trades)||0} · won: ${Number(S.auto.wins)||0} · lost: ${Number(S.auto.losses)||0} · session P/L: ${signedPnl(Number(S.auto.pnl)||0,currency)}`);
   // The figures above are this tab's settled records only. Anything still live is
   // named, so the report cannot be read as a final account state.
@@ -5651,7 +5651,12 @@ function checkAutoTimer(){
   S.auto.lastClockAt=now;
   if(S.risk.timer>0 && now-started>=S.risk.timer*60000){ autoLog('Session timer reached — stopping; any open contract may still settle','warn'); stopAutoTrader('Session timer reached — stopping; any open contract may still settle'); }
 }
-function stopAutoTrader(reason='Stop reason was not recorded.'){  autoIntentRevision++; const wasRunning=S.auto.running, lastEvent=S.auto.latestMessage; const disarmed=disarmDemoAutoStart(false); if(!disarmed) toast('Could not clear auto-start consent; close this tab or clear site data.'); S.auto.running=false; S.auto.endedAt=Date.now(); S.auto.stopReason=reason; if(S.manualOrder && S.manualOrder.kind==='auto' && ['offerings','proposal','balance','locking'].includes(S.manualOrder.phase)){ releaseBuyLock(S.manualOrder); S.manualOrder=null; renderAccountTracking(); } try{renderSessionReport();}catch(e){ /* Diagnostics must never block stopping. */ } const outstanding=autoSessionOutstanding(); const hasOutstanding=outstanding.pending||outstanding.open.length>0; $('autoBadge').textContent='STOPPED'; $('autoBadge').classList.remove('is-running'); $('autoPill').textContent='OFF'; setAutoStartAffordance(false); autoLog('■ Auto-Trader stopped: '+reason+(hasOutstanding?' A submitted or open contract may still settle.':''),'warn'); // A stop is often triggered by the very message it reports, so replaying the last
+function stopAutoTrader(reason='Stop reason was not recorded.'){  // The stop line is the one sentence that explains a finished session, and the
+  // report repeats it. A caller that computed nothing must not leave "Stopped: "
+  // and a bare timestamp in the log, nor "still running" in the report.
+  reason=reason===undefined||reason===null?'Stop reason was not recorded.':String(reason);
+  if(!reason.trim()) reason='Stop reason was not recorded.';
+  autoIntentRevision++; const wasRunning=S.auto.running, lastEvent=S.auto.latestMessage; const disarmed=disarmDemoAutoStart(false); if(!disarmed) toast('Could not clear auto-start consent; close this tab or clear site data.'); S.auto.running=false; S.auto.endedAt=Date.now(); S.auto.stopReason=reason; if(S.manualOrder && S.manualOrder.kind==='auto' && ['offerings','proposal','balance','locking'].includes(S.manualOrder.phase)){ releaseBuyLock(S.manualOrder); S.manualOrder=null; renderAccountTracking(); } try{renderSessionReport();}catch(e){ /* Diagnostics must never block stopping. */ } const outstanding=autoSessionOutstanding(); const hasOutstanding=outstanding.pending||outstanding.open.length>0; $('autoBadge').textContent='STOPPED'; $('autoBadge').classList.remove('is-running'); $('autoPill').textContent='OFF'; setAutoStartAffordance(false); autoLog('■ Auto-Trader stopped: '+reason+(hasOutstanding?' A submitted or open contract may still settle.':''),'warn'); // A stop is often triggered by the very message it reports, so replaying the last
 // event would repeat the reason word for word in the one line the user reads. Only
 // a genuinely earlier event is worth naming.
   setAutoRunStatus('Stopped: '+reason+(hasOutstanding?' A submitted or open contract may still settle.':'')+(wasRunning && lastEvent && lastEvent!==reason?' Last event: '+lastEvent:'')); }
@@ -6078,10 +6083,15 @@ function requestDemoBotOrder(dec,sym,remainingCandidates=[],scanStartedAt=null,o
   if(!autoAccountValid()){autoLog('Account connection changed; stopping.','warn'); stopAutoTrader('Account connection changed; stopping.');return;}
   // Stop before asking for a quote the server must refuse: the budget is a hard
   // daily cap, so nothing can be routed until it resets at 00:00 UTC.
+  // An uncapped connection reports no order count at all (orders:null, unlimited),
+  // and null < 1 is true, so this guard used to fire on every no-cap account: the
+  // refusal copy for that budget is empty, and the session logged a bare timestamp,
+  // stopped with "Stopped: " and no reason, and never asked for a quote. Only a
+  // numeric zero is a refusal, and a stop is never recorded without a reason.
   const orderBudget=oauthBudgetOrders(S.auto.curStake);
-  if(orderBudget && orderBudget.orders<1){
+  if(orderBudget && orderBudget.unlimited!==true && orderBudget.orders===0){
     const message=oauthBudgetRefusal(orderBudget);
-    autoLog(message,'warn'); stopAutoTrader(message); return;
+    if(message){ autoLog(message,'warn'); stopAutoTrader(message); return; }
   }
   if(REAL_DATA_ONLY && !autoMarketTickCurrent(sym)){setAutoRunStatus('Waiting: broker tick timestamp is missing or stale, or device clock differs. No order sent.');return;}
   if(contractTypeUnlisted(sym,dec?.type)){setAutoRunStatus(`Waiting: Deriv did not list ${dec.type} for ${sym} in this connection; that market and type are skipped until reconnect. No order sent.`);return;}
