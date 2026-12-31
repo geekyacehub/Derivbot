@@ -157,14 +157,14 @@ for(const change of ["S.isDemo=false", "S.accountId='VRTC2'", "S.currency='EUR'"
  assert.match(first,/Volatility 75 Index/,'the chosen market is named');
  assert.match(first,/over_under/,'the chosen strategy is shown');
  assert.match(first,/USD 1\.00/,'the stake is shown in the account currency');
- assert.match(first,/Max trades/);assert.match(first,/Take profit/);assert.match(first,/Max session loss/);
+ assert.doesNotMatch(first,/Max trades/,'a trade cap is no longer a setting (audit 156)');assert.match(first,/Stops after/,'the rule that does end a session is named');assert.match(first,/2 losses in a row/);assert.match(first,/Take profit/);assert.match(first,/Max session loss/);
  assert.match(first,/Min win profit/);
  assert.match(first,/Market</,'with scanning off the summary names the one market');
- h.el('autoScanTrade').checked=true; h.el('autoStake').value='2.5'; h.el('autoMaxTrades').value='7';
+ h.el('autoScanTrade').checked=true; h.el('autoStake').value='2.5';
  h.run('renderAutoStartSummary()');
  const second=h.el('autoStartSummary').innerHTML;
  assert.match(second,/USD 2\.50/,'the summary follows the stake field');
- assert.match(second,/>7</,'the summary follows max trades');
+ assert.match(second,/2 losses in a row/,'the summary names the loss streak, not a trade cap');
  assert.match(second,/Scope</,'with scanning on the summary reports the scope, not one market');
  assert.match(second,/All markets/);
  assert.doesNotMatch(second,/Volatility 75 Index/,'a scanned session does not depend on one chosen market');
@@ -238,7 +238,7 @@ console.log('One-session demo auto-start checks passed');
 }
 // Errors identify the actual field without storing consent or starting a trade.
 for(const [id,value,pattern] of [
- ['autoMaxTrades','101',/Max Trades/], ['autoTP','',/Take Profit/], ['autoSL','',/Stop Loss/],
+ ['autoTP','',/Take Profit/], ['autoSL','',/Stop Loss/],
  ['autoStake','',/base stake/i], ['autoConf','101',/strategy score/i], ['autoMinProfit','-1',/Minimum quoted profit/],
  ['autoRecovery','kelly',/recovery mode/i], ['autoStrategy','multi_market',/supported demo strategy/i]
 ]){
@@ -260,10 +260,11 @@ for(const [id,value,pattern] of [
  assert.equal(h.run('S.auto.running'),false); assert.equal(h.socket.sent.length,0);
 }
 
-// Direct start uses the same bounds and freezes the approved settings.
+// Direct start refuses a stake the account cannot cover, and a session it does
+// start carries no trade cap (audit 156).
 {
- const h=harness();h.el('autoMaxTrades').value='101';h.run('startAutoTrader()');
- assert.equal(h.run('S.auto.running'),false);assert.match(h.el('toast').textContent,/Max Trades/);
+ const h=harness();h.el('autoStake').value='0';h.run('startAutoTrader()');
+ assert.equal(h.run('S.auto.running'),false);assert.match(h.el('toast').textContent,/stake/i);
  assert.equal(h.socket.sent.length,0);
 }
 {
@@ -1545,28 +1546,47 @@ for(const variant of ['still-qualified','signal-changed','stale','precision-lost
  const h=harness();h.el('autoStrategy').value='unified';h.run('armDemoAutoStart()');const key=[...h.tab.keys()][0],c=JSON.parse(h.tab.get(key));c.version=11;h.tab.set(key,JSON.stringify(c));
  h.run("S.ticks.R_75=Array(50).fill(100.01);S.precisionKnown.R_75=2;S.tickTimes.R_75=Date.now(); S.tickEpochs.R_75=Math.floor(Date.now()/1000); S.tickEpochPresent.R_75=true;maybeStartArmedDemo('R_75')");assert.equal(h.run('S.auto.running'),false);assert.equal(h.socket.sent.some(x=>x.buy||x.proposal),false);
 }
-// Settlement does not end the session by itself: a second qualifying signal
-// can produce a second mock purchase, unless a configured limit was reached.
+// Settlement does not end the session by itself: a qualifying signal produces
+// the next purchase, and there is no trade cap to reach (audit 156).
 {
- const h=scanHarness();h.el('autoMaxTrades').value='2';h.el('autoTP').value='3';h.el('autoSL').value='3';
+ const h=scanHarness();h.el('autoTP').value='3';h.el('autoSL').value='3';
  h.run("S.balanceReceivedAt=Date.now();startAutoTrader();autoTick();handleManualOrderMessage({req_id:S.manualOrder.req,proposal:{id:'first',ask_price:1,payout:1.95}},socket);handleManualOrderMessage({req_id:S.manualOrder.req,buy:{contract_id:7771}},socket);autoTick()");
  assert.equal(h.socket.sent.filter(x=>x.buy).length,1);assert.equal(h.run('S.accountContracts[0].status'),'OPEN');
  h.run("handleAccountContractMessage({proposal_open_contract:{contract_id:7771,is_sold:1,profit:0.95}},socket);S.tickCounts.R_50++;S.tickTimes.R_50=Date.now(); S.tickEpochs.R_50=Math.floor(Date.now()/1000); S.tickEpochPresent.R_50=true;autoTick()");
  assert.equal(h.run('S.auto.running'),true);assert.equal(h.socket.sent.filter(x=>x.proposal).length,2);
  h.run("handleManualOrderMessage({req_id:S.manualOrder.req,proposal:{id:'second',ask_price:1,payout:1.95}},socket);handleManualOrderMessage({req_id:S.manualOrder.req,buy:{contract_id:7772}},socket)");
  assert.equal(h.socket.sent.filter(x=>x.buy).length,2);assert.equal(h.run('S.auto.trades'),2);
- h.run("handleAccountContractMessage({proposal_open_contract:{contract_id:7772,is_sold:1,profit:0.95}},socket);autoTick()");assert.equal(h.run('S.auto.running'),false);assert.match(h.el('autoRunStatus').textContent,/Max trades reached/);
+ h.run("handleAccountContractMessage({proposal_open_contract:{contract_id:7772,is_sold:1,profit:0.95}},socket);S.tickCounts.R_50++;S.tickTimes.R_50=Date.now(); S.tickEpochs.R_50=Math.floor(Date.now()/1000); S.tickEpochPresent.R_50=true;autoTick()");
+ assert.equal(h.run('S.auto.running'),true,'a settled win does not end the session');
+ assert.equal(h.socket.sent.filter(x=>x.proposal).length,3,'a third quote follows the second settlement');
+ h.run("handleManualOrderMessage({req_id:S.manualOrder.req,proposal:{id:'third',ask_price:1,payout:1.95}},socket);handleManualOrderMessage({req_id:S.manualOrder.req,buy:{contract_id:7773}},socket)");
+ assert.equal(h.run('S.auto.trades'),3,'a third order is placed: no trade count stops the session');
+ assert.equal(h.socket.sent.filter(x=>x.buy).length,3);
+ assert.doesNotMatch(h.el('autoRunStatus').textContent,/Max trades reached/);
 }
 // Two consecutive settled losses stop both account modes; wins and zero P/L
 // break the streak. Stricter Risk Manager and monetary limits remain active.
 for(const mode of ['demo','real']){
- const h=harness();h.el('autoSL').value='10';h.el('autoTP').value='10';h.el('autoMaxTrades').value='10';
+ const h=harness();h.el('autoSL').value='10';h.el('autoTP').value='10';
  if(mode==='real')h.run("S.isDemo=false;verifiedRealConnection={ws:socket,accountId:S.accountId,currency:S.currency}");
  h.run("startAutoTrader();onAutoSettle({type:'PUT',stake:1,profit:-1,win:false})");assert.equal(h.run('S.auto.running'),true,mode);assert.equal(h.run('S.auto.lossStreak'),1);
  h.run("onAutoSettle({type:'PUT',stake:1,profit:.95,win:true});onAutoSettle({type:'PUT',stake:1,profit:-1,win:false})");assert.equal(h.run('S.auto.running'),true);assert.equal(h.run('S.auto.lossStreak'),1);
  // A settled zero P/L is neither a loss nor a win and resets the streak.
  h.run("S.accountContracts=[{id:'777',accountId:S.accountId,botSessionId:S.auto.sessionId,symbol:'R_75',type:'PUT',currency:'USD',stake:1,status:'OPEN',createdAt:1000}];handleAccountContractMessage({proposal_open_contract:{contract_id:777,is_sold:1,profit:0}},socket)");assert.equal(h.run('S.auto.lossStreak'),0);
  h.run("onAutoSettle({type:'PUT',stake:1,profit:-1,win:false});onAutoSettle({type:'PUT',stake:1,profit:-1,win:false})");assert.equal(h.run('S.auto.running'),false);assert.match(h.el('autoRunStatus').textContent,/Consecutive loss limit/);assert.equal(h.socket.sent.some(x=>x.buy),false);
+}
+// Audit 156: with the trade cap gone the streak is the only count-based stop.
+// A session that has placed hundreds of orders keeps running until the second
+// settled loss, on both account modes, and the stop names the streak.
+for(const mode of ['demo','real']){
+ const h=harness();h.el('autoSL').value='10';h.el('autoTP').value='10';
+ if(mode==='real')h.run("S.isDemo=false;verifiedRealConnection={ws:socket,accountId:S.accountId,currency:S.currency}");
+ h.run('startAutoTrader();S.auto.trades=500;S.auto.lossStreak=0;autoTick()');
+ assert.equal(h.run('S.auto.running'),true,`${mode}: 500 placed orders do not stop the session`);
+ h.run('S.auto.lossStreak=2;autoTick()');
+ assert.equal(h.run('S.auto.running'),false,`${mode}: two losses in a row stop it from the tick loop`);
+ assert.match(h.el('autoRunStatus').textContent,/^Stopped: Consecutive loss limit reached — stopping: 2 loss\(es\) in a row against the limit of 2\.$/,`${mode}: the stop names the streak: `+h.el('autoRunStatus').textContent);
+ assert.equal(h.socket.sent.some(x=>x.buy),false,`${mode}: nothing is bought after the stop`);
 }
 {
  const h=harness();h.el('autoSL').value='10';h.el('autoTP').value='10';h.run("S.risk.maxLossStreak=1;localStorage.setItem('dbx_risk',JSON.stringify(S.risk));startAutoTrader();onAutoSettle({type:'PUT',stake:1,profit:-1,win:false})");assert.equal(h.run('S.auto.running'),false,'stricter Risk Manager still applies');
@@ -1576,15 +1596,20 @@ for(const mode of ['demo','real']){
 }
 // A session that stops names the limit and the measurement behind it, not just a
 // label, and the tick loop and the settlement path describe the streak the same way.
+// There is no trade-count stop to name (audit 156).
 {
- const mk=()=>{const h=harness(); h.el('autoTP').value='10'; h.el('autoSL').value='20'; h.el('autoMaxTrades').value='10'; return h;};
+ const mk=()=>{const h=harness(); h.el('autoTP').value='10'; h.el('autoSL').value='20'; return h;};
  let h=mk(); h.run("startAutoTrader();S.auto.pnl=10.08;autoTick()");
  assert.equal(h.run('S.auto.running'),false);
  assert.match(h.el('autoRunStatus').textContent,/^Stopped: Take profit hit — stopping: profit USD 10\.08 against your USD 10\.00 target\.$/,'the take-profit stop states both numbers: '+h.el('autoRunStatus').textContent);
  h=mk(); h.run("startAutoTrader();S.auto.pnl=-20.4;autoTick()");
  assert.match(h.el('autoRunStatus').textContent,/^Stopped: Stop loss hit — stopping: loss USD 20\.40 against your USD 20\.00 limit\.$/,'the stop-loss stop states both numbers: '+h.el('autoRunStatus').textContent);
- h=mk(); h.run("startAutoTrader();S.auto.trades=10;autoTick()");
- assert.match(h.el('autoRunStatus').textContent,/^Stopped: Max trades reached — stopping: 10 of 10 trade\(s\) placed in this session\.$/,'the trade cap states the count: '+h.el('autoRunStatus').textContent);
+ // Ten, fifty, a thousand placed orders: none of them is a reason to stop.
+ for(const placed of [10,50,1000]){
+  h=mk(); h.run(`startAutoTrader();S.auto.trades=${placed};autoTick()`);
+  assert.equal(h.run('S.auto.running'),true,`${placed} placed order(s) do not stop the session`);
+  assert.doesNotMatch(h.el('autoRunStatus').textContent,/Max trades/,'no trade-count stop is reported');
+ }
  h=mk(); h.run("startAutoTrader();onAutoSettle({type:'PUT',stake:1,profit:-1,win:false});onAutoSettle({type:'PUT',stake:1,profit:-1,win:false});autoTick()");
  const settledStop=h.el('autoRunStatus').textContent;
  assert.match(settledStop,/^Stopped: Consecutive loss limit reached — stopping: 2 loss\(es\) in a row against the limit of 2\.$/,'the settlement path states the streak and the limit: '+settledStop);
@@ -1665,7 +1690,8 @@ for(const mode of ['demo','real']){
  h.run("S.balanceReceivedAt=Date.now(); S.ticks.R_75=Array(50).fill(100.09); S.tickCounts.R_75=50; S.tickTimes.R_75=Date.now(); S.tickEpochs.R_75=Math.floor(Date.now()/1000); S.tickEpochPresent.R_75=true; S.precisionKnown.R_75=2; startAutoTrader()");
  const risk=(s)=>h.run(`(()=>{Object.assign(S.auto,{trades:0,pnl:0,lossStreak:0,guard:false,tp:10,sl:10,maxTrades:20});${s};return checkAccountBotRisk(1)})()`);
  assert.equal(h.run('checkAccountBotRisk(1)'),null,'no limit is reported when none is hit');
- assert.match(risk('S.auto.trades=20'),/^Bot session limit reached: 20 trade\(s\) placed of the 20 allowed in this session\.$/,'the trade cap names the count');
+ assert.equal(risk('S.auto.trades=20'),null,'20 placed orders are not a limit (audit 156)');
+ assert.equal(risk('S.auto.trades=5000'),null,'nor are 5,000 placed orders');
  assert.match(risk('S.auto.pnl=10.5'),/^Bot session limit reached: profit USD 10\.50 met your USD 10\.00 take-profit target for this session\.$/,'the take-profit names both amounts');
  assert.match(risk('S.auto.pnl=-10.5'),/^Bot session limit reached: loss USD 10\.50 reached your USD 10\.00 stop-loss for this session\.$/,'the stop-loss names both amounts');
  assert.match(risk('S.auto.lossStreak=2'),/^Bot session limit reached: 2 loss\(es\) in a row reached the 2-loss streak limit; no further order is placed in this session\.$/,'the streak names the count and the limit');
@@ -2678,16 +2704,17 @@ function scanDemo(){
  assert.equal(h.el('autoBlockerNote').textContent,'','and stops saying it when the session stops');
 }
 // A margin spends the session's own limits. The bleed it authorises is stated
-// per trade and against the stop loss (audit 120).
+// per trade and against the stop loss (audit 120), and the stop rules a session
+// actually has are named: two losses in a row, and no trade cap (audit 156).
 {
  const h=harness();
- const big=h.run("edgeMarginBleedNote({edgeMargin:10,stake:1,minProfit:0.5,maxTrades:15,sl:2,currency:'USD'},'USD')");
+ const big=h.run("edgeMarginBleedNote({edgeMargin:10,stake:1,minProfit:0.5,sl:2,currency:'USD'},'USD')");
  assert.match(big,/Expected bleed: at 10 point\(s\) below break-even the margin gives up about USD 0\.15 per settled trade on a USD 1\.50 payout/,'it prices the margin per trade: '+big);
- assert.match(big,/that is USD 2\.25, more than your USD 2\.00 session stop loss: the stop loss will end the session before the trade limit does/,'and compares it with the stop loss');
- const small=h.run("edgeMarginBleedNote({edgeMargin:5,stake:1,minProfit:0.5,maxTrades:3,sl:10,currency:'USD'},'USD')");
- assert.match(small,/that is USD 0\.23, inside your USD 10\.00 session stop loss\./,'and says when the limits are not in conflict');
- assert.equal(h.run("edgeMarginBleedNote({edgeMargin:0,stake:1,minProfit:0.5,maxTrades:3,sl:10},'USD')"),'','no margin, no bleed');
- assert.equal(h.run("edgeMarginBleedNote({edgeMargin:10,stake:1,minProfit:0.5},'USD')").includes('Over your'),false,'no trade limit or stop loss, no comparison is invented');
+ assert.match(big,/your USD 2\.00 session stop loss is reached after roughly 14 settled loss\(es\) at that rate, and two losses in a row stop the session; there is no trade cap/,'and compares it with the stop loss and the streak rule: '+big);
+ const small=h.run("edgeMarginBleedNote({edgeMargin:5,stake:1,minProfit:0.5,sl:10,currency:'USD'},'USD')");
+ assert.match(small,/your USD 10\.00 session stop loss is reached after roughly 134 settled loss\(es\)/,'and prices how long the stop loss lasts: '+small);
+ assert.equal(h.run("edgeMarginBleedNote({edgeMargin:0,stake:1,minProfit:0.5,sl:10},'USD')"),'','no margin, no bleed');
+ assert.match(h.run("edgeMarginBleedNote({edgeMargin:10,stake:1,minProfit:0.5},'USD')"),/Two losses in a row stop the session; there is no trade cap\./,'no stop loss still states the streak rule');
 }
 {
  // Both confirmations print it with the margin they would store.
@@ -3760,21 +3787,14 @@ function scanDemo(){
  // no blocker sentence at all.
  h.run("S.oauthRisk={currency:'USD',maxOrderStake:'1.00',dailyLossCap:'10.00',dailyUsed:'4.00',dailyRemaining:'6.00',unit:'USD'}");
  assert.equal(h.run('tradeBlockerConclusion()'),'','no wall, no claim');
- // The session's own trade cap is a wall too, and it is named as the setting it is.
- h.run("S.auto.trades=15; S.auto.maxTrades=15");
- const capped=h.run('tradeBlockerConclusion()');
- assert.match(capped,/^This session placed 15 order\(s\) and stopped at your MAX TRADES setting of 15\./,'the session limit is named: '+capped);
- assert.match(capped,/Raising it is a choice, and the server's per-order and daily limits still apply on top\./,'and it stays a choice');
- // With no daily cap configured the same sentence must not promise one. It used to
- // read "the server's per-order and daily limits still apply on top" whatever the
- // snapshot said, which on an uncapped deployment names a limit that is not there
- // (audit 150).
- h.run("S.oauthRisk={currency:'USD',maxOrderStake:'1.00',dailyLossCap:'0',dailyUsed:'6.00',dailyRemaining:'0',unit:'USD',budgetLimited:false}");
- const cappedUncapped=h.run('tradeBlockerConclusion()');
- assert.match(cappedUncapped,/Raising it is a choice, and the server's per-order limit still applies on top\./,'an uncapped server is promised only the per-order limit: '+cappedUncapped);
- assert.doesNotMatch(cappedUncapped,/per-order and daily limits/,'no daily limit is claimed');
- h.run("S.auto.trades=15; S.oauthRisk={currency:'USD',maxOrderStake:'1.00',dailyLossCap:'10.00',dailyUsed:'4.00',dailyRemaining:'6.00',unit:'USD'}");
- // Nothing placed: the refusal sentence is still the right one, and now the agreement
+ // A session's trade count is not a wall any more (audit 156): whatever it
+ // placed, the sentence names a limit only if one is really there.
+ h.run("S.auto.trades=15");
+ assert.equal(h.run('tradeBlockerConclusion()'),'','15 placed orders with budget left are no blocker');
+ h.run("S.auto.trades=15; S.oauthRisk={currency:'USD',maxOrderStake:'1.00',dailyLossCap:'0',dailyUsed:'6.00',dailyRemaining:'0',unit:'USD',budgetLimited:false}");
+ assert.equal(h.run('tradeBlockerConclusion()'),'','an uncapped server and no trade cap name nothing');
+ h.run("S.auto.trades=15; S.oauthRisk={currency:'USD',maxOrderStake:'1.00',dailyLossCap:'10.00',dailyUsed:'10.00',dailyRemaining:'0.00',unit:'USD'}");
+ assert.match(h.run('tradeBlockerConclusion()'),/what stops the next one is the server's daily budget/,'the server budget is named, not a trade cap');
  // rule can be named even though the session quoted 54 times.
  h.run("S.auto.trades=0; S.auto.maxTrades=15; S.connectionMethod=''");
  const pre=h.run('tradeBlockerConclusion()');
@@ -3797,7 +3817,7 @@ function scanDemo(){
  assert.match(note,/NO DAILY BUY-EXPOSURE CAP/,'the consent says it in full: '+note);
  assert.match(note,/The server applies no daily gross-buy cap to this connection, on either account mode/,'on either mode, real or demo');
  assert.match(note,/only the USD 1\.00 per-order limit applies/,'with the limit that does apply');
- assert.match(note,/this session's own maximum loss, maximum trades and stop rules are the only things that end it early/,'and what is left to end the session');
+ assert.match(note,/this session's own maximum loss, its two-losses-in-a-row rule and your Stop are the only things that end it early/,'and what is left to end the session');
  assert.equal(h.run('oauthDailyCapEnforced()'),false,'the page knows the day is not a limit');
  // A session that already placed ten orders gets no budget wall, because there is none.
  h.el('autoConf').value='70'; h.el('autoMinProfit').value='0.09';

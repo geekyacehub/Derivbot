@@ -305,7 +305,7 @@ console.log('Manual confirmation reentrancy and freshness checks passed');
  assert.equal(h.run('restoreAutoSettings()'),true,'a saved set is restored');
  assert.match(h.el('autoSettingsSaved').textContent,/Kept in this browser from CR1/,'the note names the account it was saved for');
  assert.equal(h.el('autoConf').value,'55');assert.equal(h.el('autoRecovery').value,'none');
- assert.equal(h.el('autoMaxTrades').value,'4');assert.equal(h.el('autoTP').value,'0.53');assert.equal(h.el('autoSL').value,'1.06');
+ assert.equal(h.el('autoTP').value,'0.53');assert.equal(h.el('autoSL').value,'1.06');
  assert.equal(h.run('S.auto.running'),false,'restoring never starts a session');
  assert.equal(h.run('readDemoAutoStart()'),null,'restoring never arms an automatic start');
  assert.equal(h.sent.length,0,'restoring sends nothing');
@@ -315,7 +315,7 @@ console.log('Manual confirmation reentrancy and freshness checks passed');
  assert.equal(JSON.parse(h.store.get('dbx_auto_settings')).values.conf,45);
  // Values the form would not accept are never saved over a good entry.
  const good=h.store.get('dbx_auto_settings');
- for(const bad of [{autoConf:'150'},{autoRecovery:'nonsense'},{autoStake:'0'},{autoMaxTrades:'0'},{autoTP:'-1'},{autoMinProfit:'NaN'}]){
+ for(const bad of [{autoConf:'150'},{autoRecovery:'nonsense'},{autoStake:'0'},{autoSL:'0'},{autoTP:'-1'},{autoMinProfit:'NaN'}]){
    for(const [id,v] of Object.entries(reviewed))h.el(id).value=v;
    for(const [id,v] of Object.entries(bad))h.el(id).value=v;
    assert.equal(h.run('saveAutoSettings()'),false,JSON.stringify(bad));
@@ -343,7 +343,7 @@ for(const raw of ['not json','{}','{"version":2,"values":{}}','{"version":1,"val
  h.run('startAutoTrader()');
  const saved=JSON.parse(h.store.get('dbx_auto_settings'));
  assert.equal(saved.values.conf,55,'the reviewed filter survives a declined dialog');
- assert.equal(saved.values.maxTrades,4);
+ assert.equal('maxTrades' in saved.values,false,'a trade cap is no longer recorded (audit 156)');
  assert.equal(h.run('S.auto.running'),false);
 }
 // One confirmed action turns the shipped defaults into a configuration this
@@ -357,7 +357,7 @@ for(const raw of ['not json','{}','{"version":2,"values":{}}','{"version":1,"val
  assert.equal(fit.proposed.stake,1);assert.equal(fit.proposed.minProfit,0.5);
  assert.equal(fit.proposed.conf,60,'the filter drops below the payout limit');
  assert.equal(fit.proposed.recovery,'none','recovery has no room under the per-order cap');
- assert.equal(fit.proposed.maxTrades,4,"today's remaining budget sets the trade count");
+ assert.equal('maxTrades' in fit.proposed,false,'a fit no longer proposes a trade cap (audit 156)');
  assert.equal(fit.proposed.tp,0.53);assert.equal(fit.proposed.sl,1.06);
  let prompt='';h.ctx.window.confirm=text=>{prompt=text;return false};
  h.run('fitAutoSettingsToAccount()');
@@ -365,7 +365,7 @@ for(const raw of ['not json','{}','{"version":2,"values":{}}','{"version":1,"val
  assert.match(prompt,/server limit USD 1\.00 per order, USD 4\.00 of USD 10\.00 left today/);
  assert.match(prompt,/Score filter: 70% → 60%/);
  assert.match(prompt,/Recovery: martingale → none/);
- assert.match(prompt,/Max trades: 15 → 4 \(today's server budget covers 4\)/);
+ assert.doesNotMatch(prompt,/Max trades/,'the fit lists no trade cap');
  assert.match(prompt,/maximum stake is below USD 1\.00 at this balance/);
  assert.doesNotMatch(prompt,/• Stake: /,'an unchanged stake is not listed');
  assert.equal(h.el('autoConf').value,'70','declining writes nothing');
@@ -375,7 +375,7 @@ for(const raw of ['not json','{}','{"version":2,"values":{}}','{"version":1,"val
  h.run('fitAutoSettingsToAccount()');
  assert.equal(h.el('autoStake').value,'1');assert.equal(h.el('autoMinProfit').value,'0.5');
  assert.equal(h.el('autoConf').value,'60');assert.equal(h.el('autoRecovery').value,'none');
- assert.equal(h.el('autoMaxTrades').value,'4');assert.equal(h.el('autoTP').value,'0.53');assert.equal(h.el('autoSL').value,'1.06');
+ assert.equal(h.el('autoTP').value,'0.53');assert.equal(h.el('autoSL').value,'1.06');
  assert.equal(h.sent.length,0,'applying settings sends nothing');
 }
 // With no daily cap configured the same dialog must not print a day total. It used
@@ -389,12 +389,12 @@ for(const raw of ['not json','{}','{"version":2,"values":{}}','{"version":1,"val
  h.run(`S.connected=true; S.accountId='ROT92136506'; S.currency='USD'; S.balance=5.29; S.connectionMethod='oauth'; S.oauthRisk=${JSON.stringify(risk)}; S.risk={dailyLoss:20,maxStakePct:5,maxLossStreak:3,timer:0};`);
  const fit=h.run('autoFitSettings()');
  assert.equal(fit.budget.unlimited,true,'the fit reads the snapshot as uncapped');
- assert.equal(fit.proposed.maxTrades,10,'with no day budget the trade count falls back to its own default, not to zero');
+ assert.equal('maxTrades' in fit.proposed,false,'no daily cap means no trade count is proposed at all');
  let prompt='';h.ctx.window.confirm=text=>{prompt=text;return false};
  h.run('fitAutoSettingsToAccount()');
  assert.match(prompt,/server limit USD 1\.00 per order, no daily gross-buy cap on either account mode/,'the dialog states the policy instead of a zero total: '+prompt);
  assert.doesNotMatch(prompt,/of USD 0\.00 left today/,'no day total is printed when there is none');
- assert.doesNotMatch(prompt,/Max trades: 15 → 0/,'an absent budget is not zero trades');
+ assert.doesNotMatch(prompt,/Max trades/,'no trade count is proposed, so none can read zero');
 }
 // Fitting refuses politely when it cannot help, and does nothing when the
 // settings already fit.
