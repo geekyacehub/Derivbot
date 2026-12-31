@@ -157,14 +157,14 @@ for(const change of ["S.isDemo=false", "S.accountId='VRTC2'", "S.currency='EUR'"
  assert.match(first,/Volatility 75 Index/,'the chosen market is named');
  assert.match(first,/over_under/,'the chosen strategy is shown');
  assert.match(first,/USD 1\.00/,'the stake is shown in the account currency');
- assert.doesNotMatch(first,/Max trades/,'a trade cap is no longer a setting (audit 156)');assert.match(first,/Stops after/,'the rule that does end a session is named');assert.match(first,/2 losses in a row/);assert.match(first,/Take profit/);assert.match(first,/Max session loss/);
+ assert.doesNotMatch(first,/Max trades/,'a trade cap is no longer a setting (audit 156)');assert.match(first,/Stops after/,'the rule that does end a session is named');assert.match(first,/2 settled losses in a row/,'the summary quotes the streak the session will use');assert.match(first,/Take profit/);assert.match(first,/Max session loss/);
  assert.match(first,/Min win profit/);
  assert.match(first,/Market</,'with scanning off the summary names the one market');
  h.el('autoScanTrade').checked=true; h.el('autoStake').value='2.5';
  h.run('renderAutoStartSummary()');
  const second=h.el('autoStartSummary').innerHTML;
  assert.match(second,/USD 2\.50/,'the summary follows the stake field');
- assert.match(second,/2 losses in a row/,'the summary names the loss streak, not a trade cap');
+ assert.match(second,/2 settled losses in a row/,'the summary names the loss streak, not a trade cap');
  assert.match(second,/Scope</,'with scanning on the summary reports the scope, not one market');
  assert.match(second,/All markets/);
  assert.doesNotMatch(second,/Volatility 75 Index/,'a scanned session does not depend on one chosen market');
@@ -307,7 +307,19 @@ for(const mutation of ["S.risk.maxStakePct=4", "S.currency='EUR'", "S.balance=0.
  h.el('autoStake').value='3';h.run('armDemoAutoStart()');
  assert.equal([...h.tab.values()][0],stored,'existing consent remains unchanged');
  assert.match(h.el('autoStartStatus').textContent,/^Armed:/);
+ // The standing panel line, before the wait loop rewrites the short status,
+ // quotes the limit this consent will use (audit 157).
+ h.run('renderDemoAutoStart()');
+ assert.match(h.el('autoStartStatus').textContent,/stops after 2 settled losses in a row/,'the armed line quotes the limit it will use: '+h.el('autoStartStatus').textContent);
+ assert.doesNotMatch(h.el('autoStartStatus').textContent,/two settled losses/,'not a word that cannot follow a stricter Risk Manager');
  assert.match(h.el('toast').textContent,/Already armed/);
+}
+{
+ // Risk Manager at one loss makes the armed line say one, not two (audit 157).
+ const h=harness();
+ h.run("S.risk={...S.risk,maxLossStreak:1};localStorage.setItem('dbx_risk',JSON.stringify(S.risk))");
+ h.run('armDemoAutoStart();renderDemoAutoStart()');
+ assert.match(h.el('autoStartStatus').textContent,/stops after 1 settled loss in a row/,'one loss is what this session will use: '+h.el('autoStartStatus').textContent);
 }
 // Waiting diagnostics distinguish warm-up from strategy conditions, without sending orders.
 {
@@ -2710,11 +2722,38 @@ function scanDemo(){
  const h=harness();
  const big=h.run("edgeMarginBleedNote({edgeMargin:10,stake:1,minProfit:0.5,sl:2,currency:'USD'},'USD')");
  assert.match(big,/Expected bleed: at 10 point\(s\) below break-even the margin gives up about USD 0\.15 per settled trade on a USD 1\.50 payout/,'it prices the margin per trade: '+big);
- assert.match(big,/your USD 2\.00 session stop loss is reached after roughly 14 settled loss\(es\) at that rate, and two losses in a row stop the session; there is no trade cap/,'and compares it with the stop loss and the streak rule: '+big);
+ assert.match(big,/your USD 2\.00 session stop loss is reached after roughly 14 settled loss\(es\) at that rate, and 2 settled losses in a row stop the session; there is no trade cap/,'and compares it with the stop loss and the streak rule: '+big);
  const small=h.run("edgeMarginBleedNote({edgeMargin:5,stake:1,minProfit:0.5,sl:10,currency:'USD'},'USD')");
  assert.match(small,/your USD 10\.00 session stop loss is reached after roughly 134 settled loss\(es\)/,'and prices how long the stop loss lasts: '+small);
  assert.equal(h.run("edgeMarginBleedNote({edgeMargin:0,stake:1,minProfit:0.5,sl:10},'USD')"),'','no margin, no bleed');
- assert.match(h.run("edgeMarginBleedNote({edgeMargin:10,stake:1,minProfit:0.5},'USD')"),/Two losses in a row stop the session; there is no trade cap\./,'no stop loss still states the streak rule');
+ assert.match(h.run("edgeMarginBleedNote({edgeMargin:10,stake:1,minProfit:0.5},'USD')"),/2 settled losses in a row stop the session; there is no trade cap\./,'no stop loss still states the streak rule');
+}
+// Audit 157: the summary and both confirmations quote the streak the session
+// will actually use. Risk Manager's Max Consecutive Losses can be stricter than
+// two - never looser - and the copy has to name which number applies.
+{
+ const h=harness();
+ h.run("S.risk={...S.risk,maxLossStreak:1};renderAutoStartSummary()");
+ const strict=h.el('autoStartSummary').innerHTML;
+ assert.match(strict,/Stops after<\/span><b>1 settled loss in a row · Risk Manager<\/b>/,'one loss, and it says why: '+strict);
+ h.run("S.risk={...S.risk,maxLossStreak:5};renderAutoStartSummary()");
+ const ordinary=h.el('autoStartSummary').innerHTML;
+ assert.match(ordinary,/Stops after<\/span><b>2 settled losses in a row<\/b>/,'five in Risk Manager still stops at two: '+ordinary);
+ assert.doesNotMatch(ordinary,/Risk Manager/,'the ordinary case carries no qualifier');
+}
+{
+ const h=harness();let prompt='';
+ h.run("S.risk={...S.risk,maxLossStreak:1};localStorage.setItem('dbx_risk',JSON.stringify(S.risk))");
+ h.ctx.window.confirm=m=>{prompt=m;return false};
+ h.run('startAutoTrader()');
+ assert.match(prompt,/stop after 1 consecutive settled loss \(Risk Manager is stricter than two\);/,'the start dialog quotes the limit it will use: '+prompt);
+}
+{
+ const h=harness();let prompt='';
+ h.run("S.risk={...S.risk,maxLossStreak:1};localStorage.setItem('dbx_risk',JSON.stringify(S.risk))");
+ h.ctx.window.confirm=m=>{prompt=m;return false};
+ h.run('armDemoAutoStart()');
+ assert.match(prompt,/stop after 1 consecutive settled loss \(Risk Manager is stricter than two\);/,'so does the armed consent: '+prompt);
 }
 {
  // Both confirmations print it with the margin they would store.
