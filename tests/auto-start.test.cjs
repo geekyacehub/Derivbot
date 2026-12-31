@@ -2974,7 +2974,8 @@ function scanDemo(){
  assert.equal(/Pending/.test(chips()),false,'an unchanged form is not reported as pending');
  // A margin the session is using is shown even though the form says zero.
  h.run('S.auto.edgeMargin=7; renderAutoStartSummary()');
- assert.match(chips(),/<b>7 pts below break-even<\/b>/,'the margin the gate is using is on the panel');
+ // The chip prices the concession too (audit 164): 7 points of a USD 1.50 payout.
+ assert.match(chips(),new RegExp('<b>7 pts below break-even · about USD '+h.run('fmtCents(7/100*1.50)').replace('.','\\.')+' per settled trade</b>'),'the margin the gate is using, and what it costs, is on the panel: '+chips());
 }
 // A market that goes stale while its quote is in flight is one skipped
 // candidate. It used to end the whole scan, throwing away the tick window the
@@ -3242,13 +3243,15 @@ function scanDemo(){
  assert.match(prompt,/MARGIN SET TO 4 POINT\(S\) FROM 0/,'the consent names the change: '+prompt.slice(-400));
  assert.match(prompt,/Your ticks support 88\.2% at 95% confidence for the best contract in the window \(DIGITDIFF barrier 8 on R_75\); this payout's break-even is 91\.7%\./,'with the two numbers the gate compares');
  assert.match(prompt,/about USD 0\.04 per settled trade on a USD 1\.09 payout/,'and the money it costs');
- // A margin the user already chose is never lowered.
+ // A margin the user typed is a concession they chose and is never lowered; a
+ // margin the app wrote is re-derived when the payout changes (audit 164).
  const keep=harness();
+ keep.run('autoEdgeMarginTyped=true');
  keep.run("S.auto={...S.auto,running:false,mode:'account',confirmedReal:false,stake:1,scanEvaluations:{R_75:{type:'DIGITDIFF',barrier:8,score:90.2,lower:88.2,sample:1392,at:1}}}");
  keep.el('autoMinProfit').value='0.09'; keep.el('autoEdgeMargin').value='10'; keep.el('autoSL').value='10'; keep.el('autoConf').value='70';
  let keepPrompt=''; keep.ctx.window.confirm=m=>{keepPrompt=m;return true};
  keep.run('startAutoTrader()');
- assert.equal(keep.run('S.auto.edgeMargin'),10,'a larger user margin is kept');
+ assert.equal(keep.run('S.auto.edgeMargin'),10,'a larger typed margin is kept');
  assert.doesNotMatch(keepPrompt,/MARGIN SET TO/,'and the consent does not claim it changed');
  // Cancelling writes nothing.
  const no=harness();
@@ -3258,6 +3261,35 @@ function scanDemo(){
  no.run('startAutoTrader()');
  assert.equal(no.run('S.auto.running'),false);
  assert.equal(no.el('autoEdgeMargin').value,'0','a cancelled start leaves the margin alone');
+ // Item 164: the 16-point margin written for the 0.09 payout outlived it. The same
+ // ticks support 88.2% against an 80.0% break-even at 0.25, so no margin is needed
+ // at all — and a 16-point margin would have bought quotes 16 points under it.
+ const stale=harness();
+ stale.run("S.auto={...S.auto,running:false,mode:'account',confirmedReal:false,stake:1,scanEvaluations:{R_75:{type:'DIGITDIFF',barrier:8,score:90.2,lower:88.2,sample:1392,at:1}}}");
+ stale.el('autoMinProfit').value='0.25'; stale.el('autoEdgeMargin').value='16'; stale.el('autoSL').value='10'; stale.el('autoConf').value='70';
+ let stalePrompt=''; stale.ctx.window.confirm=m=>{stalePrompt=m;return true};
+ stale.run('startAutoTrader()');
+ assert.equal(stale.run('S.auto.edgeMargin'),0,'a margin the current payout does not need is cleared');
+ assert.match(stalePrompt,/MARGIN CLEARED — WAS 16 POINT\(S\)/,'the consent names the clearing: '+stalePrompt.slice(-500));
+ assert.match(stalePrompt,/The margin this gap needs is 0 point\(s\) — the 16-point margin was set for an older payout and would have bought quotes this evidence does not support\. No quote below that break-even is bought\./,'and why it went: '+stalePrompt.slice(-500));
+ assert.equal(stale.el('autoEdgeMargin').value,'0','the form and chips carry the cleared margin');
+ // The same margin, typed by the owner, is theirs and is left alone.
+ const chosen=harness();
+ chosen.run("S.auto={...S.auto,running:false,mode:'account',confirmedReal:false,stake:1,scanEvaluations:{R_75:{type:'DIGITDIFF',barrier:8,score:90.2,lower:88.2,sample:1392,at:1}}}");
+ chosen.el('autoMinProfit').value='0.25'; chosen.el('autoEdgeMargin').value='16'; chosen.el('autoSL').value='10'; chosen.el('autoConf').value='70';
+ chosen.run('autoEdgeMarginTyped=true');
+ let chosenPrompt=''; chosen.ctx.window.confirm=m=>{chosenPrompt=m;return true};
+ chosen.run('startAutoTrader()');
+ assert.equal(chosen.run('S.auto.edgeMargin'),16,'a typed margin is a chosen concession and survives the plan');
+ assert.doesNotMatch(chosenPrompt,/MARGIN CLEARED|MARGIN LOWERED|MARGIN SET TO/,'and no change is claimed: '+chosenPrompt.slice(-400));
+ // A margin the plan still needs is set upward exactly as before.
+ const raised=harness();
+ raised.run("S.auto={...S.auto,running:false,mode:'account',confirmedReal:false,stake:1,scanEvaluations:{R_75:{type:'DIGITDIFF',barrier:8,score:90.2,lower:88.2,sample:1392,at:1}}}");
+ raised.el('autoMinProfit').value='0.09'; raised.el('autoEdgeMargin').value='0'; raised.el('autoSL').value='10'; raised.el('autoConf').value='70';
+ let raisedPrompt=''; raised.ctx.window.confirm=m=>{raisedPrompt=m;return true};
+ raised.run('startAutoTrader()');
+ assert.equal(raised.run('S.auto.edgeMargin'),4,'a margin the gate needs is still set');
+ assert.match(raisedPrompt,/MARGIN SET TO 4 POINT\(S\) FROM 0/,'with the set sentence: '+raisedPrompt.slice(-400));
  // A filter above the measured rate is named, not silently lowered.
  const filter=harness();
  filter.run("S.auto={...S.auto,running:false,mode:'account',confirmedReal:false,stake:1,scanEvaluations:{R_75:{type:'DIGITDIFF',barrier:8,score:90.2,lower:88.2,sample:1392,at:1}}}");
