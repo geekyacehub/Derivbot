@@ -178,5 +178,6 @@ claim(html,'No trade cap: a session keeps trading until your take profit','the p
 claim(html,'two settled losses in a row','and names the streak that does stop it');
 const lossLimit=constant('AUTO_MAX_CONSECUTIVE_LOSSES');
 assert.equal(lossLimit,2,'the streak the copy quotes is the one the code uses');
-claim(html,`the smallest streak Risk Manager allows`,'the panel says the Risk Manager can be stricter');
-assert.ok(src.includes('Math.min(AUTO_MAX_CONSECUTIVE_LOSSES,S.risk.maxLossStreak)'),'and the code takes the stricter of the two');
+claim(html,`Max Consecutive Losses`,'the panel names the Risk Manager field that can make the streak stricter');
+claim(html,`never looser`,'and says it cannot make the streak looser');
+assert.ok(src.includes('Math.min(AUTO_MAX_CONSECUTIVE_LOSSES,risk)'),'and the code takes the stricter of the two, in one place');
