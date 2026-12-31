@@ -3621,10 +3621,20 @@ function handleManualOrderMessage(d, ws){
     const terms=brokerFailureTerms(order);
     if(order.phase!=='buy'){
       const what=`Quote request for ${terms} failed: ${code}. No purchase was sent — a quote is a price, not an order.`;
+      // Do not send the owner to check what this page has already checked. The
+      // offerings reply for this exact contract is held on the order, and the
+      // broker card prints it; the stop should agree with it (audit 160).
+      const offerings=typeof order.offeringsInfo==='string'?order.offeringsInfo:'';
+      const listed=offerings==='tick range included requested duration';
+      const missing=offerings==='no matching tick type listed' || offerings==='empty or incomplete listing';
       const next=durationRejected
         ? ' This exact contract will be skipped until the connection is renewed.'
         : order.kind==='auto'
-          ? ' The session is stopping; check contract availability, duration, the account and the connection in Deriv before restarting.'
+          ? (listed
+              ? ' The offerings check already listed this contract for this tick range, so availability and duration are not what failed. The session is stopping; check the account and the connection in Deriv before restarting.'
+              : missing
+                ? ' Deriv did not list this contract at the last offerings check. The session is stopping; check contract availability, the account and the connection in Deriv before restarting.'
+                : ' The session is stopping; check contract availability, duration, the account and the connection in Deriv before restarting.')
           : ' Check the market, duration and the account in Deriv before trying again.';
       failManualOrder(what+next,true); return;
     }
