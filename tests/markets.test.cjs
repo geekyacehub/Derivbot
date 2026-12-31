@@ -1790,6 +1790,28 @@ for(const kind of ['new','legacy']){
  assert.equal((line.match(/in Deriv/g)||[]).length,1,'Deriv is named once: '+line);
  assert.match(line,/The session is stopping/,'and it says the session stopped because of the quote');
 }
+// The stop must not send the owner to check something the page has already
+// checked. The offerings reply for this contract is held on the order and printed
+// in the broker card; the stop now agrees with it (audit 160).
+{
+ const {h,ws}=searchHarness(); const q=ws.sent.filter(x=>x.proposal).at(-1);
+ h.run("S.manualOrder.offeringsInfo='tick range included requested duration'");
+ ws.message({req_id:q.req_id,error:{code:'not-a-public-code',message:'private'}});
+ const line=h.run('S.auto.log[0]');
+ assert.match(line,/The offerings check already listed this contract for this tick range, so availability and duration are not what failed/,`the stop does not ask for a check already made: ${line}`);
+ assert.doesNotMatch(line,/check contract availability, duration/,'the confirmed check is not requested again');
+ assert.match(line,/check the account and the connection in Deriv before restarting/,'it points at what is still unknown');
+ assert.equal((line.match(/check the /gi)||[]).length,1,'one instruction, not two');
+}
+{
+ const {h,ws}=searchHarness(); const q=ws.sent.filter(x=>x.proposal).at(-1);
+ h.run("S.manualOrder.offeringsInfo='no matching tick type listed'");
+ ws.message({req_id:q.req_id,error:{code:'not-a-public-code'}});
+ const line=h.run('S.auto.log[0]');
+ assert.match(line,/Deriv did not list this contract at the last offerings check/,`a listing that omitted the type is named: ${line}`);
+ assert.match(line,/check contract availability, the account and the connection in Deriv/,'and availability stays on the list');
+ assert.doesNotMatch(line,/check contract availability, duration/,'duration is not named when the type was never listed');
+}
 // A failure names the contract it was for, so the stop line, the copied report and
 // the broker card agree on which of the markets failed (audit 159).
 {
