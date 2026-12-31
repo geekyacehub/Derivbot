@@ -3399,8 +3399,10 @@ function submitCoordinatedBuy(order,ws,quote,ask,quoteReceivedAt){
     // Re-evaluate against current accepted ticks immediately before purchase,
     // including after any balance refresh or lock wait.
     recordDemoScanMetric('rechecks',order.botSessionId);
-    const quoteIssue=demoOrderSignalIssue(order);
-    if(quoteIssue){recordDemoScanMetric('changed',order.botSessionId); return skipDemoBotQuote(order,`${autoOrderTerms(order)}: Not quoted: ${quoteIssue}.`);}
+    const quoteIssue=demoOrderSignalIssue(order,true);
+    // A quote was received before this check runs, so the line cannot say "Not
+    // quoted" directly under the quote it is refusing (audit 154).
+    if(quoteIssue){recordDemoScanMetric('changed',order.botSessionId); return skipDemoBotQuote(order,`${autoOrderTerms(order)}: Quote declined: ${quoteIssue}.`);}
     // The price side: the quote states what a win pays and the ticks state the
     // evidence. A buy is only defensible when the weakest rate the held ticks
     // support still beats the break-even rate this quote implies, so a fairly
@@ -6123,7 +6125,11 @@ function requestDemoBotOrder(dec,sym,remainingCandidates=[],scanStartedAt=null,o
 // unusable filter, a different contract and a barrier that fell below the filter
 // all produced that one sentence, so a session that never buys could not be
 // explained from its own log.
-function demoOrderSignalIssue(order){
+// afterQuote is set by the pre-buy recheck, which runs on a quote the user can
+// already see in the log. There the contract was selected — that is why a quote
+// exists — so the no-decision case must name what changed instead of denying a
+// selection the same log records two lines up (audit 154).
+function demoOrderSignalIssue(order,afterQuote=false){
   const ticks=S.ticks[order.symbol]||[];
   if(!autoMarketTickCurrent(order.symbol)) return 'the market feed is stale';
   if(S.precisionKnown[order.symbol]===undefined) return 'the market precision is not known yet';
@@ -6134,7 +6140,7 @@ function demoOrderSignalIssue(order){
       ? '':'the selected contract is no longer among the candidates';
   }
   const decision=autoDecision(order.symbol,S.auto.strategy,ticks,S.auto.blocks||[]);
-  if(!decision || !Number.isFinite(decision.win)) return 'no contract is selected from the current ticks';
+  if(!decision || !Number.isFinite(decision.win)) return afterQuote?'the ticks moved after this quote and now select no contract':'no contract is selected from the current ticks';
   if(decision.win<S.auto.conf) return `the strategy score is ${decision.win.toFixed(1)}%, below your ${S.auto.conf}% filter`;
   if(decision.type!==order.type) return `the selection moved from ${order.type} to ${decision.type}`;
   if((decision.duration||5)!==order.dur) return `the duration moved from ${order.dur} to ${decision.duration||5} ticks`;

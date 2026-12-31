@@ -641,7 +641,7 @@ for(const [ask,payout] of [[1,1.02],[1,1.10],[1,1.49],[0.35,1]]){
  h.run("S.balanceReceivedAt=Date.now(); S.ticks.R_75=Array(50).fill(100.02); S.tickCounts.R_75=50; S.tickTimes.R_75=Date.now(); S.tickEpochs.R_75=Math.floor(Date.now()/1000); S.tickEpochPresent.R_75=true; S.precisionKnown.R_75=2; startAutoTrader(); autoTick()");
  assert.equal(h.socket.sent.find(x=>x.proposal).contract_type,'DIGITEVEN');
  h.run("S.ticks.R_75=Array(50).fill(100.01); S.tickCounts.R_75++; handleManualOrderMessage({req_id:S.manualOrder.req,proposal:{id:'changed',ask_price:1,payout:1.75}},socket)");
- assert.equal(h.socket.sent.some(x=>x.buy),false);assert.equal(h.run('S.auto.running'),true);assert.equal(h.run('S.manualOrder'),null);assert.match(h.el('autoRunStatus').textContent,/^R_75 DIGITEVEN · 5 ticks: Not quoted: the selection moved from DIGITEVEN to DIGITODD\./,'the refusal names the contract and the check that failed');
+ assert.equal(h.socket.sent.some(x=>x.buy),false);assert.equal(h.run('S.auto.running'),true);assert.equal(h.run('S.manualOrder'),null);assert.match(h.el('autoRunStatus').textContent,/^R_75 DIGITEVEN · 5 ticks: Quote declined: the selection moved from DIGITEVEN to DIGITODD\./,'the refusal names the contract and the check that failed');
  assert.doesNotMatch(h.el('autoRunStatus').textContent,/condition or score changed/,'two causes in one sentence said neither');
  h.run('autoTick()');assert.equal(h.socket.sent.filter(x=>x.proposal).length,1);
  h.run('S.tickCounts.R_75++; autoTick()');assert.equal(h.socket.sent.filter(x=>x.proposal).length,2);assert.equal(h.socket.sent.filter(x=>x.proposal).at(-1).contract_type,'DIGITODD');
@@ -1110,6 +1110,9 @@ for(const variant of ['bad-echo','error','changed-signal','cancelled']){
  assert.equal(issue(),'the score filter is not a usable number');
  h.run('S.auto.conf=80; autoDecision=()=>null');
  assert.equal(issue(),'no contract is selected from the current ticks');
+ // After a quote has been received the contract demonstrably was selected, so the
+ // pre-buy recheck names the change instead of denying it (audit 154).
+ assert.equal(h.run('demoOrderSignalIssue(picked,true)'),'the ticks moved after this quote and now select no contract','the post-quote refusal names the change');
  h.run("autoDecision=()=>({type:'CALL',win:60,barrier:0})");
  assert.equal(issue(),'the strategy score is 60.0%, below your 80% filter','a score below the filter names both numbers');
  h.run("autoDecision=()=>({type:'PUT',win:90,barrier:0})");
@@ -1120,6 +1123,28 @@ for(const variant of ['bad-echo','error','changed-signal','cancelled']){
  assert.equal(issue(),'barrier 1 now scores 0.0%, below your 80% filter','a barrier that fell below the filter names its score');
  h.run('picked.barrier=0');
  assert.equal(issue(),'','the barrier the strategy still selects passes');
+}
+// Item 154: the pre-buy recheck runs on a quote the log already shows. Its line
+// said "Not quoted: no contract is selected from the current ticks" directly under
+// that quote, denying both the quote and the selection that produced it — 30 of the
+// 45 quotes in one session were refused that way. The refusal now names the change.
+{
+ const h=scanHarness();
+ h.el('autoMinProfit').value='0.09';
+ h.ctx.window.confirm=()=>true;
+ h.run("S.balanceReceivedAt=Date.now(); autoDecision=()=>({type:'DIGITDIFF',barrier:3,win:80,duration:5,reason:'mock'}); startAutoTrader(); autoTick()");
+ assert.ok(h.socket.sent.some(x=>x.proposal),'a quote is requested');
+ h.run('autoDecision=()=>null');
+ h.run("handleManualOrderMessage({req_id:S.manualOrder.req,proposal:{id:'q1',ask_price:1,payout:1.29}},socket)");
+ assert.equal(h.socket.sent.some(x=>x.buy),false,'the quote is not bought on a selection that moved');
+ assert.equal(h.run('S.manualOrder'),null,'the refused quote is cleared');
+ assert.equal(h.run('S.auto.running'),true,'and the session keeps scanning');
+ const line=h.el('autoRunStatus').textContent;
+ assert.match(line,/^R_(75|50) DIGITDIFF barrier 3 · 5 ticks: Quote declined: the ticks moved after this quote and now select no contract\. No purchase sent; waiting for new observations\.$/,'the refusal names the change after the quote: '+line);
+ assert.doesNotMatch(line,/Not quoted/,'a quote that arrived is not described as not quoted');
+ assert.doesNotMatch(line,/no contract is selected/,'and the selection it quoted is not denied');
+ // The duration check runs before any quote, so its own line keeps its wording.
+ assert.match(h.run("(()=>{const o={symbol:'R_50',type:'DIGITDIFF',barrier:3,duration:5};autoDecision=()=>null;return demoOrderSignalIssue(o);})()"),/^no contract is selected from the current ticks$/,'the pre-quote wording is unchanged');
 }
 // An unclear range requests a quote but never buys without complete exact terms.
 for(const variant of ['missing','partial','mismatch','below','valid']){
