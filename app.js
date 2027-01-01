@@ -4547,7 +4547,16 @@ function sessionReportText(){
     const plan=priceGateMarginNeeded();
     const held=Object.values(S.auto.scanEvaluations||{}).map(row=>Number(row&&row.sample)).filter(n=>Number.isFinite(n)&&n>=5);
     const spread=held.length?`this session judged ${Math.min(...held)} to ${Math.max(...held)} tick(s) per market`:'no market evaluated yet';
-    lines.push(`Evidence window: ${window} tick(s) is what the gate compares, the middle of the samples this session held (${spread})${plan&&plan.overCap?`; the cap needs a window of about ${plan.sampleFor20||'more than 2000'} tick(s) at this rate`:plan?`; a ${Math.min(20,plan.needed)}-point margin clears it on this window`:''}.`);
+    // "A 20-point margin clears it on this window" sat two lines under "Edge margin:
+    // 11 point(s)" and read as a contradiction: the 20 is what a quote priced at the
+    // minimum's own break-even would need, while the gate measures each quote against
+    // its own break-even — the 0.39/0.40 payouts this session bought broke even at
+    // 71.4-71.9%, well inside 11 points (audit 178). Name the price the number is for.
+    const beNote=plan&&plan.overCap
+      ?`; the cap needs a window of about ${plan.sampleFor20||'more than 2000'} tick(s) at this rate`
+      :plan?`; a quote priced at the ${fmtPercent(plan.breakEven)}% break-even this ${currency} ${fmtAccountAmount(S.auto.minProfit)} minimum implies needs a ${Math.min(20,plan.needed)}-point margin on this window, and each quote's own break-even is what the gate measures it against (this session set ${plan.have} point(s))`
+      :'';
+    lines.push(`Evidence window: ${window} tick(s) is what the gate compares, the middle of the samples this session held (${spread})${beNote}.`);
   }
   lines.push(`Stop reason: ${S.auto.stopReason||(Number.isFinite(ended)?'not recorded (the session ended without a reason)':'still running')}`);
   lines.push(`Trades opened: ${Number(S.auto.trades)||0} · won: ${Number(S.auto.wins)||0} · lost: ${Number(S.auto.losses)||0} · session P/L: ${signedPnl(Number(S.auto.pnl)||0,currency)}`);
