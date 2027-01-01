@@ -1858,6 +1858,31 @@ for(const isDemo of [true,false]){
  quiet.run("S.auto.mode='account'; S.auto.sessionId='s176'; S.auto.running=true; S.auto.startBalance=100; S.auto.scanMetrics=newDemoScanMetrics('s176'); Object.assign(S.auto.scanMetrics,{evaluations:4,offerings:4,requests:4,meets:4,offeringsChanged:0});");
  assert.doesNotMatch(quiet.run('sessionReportText()'),/refused after the duration check/,'a zero count is not printed');
 }
+// Audit 176: the Run state panel is the surface that narrates the session, and its
+// chips fell back to the form the moment the session stopped. The 05:04 session
+// raised its own edge margin ("MARGIN SET TO 11 POINT(S) FROM 10", in the log) and
+// its report says "Edge margin: 11 point(s)", but the chips two panels above read
+// "EDGE MARGIN 10 pts" — the form's value for a session that had not started. A
+// stopped session is still the session on screen; what a new start would change is
+// named as pending, as it already was while running.
+{
+ const h=harness();
+ h.run("S.auto={...S.auto,running:false,mode:'account',sessionId:'s176',stopReason:'Next stake USD 1.00 exceeds the remaining session stop-loss budget of USD 0.95.',stake:1,minProfit:0.25,conf:70,tp:10,sl:2,edgeMargin:11,recovery:'none'};"
+  +"$('autoStake').value='1'; $('autoMinProfit').value='0.25'; $('autoConf').value='70'; $('autoTP').value='10'; $('autoSL').value='2'; $('autoRecovery').value='none'; $('autoEdgeMargin').value='10'; renderAutoStartSummary();");
+ const chips=h.el('autoStartSummary').innerHTML;
+ assert.match(chips,/Edge margin<\/span><b>11 pts below break-even/,'a stopped session is described by the settings it ran, not by the form');
+ assert.match(chips,/Max session loss<\/span><b>USD 2\.00/,'and the rest of the chips are the session\'s own');
+ assert.match(chips,/Pending<\/span><b>edge margin 10 pts — applies when you start the next session/,'the difference to the next start is still named');
+ // A session still running keeps the same shape: its own values plus the pending
+ // difference, so the two states cannot disagree about which one is shown.
+ h.run("S.auto.running=true; renderAutoStartSummary();");
+ assert.match(h.el('autoStartSummary').innerHTML,/Edge margin<\/span><b>11 pts below break-even/,'a running session shows its own margin too');
+ // With no session on screen the chips are the form again, and nothing is pending.
+ const fresh=harness();
+ fresh.run("$('autoEdgeMargin').value='10'; $('autoStake').value='1'; renderAutoStartSummary();");
+ assert.match(fresh.el('autoStartSummary').innerHTML,/Edge margin<\/span><b>10 pts below break-even/,'before any session the chips describe the form');
+ assert.doesNotMatch(fresh.el('autoStartSummary').innerHTML,/Pending/,'and there is nothing pending');
+}
 
 // The line that holds the next order names the holder and its age, so a session
 // that looks stuck says what it is waiting for instead of "an order is pending".

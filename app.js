@@ -4942,7 +4942,14 @@ function renderAutoStartSummary(){
     // next one will use. The chips described the form either way, so after an
     // edit the panel showed numbers the running bot was not using.
     const live=S.auto.running && S.auto.mode==='account' && S.auto.sessionId;
-    const values=live
+    // A stopped session is still the session on screen: the run state above and the
+    // report below describe it. Falling back to the form the moment it stopped meant
+    // a session whose log said "MARGIN SET TO 11 POINT(S) FROM 10" was summarised two
+    // panels above its own report as 10 points while the report said 11 (audit 176).
+    // What a new start would change is named separately, as it already was while
+    // running.
+    const described=live || (S.auto.mode==='account' && !!S.auto.stopReason);
+    const values=described
       ?{stake:Number(S.auto.stake),minProfit:Number(S.auto.minProfit),conf:Number(S.auto.conf),recovery:String(S.auto.recovery||''),tp:Number(S.auto.tp),sl:Number(S.auto.sl),edgeMargin:Math.max(0,Number(S.auto.edgeMargin)||0)}
       :form;
     const sym=String($('autoSymbol')?.value||'');
@@ -4965,7 +4972,7 @@ function renderAutoStartSummary(){
       ...(values.edgeMargin>0?[['Edge margin',`${values.edgeMargin} pts below break-even${Number.isFinite(values.stake)&&Number.isFinite(values.minProfit)?` · about ${currency} ${fmtCents(values.edgeMargin/100*(values.stake+values.minProfit))} per settled trade`:''}`]]:[])
     ];
     // What the form would change, named once, so an edit cannot look applied.
-    if(live){
+    if(described){
       const pending=[], add=(key,label,text)=>{ const next=Number(form[key]); if(Number.isFinite(next) && Math.abs(next-Number(values[key]))>1e-9) pending.push(`${label} ${text}`); };
       add('stake','stake',fmtAccountAmount(Number(form.stake)));
       add('minProfit','minimum',fmtAccountAmount(Number(form.minProfit)));
