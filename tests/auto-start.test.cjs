@@ -1774,12 +1774,33 @@ for(const mode of ['demo','real']){
  assert.equal(h.run('S.auto.running'),false,'the drawdown guard still stops the session');
  assert.equal(h.el('autoRunStatus').textContent,'Stopped: Drawdown guard triggered — the session lost 10% of its starting balance.','and names the measurement rather than pausing');
  reasons.push(h.el('autoRunStatus').textContent);
- for(const line of reasons) assert.doesNotMatch(line,/stopping|pausing/,'a stop reason never repeats the act: '+line);
+ for(const line of reasons){
+  const stated=line.replace(/^Stopped: /,'');
+  assert.doesNotMatch(stated,/stopping|\bstopped\b|pausing/i,'a stop reason never repeats the act: '+line);
+ }
  // The report repeats the stored reason, so it reads the same way.
  const reported=mk();
  reported.run("startAutoTrader();onAutoSettle({type:'PUT',stake:1,profit:-1,win:false});onAutoSettle({type:'PUT',stake:1,profit:-1,win:false});autoTick()");
  assert.match(reported.run('sessionReportText()'),/Stop reason: Consecutive loss limit reached — 2 loss\(es\) in a row against the limit of 2\./,'the report states the reason without the act');
  assert.match(reported.el('autoLog').innerHTML,/■ Auto-Trader stopped: Consecutive loss limit reached — 2 loss\(es\) in a row against the limit of 2\./,'and so does the stop line');
+}
+// Audit 173: one reason outlived item 171 — the guard that refuses the next order
+// said "… budget of USD 0.56. Bot stopped to limit risk.", so the 04:32 session read
+// "Auto-Trader stopped: Next stake USD 1.00 exceeds the remaining session stop-loss
+// budget of USD 0.56. Bot stopped to limit risk." and the panel repeated it under
+// "Stopped:". The guard is the same one on a Demo and on a Real account.
+for(const mode of ['demo','real']){
+ const h=harness();
+ const setup=mode==='real'
+  ? "S.isDemo=false; S.auto.confirmedReal=true; verifiedRealConnection={ws:S.ws,accountId:'DOT1',currency:'USD'}"
+  : "S.isDemo=true; S.auto.confirmedReal=false; verifiedRealConnection=null";
+ h.run(`S.connected=true; S.feed='deriv'; S.accountId='DOT1'; S.currency='USD'; S.ws={readyState:1};
+  S.auto={...S.auto,running:true,mode:'account',accountId:'DOT1',currency:'USD',confirmedWs:S.ws,sl:2,stake:1,curStake:1,pnl:-1.44,lossStreak:0,minProfit:${mode==='real'?0.5:0.25}}; ${setup}`);
+ const reason=h.run('checkAccountBotRisk(1)');
+ assert.equal(reason,'Next stake USD 1.00 exceeds the remaining session stop-loss budget of USD 0.56.',`${mode}: the budget reason states both numbers`);
+ assert.doesNotMatch(reason,/stopping|\bstopped\b|pausing/i,`${mode}: the reason does not announce the stop`);
+ h.run("stopAutoTrader('Next stake USD 1.00 exceeds the remaining session stop-loss budget of USD 0.56.')");
+ assert.equal(h.el('autoRunStatus').textContent.split(' Last event: ')[0],'Stopped: Next stake USD 1.00 exceeds the remaining session stop-loss budget of USD 0.56.',`${mode}: the panel says it once`);
 }
 
 // The line that holds the next order names the holder and its age, so a session

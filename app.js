@@ -6199,7 +6199,7 @@ function checkAccountBotRisk(stake){
   if(stake>stopRemaining || stake>riskRemaining){
     const limit=stopRemaining<=riskRemaining?'session stop-loss':'Risk Manager session loss limit';
     const remaining=Math.max(0,Math.min(stopRemaining,riskRemaining));
-    return `Next stake USD ${fmtApproxAmount(stake)} exceeds the remaining ${limit} budget of USD ${fmtApproxAmount(remaining)}. Bot stopped to limit risk.`;
+    return `Next stake USD ${fmtApproxAmount(stake)} exceeds the remaining ${limit} budget of USD ${fmtApproxAmount(remaining)}.`;
   }
   return null;
 }
