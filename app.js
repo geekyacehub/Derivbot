@@ -6542,7 +6542,7 @@ function widerPayoutCandidates(sym,dec,conf,minimum,stake){
   const consider=(type,barrier,win)=>{
     if(!Number.isFinite(win) || win<floorWin || win>cap) return;
     if(dec && dec.type===type && dec.barrier===barrier) return;
-    const candidate={type,barrier,win,duration,wider:true,reason:`${fmtPercent(win)} observed, which can pay the minimum`};
+    const candidate={type,barrier,win,duration,wider:true,reason:`${fmtPercent(win)} observed, inside the payout band for the minimum`};
     try{ if(durationPreviouslyRejected(sym,candidate) || quoteCooldownReason(sym,candidate)) return; }catch(e){ return; }
     out.push(candidate);
   };
@@ -6879,8 +6879,14 @@ function autoTick(){
       const alternates=contractTypeUnlisted(sym,dec.type)?[]:quoteAlternates(sym,dec).filter(quotable);
       if(alternates.length){
         const wider=alternates.filter(c=>c.wider).length, same=alternates.length-wider;
-        const list=same&&wider?`up to ${alternates.length} other contract(s) will be quoted next — ${same} of the same type and ${wider} wider-payout barrier(s) that could pay ${S.currency||'USD'} ${fmtAccountAmount(S.auto.minProfit)}`
-          :wider?`up to ${wider} wider-payout barrier(s) that could pay ${S.currency||'USD'} ${fmtAccountAmount(S.auto.minProfit)} will be quoted next`
+        // "Could pay" was a claim the quotes kept disproving: the band admits a barrier
+        // because its observed win rate is below the rate the minimum's payout needs, and
+        // whether the broker's price actually reaches it is what the quote answers. Three
+        // of the 05:35 run's promised barriers came back at 0.22/0.23 against a 0.25
+        // minimum (audit 177).
+        const why=`whose observed win rate is below the rate a ${S.currency||'USD'} ${fmtAccountAmount(S.auto.minProfit)} payout needs`;
+        const list=same&&wider?`up to ${alternates.length} other contract(s) will be quoted next — ${same} of the same type and ${wider} wider-payout barrier(s) ${why}`
+          :wider?`up to ${wider} wider-payout barrier(s) ${why} will be quoted next`
           :`up to ${same} other barrier(s) of the same contract type will be quoted next`;
         autoLog(`If this quote pays less than the minimum, ${list}. Each buy still needs its own quote to clear the minimum.`, 'info');
       }
