@@ -1722,7 +1722,7 @@ for(const mode of ['demo','real']){
  assert.equal(h.run('S.auto.running'),true,`${mode}: 500 placed orders do not stop the session`);
  h.run('S.auto.lossStreak=2;autoTick()');
  assert.equal(h.run('S.auto.running'),false,`${mode}: two losses in a row stop it from the tick loop`);
- assert.match(h.el('autoRunStatus').textContent,/^Stopped: Consecutive loss limit reached — stopping: 2 loss\(es\) in a row against the limit of 2\.$/,`${mode}: the stop names the streak: `+h.el('autoRunStatus').textContent);
+ assert.match(h.el('autoRunStatus').textContent,/^Stopped: Consecutive loss limit reached — 2 loss\(es\) in a row against the limit of 2\.$/,`${mode}: the stop names the streak: `+h.el('autoRunStatus').textContent);
  assert.equal(h.socket.sent.some(x=>x.buy),false,`${mode}: nothing is bought after the stop`);
 }
 {
@@ -1738,9 +1738,9 @@ for(const mode of ['demo','real']){
  const mk=()=>{const h=harness(); h.el('autoTP').value='10'; h.el('autoSL').value='20'; return h;};
  let h=mk(); h.run("startAutoTrader();S.auto.pnl=10.08;autoTick()");
  assert.equal(h.run('S.auto.running'),false);
- assert.match(h.el('autoRunStatus').textContent,/^Stopped: Take profit hit — stopping: profit USD 10\.08 against your USD 10\.00 target\.$/,'the take-profit stop states both numbers: '+h.el('autoRunStatus').textContent);
+ assert.match(h.el('autoRunStatus').textContent,/^Stopped: Take profit hit — profit USD 10\.08 against your USD 10\.00 target\.$/,'the take-profit stop states both numbers: '+h.el('autoRunStatus').textContent);
  h=mk(); h.run("startAutoTrader();S.auto.pnl=-20.4;autoTick()");
- assert.match(h.el('autoRunStatus').textContent,/^Stopped: Stop loss hit — stopping: loss USD 20\.40 against your USD 20\.00 limit\.$/,'the stop-loss stop states both numbers: '+h.el('autoRunStatus').textContent);
+ assert.match(h.el('autoRunStatus').textContent,/^Stopped: Stop loss hit — loss USD 20\.40 against your USD 20\.00 limit\.$/,'the stop-loss stop states both numbers: '+h.el('autoRunStatus').textContent);
  // Ten, fifty, a thousand placed orders: none of them is a reason to stop.
  for(const placed of [10,50,1000]){
   h=mk(); h.run(`startAutoTrader();S.auto.trades=${placed};autoTick()`);
@@ -1749,9 +1749,26 @@ for(const mode of ['demo','real']){
  }
  h=mk(); h.run("startAutoTrader();onAutoSettle({type:'PUT',stake:1,profit:-1,win:false});onAutoSettle({type:'PUT',stake:1,profit:-1,win:false});autoTick()");
  const settledStop=h.el('autoRunStatus').textContent;
- assert.match(settledStop,/^Stopped: Consecutive loss limit reached — stopping: 2 loss\(es\) in a row against the limit of 2\.$/,'the settlement path states the streak and the limit: '+settledStop);
+ assert.match(settledStop,/^Stopped: Consecutive loss limit reached — 2 loss\(es\) in a row against the limit of 2\.$/,'the settlement path states the streak and the limit: '+settledStop);
  h=mk(); h.run("startAutoTrader();S.auto.lossStreak=2;autoTick()");
  assert.equal(h.el('autoRunStatus').textContent,settledStop,'both paths word the same limit the same way');
+ // A stop reason says why the session stopped; the log line, the Run state panel
+ // and the copied report each already say it did. The 04:01 log read "Auto-Trader
+ // stopped: Consecutive loss limit reached — stopping: 2 loss(es) in a row…", and
+ // the same doubled clause stood behind "Stopped:" and "Stop reason:".
+ const reasons=[settledStop];
+ h=mk(); h.run("startAutoTrader();S.auto.pnl=10.08;autoTick()"); reasons.push(h.el('autoRunStatus').textContent);
+ h=mk(); h.run("startAutoTrader();S.auto.pnl=-20.4;autoTick()"); reasons.push(h.el('autoRunStatus').textContent);
+ h=mk(); h.run("startAutoTrader();S.auto.guard=true;S.auto.startBalance=100;S.auto.pnl=-10.5;autoTick()");
+ assert.equal(h.run('S.auto.running'),false,'the drawdown guard still stops the session');
+ assert.equal(h.el('autoRunStatus').textContent,'Stopped: Drawdown guard triggered — the session lost 10% of its starting balance.','and names the measurement rather than pausing');
+ reasons.push(h.el('autoRunStatus').textContent);
+ for(const line of reasons) assert.doesNotMatch(line,/stopping|pausing/,'a stop reason never repeats the act: '+line);
+ // The report repeats the stored reason, so it reads the same way.
+ const reported=mk();
+ reported.run("startAutoTrader();onAutoSettle({type:'PUT',stake:1,profit:-1,win:false});onAutoSettle({type:'PUT',stake:1,profit:-1,win:false});autoTick()");
+ assert.match(reported.run('sessionReportText()'),/Stop reason: Consecutive loss limit reached — 2 loss\(es\) in a row against the limit of 2\./,'the report states the reason without the act');
+ assert.match(reported.el('autoLog').innerHTML,/■ Auto-Trader stopped: Consecutive loss limit reached — 2 loss\(es\) in a row against the limit of 2\./,'and so does the stop line');
 }
 
 // The line that holds the next order names the holder and its age, so a session
@@ -2137,7 +2154,7 @@ for(const scenario of ['confirmed','declined','balance-changed','identity-change
 }
 // Stop reasons distinguish explicit user action from an unrelated last quote.
 {
- const h=harness();h.run("startAutoTrader();autoLog('Quote below minimum; no purchase sent.','info');toggleAutoTrader()");assert.match(h.el('autoRunStatus').textContent,/Stopped: Stopped by user/);assert.match(h.el('autoRunStatus').textContent,/Last event: Quote below minimum/);
+ const h=harness();h.run("startAutoTrader();autoLog('Quote below minimum; no purchase sent.','info');toggleAutoTrader()");assert.match(h.el('autoRunStatus').textContent,/Stopped: Stop button pressed\./);assert.match(h.el('autoRunStatus').textContent,/Last event: Quote below minimum/);
 }
 {
  const h=harness();h.run("startAutoTrader();S.manualOrder={kind:'auto',phase:'buy',botSessionId:S.auto.sessionId};stopAutoTrader('Deriv connection closed.')");assert.match(h.el('autoRunStatus').textContent,/Deriv connection closed/);assert.match(h.el('autoRunStatus').textContent,/may still settle/);

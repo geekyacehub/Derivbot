@@ -904,10 +904,10 @@ function autoEvidenceStopReason(){
 function autoFeedStopReason(){
   const watched=autoWatchedMarkets();
   if(!watched.length) return '';
-  if(!watched.some(sym=>marketHasRecentTick(sym))) return 'Market tick feed is stale; stopping the bot. Check any open contract in Deriv.';
+  if(!watched.some(sym=>marketHasRecentTick(sym))) return 'Market tick feed is stale; check any open contract in Deriv.';
   if(S.auto.confirmedReal!==true) return '';
   const pending=autoPendingOrderMarket();
-  if(pending && Number.isFinite(S.tickTimes[pending]) && !marketHasRecentTick(pending)) return 'Market tick feed is stale; stopping the bot. Check any open contract in Deriv.';
+  if(pending && Number.isFinite(S.tickTimes[pending]) && !marketHasRecentTick(pending)) return 'Market tick feed is stale; check any open contract in Deriv.';
   return '';
 }
 // A pending quote on a market that has gone quiet: refused by the order's own
@@ -929,7 +929,7 @@ function handleTickFeedGap(sym,oldEpoch=null,newEpoch=null){
   if(S.monitor.running && S.monitor.symbol===sym) stopQuoteMonitor('Tick feed interrupted; observation incomplete.');
   // A single-market session has nothing else to scan, so a gap on its market ends
   // it; a scan-all session loses one market's candidates and keeps the rest.
-  if(S.auto.running && S.auto.mode==='account' && botTracksMarket(sym) && (!S.auto.scanTrade || S.auto.confirmedReal===true)){recordAutoFeedInterruption(sym,'arrival',oldEpoch,newEpoch);autoLog('Market tick feed interrupted; stopping the bot. Check any open contract in Deriv.','warn'); stopAutoTrader('Market tick feed interrupted; stopping the bot. Check any open contract in Deriv.');}
+  if(S.auto.running && S.auto.mode==='account' && botTracksMarket(sym) && (!S.auto.scanTrade || S.auto.confirmedReal===true)){recordAutoFeedInterruption(sym,'arrival',oldEpoch,newEpoch);autoLog('Market tick feed interrupted; check any open contract in Deriv.','warn'); stopAutoTrader('Market tick feed interrupted; check any open contract in Deriv.');}
   S.ticks[sym]=[]; S.candles[sym]=[];
   if(S.auto.scanCounts) delete S.auto.scanCounts[sym];
   if(S.auto.scanEvaluations) delete S.auto.scanEvaluations[sym];
@@ -963,7 +963,7 @@ function receiveDerivTick(tick,ws){
       if(pairQuote?.symbol===sym) invalidatePairQuote('Market precision changed; request new quotes.');
       expirePendingPredictions('Deriv precision changed');
       if(S.monitor.running && S.monitor.symbol===sym) stopQuoteMonitor('Market precision changed; observation incomplete.');
-      if(S.auto.running && S.auto.mode==='account' && botTracksMarket(sym)){ autoLog('Deriv precision changed; stopping bot. Check any submitted or open contract in Deriv.','warn'); stopAutoTrader('Deriv precision changed; stopping bot. Check any submitted or open contract in Deriv.'); }
+      if(S.auto.running && S.auto.mode==='account' && botTracksMarket(sym)){ autoLog('Deriv precision changed; check any submitted or open contract in Deriv.','warn'); stopAutoTrader('Deriv precision changed; check any submitted or open contract in Deriv.'); }
       S.ticks[sym]=[]; S.candles[sym]=[]; S.tickCounts[sym]=0;
       if(S.auto.scanCounts) delete S.auto.scanCounts[sym];
       if(S.auto.scanEvaluations) delete S.auto.scanEvaluations[sym];
@@ -5677,7 +5677,7 @@ function autoLogDivider(text){
   if(S.auto.log.length>120) S.auto.log.pop();
   const out=$('autoLog'); if(out) out.innerHTML=S.auto.log.join('');
 }
-function toggleAutoTrader(){ S.auto.running? stopAutoTrader('Stopped by user.') : startAutoTrader(); }
+function toggleAutoTrader(){ S.auto.running? stopAutoTrader('Stop button pressed.') : startAutoTrader(); }
 function startAutoTrader(permit){
   if(window.__DERIV_OAUTH_STAGING_MODE===true) return toast('Legacy automated trading is disabled in the demo-only staging test.');
   if(S.auto.running) return toast('A bot is already running. Stop it before starting another session.');
@@ -5835,10 +5835,10 @@ function checkAutoTimer(){
   if(!ensureRiskSettingsCurrent()) return;
   const now=Date.now(), started=S.auto.startedAt, previous=S.auto.lastClockAt ?? started;
   if(!Number.isFinite(now) || !Number.isFinite(started) || !Number.isFinite(previous) || now<started || now<previous){
-    autoLog('Browser clock changed or is invalid; stopping the bot. Check any open contract in Deriv.','warn'); stopAutoTrader('Browser clock changed or is invalid; stopping the bot. Check any open contract in Deriv.'); return;
+    autoLog('Browser clock changed or is invalid; check any open contract in Deriv.','warn'); stopAutoTrader('Browser clock changed or is invalid; check any open contract in Deriv.'); return;
   }
   S.auto.lastClockAt=now;
-  if(S.risk.timer>0 && now-started>=S.risk.timer*60000){ autoLog('Session timer reached — stopping; any open contract may still settle','warn'); stopAutoTrader('Session timer reached — stopping; any open contract may still settle'); }
+  if(S.risk.timer>0 && now-started>=S.risk.timer*60000){ autoLog('Session timer reached; any open contract may still settle.','warn'); stopAutoTrader('Session timer reached; any open contract may still settle.'); }
 }
 function stopAutoTrader(reason='Stop reason was not recorded.'){  // The stop line is the one sentence that explains a finished session, and the
   // report repeats it. A caller that computed nothing must not leave "Stopped: "
@@ -6149,7 +6149,7 @@ function streakStopWords(limit){
 }
 function consecutiveLossReason(){
   const limit=consecutiveLossLimit();
-  return S.auto.lossStreak>=limit?`Consecutive loss limit reached — stopping: ${S.auto.lossStreak} loss(es) in a row against the limit of ${limit}.`:'';
+  return S.auto.lossStreak>=limit?`Consecutive loss limit reached — ${S.auto.lossStreak} loss(es) in a row against the limit of ${limit}.`:'';
 }
 // A short relative age for status lines; the exact timestamp stays in the report.
 function ageText(ms){
@@ -6290,7 +6290,7 @@ function handleAutoOfferingsMessage(d,ws){
 }
 function requestDemoBotOrder(dec,sym,remainingCandidates=[],scanStartedAt=null,offeringsApproved=false,offeringsInfo=''){
   if(S.manualOrder || S.uncertainOrder || !S.auto.running) return;
-  if(!autoAccountValid()){autoLog('Account connection changed; stopping.','warn'); stopAutoTrader('Account connection changed; stopping.');return;}
+  if(!autoAccountValid()){autoLog('Account connection changed.','warn'); stopAutoTrader('Account connection changed.');return;}
   // Stop before asking for a quote the server must refuse: the budget is a hard
   // daily cap, so nothing can be routed until it resets at 00:00 UTC.
   // An uncapped connection reports no order count at all (orders:null, unlimited),
@@ -6672,7 +6672,7 @@ function autoTick(){
   checkAutoTimer(); if(!S.auto.running) return;
   const accountMode=S.auto.mode==='account';
   if(accountMode) requestBrokerClock();
-  if(accountMode && !autoAccountValid()){ autoLog('Account connection or authorization changed; stopping.','warn'); stopAutoTrader('Account connection or authorization changed; stopping.'); return; }
+  if(accountMode && !autoAccountValid()){ autoLog('Account connection or authorization changed.','warn'); stopAutoTrader('Account connection or authorization changed.'); return; }
   if(!accountMode && S.connected){ stopAutoTrader('Account connection changed.'); return; }
   const configuredSym=S.auto.symbol;
   if(S.auto.strategy==='multi_market' && (S.feed!=='simulation' || !alignedSimulationMarkets(S.ticks,S.tickCounts))){ autoLog('Multi-market scanner requires aligned simulated ticks.','warn'); return stopAutoTrader('Multi-market scanner requires aligned simulated ticks.'); }
@@ -6684,11 +6684,11 @@ function autoTick(){
   // guards
   // No trade cap: a session runs until a limit below, two settled losses in a row,
   // or the user stops it (audit 156).
-  if(S.auto.pnl>=S.auto.tp){ playBeep(1046,0.15); const why=`Take profit hit — stopping: profit USD ${fmtAccountAmount(S.auto.pnl)} against your USD ${fmtAccountAmount(S.auto.tp)} target.`; autoLog(why,'win'); return stopAutoTrader(why); }
+  if(S.auto.pnl>=S.auto.tp){ playBeep(1046,0.15); const why=`Take profit hit — profit USD ${fmtAccountAmount(S.auto.pnl)} against your USD ${fmtAccountAmount(S.auto.tp)} target.`; autoLog(why,'win'); return stopAutoTrader(why); }
   const streakStop=consecutiveLossReason();
   if(streakStop){ autoLog(streakStop,'warn'); return stopAutoTrader(streakStop); }
-  if(S.auto.pnl<=-S.auto.sl){ playBeep(330,0.25); const why=`Stop loss hit — stopping: loss USD ${fmtCents(-S.auto.pnl)} against your USD ${fmtAccountAmount(S.auto.sl)} limit.`; autoLog(why,'loss'); return stopAutoTrader(why); }
-  if(S.auto.guard && S.auto.pnl <= -S.auto.startBalance*0.1){ autoLog('Drawdown guard triggered — pausing','warn'); return stopAutoTrader('Drawdown guard triggered — pausing'); }
+  if(S.auto.pnl<=-S.auto.sl){ playBeep(330,0.25); const why=`Stop loss hit — loss USD ${fmtCents(-S.auto.pnl)} against your USD ${fmtAccountAmount(S.auto.sl)} limit.`; autoLog(why,'loss'); return stopAutoTrader(why); }
+  if(S.auto.guard && S.auto.pnl <= -S.auto.startBalance*0.1){ autoLog('Drawdown guard triggered — the session lost 10% of its starting balance.','warn'); return stopAutoTrader('Drawdown guard triggered — the session lost 10% of its starting balance.'); }
   // A session cannot place its next fixed-stake order if it exceeds either
   // remaining loss budget. Report that immediately rather than appearing to
   // scan indefinitely until the next signal. Keep all pre-buy checks too.
