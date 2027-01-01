@@ -1453,9 +1453,21 @@ for(const variant of ['unlisted','missing-echo','empty','unknown-expiry','missin
  if(variant==='unlisted'){
   assert.match(h.el('autoDurationBlocks').textContent,/tick contract not listed/);
   assert.match(h.el('autoLog').innerHTML,/R_75 DIGITDIFF barrier 3 · 5 ticks/);
+  // Ending the pass silently withdrew the alternatives the pass had already promised;
+  // name them and why they are not asked (audit 179).
+  assert.match(h.el('autoLog').innerHTML,/The \d+ alternatives this pass promised are not asked: a pass ends when the contract it leads with cannot be quoted at all\./,'the withdrawn promise is named');
   assert.match(h.el('autoRunStatus').textContent,/R_75 DIGITDIFF barrier 3 · 5 ticks/);
   h.run('S.tickCounts.R_50++;autoTick()');assert.equal(h.socket.sent.filter(x=>x.contracts_for).at(-1).contracts_for,'R_50');
  }
+}
+// The withdrawn-promise sentence is sized to the pass: one alternative, several, none.
+{
+ const h=scanHarness();
+ const say=n=>h.run(`droppedAlternatesNote({remainingCandidates:Array(${n}).fill({})})`);
+ assert.equal(say(0),'');
+ assert.equal(say(1),' The one alternative this pass promised is not asked: a pass ends when the contract it leads with cannot be quoted at all.');
+ assert.equal(say(4),' The 4 alternatives this pass promised are not asked: a pass ends when the contract it leads with cannot be quoted at all.');
+ assert.equal(h.run('droppedAlternatesNote(null)'),'','an order without alternatives adds nothing');
 }
 // A tick contract type Deriv does not list for a market is remembered for the
 // whole market, not one barrier: the scanner stops asking there, keeps other

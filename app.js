@@ -6308,7 +6308,7 @@ function handleAutoOfferingsMessage(d,ws){
     recordDemoScanMetric('unavailable',order.botSessionId);
     // Use only our validated request tuple; never interpolate broker-provided text.
     const terms=autoOrderTerms(order);
-    skipDemoBotQuote(order,decision==='unlisted'?`${terms}: This tick contract type was not listed in Deriv’s offerings; skipping this exact contract for this connection.`:`${terms}: This contract duration is outside the currently reported tick ranges; skipping it for this connection.`);return true;
+    skipDemoBotQuote(order,decision==='unlisted'?`${terms}: This tick contract type was not listed in Deriv’s offerings; skipping this exact contract for this connection.${droppedAlternatesNote(order)}`:`${terms}: This contract duration is outside the currently reported tick ranges; skipping it for this connection.${droppedAlternatesNote(order)}`);return true;
   }
   // Absence without a matching request echo is not reliable evidence.
   const approval=decision==='unlisted'?'unknown':decision;
@@ -6319,12 +6319,25 @@ function handleAutoOfferingsMessage(d,ws){
   // selection moved, the duration changed, the score fell under the filter, or the
   // barrier became too certain to pay the minimum. The counter is therefore named
   // for the act, not for one of its causes (audit 175).
-  if(durationIssue){recordDemoScanMetric('offeringsChanged',order.botSessionId);skipDemoBotQuote(order,`${autoOrderTerms(order)}: Not quoted after the duration check: ${durationIssue}.`);return true;}
+  if(durationIssue){recordDemoScanMetric('offeringsChanged',order.botSessionId);skipDemoBotQuote(order,`${autoOrderTerms(order)}: Not quoted after the duration check: ${durationIssue}.${droppedAlternatesNote(order)}`);return true;}
   const {candidate,remainingCandidates,scanStartedAt,symbol}=order;
   const offeringsInfo=autoOfferingsDiagnostic(rows,order,decision);
   S.manualOrder=null; renderAccountTracking();
   requestDemoBotOrder(candidate,symbol,remainingCandidates,scanStartedAt,approval==='unknown'?'require-echo':true,offeringsInfo);
   return true;
+}
+// A pass may have promised the contracts behind the one it asks for first ("up to N
+// other contract(s) … will be quoted next", "up to N wider-payout barrier(s) … will be
+// quoted next"), and two refusals end the whole pass: a duration check that finds the
+// type unlisted, and one that finds the selection itself gone. The 06:12 session
+// promised two wider barriers for BOOM300N, JD100, BOOM1000 and 1HZ75V and logged only
+// "waiting for new observations" each time — four promises withdrawn in silence in
+// seven minutes (audit 179). The refusal now says so.
+function droppedAlternatesNote(order){
+  const rest=Array.isArray(order&&order.remainingCandidates)?order.remainingCandidates.length:0;
+  if(!rest) return '';
+  const subject=rest===1?'The one alternative this pass promised is not asked':`The ${rest} alternatives this pass promised are not asked`;
+  return ` ${subject}: a pass ends when the contract it leads with cannot be quoted at all.`;
 }
 function requestDemoBotOrder(dec,sym,remainingCandidates=[],scanStartedAt=null,offeringsApproved=false,offeringsInfo=''){
   if(S.manualOrder || S.uncertainOrder || !S.auto.running) return;
