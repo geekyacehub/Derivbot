@@ -6307,7 +6307,7 @@ function requestDemoBotOrder(dec,sym,remainingCandidates=[],scanStartedAt=null,o
   if(contractTypeUnlisted(sym,dec?.type)){setAutoRunStatus(`Waiting: Deriv did not list ${dec.type} for ${sym} in this connection; that market and type are skipped until reconnect. No order sent.`);return;}
   if(durationPreviouslyRejected(sym,dec)){setAutoRunStatus('Waiting: this exact contract duration was previously rejected, not listed, outside reported ranges or unverified in this connection. No order sent.');return;}
   if(S.auto.strategy==='unified' && !offeringsApproved){
-    const ws=S.ws, req=++S.orderSeq, order={kind:'auto',phase:'offerings',req,symbol:sym,type:dec.type,barrier:dec.barrier,dur:dec.duration||5,stake:S.auto.curStake,currency:S.currency,accountId:S.accountId,botSessionId:S.auto.sessionId,createdAt:Date.now(),candidate:{...dec},remainingCandidates,scanStartedAt};
+    const ws=S.ws, req=++S.orderSeq, order={kind:'auto',phase:'offerings',req,symbol:sym,type:dec.type,barrier:dec.barrier,dur:dec.duration||5,stake:S.auto.curStake,currency:S.currency,accountId:S.accountId,botSessionId:S.auto.sessionId,createdAt:Date.now(),candidate:{...dec},remainingCandidates,scanStartedAt,wider:dec.wider===true,stakeAtQuote:S.auto.curStake};
     S.manualOrder=order;
     try{ws.send(JSON.stringify({contracts_for:sym,req_id:req}));recordDemoScanMetric('offerings',order.botSessionId);}catch(e){failManualOrder('Could not request contract durations; no purchase sent.',false,true);return;}
     setAutoRunStatus(`Checking ${sym} contract durations with Deriv; no purchase sent.`);
@@ -6315,7 +6315,7 @@ function requestDemoBotOrder(dec,sym,remainingCandidates=[],scanStartedAt=null,o
     return;
   }
   const req=++S.orderSeq, ws=S.ws, stake=S.auto.curStake, dur=dec.duration||5, sessionId=S.auto.sessionId;
-  S.manualOrder={kind:'auto',phase:'proposal',req,symbol:sym,accountId:S.accountId,currency:S.currency,type:dec.type,barrier:dec.barrier,stake,dur,botSessionId:S.auto.sessionId,createdAt:Date.now(),remainingCandidates,scanStartedAt,requireCompleteEcho:offeringsApproved==='require-echo',offeringsInfo};
+  S.manualOrder={kind:'auto',phase:'proposal',req,symbol:sym,accountId:S.accountId,currency:S.currency,type:dec.type,barrier:dec.barrier,stake,dur,botSessionId:S.auto.sessionId,createdAt:Date.now(),remainingCandidates,scanStartedAt,requireCompleteEcho:offeringsApproved==='require-echo',offeringsInfo,wider:dec.wider===true,stakeAtQuote:stake};
   try{ ws.send(JSON.stringify({proposal:1,amount:stake,basis:'stake',contract_type:dec.type,currency:S.currency,duration:dur,duration_unit:'t',underlying_symbol:sym,...(['DIGITOVER','DIGITUNDER','DIGITMATCH','DIGITDIFF'].includes(dec.type)?{barrier:String(dec.barrier)}:{}),req_id:req})); recordDemoScanMetric('requests',sessionId); }
   catch(e){ failManualOrder('Could not request bot quote.',false,true); return; }
   setTimeout(()=>{ if(S.manualOrder && S.manualOrder.kind==='auto' && S.manualOrder.phase==='proposal' && S.manualOrder.req===req) failManualOrder('Bot quote timed out; no purchase sent.',false,true); },15000);
@@ -6346,6 +6346,19 @@ function demoOrderSignalIssue(order,afterQuote=false){
   if(S.auto.quoteSearch){
     return overUnderQuoteCandidates(order.symbol,ticks,S.auto.conf).some(c=>c.type===order.type && c.barrier===order.barrier)
       ? '':'the selected contract is no longer among the candidates';
+  }
+  // A wider-payout alternative is not the strategy's selection, so judging it as
+  // though it were refused every one of them with "no contract is selected from the
+  // current ticks" — the list was asked about and the answer was thrown away
+  // (audit 168). It is judged by the band that produced it, on the ticks held now.
+  if(order.wider===true){
+    const stake=S.auto.curStake||S.auto.stake, band=payoutBand(S.auto.conf,S.auto.minProfit,stake);
+    if(!band) return 'the wider-payout band cannot be computed from the current settings';
+    const win=barrierFrequency(digitStats(order.symbol,ticks),order.type,order.barrier);
+    if(!Number.isFinite(win)) return `barrier ${order.barrier} has no observed rate for ${order.type}`;
+    if(win<band.floorWin) return `barrier ${order.barrier} now scores ${win.toFixed(1)}%, below your ${S.auto.conf}% filter`;
+    if(win>band.cap) return `barrier ${order.barrier} now scores ${win.toFixed(1)}%, too certain to pay ${S.currency||'USD'} ${fmtAccountAmount(S.auto.minProfit)} on a ${S.currency||'USD'} ${fmtAccountAmount(stake)} stake`;
+    return '';
   }
   const decision=autoDecision(order.symbol,S.auto.strategy,ticks,S.auto.blocks||[]);
   if(!decision || !Number.isFinite(decision.win)) return afterQuote?'the ticks moved after this quote and now select no contract':'no contract is selected from the current ticks';
@@ -6467,10 +6480,19 @@ const AUTO_ALTERNATE_LIMIT=3;// A contract can pay a minimum only if it wins rar
 // Nothing is bought on the strength of this list: each quote is refused by the price
 // gate unless the held ticks still support its break-even (audit 167).
 const WIDER_PAYOUT_LIMIT=6;
-function widerPayoutCandidates(sym,dec,conf,minimum,stake){
+// The band a contract has to sit in to pay a minimum: rare enough that its payout
+// can reach it, common enough that the score filter still accepts it. Both the list
+// and the check that clears a listed contract for a quote read this one function, so
+// what is asked and what is allowed cannot drift apart (audit 168).
+function payoutBand(conf,minimum,stake){
   const s=Number(stake), m=Number(minimum), f=Number(conf);
-  if(!(s>0) || !Number.isFinite(m) || m<=0 || !Number.isFinite(f) || f<0 || f>100) return [];
-  const cap=s/(s+m)*100;
+  if(!(s>0) || !Number.isFinite(m) || m<=0 || !Number.isFinite(f) || f<0 || f>100) return null;
+  return {cap:s/(s+m)*100,floorWin:Math.max(f,50),stake:s,minimum:m,conf:f};
+}
+function widerPayoutCandidates(sym,dec,conf,minimum,stake){
+  const band=payoutBand(conf,minimum,stake);
+  if(!band) return [];
+  const cap=band.cap, f=band.conf;
   if(!(cap>f+1e-9)) return [];
   const stats=digitStats(sym,S.ticks[sym]||[]);
   if(stats.n<50) return [];
@@ -6482,8 +6504,8 @@ function widerPayoutCandidates(sym,dec,conf,minimum,stake){
   if(!Number.isFinite(decided) || decided<=cap) return [];
   const duration=(dec && (dec.duration||dec.dur))||5, out=[];
   // A score filter of zero is not a licence to quote contracts that never won: the
-  // band is bounded below by the filter, and by half the ticks when nothing is set.
-  const floorWin=Math.max(f,50);
+  // band's lower bound is the filter, and half the ticks when nothing is set.
+  const floorWin=band.floorWin;
   const consider=(type,barrier,win)=>{
     if(!Number.isFinite(win) || win<floorWin || win>cap) return;
     if(dec && dec.type===type && dec.barrier===barrier) return;
