@@ -4372,7 +4372,7 @@ function armDemoAutoStartAttempt(revision){
   if(c.stake>S.risk.dailyLoss) return reportDemoAutoStartError('Base stake exceeds the Risk Manager loss limit.');
   if(!validDemoAutoStart(c)) return reportDemoAutoStartError('Could not validate the demo account or auto-start authorization.');
   const account=S.accountId, ws=S.ws, riskAtConfirm=JSON.stringify(S.risk);
-  if(!window.confirm(`ARM ONE AUTOMATIC DEMO SESSION?${recoveryWaitNote(c.minProfit)}${c.minProfit<DEMO_RECOVERY_WIN_PROFIT?`\nReduced DEMO profit minimum: a $1.00 loss at $${Number(c.minProfit).toFixed(2)} per win needs about ${Math.ceil(DEMO_MIN_USD_STAKE/Math.max(Number(c.minProfit),0.01))} wins to recover, ignoring adjustments. $${DEMO_RECOVERY_WIN_PROFIT.toFixed(2)} per win is ${DEMO_RECOVERY_WINS} wins.`:''}\n${c.strategy} on ${c.symbol}; stake ${c.stake} ${c.currency}; no trade cap; take profit ${c.tp}; maximum session loss ${c.sl}; stop after ${consecutiveLossLimit()} consecutive settled loss${consecutiveLossLimit()===1?'':'es'}${consecutiveLossLimit()<AUTO_MAX_CONSECUTIVE_LOSSES?' (Risk Manager is stricter than two)':''}; score ${c.conf}%; recovery ${c.recovery}; minimum quoted win profit ${c.minProfit}; quote search ${c.quoteSearch?'up to 18 quotes':'off'}; drawdown guard ${c.guard?'on':'off'}.${edgeMarginConsentNote({...c,currency:c.currency},true)}${edgeMarginBleedNote({...c,currency:c.currency})}${edgeGateArithmeticNote({...c,currency:c.currency})}\nRisk settings: session loss ${c.risk.dailyLoss}, max stake ${c.risk.maxStakePct}% of balance, max loss streak ${c.risk.maxLossStreak}, timer ${c.risk.timer} minutes.\n\n${rejectedDemoDurations.filter(x=>x.ws===S.ws && x.accountId===S.accountId && x.currency===S.currency).length?'Exact contracts previously rejected, not listed, outside reported ranges or unverified will be skipped for this connection, and a tick contract type Deriv does not list on a market is skipped there at every barrier until reconnect.\n':''}${c.strategy==='unified'?'Unified pauses below-minimum exact quotes for 30, 60 or 120 seconds after repeated low quotes; for Differs, the pause covers all barriers on that market, duration and stake. After a duration rejection, the same market/type/duration pauses across barriers. Other markets and types remain eligible; different barriers may have different payouts. Improved quotes may be missed during a pause. Quotes can change. Unified requires at least two groups to agree on exact terms. Opposite directions or different barriers/durations in the same contract family block that family; unrelated single-group signals do not. Multiple qualifying contracts wait. Conditional fifth-tick methods use overlapping observations from the same feed, including samples conditioned on the last price movement; they are not independent evidence or a forecast. Custom builder and simulator-only multi-market are excluded. Agreement is not a prediction.\n':''}A fully echoed InvalidBarrier quote rejection skips that exact contract until reconnect; other validation errors stop the bot.\n${hasBuyLock()?'':'Cross-tab coordination is unavailable in this browser; avoid other tabs.\n'}This tab may start and buy automatically when data is ready, including after a refresh. Consent expires in 8 hours and is used once. Closing, duplicating, or restoring tabs may affect tab storage; copies may start separate sessions. Limits are local and cannot guarantee protection. Continue?`)) return;
+  if(!window.confirm(`ARM ONE AUTOMATIC DEMO SESSION?${recoveryWaitNote(c.minProfit)}${c.minProfit<DEMO_RECOVERY_WIN_PROFIT?`\nReduced DEMO profit minimum: a $1.00 loss at $${Number(c.minProfit).toFixed(2)} per win needs about ${Math.ceil(DEMO_MIN_USD_STAKE/Math.max(Number(c.minProfit),0.01))} wins to recover, ignoring adjustments. $${DEMO_RECOVERY_WIN_PROFIT.toFixed(2)} per win is ${DEMO_RECOVERY_WINS} wins.`:''}\n${c.strategy} on ${c.symbol}; stake ${c.stake} ${c.currency}; no trade cap; take profit ${c.tp}; maximum session loss ${c.sl}; stop after ${consecutiveLossLimit()} consecutive settled loss${consecutiveLossLimit()===1?'':'es'}${consecutiveLossLimit()<AUTO_MAX_CONSECUTIVE_LOSSES?' (Risk Manager is stricter than two)':''}; score ${c.conf}%; recovery ${c.recovery}; minimum quoted win profit ${c.minProfit}; quote search ${c.quoteSearch?'up to 18 quotes':'off'}; drawdown guard ${c.guard?'on':'off'}.${edgeMarginConsentNote({...c,currency:c.currency},true)}${edgeMarginBleedNote({...c,currency:c.currency})}${edgeGateArithmeticNote({...c,currency:c.currency})}\nRisk settings: session loss ${c.risk.dailyLoss}, max stake ${c.risk.maxStakePct}% of balance, max loss streak ${c.risk.maxLossStreak}, timer ${c.risk.timer} minutes.\n\n${rejectedDemoDurations.filter(x=>x.ws===S.ws && x.accountId===S.accountId && x.currency===S.currency).length?'Exact contracts previously rejected, not listed, outside reported ranges or unverified will be skipped for this connection, and a tick contract type Deriv does not list on a market is skipped there at every barrier until reconnect.\n':''}${c.strategy==='unified'?'Unified pauses below-minimum exact quotes for 30, 60 or 120 seconds after repeated low quotes; for Differs, the pause covers all barriers on that market, duration and stake. After a duration rejection, the same market/type/duration pauses across barriers. Other markets and types remain eligible; different barriers may have different payouts. Improved quotes may be missed during a pause. Quotes can change. Unified requires at least two groups to agree on exact terms. When the quote for that agreed contract pays less than your minimum, the session may also quote other barriers on the same market whose payout can meet it — each with its own fresh quote and the same price gate, and never one approved by the price of another contract. Opposite directions or different barriers/durations in the same contract family block that family; unrelated single-group signals do not. Multiple qualifying contracts wait. Conditional fifth-tick methods use overlapping observations from the same feed, including samples conditioned on the last price movement; they are not independent evidence or a forecast. Custom builder and simulator-only multi-market are excluded. Agreement is not a prediction.\n':''}A fully echoed InvalidBarrier quote rejection skips that exact contract until reconnect; other validation errors stop the bot.\n${hasBuyLock()?'':'Cross-tab coordination is unavailable in this browser; avoid other tabs.\n'}This tab may start and buy automatically when data is ready, including after a refresh. Consent expires in 8 hours and is used once. Closing, duplicating, or restoring tabs may affect tab storage; copies may start separate sessions. Limits are local and cannot guarantee protection. Continue?`)) return;
   if(revision!==autoIntentRevision || !S.connected || !S.isDemo || S.feed!=='deriv' || S.accountId!==account || S.currency!==c.currency || S.ws!==ws || ws.readyState!==1 || S.auto.running || S.monitor.running || S.manualOrder || S.uncertainOrder || (S.accountContracts||[]).some(x=>x.accountId===account && x.status==='OPEN') || !S.activeMarkets?.includes(c.symbol) || JSON.stringify(S.risk)!==riskAtConfirm || !Number.isFinite(S.balance) || c.stake>S.balance || c.stake>S.balance*S.risk.maxStakePct/100 || readDemoAutoStart()) return reportDemoAutoStartError('Session, account, market or risk settings changed; auto-start not armed.');
   try{sessionStorage.setItem(DEMO_AUTO_KEY,JSON.stringify(c)); if(!readDemoAutoStart()) throw Error('not saved');}
   catch(e){return reportDemoAutoStartError('Could not save auto-start consent.');}
@@ -6459,7 +6459,51 @@ function evidenceZ(tests){
 // contract spends money, and a buy still needs its own quote to clear the
 // minimum. Excluded: paused contracts, contracts this connection already
 // rejected, and anything under the score filter.
-const AUTO_ALTERNATE_LIMIT=3;
+const AUTO_ALTERNATE_LIMIT=3;// A contract can pay a minimum only if it wins rarely enough: at a USD 1.00 stake a
+// USD 0.25 minimum needs a win rate at or below 80%, while the 5-tick DIGITDIFF
+// contracts this engine quotes win about 91% of the time and pay 9%. When the score
+// filter sits below that bound, the barriers of every digit type inside the band are
+// worth asking about — they are the only contracts that could pay the minimum at all.
+// Nothing is bought on the strength of this list: each quote is refused by the price
+// gate unless the held ticks still support its break-even (audit 167).
+const WIDER_PAYOUT_LIMIT=6;
+function widerPayoutCandidates(sym,dec,conf,minimum,stake){
+  const s=Number(stake), m=Number(minimum), f=Number(conf);
+  if(!(s>0) || !Number.isFinite(m) || m<=0 || !Number.isFinite(f) || f<0 || f>100) return [];
+  const cap=s/(s+m)*100;
+  if(!(cap>f+1e-9)) return [];
+  const stats=digitStats(sym,S.ticks[sym]||[]);
+  if(stats.n<50) return [];
+  // Only a contract that cannot pay the minimum needs an alternative: 5-tick
+  // DIGITDIFF wins nine times in ten and pays 0.09, so it is the case this exists
+  // for. An Even/Odd contract at 50% pays well over the minimum already, and
+  // widening there would only multiply quotes (audit 167).
+  const decided=dec?barrierFrequency(stats,dec.type,dec.barrier):null;
+  if(!Number.isFinite(decided) || decided<=cap) return [];
+  const duration=(dec && (dec.duration||dec.dur))||5, out=[];
+  // A score filter of zero is not a licence to quote contracts that never won: the
+  // band is bounded below by the filter, and by half the ticks when nothing is set.
+  const floorWin=Math.max(f,50);
+  const consider=(type,barrier,win)=>{
+    if(!Number.isFinite(win) || win<floorWin || win>cap) return;
+    if(dec && dec.type===type && dec.barrier===barrier) return;
+    const candidate={type,barrier,win,duration,wider:true,reason:`${fmtPercent(win)} observed, which can pay the minimum`};
+    try{ if(durationPreviouslyRejected(sym,candidate) || quoteCooldownReason(sym,candidate)) return; }catch(e){ return; }
+    out.push(candidate);
+  };
+  for(let b=0;b<=8;b++) consider('DIGITOVER',b,stats.over[b]);
+  for(let b=1;b<=9;b++) consider('DIGITUNDER',b,stats.under[b]);
+  for(let b=0;b<=9;b++) consider('DIGITDIFF',b,100-stats.match[b]);
+  return out.sort((x,y)=>y.win-x.win || x.barrier-y.barrier || x.type.localeCompare(y.type)).slice(0,WIDER_PAYOUT_LIMIT);
+}
+// One list for the pass, so the log and the quotes describe the same thing.
+function quoteAlternates(sym,dec){
+  const same=S.auto.strategy==='over_under'?sameTypeAlternates(sym,dec,S.auto.conf):[];
+  const wider=Number(S.auto.minProfit)>0?widerPayoutCandidates(sym,dec,S.auto.conf,S.auto.minProfit,S.auto.curStake||S.auto.stake):[];
+  const seen=new Set(same.map(c=>`${c.type}:${c.barrier}`));
+  return [...same,...wider.filter(c=>!seen.has(`${c.type}:${c.barrier}`))].slice(0,AUTO_ALTERNATE_LIMIT+WIDER_PAYOUT_LIMIT);
+}
+
 function sameTypeAlternates(sym,dec,conf){
   if(!dec || !['DIGITOVER','DIGITUNDER','DIGITMATCH','DIGITDIFF'].includes(dec.type)) return [];
   if(!Number.isFinite(conf) || conf<0 || conf>100) return [];
@@ -6763,13 +6807,20 @@ function autoTick(){
       autoLog(`Checking up to ${candidates.length} quotes in observed-frequency order; not a win forecast.`, 'info');
       requestDemoBotOrder(first,sym,remaining,Date.now());
     }else{
-      // Quote several barriers of the same contract type in one pass instead of
-      // waiting out a pause after the first low payout.
-      // Only the Over/Under Sniper ranks barriers by observed frequency, so only
-      // it may pick another barrier of the same type. Unified keeps its own rule
-      // that several logic groups agree on one exact contract.
-      const alternates=S.auto.strategy==='over_under'?sameTypeAlternates(sym,dec,S.auto.conf):[];
-      if(alternates.length) autoLog(`If this quote pays less than the minimum, up to ${alternates.length} other barrier(s) of the same contract type that meet the score filter will be quoted next. Each buy still needs its own quote to clear the minimum.`, 'info');
+      // Quote several alternatives in one pass instead of waiting out a pause after
+      // the first low payout: same-type barriers where the strategy ranks them, and
+      // the wider-payout barriers that could pay this minimum at all. The agreed
+      // contract is still the first ask; an alternative replaces it only when the
+      // quote is refused for paying less than the minimum, and each one still needs
+      // its own quote and its own pass through the price gate (audit 167).
+      const alternates=quoteAlternates(sym,dec);
+      if(alternates.length){
+        const wider=alternates.filter(c=>c.wider).length, same=alternates.length-wider;
+        const list=same&&wider?`up to ${alternates.length} other contract(s) will be quoted next — ${same} of the same type and ${wider} wider-payout barrier(s) that could pay ${S.currency||'USD'} ${fmtAccountAmount(S.auto.minProfit)}`
+          :wider?`up to ${wider} wider-payout barrier(s) that could pay ${S.currency||'USD'} ${fmtAccountAmount(S.auto.minProfit)} will be quoted next`
+          :`up to ${same} other barrier(s) of the same contract type will be quoted next`;
+        autoLog(`If this quote pays less than the minimum, ${list}. Each buy still needs its own quote to clear the minimum.`, 'info');
+      }
       requestDemoBotOrder(dec,sym,alternates,alternates.length?Date.now():null);
     }
     return;

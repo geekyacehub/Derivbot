@@ -567,6 +567,43 @@ function scanHarness(){
  assert.equal(h.run("sameTypeAlternates('R_75',{type:'DIGITEVEN',barrier:0,duration:5},0).length"),0,'a type without barriers is never chained');
  assert.equal(h.run("sameTypeAlternates('R_75',null,60).length"),0);
 }
+// Audit 167: the contracts the engine quotes win about nine times in ten and pay
+// 0.09, so a 0.25 minimum can never be met by them. A contract can pay a minimum
+// only if it wins rarely enough — 80% or less for 0.25 on a USD 1.00 stake — so the
+// barriers inside that band, of every digit type, are the ones worth asking about.
+{
+ const h=scanHarness();
+ // Thirty percent 3s, the rest 0s: DIGITDIFF on 3 wins 70%, UNDER 1 wins 70%,
+ // every DIGITOVER barrier wins 30%, and DIGITDIFF elsewhere wins 100%.
+ h.run("S.ticks.R_75=Array.from({length:50},(_,i)=>i<15?100.03:100.00)");
+ const list=h.run("widerPayoutCandidates('R_75',{type:'DIGITDIFF',barrier:5,duration:5},70,0.25,1)");
+ const keys=Array.from(list,x=>`${x.type}:${x.barrier}`);
+ assert.ok(keys.includes('DIGITDIFF:3'),'a barrier whose Differs rate fits the band is offered: '+keys.join(', '));
+ assert.ok(keys.includes('DIGITUNDER:1'),'so is an Under barrier that pays the minimum: '+keys.join(', '));
+ assert.ok(!keys.includes('DIGITDIFF:0'),'a 100% contract cannot pay 0.25 and is not offered');
+ assert.ok(Array.from(list).every(x=>x.win>=70 && x.win<=80),'every candidate sits between the filter and the payout bound: '+JSON.stringify(Array.from(list,x=>[x.type,x.barrier,x.win])));
+ assert.ok(Array.from(list).every(x=>x.wider===true),'each one is marked as a wider-payout alternative');
+ assert.equal(h.run("widerPayoutCandidates('R_75',{type:'DIGITUNDER',barrier:1,duration:5},70,0.25,1).length"),0,'a contract that can pay the minimum is left alone');
+ assert.ok(h.run("widerPayoutCandidates('R_75',{type:'DIGITDIFF',barrier:5,duration:5},70,0.25,2).length")>0,'a doubled stake widens the band');
+ assert.equal(h.run("widerPayoutCandidates('R_75',{type:'DIGITDIFF',barrier:5,duration:5},85,0.25,1).length"),0,'a filter above the bound has nothing to try');
+ assert.equal(h.run("widerPayoutCandidates('R_75',{type:'DIGITDIFF',barrier:5,duration:5},70,0,1).length"),0,'no minimum, no widening');
+ assert.equal(h.run("widerPayoutCandidates('R_75',null,70,0.25,1).length"),0,'no decision, no list');
+ h.run("S.ticks.R_75=[]");
+ assert.equal(h.run("widerPayoutCandidates('R_75',{type:'DIGITDIFF',barrier:5,duration:5},70,0.25,1).length"),0,'and no ticks, no list');
+}
+{
+ // The list reaches the session: a decided 100%-win contract cannot pay 0.25, so
+ // the pass carries the wider barriers that could, and says so.
+ const h=scanHarness();h.el('autoStrategy').value='over_under';h.el('autoScanTrade').checked=false;
+ h.run("S.ticks.R_75=Array.from({length:50},(_,i)=>i<15?100.03:100.00); S.auto.curStake=1");
+ h.run("autoDecision=()=>({type:'DIGITDIFF',barrier:5,win:100});startAutoTrader();S.auto.scanTrade=false;S.auto.conf=70;S.auto.minProfit=0.25;autoTick()");
+
+ acceptUnifiedOfferings(h);
+ const first=h.socket.sent.filter(x=>x.proposal).at(-1);
+ assert.ok(first,'the decided contract is asked first');
+ assert.equal(first.contract_type,'DIGITDIFF');
+ assert.match(h.el('autoLog').innerHTML,/wider-payout barrier\(s\) that could pay USD 0\.25/,'the log names the alternative and its bound: '+h.el('autoLog').innerHTML.slice(0,400));
+}
 // A reset clears per-market scan checkpoints so a rebuilt sample with the
 // same tick count is not incorrectly mistaken for an already-evaluated sample.
 {
@@ -690,7 +727,10 @@ for(const [ask,payout] of [[1,1.02],[1,1.10],[1,1.49],[0.35,1]]){
  assert.equal(h.run('S.auto.scanMetrics.below'),1);assert.equal(h.run('S.auto.scanMetrics.meets'),0);assert.equal(h.run('S.auto.trades'),0);
  // A refusal names the contract it refused, not only the amounts: several of these
  // appear in one session and the terms are the only way to tell them apart.
- assert.match(h.el('autoLog').innerHTML,/Quote skipped: R_75 DIGIT(OVER|UNDER|ODD|EVEN) · 5 ticks — approximate potential profit USD 0\.02 is below your minimum USD 0\.55/,'the below-minimum skip names symbol, type and duration');
+ // Wider-payout alternatives (audit 167) mean a refused contract may be a DIGITDIFF
+ // barrier too, and a refused ask with more candidates behind it says it is moving
+ // on rather than ending the pass: either sentence must name symbol, type and terms.
+ assert.match(h.el('autoLog').innerHTML,/R_75 DIGIT[A-Z]+( barrier \d+)? · 5 ticks ?[:—] ?[^<]*USD 0\.02 (is )?below (your )?minimum/,'the below-minimum skip names symbol, type and duration');
  assert.doesNotMatch(h.el('autoLog').innerHTML,/(Quote skipped|Skipped)\s[^<]*undefined/,'a contract with no barrier never prints one as undefined');
  assert.equal(h.run("autoOrderTerms({symbol:'R_75',type:'DIGITDIFF',barrier:4,dur:5})"),'R_75 DIGITDIFF barrier 4 · 5 ticks','a digit contract names its barrier');
  assert.equal(h.run("autoOrderTerms({symbol:'R_75',type:'CALL',dur:5})"),'R_75 CALL · 5 ticks','a contract without a barrier does not invent one');
@@ -758,10 +798,12 @@ function acceptUnifiedOfferings(h){
  startAutoTrader(); S.auto.edgeMarginUnsized=false;autoTick();`);
  acceptUnifiedOfferings(h);
  assert.equal(h.socket.sent.filter(x=>x.proposal).length,1);
+
  h.run("handleManualOrderMessage({req_id:S.manualOrder.req,proposal:{id:'small',ask_price:1,payout:1.10}},socket)");
  assert.equal(h.socket.sent.some(x=>x.buy),false);assert.equal(h.run('S.auto.running'),true);
  h.run("Date.now=()=>130001;S.tickTimes.R_75=Date.now(); S.tickEpochs.R_75=Math.floor(Date.now()/1000); S.tickEpochPresent.R_75=true;S.balanceReceivedAt=Date.now();S.tickCounts.R_75++;autoTick()");acceptUnifiedOfferings(h);h.run("agree=false;handleManualOrderMessage({req_id:S.manualOrder.req,proposal:{id:'high',ask_price:1,payout:1.75}},socket)");
  assert.equal(h.socket.sent.some(x=>x.buy),false,'changed agreement checked before buy');assert.equal(h.run('S.auto.running'),true);
+
  h.run("agree=true;S.tickCounts.R_75++;autoTick()");acceptUnifiedOfferings(h);h.run("handleManualOrderMessage({req_id:S.manualOrder.req,proposal:{id:'high2',ask_price:1,payout:1.75}},socket)");
  assert.equal(h.socket.sent.filter(x=>x.buy).length,1,'mock qualifying quote and current agreement can buy');
 }
@@ -1386,7 +1428,10 @@ for(const variant of ['unlisted','missing-echo','empty','unknown-expiry','missin
 // Low-return exact terms pause briefly, allowing another subscribed market to
 // be checked; after the pause a fresh signal and quote are still required.
 {
- const h=scanHarness();h.el('autoStrategy').value='unified';h.el('autoMinProfit').value='0.55';
+ const h=scanHarness();h.el('autoStrategy').value='unified';
+ // A minimum no digit contract here can pay, so audit 167's wider-payout list is
+ // empty and this test measures only the pause-and-move-on rule.
+ h.el('autoMinProfit').value='3.00';
  h.run("autoDecision=()=>({type:'DIGITDIFF',barrier:3,win:90});startAutoTrader();autoTick()");
  acceptUnifiedOfferings(h);let q=h.socket.sent.filter(x=>x.proposal).at(-1);h.ctx.reply={req_id:q.req_id,proposal:{id:'low',ask_price:1,payout:1.09}};h.run('handleManualOrderMessage(reply,socket)');
  assert.equal(h.socket.sent.some(x=>x.buy),false);assert.match(h.run("quoteCooldownReason('R_75',{type:'DIGITDIFF',barrier:3,duration:5})"),/below-minimum/);
@@ -1532,7 +1577,10 @@ for(const profit of ['0.09','0.49']){
 // A low Differs quote cannot imply prices on other barriers: pause them
 // temporarily instead of using the old quote to approve or reject a buy.
 {
- const h=scanHarness();h.el('autoStrategy').value='unified';h.el('autoMinProfit').value='0.55';
+ const h=scanHarness();h.el('autoStrategy').value='unified';
+ // A minimum no digit contract here can pay keeps audit 167's wider-payout list
+ // empty, so this test measures the same-type ladder pause alone.
+ h.el('autoMinProfit').value='3.00';
  h.run("autoDecision=(sym)=>sym==='R_75'?{type:'DIGITDIFF',barrier:3,win:90}:{type:'DIGITEVEN',barrier:0,win:80};startAutoTrader();autoTick()");
  acceptUnifiedOfferings(h);const q=h.socket.sent.filter(x=>x.proposal).at(-1);h.ctx.reply={req_id:q.req_id,proposal:{id:'low',ask_price:1,payout:1.09}};h.run('handleManualOrderMessage(reply,socket)');
  h.run("autoDecision=(sym)=>sym==='R_75'?{type:'DIGITDIFF',barrier:8,win:90}:{type:'DIGITEVEN',barrier:0,win:80};S.tickCounts.R_75++;S.tickCounts.R_50++;autoTick()");
