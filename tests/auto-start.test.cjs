@@ -620,7 +620,7 @@ function scanHarness(){
  assert.match(h.run("demoOrderSignalIssue({symbol:'R_75',type:'DIGITDIFF',barrier:9,dur:5,wider:true},false)"),/barrier 9 now scores 100\.0%, too certain to pay USD 0\.25 on a USD 1\.00 stake/,'a contract too likely to pay is named too');
  // The alternative is still not the strategy's selection, so an order that is not
  // marked as one keeps the old, stricter answer.
- assert.match(h.run("demoOrderSignalIssue({symbol:'R_75',type:'DIGITUNDER',barrier:1,dur:5},false)"),/selection moved|no contract is selected/,'an unmarked order is still judged against the strategy');
+ assert.match(h.run("demoOrderSignalIssue({symbol:'R_75',type:'DIGITUNDER',barrier:1,dur:5},false)"),/selection moved|was selected and now select no contract/,'an unmarked order is still judged against the strategy');
  // A band that cannot be computed refuses rather than guesses.
  h.run("S.auto.minProfit=0");
  assert.match(h.run("demoOrderSignalIssue({symbol:'R_75',type:'DIGITUNDER',barrier:1,dur:5,wider:true},false)"),/band cannot be computed/,'no band, no clearance');
@@ -971,7 +971,15 @@ for(const variant of ['bad-echo','error','changed-signal','cancelled']){
  handleAutoOfferingsMessage({req_id:pre.req,...(variant==='error'?{error:{code:'PermissionDenied'}}:{contracts_for:{available:[{underlying_symbol:'R_75',contract_type:'CALL',expiry_type:'tick',min_contract_duration:'1t',max_contract_duration:'10t'}]},...(variant==='bad-echo'?{echo_req:{contracts_for:'R_50'}}:{})})},socket)`);
  assert.equal(h.socket.sent.some(x=>x.proposal||x.buy),false,variant);
  assert.equal(h.run('S.auto.running'),variant==='changed-signal',variant);
- if(variant==='changed-signal')assert.match(h.el('autoRunStatus').textContent,/Not quoted after the duration check: no contract is selected from the current ticks\./,'the log names the check that failed');
+ if(variant==='changed-signal'){
+  assert.match(h.el('autoRunStatus').textContent,/Not quoted after the duration check: the ticks moved after this contract was selected and now select no contract\./,'the log names the check that failed');
+  // Audit 172: the offerings check runs on a contract the scan already selected,
+  // and the 04:30 session printed "Scan selected R_100: Unified agreement: 2
+  // distinct logic groups" one second before "no contract is selected from the
+  // current ticks". The refusal now names the change instead of denying it.
+  assert.doesNotMatch(h.el('autoLog').innerHTML,/no contract is selected from the current ticks/,'a selected contract is not described as never selected');
+  assert.match(h.el('autoLog').innerHTML,/the ticks moved after this contract was selected/,'the refusal says what moved');
+ }
 }
 // The refusal names the contract it refused, not only the check. In a scan the
 // same reason repeats once per market, so eight identical lines could not tell a
@@ -989,7 +997,7 @@ for(const variant of ['bad-echo','error','changed-signal','cancelled']){
   h.run('S.tickCounts.R_75++; S.tickCounts.R_50++; S.tickTimes.R_75=Date.now(); S.tickTimes.R_50=Date.now()');
  }
  assert.notEqual(refused[0],refused[1],'two markets refused for the same reason read as two lines: '+refused.join(' | '));
- assert.match(refused[0],/^R_75 CALL · 5 ticks: Not quoted after the duration check: no contract is selected from the current ticks\. No purchase sent; waiting for new observations\.$/,'the first refusal names its own market and duration');
+ assert.match(refused[0],/^R_75 CALL · 5 ticks: Not quoted after the duration check: the ticks moved after this contract was selected and now select no contract\. No purchase sent; waiting for new observations\.$/,'the first refusal names its own market and duration');
  assert.match(refused[1],/^R_50 CALL · 5 ticks: Not quoted after the duration check: /,'the second refusal names its own market');
 }
 // ---- The score is a count, so it is gated as one ---------------------------
@@ -1238,10 +1246,10 @@ for(const variant of ['bad-echo','error','changed-signal','cancelled']){
  h.run('S.ticks.R_75=allTicks; S.auto.conf=NaN');
  assert.equal(issue(),'the score filter is not a usable number');
  h.run('S.auto.conf=80; autoDecision=()=>null');
- assert.equal(issue(),'no contract is selected from the current ticks');
+ assert.equal(issue(),'the ticks moved after this contract was selected and now select no contract');
  // After a quote has been received the contract demonstrably was selected, so the
  // pre-buy recheck names the change instead of denying it (audit 154).
- assert.equal(h.run('demoOrderSignalIssue(picked,true)'),'the ticks moved after this quote and now select no contract','the post-quote refusal names the change');
+ assert.equal(h.run("demoOrderSignalIssue(picked,'quoted')"),'the ticks moved after this quote and now select no contract','the post-quote refusal names the change');
  h.run("autoDecision=()=>({type:'CALL',win:60,barrier:0})");
  assert.equal(issue(),'the strategy score is 60.0%, below your 80% filter','a score below the filter names both numbers');
  h.run("autoDecision=()=>({type:'PUT',win:90,barrier:0})");
@@ -1272,8 +1280,11 @@ for(const variant of ['bad-echo','error','changed-signal','cancelled']){
  assert.match(line,/^R_(75|50) DIGITDIFF barrier 3 · 5 ticks: Quote declined: the ticks moved after this quote and now select no contract\. No purchase sent; waiting for new observations\.$/,'the refusal names the change after the quote: '+line);
  assert.doesNotMatch(line,/Not quoted/,'a quote that arrived is not described as not quoted');
  assert.doesNotMatch(line,/no contract is selected/,'and the selection it quoted is not denied');
- // The duration check runs before any quote, so its own line keeps its wording.
- assert.match(h.run("(()=>{const o={symbol:'R_50',type:'DIGITDIFF',barrier:3,duration:5};autoDecision=()=>null;return demoOrderSignalIssue(o);})()"),/^no contract is selected from the current ticks$/,'the pre-quote wording is unchanged');
+ // The duration check runs before any quote, so it says the selection moved
+ // rather than naming a quote that does not exist yet (audit 172), and the
+ // post-quote path keeps the sentence that names the quote.
+ assert.match(h.run("(()=>{const o={symbol:'R_50',type:'DIGITDIFF',barrier:3,duration:5};autoDecision=()=>null;return demoOrderSignalIssue(o);})()"),/^the ticks moved after this contract was selected and now select no contract$/,'the pre-quote wording names the selection, not a quote');
+ assert.equal(h.run("(()=>{const o={symbol:'R_50',type:'DIGITDIFF',barrier:3,duration:5};autoDecision=()=>null;return demoOrderSignalIssue(o,'quoted');})()"),'the ticks moved after this quote and now select no contract','the post-quote wording is unchanged');
 }
 // An unclear range requests a quote but never buys without complete exact terms.
 for(const variant of ['missing','partial','mismatch','below','valid']){
