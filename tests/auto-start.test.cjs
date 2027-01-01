@@ -3196,7 +3196,18 @@ function scanDemo(){
  h.run("S.auto.scanEvaluations={}; S.auto.conf=66; S.auto.minProfit=0.50");
  const wide=line();
  assert.match(wide,/^Evidence window: 100 tick\(s\) is what the gate compares, the middle of the samples this session held \(no market evaluated yet\)/,'with nothing evaluated the old assumption is stated, not hidden: '+wide);
- assert.match(wide,/a 16-point margin clears it on this window\./,'and the reachable margin is named');
+ // Audit 178: the margin is named for the price it belongs to. A quote priced at the
+ // minimum's own break-even needs more than the 0.39/0.40 payouts the 06:03 session
+ // bought, whose break-even was 71.4-71.9%; without the basis the number read as a
+ // contradiction of the session's 11-point margin.
+ assert.match(wide,/a quote priced at the 66\.7% break-even this USD 0\.50 minimum implies needs a 16-point margin on this window, and each quote's own break-even is what the gate measures it against \(this session set 0 point\(s\)\)/,'and the reachable margin is named for the price it belongs to: '+wide);
+ assert.doesNotMatch(wide,/clears it on this window/,'no bare margin claim without the break-even it belongs to');
+ // The 06:03 numbers: a 309-tick window, a 0.25 minimum at a 1.00 stake, and the
+ // 11-point margin the session ran.
+ h.run("S.auto.scanEvaluations={R_75:{sample:309},R_50:{sample:631}}; S.auto.conf=70; S.auto.minProfit=0.25; S.auto.edgeMargin=11; S.auto.stake=1");
+ const tight=line();
+ assert.match(tight,/a quote priced at the 80% break-even this USD 0\.25 minimum implies needs a \d+-point margin on this window/,'the margin belongs to the minimum\'s 80% break-even, not to the session: '+tight);
+ assert.match(tight,/\(this session set 11 point\(s\)\)/,'and the session\'s own margin is stated beside it');
 }
 // The chips described the form; a running session uses the settings it started
 // with. After an edit the panel showed numbers the bot was not using, and an
