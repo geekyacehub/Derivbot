@@ -583,6 +583,7 @@ function scanHarness(){
  assert.ok(!keys.includes('DIGITDIFF:0'),'a 100% contract cannot pay 0.25 and is not offered');
  assert.ok(Array.from(list).every(x=>x.win>=70 && x.win<=80),'every candidate sits between the filter and the payout bound: '+JSON.stringify(Array.from(list,x=>[x.type,x.barrier,x.win])));
  assert.ok(Array.from(list).every(x=>x.wider===true),'each one is marked as a wider-payout alternative');
+ assert.ok(Array.from(list).every(x=>!/can pay/.test(x.reason)),'and none of them claims it can pay the minimum: '+JSON.stringify(Array.from(list,x=>x.reason)));
  assert.equal(h.run("widerPayoutCandidates('R_75',{type:'DIGITUNDER',barrier:1,duration:5},70,0.25,1).length"),0,'a contract that can pay the minimum is left alone');
  assert.ok(h.run("widerPayoutCandidates('R_75',{type:'DIGITDIFF',barrier:5,duration:5},70,0.25,2).length")>0,'a doubled stake widens the band');
  assert.equal(h.run("widerPayoutCandidates('R_75',{type:'DIGITDIFF',barrier:5,duration:5},85,0.25,1).length"),0,'a filter above the bound has nothing to try');
@@ -602,7 +603,11 @@ function scanHarness(){
  const first=h.socket.sent.filter(x=>x.proposal).at(-1);
  assert.ok(first,'the decided contract is asked first');
  assert.equal(first.contract_type,'DIGITDIFF');
- assert.match(h.el('autoLog').innerHTML,/wider-payout barrier\(s\) that could pay USD 0\.25/,'the log names the alternative and its bound: '+h.el('autoLog').innerHTML.slice(0,400));
+ // Audit 177: the promise names the rule the band applies — the barrier's observed win
+ // rate is below the rate a USD 0.25 payout needs — instead of claiming the barrier can
+ // pay it. Three promised barriers in the 05:35 run came back at 0.22 against 0.25.
+ assert.match(h.el('autoLog').innerHTML,/wider-payout barrier\(s\) whose observed win rate is below the rate a USD 0\.25 payout needs/,'the log names the alternative and its bound: '+h.el('autoLog').innerHTML.slice(0,400));
+ assert.doesNotMatch(h.el('autoLog').innerHTML,/that could pay/,'no barrier is called able to pay a minimum the quote has not answered yet');
 }
 // Audit 168: item 167's wider-payout list was asked about and then thrown away —
 // the pre-quote check judged every alternative against the strategy's own current
