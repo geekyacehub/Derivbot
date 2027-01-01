@@ -7015,9 +7015,12 @@ function renderAutoStats(){
   const totalPayout=a.totalPayout||0, currency=a.mode==='account'?htmlEscape(S.currency):'USD';
   const settled=a.wins+a.losses+(a.breakEven||0), winRate=settled?`${(a.wins/settled*100).toFixed(1)}%`:'—';
   const profitFactor=(a.grossLosses||0)>0?((a.grossWins||0)/a.grossLosses).toFixed(2):'—';
-  const averageWin=a.wins?`${currency} ${fmtApproxAmount((a.grossWins||0)/a.wins)}`:'—';
-  const averageLoss=a.losses?`${currency} ${fmtApproxAmount((a.grossLosses||0)/a.losses)}`:'—';
-  const averageResult=settled?signedPnl(a.pnl/settled,currency):'—';
+  // Dividing a session's takings by its wins rarely lands on a whole cent, and
+  // the card printed the raw quotient: "USD 0.393939393939" and "USD +0.0454545454545"
+  // sat beside "USD 1.00" and "USD 44.00". A money cell shows money — two decimals.
+  const averageWin=a.wins?`${currency} ${fmtCents((a.grossWins||0)/a.wins)}`:'—';
+  const averageLoss=a.losses?`${currency} ${fmtCents((a.grossLosses||0)/a.losses)}`:'—';
+  const averageResult=settled?signedPnl(a.pnl/settled,currency,fmtCents):'—';
   $('autoStats').innerHTML=`<div><b>${averageWin}</b><span>Average win (approx.)</span></div><div><b>${averageLoss}</b><span>Average loss (approx.)</span></div><div><b>${averageResult}</b><span>Average result / settlement (approx.)</span></div><div><b>${winRate}</b><span>Win rate (all settled)</span></div><div><b>${profitFactor}</b><span>Profit factor</span></div><div><b>${currency} ${fmtApproxAmount(totalStake)}</b><span>Total stake (approx.)</span></div><div><b>${currency} ${fmtApproxAmount(totalPayout)}</b><span>Implied return (approx.)</span></div><div><b>${a.trades}</b><span>No. of runs</span></div><div><b class="value-negative">${a.losses}</b><span>Contracts lost</span></div><div><b class="value-positive">${a.wins}</b><span>Contracts won</span></div><div><b>${a.breakEven||0}</b><span>Zero P/L</span></div><div><b class="${pnlClass(a.pnl)}">${signedPnl(a.pnl,currency)}</b><span>Total profit/loss (approx.)</span></div>`;
 }
 

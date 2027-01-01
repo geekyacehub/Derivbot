@@ -459,6 +459,23 @@ assert.match(element('autoStats').innerHTML,/>1<\/b><span>Zero P\/L/);
 assert.match(element('autoStats').innerHTML,/Implied return \(approx\.\)/);
 assert.match(element('autoStats').innerHTML,/Win rate \(all settled\)/);
 console.log('Preset mapping and settled performance checks passed');
+// The session card is money, not arithmetic. A 44-settlement session paying
+// USD 13.00 across 33 wins printed "USD 0.393939393939" for the average win and
+// "USD +0.0454545454545" for the average result, two lines under "USD 1.00".
+{
+  run("S.auto={mode:'account',currency:'USD',strategy:'even_odd',running:false,stake:1,curStake:1,recovery:'none',pnl:2,wins:33,losses:11,breakEven:0,lossStreak:0,totalStake:44,totalPayout:46,grossWins:13,grossLosses:11,log:[],recoveryState:{},trades:44}; renderAutoStats()");
+  const card=element('autoStats').innerHTML;
+  assert.equal(run('fmtCents(0.393939393939)'),'0.39','a computed average is rounded to cents');
+  assert.match(card,/USD 0\.39<\/b><span>Average win/,'the average win reads as money');
+  assert.match(card,/USD 1\.00<\/b><span>Average loss/,'an exact average keeps its cents');
+  assert.match(card,/USD \+0\.05<\/b><span>Average result/,'the average result is rounded and signed');
+  assert.doesNotMatch(card,/USD [-+]?\d+\.\d{3,}/,'no money cell prints a raw quotient');
+  // A sub-cent average still rounds rather than reverting to a long float.
+  run("S.auto.grossWins=0.11; S.auto.wins=33; renderAutoStats()");
+  assert.match(element('autoStats').innerHTML,/USD 0\.00<\/b><span>Average win/,'a fraction of a cent rounds to cents');
+  run("S.auto.pnl=0; S.auto.trades=0; S.auto.wins=0; S.auto.losses=0; S.auto.breakEven=0; S.auto.totalStake=0; S.auto.totalPayout=0; S.auto.grossWins=0; S.auto.grossLosses=0; renderAutoStats()");
+}
+console.log('Session statistics read as money, not raw quotients');
 // Exercise every built-in preset's actual strategy on deterministic data. These are
 // implementation fixtures, not evidence of future performance or broker support.
 run(`
