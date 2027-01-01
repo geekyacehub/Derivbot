@@ -3410,7 +3410,7 @@ function submitCoordinatedBuy(order,ws,quote,ask,quoteReceivedAt){
     // Re-evaluate against current accepted ticks immediately before purchase,
     // including after any balance refresh or lock wait.
     recordDemoScanMetric('rechecks',order.botSessionId);
-    const quoteIssue=demoOrderSignalIssue(order,true);
+    const quoteIssue=demoOrderSignalIssue(order,'quoted');
     // A quote was received before this check runs, so the line cannot say "Not
     // quoted" directly under the quote it is refusing (audit 154).
     if(quoteIssue){recordDemoScanMetric('changed',order.botSessionId); return skipDemoBotQuote(order,`${autoOrderTerms(order)}: Quote declined: ${quoteIssue}.`);}
@@ -3479,7 +3479,7 @@ function submitCoordinatedBuy(order,ws,quote,ask,quoteReceivedAt){
     checkAutoTimer();
     stopRealBotOnSchedulerGap(brokerMonotonicNow());
     if(S.manualOrder!==order || !autoAccountValid() || S.auto.sessionId!==order.botSessionId) return cancelBeforeSend('Bot or account changed before buy; no purchase sent.');
-    const buyIssue=demoOrderSignalIssue(order);
+    const buyIssue=demoOrderSignalIssue(order,'quoted');
     if(buyIssue) return cancelBeforeSend(`${autoOrderTerms(order)}: Not bought: ${buyIssue}; no purchase sent.`);
     // The decision evaluation itself can be delayed; recheck elapsed time after it.
     stopRealBotOnSchedulerGap(brokerMonotonicNow());
@@ -6333,11 +6333,15 @@ function requestDemoBotOrder(dec,sym,remainingCandidates=[],scanStartedAt=null,o
 // unusable filter, a different contract and a barrier that fell below the filter
 // all produced that one sentence, so a session that never buys could not be
 // explained from its own log.
-// afterQuote is set by the pre-buy recheck, which runs on a quote the user can
-// already see in the log. There the contract was selected — that is why a quote
-// exists — so the no-decision case must name what changed instead of denying a
-// selection the same log records two lines up (audit 154).
-function demoOrderSignalIssue(order,afterQuote=false){
+// Every order this is asked about exists because a contract was selected, so a
+// recheck that now finds nothing must name what changed instead of denying a
+// selection the same log records two lines up (audit 154). The stage decides how
+// the change is described: 'quoted' when a broker quote the user can already see
+// produced it, 'selected' when the offerings check runs before any quote. The
+// duration check used to answer "no contract is selected from the current ticks"
+// directly under "Scan selected R_100: Unified agreement: 2 distinct logic
+// groups", which read as a bot contradicting itself (audit 172).
+function demoOrderSignalIssue(order,stage='selected'){
   const ticks=S.ticks[order.symbol]||[];
   if(!autoMarketTickCurrent(order.symbol)) return 'the market feed is stale';
   if(S.precisionKnown[order.symbol]===undefined) return 'the market precision is not known yet';
@@ -6361,7 +6365,7 @@ function demoOrderSignalIssue(order,afterQuote=false){
     return '';
   }
   const decision=autoDecision(order.symbol,S.auto.strategy,ticks,S.auto.blocks||[]);
-  if(!decision || !Number.isFinite(decision.win)) return afterQuote?'the ticks moved after this quote and now select no contract':'no contract is selected from the current ticks';
+  if(!decision || !Number.isFinite(decision.win)) return stage==='quoted'?'the ticks moved after this quote and now select no contract':'the ticks moved after this contract was selected and now select no contract';
   if(decision.win<S.auto.conf) return `the strategy score is ${decision.win.toFixed(1)}%, below your ${S.auto.conf}% filter`;
   if(decision.type!==order.type) return `the selection moved from ${order.type} to ${decision.type}`;
   if((decision.duration||5)!==order.dur) return `the duration moved from ${order.dur} to ${decision.duration||5} ticks`;
