@@ -2483,7 +2483,9 @@ function scanDemo(){
 // reload, so the edge margin has to be one of them (audit 112).
 {
  const local=new Map(), h=harness(new Map(),local);
- for(const [id,v] of Object.entries({autoStake:'1',autoMaxTrades:'10',autoTP:'5',autoSL:'2',autoConf:'60',autoMinProfit:'0.09',autoRecovery:'none'})) h.el(id).value=v;
+ // A four-wins minimum, so the restore below does not move the payout the margin
+ // was written for (audit 166 clears a margin whose payout has moved).
+ for(const [id,v] of Object.entries({autoStake:'1',autoMaxTrades:'10',autoTP:'5',autoSL:'2',autoConf:'60',autoMinProfit:'0.25',autoRecovery:'none'})) h.el(id).value=v;
  h.el('autoEdgeMargin').value='10';
  assert.equal(h.run('saveAutoSettings()'),true,'the settings are stored');
  const blob=JSON.parse(local.get([...local.keys()].find(k=>/auto_settings/.test(k))));
@@ -2491,6 +2493,7 @@ function scanDemo(){
  const again=harness(new Map(),local);
  again.el('autoEdgeMargin').value='';
  assert.equal(again.run('restoreAutoSettings()'),true,'the saved settings are restored');
+
  assert.equal(again.el('autoEdgeMargin').value,'10','into the margin field too');
  // Changing the field is a save trigger, like every other control in the panel.
  const changed=harness(new Map(),local);
@@ -3913,6 +3916,47 @@ function scanDemo(){
   const thin=page('0.25',0.09);
   thin.ctx.localStorage.setItem(KEY,JSON.stringify({v:1,at:NOW-600000,isDemo:true,currency:'USD',stake:1,requests:2,bestBelowProfit:0.09,bestBelowTerms:'one quote'}));
   assert.equal(thin.run('unpayableMinimumNote(1,0.25)'),'','two quotes are not proof of a wall');
+}
+
+// Item 166: the panel kept a 16-point margin written for the 0.09 payout after the
+// payout moved to 0.25 — 16 points under a 91.7% break-even is a different bet
+// under an 80% one, and nothing recorded which payout the margin belonged to. A
+// restored margin is cleared unless the payout it was written for is the one the
+// form holds, or the owner typed it.
+{
+  const KEY='dbx_auto_settings';
+  const values=over=>({stake:1,minProfit:0.25,conf:70,recovery:'none',tp:10,sl:2,edgeMargin:16,...over});
+  const page=(record,extra={})=>{
+    const h=harness();
+    h.ctx.localStorage.setItem(KEY,JSON.stringify({version:1,savedAt:2000000000000,accountId:'VRTC10252137',values:values(),...record}));
+    for(const [k,v] of Object.entries(extra)) h.run(`${k}=${JSON.stringify(v)}`);
+    h.run('restoreAutoSettings()');
+    return h;
+  };
+  // Written for a 1.09 payout; the form now holds a 1.25 one.
+  const moved=page({edgeMarginPayout:1.09});
+  assert.equal(moved.el('autoEdgeMargin').value,'0','a margin from another payout is cleared at load');
+  const note=moved.el('autoSettingsSaved').textContent;
+  assert.match(note,/The edge margin was cleared: 16 point\(s\) below break-even was set for a different payout and gives up about USD 0\.20 per settled trade on the USD 1\.25 payout the form now holds\./,'the note prices what was cleared: '+note);
+  assert.match(note,/Type a margin in the field yourself to keep one\./,'and leaves the choice to the owner: '+note);
+  assert.equal(moved.run('readSavedAutoSettings().values.edgeMargin'),0,'and the cleared margin is what the next load restores');
+  // A margin on the payout it was written for is not stale.
+  const same=page({edgeMarginPayout:1.25});
+  assert.equal(same.el('autoEdgeMargin').value,'16','a margin on the current payout is kept');
+  assert.doesNotMatch(same.el('autoSettingsSaved').textContent,/edge margin was cleared/,'and nothing claims to have moved it');
+  // Nor is one the owner typed, whatever payout it was written for.
+  const typed=page({edgeMarginPayout:1.09,edgeMarginTyped:true});
+  assert.equal(typed.el('autoEdgeMargin').value,'16','a typed margin is not cleared');
+  // A zero margin has nothing to clear.
+  const none=page({values:values({edgeMargin:0}),edgeMarginPayout:1.09});
+  assert.equal(none.el('autoEdgeMargin').value,'0','a zero margin stays zero');
+  assert.doesNotMatch(none.el('autoSettingsSaved').textContent,/edge margin was cleared/,'with no note');
+  // A profile with no payout recorded (written before this build) is treated as
+  // stale: the value predates any payout being recorded, so the panel cannot claim
+  // it belongs to this one.
+  const legacy=page({});
+  assert.equal(legacy.el('autoEdgeMargin').value,'0','a margin from a build that recorded no payout is cleared');
+  assert.match(legacy.el('autoSettingsSaved').textContent,/was set for a different payout/,'and says so');
 }
 
 // Item 145: the margin plan was built from a stored bound measured on a 1,392-tick
