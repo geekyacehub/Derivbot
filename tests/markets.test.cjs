@@ -2062,7 +2062,7 @@ function feedHarness(script){
 {
  // No watched market ticking: the feed itself is gone, demo or real.
  const h=feedHarness("S.tickTimes.R_75=80000; S.tickTimes.R_100=80000; S.tickTimes.RDBULL=80000; S.tickTimes.R_50=100000");
- assert.match(h.run('autoFeedStopReason()'),/^Market tick feed is stale; stopping the bot/,'a dead feed still stops the session');
+ assert.match(h.run('autoFeedStopReason()'),/^Market tick feed is stale; check any open contract in Deriv\.$/,'a dead feed still stops the session');
  h.run('refreshMarketFreshness()');
  assert.equal(h.run('S.auto.running'),false,'and the bot is stopped');
  assert.match(h.run('S.auto.stopReason'),/Market tick feed is stale/);
