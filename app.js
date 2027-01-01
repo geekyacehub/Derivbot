@@ -4164,7 +4164,14 @@ function unpayableMinimumNote(stake, minimum){
   if(!(scaled>0) || scaled>=m-1e-9) return '';
   const cur=typeof S.currency==='string'&&S.currency?S.currency:'USD';
   const wins=Math.ceil(s/Math.max(scaled,0.01));
-  return `\n\nTHIS MINIMUM HAS NOT BEEN PAYABLE HERE\nThe ${evidence.requests.toLocaleString()} quote(s) this tab saw${evidence.terms?` (last: ${evidence.terms})`:''} paid at most ${cur} ${fmtAccountAmount(scaled)} on a ${cur} ${fmtAccountAmount(s)} stake, every one of them below your ${cur} ${fmtAccountAmount(m)} minimum. A session asks for fresh quotes and is likely to stop after five of them without buying; the market may have changed, but nothing on record says it has. The bot will not lower the minimum to ${cur} ${fmtAccountAmount(scaled)} for you: a win that size needs about ${wins.toLocaleString()} of them to undo one ${cur} ${fmtAccountAmount(s)} loss. Press Start to look again anyway, or Cancel and set a minimum these contracts can pay.`;
+  // The demo close names a lever a Real account does not have: its profit floor is
+  // 0.50 and its stake is capped at 1.00, so "set a minimum these contracts can
+  // pay" is advice the form refuses (audit 174). A Real session is told the one
+  // thing that does clear it — a contract that pays enough on a 1.00 stake.
+  const closing=S.isDemo!==true
+    ? ` On a Real account the minimum cannot go below ${cur} ${fmtAccountAmount(REAL_MIN_USD_WIN_PROFIT)} and the stake cannot go above ${cur} ${fmtAccountAmount(DEMO_MIN_USD_STAKE)} per order, so what clears a ${cur} ${fmtAccountAmount(m)} minimum here is a contract that pays at least ${cur} ${fmtAccountAmount(s+m)} on a ${cur} ${fmtAccountAmount(s)} stake — a Rise/Fall quote near 1.95, or a high-payout digit barrier such as Differs. Press Start to look again anyway, or Cancel.`
+    : ` Press Start to look again anyway, or Cancel and set a minimum these contracts can pay.`;
+  return `\n\nTHIS MINIMUM HAS NOT BEEN PAYABLE HERE\nThe ${evidence.requests.toLocaleString()} quote(s) this tab saw${evidence.terms?` (last: ${evidence.terms})`:''} paid at most ${cur} ${fmtAccountAmount(scaled)} on a ${cur} ${fmtAccountAmount(s)} stake, every one of them below your ${cur} ${fmtAccountAmount(m)} minimum. A session asks for fresh quotes and is likely to stop after five of them without buying; the market may have changed, but nothing on record says it has. The bot will not lower the minimum to ${cur} ${fmtAccountAmount(scaled)} for you: a win that size needs about ${wins.toLocaleString()} of them to undo one ${cur} ${fmtAccountAmount(s)} loss. ${closing}`;
 }
 // The price gate's evidence, the same way: counters first for a session that can
 // still be stopped, the stored record for a start that has no counters yet. Only a
@@ -5236,7 +5243,13 @@ function quoteFloorVerdict(){
   // The floor is an absolute amount, so the same contract pays more at a larger
   // stake; saying which settings can move is more useful than another refusal.
   const rate=breakEven===null?'':` A quote that clears it pays at least ${currency} ${fmtAccountAmount(payout)} on a ${currency} ${fmtAccountAmount(stake)} stake, a break-even win rate of ${fmtPercent(breakEven)}%; the ${filter} score filter only put forward contracts that paid less.`;
-  return `No quote this session could meet your ${currency} ${fmtAccountAmount(floor)} minimum: all ${requests.toLocaleString()} quoted below it and the largest paid ${currency} ${fmtApproxAmount(best)} (${m.bestBelowTerms||'contract not recorded'}).${rate} Change the stake, the minimum or the score filter; the bot has not relaxed either.`;
+  // A Real account cannot raise the stake above 1.00 or lower the 0.50 floor, so
+  // naming those levers sends the owner to settings that do not exist there
+  // (audit 151, 174). Name the contract that could pay instead.
+  const levers=S.isDemo!==true
+    ?`On a Real account the stake cannot go above ${currency} ${fmtAccountAmount(DEMO_MIN_USD_STAKE)} per order and the minimum cannot go below ${currency} ${fmtAccountAmount(REAL_MIN_USD_WIN_PROFIT)}, so what clears both is a contract that pays at least ${currency} ${fmtAccountAmount(payout)} on a ${currency} ${fmtAccountAmount(stake)} stake — a Rise/Fall quote near 1.95, or a high-payout digit barrier such as Differs. The bot has not relaxed either setting.`
+    :`Change the stake, the minimum or the score filter; the bot has not relaxed either.`;
+  return `No quote this session could meet your ${currency} ${fmtAccountAmount(floor)} minimum: all ${requests.toLocaleString()} quoted below it and the largest paid ${currency} ${fmtApproxAmount(best)} (${m.bestBelowTerms||'contract not recorded'}).${rate} ${levers}`;
 }
 // A score filter above the win rate the profit floor implies can only ever
 // select contracts that pay less than the floor. At fair pricing a contract that

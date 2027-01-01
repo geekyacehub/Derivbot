@@ -1802,6 +1802,38 @@ for(const mode of ['demo','real']){
  h.run("stopAutoTrader('Next stake USD 1.00 exceeds the remaining session stop-loss budget of USD 0.56.')");
  assert.equal(h.el('autoRunStatus').textContent.split(' Last event: ')[0],'Stopped: Next stake USD 1.00 exceeds the remaining session stop-loss budget of USD 0.56.',`${mode}: the panel says it once`);
 }
+// Audit 174: two sentences still ended on levers a Real account does not have.
+// Its per-order stake is capped at 1.00 and its profit floor cannot go below 0.50,
+// so "change the stake", "lower the minimum" and "set a minimum these contracts
+// can pay" are all refused by the form itself. The demo wording stays, because on
+// a Demo those settings do move; the Real wording names the contract that pays.
+for(const isDemo of [true,false]){
+ const h=harness();
+ h.run(`S.isDemo=${isDemo}; S.currency='USD';
+  S.auto={...S.auto,mode:'account',stake:1,minProfit:${isDemo?'0.25':'0.5'},conf:70,
+   scanMetrics:{requests:6,below:6,meets:0,bestBelowProfit:0.22,bestBelowTerms:'R_75 DIGITDIFF barrier 5 \u00b7 5 ticks'}}`);
+ const verdict=h.run('quoteFloorVerdict()');
+ assert.match(verdict,/^No quote this session could meet your USD 0\.(25|50) minimum: all 6 quoted below it/,`${isDemo?'demo':'real'}: the runtime verdict still reports the wall`);
+ if(isDemo){
+  assert.match(verdict,/Change the stake, the minimum or the score filter; the bot has not relaxed either\./,'demo: the verdict names the levers a Demo has');
+  assert.doesNotMatch(verdict,/cannot go below/, 'demo: and does not describe a Real cap that does not apply');
+ }else{
+  assert.match(verdict,/the stake cannot go above USD 1\.00 per order and the minimum cannot go below USD 0\.50/,'real: the verdict names only levers Real has');
+  assert.match(verdict,/a contract that pays at least USD 1\.50 on a USD 1\.00 stake/,'real: and names the payout that clears both settings');
+  assert.doesNotMatch(verdict,/Change the stake, the minimum or the score filter/,'real: never sends the owner to settings the form refuses');
+  assert.doesNotMatch(verdict,/raise the stake/, 'real: and never tells them to raise a capped stake');
+ }
+ const note=h.run(`unpayableMinimumNote(1,${isDemo?'0.25':'0.5'})`);
+ assert.match(note,/^\n\nTHIS MINIMUM HAS NOT BEEN PAYABLE HERE\n/,`${isDemo?'demo':'real'}: the pre-start note still warns`);
+ if(isDemo){
+  assert.match(note,/Press Start to look again anyway, or Cancel and set a minimum these contracts can pay\./,'demo: the note offers the demo lever');
+  assert.doesNotMatch(note,/cannot go below/,'demo: without the Real cap');
+ }else{
+  assert.match(note,/the minimum cannot go below USD 0\.50 and the stake cannot go above USD 1\.00 per order/,'real: the note names only levers Real has');
+  assert.match(note,/a contract that pays at least USD 1\.50 on a USD 1\.00 stake/,'real: and the payout that would clear it');
+  assert.doesNotMatch(note,/set a minimum these contracts can pay/,'real: never advises a minimum the form refuses');
+ }
+}
 
 // The line that holds the next order names the holder and its age, so a session
 // that looks stuck says what it is waiting for instead of "an order is pending".
