@@ -6835,7 +6835,15 @@ function autoTick(){
       // contract is still the first ask; an alternative replaces it only when the
       // quote is refused for paying less than the minimum, and each one still needs
       // its own quote and its own pass through the price gate (audit 167).
-      const alternates=quoteAlternates(sym,dec);
+      // A promise is only made for quotes this connection can ask for. Three
+      // markets in the 04:01 session (CRASH500, CRASH300N, JD100) logged "up to 2
+      // wider-payout barrier(s) … will be quoted next" and then abandoned the market
+      // because the type the strategy picked is not listed there, so nothing at all
+      // followed the promise. A candidate whose type this connection already found
+      // unlisted is not offered, and a pass whose own type is unlisted promises
+      // nothing — the refusal that follows names the reason instead.
+      const quotable=candidate=>!contractTypeUnlisted(sym,candidate.type);
+      const alternates=contractTypeUnlisted(sym,dec.type)?[]:quoteAlternates(sym,dec).filter(quotable);
       if(alternates.length){
         const wider=alternates.filter(c=>c.wider).length, same=alternates.length-wider;
         const list=same&&wider?`up to ${alternates.length} other contract(s) will be quoted next — ${same} of the same type and ${wider} wider-payout barrier(s) that could pay ${S.currency||'USD'} ${fmtAccountAmount(S.auto.minProfit)}`

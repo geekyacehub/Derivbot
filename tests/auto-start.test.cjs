@@ -640,6 +640,37 @@ function scanHarness(){
  assert.ok(['DIGITUNDER','DIGITDIFF','DIGITOVER'].includes(second.contract_type),'and it is a digit barrier: '+second.contract_type);
  assert.doesNotMatch(h.el('autoLog').innerHTML,/no contract is selected from the current ticks/,'no alternative is refused as if it had to be the strategy choice: '+h.el('autoLog').innerHTML.slice(0,500));
 }
+// Audit 170: the pass promised quotes the connection would never ask for. Three
+// markets in the 04:01 session (CRASH500, CRASH300N, JD100) logged "up to 2
+// wider-payout barrier(s) … will be quoted next" and the only line that followed
+// was the skip: no quote was requested for any of them, because the type the
+// strategy had picked is not listed on that market. A candidate list is now built
+// from what this connection can actually quote.
+{
+ const h=scanHarness();h.el('autoStrategy').value='over_under';h.el('autoScanTrade').checked=false;
+ h.run("S.ticks.R_75=Array.from({length:50},(_,i)=>i<15?100.03:100.00); S.auto.curStake=1");
+ // The offerings reply for this connection omitted DIGITDIFF on R_75.
+ h.run("unlistedContractTypes.push({ws:S.ws,accountId:S.accountId,currency:S.currency,key:contractTypeKey('R_75','DIGITDIFF'),symbol:'R_75',type:'DIGITDIFF'})");
+ h.run("autoDecision=()=>({type:'DIGITDIFF',barrier:5,win:100});startAutoTrader();S.auto.scanTrade=false;S.auto.conf=70;S.auto.minProfit=0.25;autoTick()");
+ const log=h.el('autoLog').innerHTML;
+ assert.doesNotMatch(log,/will be quoted next/,'a market that cannot quote the decided type promises nothing: '+log.slice(0,400));
+ assert.match(h.el('autoRunStatus').textContent,/Deriv did not list DIGITDIFF for R_75/,'the pass says why it skipped the market: '+h.el('autoRunStatus').textContent);
+ assert.equal(h.socket.sent.filter(x=>x.proposal).length,0,'nothing is quoted there');
+ assert.equal(h.socket.sent.filter(x=>x.contracts_for).length,0,'and no listing request is paid for a pair already known unlisted');
+}
+{
+ // A candidate whose type is unlisted is not offered either, even when the
+ // decided contract can be quoted: the promise counts only what will be asked.
+ const h=scanHarness();h.el('autoStrategy').value='over_under';h.el('autoScanTrade').checked=false;
+ h.run("S.ticks.R_75=Array.from({length:50},(_,i)=>i<15?100.03:100.00); S.auto.curStake=1");
+ h.run("unlistedContractTypes.push({ws:S.ws,accountId:S.accountId,currency:S.currency,key:contractTypeKey('R_75','DIGITOVER'),symbol:'R_75',type:'DIGITOVER'})");
+ h.run("autoDecision=()=>({type:'DIGITDIFF',barrier:5,win:100});startAutoTrader();S.auto.scanTrade=false;S.auto.conf=70;S.auto.minProfit=0.25;autoTick()");
+ acceptUnifiedOfferings(h);
+ const promised=h.run("quoteAlternates('R_75',{type:'DIGITDIFF',barrier:5,duration:5}).filter(c=>!contractTypeUnlisted('R_75',c.type)).map(c=>c.type)");
+ assert.ok(promised.length>0,'the same pass still has candidates it can quote');
+ assert.equal(Array.from(promised).includes('DIGITOVER'),false,'none of them is the unlisted type');
+ assert.equal(h.socket.sent.filter(x=>x.proposal).at(-1).contract_type,'DIGITDIFF','the decided contract is still asked first');
+}
 // A reset clears per-market scan checkpoints so a rebuilt sample with the
 // same tick count is not incorrectly mistaken for an already-evaluated sample.
 {
