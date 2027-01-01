@@ -604,6 +604,42 @@ function scanHarness(){
  assert.equal(first.contract_type,'DIGITDIFF');
  assert.match(h.el('autoLog').innerHTML,/wider-payout barrier\(s\) that could pay USD 0\.25/,'the log names the alternative and its bound: '+h.el('autoLog').innerHTML.slice(0,400));
 }
+// Audit 168: item 167's wider-payout list was asked about and then thrown away —
+// the pre-quote check judged every alternative against the strategy's own current
+// selection, so a DIGITUNDER barrier the band had just approved was refused with
+// "no contract is selected from the current ticks" and never quoted. A listed
+// alternative is judged by the band that produced it, on the ticks held now.
+{
+ const h=scanHarness();
+ h.run("S.ticks.R_75=Array.from({length:50},(_,i)=>i<15?100.03:100.00)");
+ h.run("S.auto={...S.auto,strategy:'unified',conf:70,minProfit:0.25,stake:1,curStake:1}");
+ assert.equal(h.run("demoOrderSignalIssue({symbol:'R_75',type:'DIGITUNDER',barrier:1,dur:5,wider:true},false)"),'','an Under barrier the band approved is cleared to quote');
+ assert.equal(h.run("demoOrderSignalIssue({symbol:'R_75',type:'DIGITDIFF',barrier:3,dur:5,wider:true},false)"),'','so is a Differs barrier at 70%');
+ assert.match(h.run("demoOrderSignalIssue({symbol:'R_75',type:'DIGITOVER',barrier:1,dur:5,wider:true},false)"),/barrier 1 now scores 30\.0%, below your 70% filter/,'a barrier under the filter is named, not quoted');
+
+ assert.match(h.run("demoOrderSignalIssue({symbol:'R_75',type:'DIGITDIFF',barrier:9,dur:5,wider:true},false)"),/barrier 9 now scores 100\.0%, too certain to pay USD 0\.25 on a USD 1\.00 stake/,'a contract too likely to pay is named too');
+ // The alternative is still not the strategy's selection, so an order that is not
+ // marked as one keeps the old, stricter answer.
+ assert.match(h.run("demoOrderSignalIssue({symbol:'R_75',type:'DIGITUNDER',barrier:1,dur:5},false)"),/selection moved|no contract is selected/,'an unmarked order is still judged against the strategy');
+ // A band that cannot be computed refuses rather than guesses.
+ h.run("S.auto.minProfit=0");
+ assert.match(h.run("demoOrderSignalIssue({symbol:'R_75',type:'DIGITUNDER',barrier:1,dur:5,wider:true},false)"),/band cannot be computed/,'no band, no clearance');
+}
+{
+ // In the session: after the agreed contract is skipped for paying 0.09, the next
+ // ask is the wider-payout barrier itself — not a duration refusal.
+ const h=scanHarness();h.el('autoStrategy').value='over_under';h.el('autoScanTrade').checked=false;
+ h.run("S.ticks.R_75=Array.from({length:50},(_,i)=>i<15?100.03:100.00); S.auto.curStake=1");
+ h.run("autoDecision=()=>({type:'DIGITDIFF',barrier:5,win:100});startAutoTrader();S.auto.scanTrade=false;S.auto.conf=70;S.auto.minProfit=0.25;autoTick()");
+ acceptUnifiedOfferings(h);
+ const first=h.socket.sent.filter(x=>x.proposal).at(-1);
+ assert.equal(first.contract_type,'DIGITDIFF','the agreed contract is asked first');
+ h.run(`handleManualOrderMessage({req_id:${first.req_id},proposal:{id:'low',ask_price:1,payout:1.09}},socket)`);
+ const second=h.socket.sent.filter(x=>x.proposal).at(-1);
+ assert.ok(second && second.req_id!==first.req_id,'the pass moves to the next candidate: '+(second&&second.contract_type));
+ assert.ok(['DIGITUNDER','DIGITDIFF','DIGITOVER'].includes(second.contract_type),'and it is a digit barrier: '+second.contract_type);
+ assert.doesNotMatch(h.el('autoLog').innerHTML,/no contract is selected from the current ticks/,'no alternative is refused as if it had to be the strategy choice: '+h.el('autoLog').innerHTML.slice(0,500));
+}
 // A reset clears per-market scan checkpoints so a rebuilt sample with the
 // same tick count is not incorrectly mistaken for an already-evaluated sample.
 {
