@@ -4872,7 +4872,7 @@ function readSavedAutoSettings(){
   if(!raw || raw.length>2000) return null;
   let data; try{ data=JSON.parse(raw); }catch(e){ return null; }
   if(!data || data.version!==1 || !autoSettingsValid(data.values)) return null;
-  return {values:data.values,savedAt:Number.isFinite(data.savedAt)?data.savedAt:null,accountId:typeof data.accountId==='string' && /^[A-Za-z0-9]{2,20}$/.test(data.accountId)?data.accountId:null,minProfitTyped:data.minProfitTyped===true};
+  return {values:data.values,savedAt:Number.isFinite(data.savedAt)?data.savedAt:null,accountId:typeof data.accountId==='string' && /^[A-Za-z0-9]{2,20}$/.test(data.accountId)?data.accountId:null,minProfitTyped:data.minProfitTyped===true,edgeMarginTyped:data.edgeMarginTyped===true,edgeMarginPayout:data.edgeMarginPayout===undefined?null:Number(data.edgeMarginPayout)};
 }
 // Scanning every market is the default way to run the bot. Only these strategies
 // evaluate more than one market; the scope helper keeps the checkbox honest
@@ -4995,7 +4995,7 @@ function saveAutoSettings(){
   const values=autoSettingsFromForm();
   if(!autoSettingsValid(values)) return false;
   let saved=false;
-  try{ localStorage.setItem(AUTO_SETTINGS_KEY,JSON.stringify({version:1,savedAt:Date.now(),accountId:S.accountId||null,values,minProfitTyped:autoMinProfitTyped===true,edgeMarginTyped:autoEdgeMarginTyped===true})); saved=true; }
+  try{ localStorage.setItem(AUTO_SETTINGS_KEY,JSON.stringify({version:1,savedAt:Date.now(),accountId:S.accountId||null,values,minProfitTyped:autoMinProfitTyped===true,edgeMarginTyped:autoEdgeMarginTyped===true,edgeMarginPayout:Number(values.stake)+Number(values.minProfit)})); saved=true; }
   catch(e){ saved=false; }
   // Only the tooltip changes here: this runs on a blur or a settings edit, and
   // rewriting a paragraph above the controls would move them under the pointer
@@ -5016,9 +5016,13 @@ function renderAutoSettingsSaved(){
   const migration=moved!==null && Number.isFinite(moved)
     ?` The demo minimum was saved at ${S.currency||'USD'} ${fmtAccountAmount(moved)} — about ${Math.ceil(DEMO_MIN_USD_STAKE/Math.max(moved,0.01))} wins to recover one ${S.currency||'USD'} ${fmtAccountAmount(DEMO_MIN_USD_STAKE)} loss — so it was moved to ${S.currency||'USD'} ${fmtAccountAmount(DEMO_RECOVERY_WIN_PROFIT)}, which recovers one in ${DEMO_RECOVERY_WINS}. Type ${fmtAccountAmount(moved)} in the field yourself to keep it.`
     :'';
+  const cleared=autoMarginClearedFrom;
+  const marginNote=cleared && Number.isFinite(cleared.margin) && cleared.margin>0
+    ?` The edge margin was cleared: ${cleared.margin} point(s) below break-even was set for a different payout${cleared.payout?` and gives up about ${S.currency||'USD'} ${fmtCents(cleared.margin/100*cleared.payout)} per settled trade on the ${S.currency||'USD'} ${fmtAccountAmount(cleared.payout)} payout the form now holds`:''}. Type a margin in the field yourself to keep one.`
+    :'';
   el.textContent=(saved
     ?`Kept in this browser${saved.accountId?` from ${saved.accountId}`:''}${saved.savedAt?` on ${new Date(saved.savedAt).toLocaleString()}`:''} and restored after a reload. Restoring never connects, arms or buys; the start confirmation still applies every check.`
-    :'These settings are kept in this browser and restored after a reload. Restoring never connects, arms or buys.')+migration;
+    :'These settings are kept in this browser and restored after a reload. Restoring never connects, arms or buys.')+migration+marginNote;
 }
 // A minimum the owner typed into the field is theirs and survives every reload.
 // A minimum the app shipped is not: a profile written under the 0.09 default
@@ -5029,7 +5033,7 @@ function renderAutoSettingsSaved(){
 // is moved to it once, at load, and the line under the settings says what moved
 // and why; typing 0.09 in the field marks the value as the owner's own and nothing
 // moves it again (audit 163).
-let autoMinProfitTyped=false, autoEdgeMarginTyped=false, autoMinimumMigratedFrom=null;
+let autoMinProfitTyped=false, autoEdgeMarginTyped=false, autoMinimumMigratedFrom=null, autoMarginClearedFrom=null;
 function demoMinimumRestoreFix(){
   const saved=readSavedAutoSettings();
   if(!saved || saved.minProfitTyped===true) return null;
@@ -5045,6 +5049,26 @@ function demoMinimumRestoreFix(){
   try{ saveAutoSettings(); }catch(e){ /* The form is already corrected. */ }
   return {from:current,to:DEMO_RECOVERY_WIN_PROFIT};
 }
+// A margin is only as old as the payout it was computed for: 16 points of slack
+// under a 0.09 payout's 91.7% break-even is a different bet under a 0.25 payout's
+// 80%, and the panel kept it after the payout moved because nothing recorded which
+// payout it belonged to. A profile's margin is cleared unless the payout it was
+// written for is the one the form now holds, or the owner typed it (audit 166).
+function staleMarginRestoreFix(){
+  const saved=readSavedAutoSettings();
+  if(!saved || saved.edgeMarginTyped===true) return null;
+  const el=$('autoEdgeMargin'); if(!el) return null;
+  const margin=edgeMarginPoints(el.value);
+  if(!(margin>0)) return null;
+  const payout=Number($('autoStake')?.value)+Number($('autoMinProfit')?.value);
+  const at=Number(saved.edgeMarginPayout);
+  // The same payout (within a cent) keeps its margin: nothing has moved under it.
+  if(Number.isFinite(at) && at>0 && Number.isFinite(payout) && payout>0 && Math.abs(payout-at)<=Math.max(0.01,at*0.01)) return null;
+  el.value='0';
+  autoMarginClearedFrom={margin,payout:Number.isFinite(payout)&&payout>0?payout:null};
+  try{ saveAutoSettings(); }catch(e){ /* The form is already corrected. */ }
+  return {margin,payout:Number.isFinite(payout)&&payout>0?payout:null,payoutAt:Number.isFinite(at)&&at>0?at:null};
+}
 function restoreAutoSettings(){
   const saved=readSavedAutoSettings();
   // Only values this browser actually stored are written back: a blob saved
@@ -5052,6 +5076,7 @@ function restoreAutoSettings(){
   // the string "undefined" into it.
   if(saved){ for(const [key,id] of Object.entries(AUTO_SETTINGS_FIELDS)){ const el=$(id); if(el && saved.values[key]!==undefined) el.value=String(saved.values[key]); } }
   try{ demoMinimumRestoreFix(); }catch(e){ /* A restore must never block the page. */ }
+  try{ staleMarginRestoreFix(); }catch(e){ /* A restore must never block the page. */ }
   renderAutoSettingsSaved();
   try{ renderAutoVisualScanner(); }catch(e){ /* Visual refresh only. */ }
   return !!saved;
