@@ -1433,6 +1433,10 @@ for(const variant of ['valid','account-change','socket-change','wrong-duration',
 // existing quoted-profit floor and final fresh-signal check still control buy.
 for(const scenario of ['below-floor','changed-signal','qualifies']){
  const h=harness();h.el('autoStrategy').value='unified';h.el('autoMinProfit').value='0.55';
+ // The 70% filter sits above the band cap a 0.55 minimum implies (1.00/1.55 = 64.5%),
+ // so no wider-payout list exists and the pass asks the decided contract first: this
+ // block is about the quoted-profit floor and the fresh-signal check, not ordering.
+ h.el('autoConf').value='70';
  h.run(`S.precisionKnown.R_75=2;S.balanceReceivedAt=Date.now();globalThis.outcomes=[0,0,0,0,1,1,1,1,2,2,2,2,3,3,3,4,4,4,5,5,5,6,6,6,7,7,7,8,8,8];globalThis.series=[];for(const d of outcomes){series.push(100.09);const fill=Array.from({length:45},(_,i)=>100+(i%9)/100);fill[4]=100+d/100;series.push(...fill)}series.push(100.09);S.ticks.R_75=series;S.tickCounts.R_75=series.length;S.tickTimes.R_75=Date.now(); S.tickEpochs.R_75=Math.floor(Date.now()/1000); S.tickEpochPresent.R_75=true;globalThis.realDecision=autoDecision;autoDecision=(sym,strat,ticks,blocks)=>strat==='unified'?realDecision(sym,strat,ticks,blocks):['matches','conditional_diff_5'].includes(strat)?realDecision(sym,strat,ticks,blocks):null;startAutoTrader();autoTick()`);
  assert.ok(h.socket.sent.some(x=>x.contracts_for),scenario);acceptUnifiedOfferings(h);const proposal=h.socket.sent.find(x=>x.proposal);assert.equal(proposal.contract_type,'DIGITDIFF');assert.equal(proposal.barrier,'9');
  if(scenario==='changed-signal')h.run('S.ticks.R_75=Array(50).fill(100.01)');
@@ -2122,7 +2126,12 @@ for(const quotedPayout of [1.08,1.09,2.00]){
  globalThis.fixture=()=>Array.from({length:800},()=>100+Math.floor(nextFixture()*100)/100);fixture();S.ticks.R_75=fixture();S.tickCounts.R_75=800;
  S.tickTimes.R_75=Date.now();S.tickEpochs.R_75=Math.floor(Date.now()/1000);S.tickEpochPresent.R_75=true;S.balanceReceivedAt=Date.now();startAutoTrader();autoTick()`);
  assert.equal(h.run('S.auto.running'),true);const check=h.socket.sent.find(x=>x.contracts_for);assert.ok(check,'actual strategy finds the fixture agreement');
- assert.equal(check.contracts_for,'R_75');acceptUnifiedOfferings(h);const quote=h.socket.sent.find(x=>x.proposal);assert.ok(quote);assert.equal(quote.contract_type,'DIGITDIFF');
+ assert.equal(check.contracts_for,'R_75');acceptUnifiedOfferings(h);const quote=h.socket.sent.find(x=>x.proposal);assert.ok(quote);
+ // Audit 180: the decided contract wins ~91% of these ticks, and the band's 80% cap
+ // for a 0.25 minimum says its quote cannot pay it. The pass leads with the
+ // wider-payout contract it found and keeps the decided one last in the same list.
+ assert.equal(quote.contract_type,'DIGITUNDER','the wider-payout contract is asked first: '+h.el('autoLog').innerHTML.slice(0,600));
+ assert.match(h.el('autoLog').innerHTML,/Leading with R_75 DIGITUNDER barrier \d+ · 5 ticks instead of R_75 DIGITDIFF barrier \d+ · 5 ticks/,'the log says which contract moved and why');
  h.ctx.reply={req_id:quote.req_id,proposal:{id:'offline-fixture',ask_price:1,payout:quotedPayout}};h.run('handleManualOrderMessage(reply,socket)');
  // Audit 161: the demo session now starts at the four-wins minimum of 0.25, so
  // 1.08 and 1.09 both pay less than that and are refused before price is even
@@ -4514,4 +4523,49 @@ function scanDemo(){
   h.run('S.auto.endedAt=null');
   assert.equal(stopLine(),'Stop reason: still running','a running one still says so');
  }
+}
+
+// Audit 180: the pass leads with a wider-payout contract when its own arithmetic, at
+// the pessimistic end of the evidence, already says the decided contract's quote
+// cannot clear the minimum — and keeps the decided contract in the same pass, last.
+{
+ const h=scanHarness();
+ const setup=(digits,conf,minProfit)=>{
+  h.run(`S.ticks.R_75=Array.from({length:${digits.length}},()=>100);for(let i=0;i<${digits.length};i++)S.ticks.R_75[i]=100+${JSON.stringify(digits)}[i]/100;S.auto.conf=${conf};S.auto.minProfit=${minProfit};S.auto.stake=1;S.auto.curStake=1;S.auto.strategy='unified'`);
+ };
+ const dec={type:'DIGITDIFF',barrier:3,win:92,duration:5};
+ const wider=[{type:'DIGITOVER',barrier:2,win:60,wider:true,duration:5},{type:'DIGITUNDER',barrier:8,win:58,wider:true,duration:5}];
+ h.run(`globalThis.dec=${JSON.stringify(dec)};globalThis.wider=${JSON.stringify(wider)}`);
+ for(let i=0;i<200;i++) h.run('S.ticks.R_75=S.ticks.R_75||[]');
+ // 200 ticks, one digit in ten is 3: DIGITDIFF 3 wins 90% of them, and the Wilson
+ // floor of that rate is still above the 80% break-even a 0.25 minimum implies.
+ setup(Array.from({length:200},(_,i)=>i%10),70,0.25);
+ const rotated=h.run('leadWithWiderPayout("R_75",dec,wider)');
+ assert.equal(rotated.rotated,true,'the decided contract moves to the back of the pass');
+ assert.equal(rotated.first.type,'DIGITOVER','the wider-payout contract is asked first');
+ assert.equal(rotated.rest.length,2,'no contract is dropped: the other wider one, then the decided one last');
+ assert.equal(rotated.rest.at(-1).type,'DIGITDIFF','the decided contract keeps its place in the pass');
+ assert.equal(rotated.rest.at(-1).barrier,3);
+ assert.match(rotated.note,/Leading with R_75 DIGITOVER barrier 2 · 5 ticks instead of R_75 DIGITDIFF barrier 3 · 5 ticks/,'the note names both contracts');
+ assert.match(rotated.note,/even at 95% confidence the decided contract's observed 90% on 200 ticks has a \d+(\.\d)?% floor, above the 80% break-even/,'and says which number made the decision: '+rotated.note);
+ assert.match(rotated.note,/It stays in this pass, last\./);
+ // The same odds over 30 ticks say nothing that confident: the floor falls under the
+ // cap, the quote is worth asking, and the pass keeps its order.
+ setup(Array.from({length:30},(_,i)=>i%10),70,0.25);
+ const weak=h.run('leadWithWiderPayout("R_75",dec,wider)');
+ assert.equal(weak.rotated,false,'a rate the ticks cannot support at 95% does not move the quote');
+ assert.equal(weak.first.type,'DIGITDIFF');
+ assert.equal(weak.rest.length,2);
+ // A smaller minimum raises the break-even the floor has to beat, so the same evidence
+ // stops being decisive and the pass keeps its order.
+ setup(Array.from({length:200},(_,i)=>i%10),70,0.05);
+ assert.equal(h.run('leadWithWiderPayout("R_75",dec,wider)').rotated,false,'a 0.05 minimum puts the cap above the floor');
+ // Nothing wider to ask means nothing to reorder.
+ setup(Array.from({length:200},(_,i)=>i%10),70,0.25);
+ const none=h.run('leadWithWiderPayout("R_75",dec,[])');
+ assert.equal(none.rotated,false);
+ assert.equal(none.first.type,'DIGITDIFF');
+ assert.equal(none.rest.length,0);
+ const sameOnly=h.run('leadWithWiderPayout("R_75",dec,[{type:"DIGITDIFF",barrier:4,win:88,duration:5}])');
+ assert.equal(sameOnly.rotated,false,'a same-type alternative does not reorder the decided contract');
 }
