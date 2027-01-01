@@ -1834,6 +1834,30 @@ for(const isDemo of [true,false]){
   assert.doesNotMatch(note,/set a minimum these contracts can pay/,'real: never advises a minimum the form refuses');
  }
 }
+// Audit 175: the 05:04 session refused 1HZ100V DIGITUNDER barrier 8 because it
+// scored 80.0% — "too certain to pay USD 0.25" — with the ticks unchanged, yet the
+// panel counted it under "Signal changed before quote". The label now names the
+// act. The same five refusals were also missing from the report, whose figures
+// (23 quote requests + 3 unavailable) did not add up to the 31 contract checks the
+// panel showed beside them.
+{
+ const h=harness();
+ h.run("S.auto.mode='account'; S.auto.sessionId='s175'; S.auto.running=true; S.auto.startBalance=100; S.auto.scanMetrics=newDemoScanMetrics('s175'); Object.assign(S.auto.scanMetrics,{evaluations:10,offerings:31,requests:23,below:15,meets:8,offeringsChanged:5,unavailable:3}); renderDemoScanMetrics();");
+ const label=h.run("DEMO_SCAN_FIELDS.find(f=>f[0]==='offeringsChanged')[1]");
+ assert.equal(label,'Refused after duration check','the tile names the act, because the cause can be a payout, not only a moved signal');
+ assert.doesNotMatch(h.el('autoScanMetrics').innerHTML,/Signal changed before quote/,'no tile claims the signal moved when a payout was the reason');
+ assert.match(h.el('autoScanMetrics').innerHTML,/<strong>5<\/strong><span>Refused after duration check<\/span>/,'the tile counts all five refusals after the duration check');
+ const report=h.run('sessionReportText()');
+ assert.match(report,/refused after the duration check: 5/,'the report carries the count it used to drop');
+ assert.match(report,/quote requests: 23 · below minimum: 15/);
+ // The report's figures now reconcile with the contract checks: 23 quotes + 5
+ // refused after the check + 3 unavailable = 31, the number the panel shows.
+ assert.match(report,/refused after the duration check: 5 · contract unavailable: 3/,'the refusals sit before the unavailable count, where the sum reads left to right');
+ // A session that stopped nothing after the check keeps the shorter line.
+ const quiet=harness();
+ quiet.run("S.auto.mode='account'; S.auto.sessionId='s176'; S.auto.running=true; S.auto.startBalance=100; S.auto.scanMetrics=newDemoScanMetrics('s176'); Object.assign(S.auto.scanMetrics,{evaluations:4,offerings:4,requests:4,meets:4,offeringsChanged:0});");
+ assert.doesNotMatch(quiet.run('sessionReportText()'),/refused after the duration check/,'a zero count is not printed');
+}
 
 // The line that holds the next order names the holder and its age, so a session
 // that looks stuck says what it is waiting for instead of "an order is pending".

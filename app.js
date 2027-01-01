@@ -4566,7 +4566,12 @@ function sessionReportText(){
     const priced=Number.isSafeInteger(m.noEdge)&&m.noEdge>0?` · refused on price: ${m.noEdge} (closest ${m.bestEdgeTerms||'not recorded'}, ${fmtPercent(Number(m.bestEdgeHave)||0)}% supported against ${fmtPercent(Number(m.bestEdgeNeed)||0)}% needed${Number(m.bestEdgeMargin)>0?`, after the ${Number(m.bestEdgeMargin)}-point margin`:''})`:'';
     const evidential=Number.isSafeInteger(m.evidence)&&m.evidence>0?` · refused on evidence: ${m.evidence} (closest ${m.bestEvidenceTerms||'not recorded'}, ${fmtPercent(Number(m.bestEvidenceHave)||0)}% supported against your ${fmtPercent(Number(m.bestEvidenceNeed)||0)}% bar on ${Number(m.bestEvidenceTests)||0} check(s))`:'';
     const agreeing=Number.isSafeInteger(m.agreement)&&m.agreement>0?` · refused on agreement: ${m.agreement} (closest ${m.bestAgreementTerms||'not recorded'}, ${Number(m.bestAgreementGroups)||0} of ${Number(m.bestAgreementRequired)||0} groups${m.bestAgreementOther?`; next nearest ${m.bestAgreementOther}, ${Number(m.bestAgreementOtherSame)>0?'same family':'another family'}`:''}${(Number(m.agreementSame)||0)+(Number(m.agreementOther)||0)>0?`; ${Number(m.agreementSame)||0} of them had their second group on the same family, ${Number(m.agreementOther)||0} on another`:''})`:'';
-    lines.push(`Strategy checks: ${m.evaluations} · quote requests: ${m.requests} · below minimum: ${m.below}${best}${priced}${evidential}${agreeing} · contract unavailable: ${m.unavailable}`);
+    // A contract check that stops after the duration check never reaches a quote, so
+    // it belongs in the tally: without it the report's own figures (quote requests
+    // plus contract unavailable) did not add up to the contract checks the panel
+    // showed beside them (audit 175).
+    const refusedAfter=Number.isSafeInteger(m.offeringsChanged)&&m.offeringsChanged>0?` · refused after the duration check: ${m.offeringsChanged}`:'';
+    lines.push(`Strategy checks: ${m.evaluations} · quote requests: ${m.requests} · below minimum: ${m.below}${best}${priced}${evidential}${agreeing}${refusedAfter} · contract unavailable: ${m.unavailable}`);
     // A report that ends with a wall of refusals should say whether the session's
     // own settings could ever be satisfied.
     const floorVerdict=quoteFloorVerdict()||scoreFilterFloorConflict();
@@ -5219,7 +5224,7 @@ function renderPageBuild(){
 }
 // The panel's fields and the counters behind them are one list: a label added here
 // without a key in newDemoScanMetrics() would render as an em dash forever.
-const DEMO_SCAN_FIELDS=[['evaluations','Strategy checks'],['offerings','Contract checks'],['unavailable','Contract unavailable'],['offeringsChanged','Signal changed before quote'],['requests','Quote requests'],['below','Below minimum'],['meets','Met profit minimum'],['noEdge','Refused on price'],['evidence','Refused on evidence'],['agreement','Refused on agreement'],['rechecks','Pre-buy rechecks'],['changed','Condition changed']];
+const DEMO_SCAN_FIELDS=[['evaluations','Strategy checks'],['offerings','Contract checks'],['unavailable','Contract unavailable'],['offeringsChanged','Refused after duration check'],['requests','Quote requests'],['below','Below minimum'],['meets','Met profit minimum'],['noEdge','Refused on price'],['evidence','Refused on evidence'],['agreement','Refused on agreement'],['rechecks','Pre-buy rechecks'],['changed','Condition changed']];
 // A session can quote for a long time and never place an order because every
 // contract its score filter selects pays less than its profit floor. The grid
 // then reads as a long list of refusals with no statement that the two settings
@@ -6294,6 +6299,10 @@ function handleAutoOfferingsMessage(d,ws){
   const risk=checkAccountBotRisk(order.stake);
   if(risk){failManualOrder(risk);return true;}
   const durationIssue=demoOrderSignalIssue(order);
+  // Why a contract stops after the duration check varies: the ticks moved, the
+  // selection moved, the duration changed, the score fell under the filter, or the
+  // barrier became too certain to pay the minimum. The counter is therefore named
+  // for the act, not for one of its causes (audit 175).
   if(durationIssue){recordDemoScanMetric('offeringsChanged',order.botSessionId);skipDemoBotQuote(order,`${autoOrderTerms(order)}: Not quoted after the duration check: ${durationIssue}.`);return true;}
   const {candidate,remainingCandidates,scanStartedAt,symbol}=order;
   const offeringsInfo=autoOfferingsDiagnostic(rows,order,decision);
