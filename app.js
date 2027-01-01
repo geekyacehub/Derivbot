@@ -6581,6 +6581,30 @@ function quoteAlternates(sym,dec){
   return [...same,...wider.filter(c=>!seen.has(`${c.type}:${c.barrier}`))].slice(0,AUTO_ALTERNATE_LIMIT+WIDER_PAYOUT_LIMIT);
 }
 
+// The band only builds wider-payout alternatives for a contract whose observed win
+// rate is above the rate the minimum needs, so the pass already believes its first ask
+// cannot clear the floor — and still spends that quote first. In the 06:12 session ten
+// of fourteen quotes were contracts the pass had itself computed could not pay
+// (DIGITDIFF at 0.09, DIGITUNDER 8 at 0.22), and each purchase needed three round
+// trips instead of one (audit 180). When the ticks say it at the pessimistic end as
+// well — the Wilson floor of the decided contract's own rate is still above the band's
+// cap — and the pass holds a wider-payout contract to ask, that one is asked first and
+// the decided contract keeps its place at the back of the same list. Nothing is
+// dropped: the worst case is the same quotes in a different order, and a quote that
+// pays is still the only thing that can be bought.
+function leadWithWiderPayout(sym,dec,alternates){
+  const list=Array.isArray(alternates)?alternates:[], plain={first:dec,rest:list,rotated:false,note:''};
+  if(!dec || !list.some(c=>c&&c.wider)) return plain;
+  const stake=Number(S.auto.curStake||S.auto.stake), minimum=Number(S.auto.minProfit);
+  const band=payoutBand(S.auto.conf,minimum,stake);
+  if(!band) return plain;
+  const evidence=contractEvidence(sym,S.ticks[sym]||[],dec);
+  const lower=evidence?wilsonLowerBound(evidence.hits,evidence.n,evidenceZ(autoHypothesisCount(S.auto.strategy))):null;
+  if(!Number.isFinite(lower) || !(lower*100>band.cap+1e-9)) return plain;
+  const [lead,...rest]=list, currency=S.currency||'USD';
+  const note=`Leading with ${autoOrderTerms({symbol:sym,type:lead.type,barrier:lead.barrier,dur:lead.duration})} instead of ${autoOrderTerms({symbol:sym,type:dec.type,barrier:dec.barrier,dur:dec.duration||dec.dur||5})}: even at ${Math.round(EDGE_CONFIDENCE*100)}% confidence the decided contract's observed ${fmtPercent(evidence.rate)}% on ${evidence.n} ticks has a ${fmtPercent(lower*100)}% floor, above the ${fmtPercent(band.cap)}% break-even a ${currency} ${fmtAccountAmount(minimum)} minimum implies, so its quote cannot clear the floor. It stays in this pass, last.`;
+  return {first:lead,rest:[...rest,dec],rotated:true,note};
+}
 function sameTypeAlternates(sym,dec,conf){
   if(!dec || !['DIGITOVER','DIGITUNDER','DIGITMATCH','DIGITDIFF'].includes(dec.type)) return [];
   if(!Number.isFinite(conf) || conf<0 || conf>100) return [];
@@ -6899,20 +6923,24 @@ function autoTick(){
       // nothing — the refusal that follows names the reason instead.
       const quotable=candidate=>!contractTypeUnlisted(sym,candidate.type);
       const alternates=contractTypeUnlisted(sym,dec.type)?[]:quoteAlternates(sym,dec).filter(quotable);
-      if(alternates.length){
-        const wider=alternates.filter(c=>c.wider).length, same=alternates.length-wider;
+      const pass=leadWithWiderPayout(sym,dec,alternates);
+      if(pass.rotated) autoLog(pass.note,'info');
+      const behind=pass.rest;
+      if(behind.length){
+        const wider=behind.filter(c=>c.wider).length, same=behind.length-wider;
         // "Could pay" was a claim the quotes kept disproving: the band admits a barrier
         // because its observed win rate is below the rate the minimum's payout needs, and
         // whether the broker's price actually reaches it is what the quote answers. Three
         // of the 05:35 run's promised barriers came back at 0.22/0.23 against a 0.25
         // minimum (audit 177).
         const why=`whose observed win rate is below the rate a ${S.currency||'USD'} ${fmtAccountAmount(S.auto.minProfit)} payout needs`;
-        const list=same&&wider?`up to ${alternates.length} other contract(s) will be quoted next — ${same} of the same type and ${wider} wider-payout barrier(s) ${why}`
+        const list=pass.rotated?`up to ${behind.length} other contract(s) will be quoted next — ${wider} wider-payout barrier(s) ${why}, and the contract the scan decided on last`
+          :same&&wider?`up to ${behind.length} other contract(s) will be quoted next — ${same} of the same type and ${wider} wider-payout barrier(s) ${why}`
           :wider?`up to ${wider} wider-payout barrier(s) ${why} will be quoted next`
           :`up to ${same} other barrier(s) of the same contract type will be quoted next`;
         autoLog(`If this quote pays less than the minimum, ${list}. Each buy still needs its own quote to clear the minimum.`, 'info');
       }
-      requestDemoBotOrder(dec,sym,alternates,alternates.length?Date.now():null);
+      requestDemoBotOrder(pass.first,sym,behind,behind.length?Date.now():null);
     }
     return;
   }
