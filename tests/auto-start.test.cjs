@@ -3876,6 +3876,45 @@ function scanDemo(){
   assert.equal(real.el('autoMinProfit').value,'0.09','a real page keeps its own floor logic and is not rewritten');
 }
 
+// Item 165: the 01:05 session quoted five contracts, was refused five times, and
+// stopped — and the next consent still read as if the session had a chance. This
+// tab's own record already proved the wall, so the confirm now names it, prices the
+// two ways past it, and says the bot will not take the cheaper one for the owner.
+{
+  const KEY='dbx_quote_evidence', NOW=2000000000000;
+  const page=(savedMin,best)=>pageWith(savedMin,best);
+  function pageWith(savedMin,best){
+    const h=harness();
+    h.run(`Date.now=()=>${NOW}; S.isDemo=true; S.connected=true; S.accountId='VRTC10252137';`);
+    h.run("S.auto={...S.auto,running:false,stake:1,minProfit:"+savedMin+",mode:'account',scanMetrics:null};");
+    h.el('autoMinProfit').value=savedMin; h.el('autoEdgeMargin').value='0'; h.el('autoConf').value='70'; h.el('autoSL').value='10';
+    h.run('saveAutoSettings()');
+    h.ctx.localStorage.setItem(KEY,JSON.stringify({v:1,at:NOW-600000,isDemo:true,currency:'USD',stake:1,
+      requests:5,bestBelowProfit:best,bestBelowTerms:'1HZ75V DIGITDIFF barrier 4 · 5 ticks'}));
+    h.run("S.tickTimes={R_75:Date.now()}; S.tickRequests={1:'R_75'}; S.activeMarkets=['R_75']; S.ticks={R_75:Array(1400).fill(100)}");
+    return h;
+  }
+  const h=page('0.25',0.09);
+  let prompt=''; h.ctx.window.confirm=m=>{prompt=m;return true}; h.run('startAutoTrader()');
+  assert.match(prompt,/THIS MINIMUM HAS NOT BEEN PAYABLE HERE/,'the confirm names the wall before the session finds it: '+prompt.slice(-1200));
+  assert.match(prompt,/The 5 quote\(s\) this tab saw \(last: 1HZ75V DIGITDIFF barrier 4 · 5 ticks\) paid at most USD 0\.09 on a USD 1\.00 stake, every one of them below your USD 0\.25 minimum\./,'with the quotes and the price: '+prompt.slice(-1200));
+  assert.match(prompt,/A session asks for fresh quotes and is likely to stop after five of them without buying; the market may have changed, but nothing on record says it has\./,'and what pressing Start will cost: '+prompt.slice(-1200));
+  assert.match(prompt,/The bot will not lower the minimum to USD 0\.09 for you: a win that size needs about 12 of them to undo one USD 1\.00 loss\./,'the cheap option is priced, not recommended: '+prompt.slice(-1200));
+  assert.match(prompt,/Press Start to look again anyway, or Cancel and set a minimum these contracts can pay\./,'and the decision is left to the owner: '+prompt.slice(-1200));
+  // Cancelling is a real choice here: nothing is started by reading the warning.
+  const cancel=page('0.25',0.09); cancel.ctx.window.confirm=()=>false; cancel.run('startAutoTrader()');
+  assert.equal(cancel.run('S.auto.running'),false,'Cancel leaves the session unstarted');
+  assert.equal(cancel.el('autoMinProfit').value,'0.25','and the minimum the owner chose is untouched');
+  // A price that can pay the minimum is not a wall, and nothing extra is said.
+  const ok=page('0.25',0.31);
+  let okPrompt=''; ok.ctx.window.confirm=m=>{okPrompt=m;return true}; ok.run('startAutoTrader()');
+  assert.doesNotMatch(okPrompt,/THIS MINIMUM HAS NOT BEEN PAYABLE HERE/,'a payable record adds no warning: '+okPrompt.slice(-600));
+  // Nor is a wall claimed from a single quote.
+  const thin=page('0.25',0.09);
+  thin.ctx.localStorage.setItem(KEY,JSON.stringify({v:1,at:NOW-600000,isDemo:true,currency:'USD',stake:1,requests:2,bestBelowProfit:0.09,bestBelowTerms:'one quote'}));
+  assert.equal(thin.run('unpayableMinimumNote(1,0.25)'),'','two quotes are not proof of a wall');
+}
+
 // Item 145: the margin plan was built from a stored bound measured on a 1,392-tick
 // window while the gate judged the 239 ticks the tab held, so the plan promised a
 // 4-point margin where 12 were needed and every quote the consent said would pass
