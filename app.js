@@ -6646,11 +6646,12 @@ function passPromiseList(behind,rotated,why){
   if(rotated){
     if(!list.length) return '';
     if(!wider) return 'the contract the scan decided on will be quoted next, last in this pass';
-    return `up to ${list.length} other contract(s) will be quoted next — ${wider} wider-payout barrier(s) ${why}, and the contract the scan decided on last`;
+    return `up to ${list.length} other contract${list.length===1?'':'s'} will be quoted next — ${wider} wider-payout barrier${wider===1?'':'s'} ${why}, and the contract the scan decided on last`;
   }
-  return same&&wider?`up to ${list.length} other contract(s) will be quoted next — ${same} of the same type and ${wider} wider-payout barrier(s) ${why}`
-    :wider?`up to ${wider} wider-payout barrier(s) ${why} will be quoted next`
-    :`up to ${same} other barrier(s) of the same contract type will be quoted next`;
+  const contracts=n=>`${n} other contract${n===1?'':'s'}`, barriers=n=>`${n} wider-payout barrier${n===1?'':'s'}`;
+  return same&&wider?`up to ${contracts(list.length)} will be quoted next — ${same} of the same type and ${barriers(wider)} ${why}`
+    :wider?`up to ${barriers(wider)} ${why} will be quoted next`
+    :`up to ${same} other barrier${same===1?'':'s'} of the same contract type will be quoted next`;
 }
 function leadWithWiderPayout(sym,dec,alternates){
   const list=Array.isArray(alternates)?alternates:[], plain={first:dec,rest:list,rotated:false,note:''};

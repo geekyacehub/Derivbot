@@ -606,7 +606,7 @@ function scanHarness(){
  // Audit 177: the promise names the rule the band applies — the barrier's observed win
  // rate is below the rate a USD 0.25 payout needs — instead of claiming the barrier can
  // pay it. Three promised barriers in the 05:35 run came back at 0.22 against 0.25.
- assert.match(h.el('autoLog').innerHTML,/wider-payout barrier\(s\) whose observed win rate is below the rate a USD 0\.25 payout needs/,'the log names the alternative and its bound: '+h.el('autoLog').innerHTML.slice(0,400));
+ assert.match(h.el('autoLog').innerHTML,/wider-payout barrier(s)? whose observed win rate is below the rate a USD 0\.25 payout needs/,'the log names the alternative and its bound: '+h.el('autoLog').innerHTML.slice(0,400));
  assert.doesNotMatch(h.el('autoLog').innerHTML,/that could pay/,'no barrier is called able to pay a minimum the quote has not answered yet');
 }
 // Audit 168: item 167's wider-payout list was asked about and then thrown away —
@@ -4583,13 +4583,18 @@ function scanDemo(){
  const dec={type:'DIGITDIFF',barrier:2,win:92,duration:5}, wide={type:'DIGITOVER',barrier:2,win:64,wider:true,duration:5};
  assert.equal(say([dec],true),'the contract the scan decided on will be quoted next, last in this pass','a lone follower is named, not counted as zero wider barriers');
  assert.doesNotMatch(say([dec],true),/0 wider-payout/,'no zero-count: '+say([dec],true));
- assert.equal(say([wide,dec],true),'up to 2 other contract(s) will be quoted next — 1 wider-payout barrier(s) whose observed win rate is below the rate a USD 0.25 payout needs, and the contract the scan decided on last');
- assert.equal(say([wide,wide,dec],true),'up to 3 other contract(s) will be quoted next — 2 wider-payout barrier(s) whose observed win rate is below the rate a USD 0.25 payout needs, and the contract the scan decided on last');
- assert.equal(say([dec],false),'up to 1 other barrier(s) of the same contract type will be quoted next','the unrotated same-type case is unchanged');
- assert.equal(say([wide],false),'up to 1 wider-payout barrier(s) whose observed win rate is below the rate a USD 0.25 payout needs will be quoted next');
- assert.equal(say([dec,wide],false),'up to 2 other contract(s) will be quoted next — 1 of the same type and 1 wider-payout barrier(s) whose observed win rate is below the rate a USD 0.25 payout needs');
+ assert.equal(say([wide,dec],true),'up to 2 other contracts will be quoted next — 1 wider-payout barrier whose observed win rate is below the rate a USD 0.25 payout needs, and the contract the scan decided on last');
+ assert.equal(say([wide,wide,dec],true),'up to 3 other contracts will be quoted next — 2 wider-payout barriers whose observed win rate is below the rate a USD 0.25 payout needs, and the contract the scan decided on last');
+ assert.equal(say([dec],false),'up to 1 other barrier of the same contract type will be quoted next','the unrotated same-type case is unchanged');
+ assert.equal(say([wide],false),'up to 1 wider-payout barrier whose observed win rate is below the rate a USD 0.25 payout needs will be quoted next');
+ assert.equal(say([dec,wide],false),'up to 2 other contracts will be quoted next — 1 of the same type and 1 wider-payout barrier whose observed win rate is below the rate a USD 0.25 payout needs');
+ // Audit 184: the count is printed in the sentence, so "(s)" beside it contradicts
+ // the number it follows ("up to 2 other contract(s) — 1 wider-payout barrier(s)").
+ for(const form of [[[dec],true],[[wide,dec],true],[[wide],false],[[dec],false],[[dec,wide],false]]){
+  assert.doesNotMatch(say(form[0],form[1]),/\(s\)/,'no (s) beside a printed count: '+say(form[0],form[1]));
+ }
  assert.equal(say([],true),'','nothing behind the lead promises nothing');
- assert.equal(say([],false),'up to 0 other barrier(s) of the same contract type will be quoted next','the caller only prints a nonempty phrase; the empty list is the pass\'s own guard');
+ assert.equal(say([],false),'up to 0 other barriers of the same contract type will be quoted next','the caller only prints a nonempty phrase; the empty list is the pass\'s own guard');
 }
 
 // Audit 182: a stop that clears a pending order has to say what happened to it.
