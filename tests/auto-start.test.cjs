@@ -4533,6 +4533,29 @@ function scanDemo(){
  }
 }
 
+// Audit 189: the note that explains a rotated pass used the word "floor" for two
+// different numbers — the decided contract's one-sided confidence floor (85.9% in
+// the 7:49 pass) and the profit minimum — and ended "so its quote cannot clear the
+// floor", which reads as a contradiction of the floor it had just printed: a quote
+// clears a confidence floor by having a *lower* break-even. It now names the profit
+// floor and says what cannot reach it.
+{
+ const h=scanHarness();
+ const setup=(digits,conf,minProfit)=>{
+  h.run(`S.ticks.R_75=Array.from({length:${digits.length}},()=>100);for(let i=0;i<${digits.length};i++)S.ticks.R_75[i]=100+${JSON.stringify(digits)}[i]/100;S.auto.conf=${conf};S.auto.minProfit=${minProfit};S.auto.stake=1;S.auto.curStake=1;S.auto.strategy='unified'`);
+ };
+ const dec={type:'DIGITDIFF',barrier:3,win:92,duration:5};
+ const wider=[{type:'DIGITOVER',barrier:2,win:60,wider:true,duration:5}];
+ h.run(`globalThis.dec=${JSON.stringify(dec)};globalThis.wider=${JSON.stringify(wider)}`);
+ setup(Array.from({length:200},(_,i)=>i%10),70,0.25);
+ const rotated=h.run('leadWithWiderPayout("R_75",dec,wider)');
+ assert.equal(rotated.rotated,true,'the pass still rotates: '+rotated.note);
+ assert.match(rotated.note,/has a \d+(\.\d)?% one-sided floor, above the \d+(\.\d)?% break-even a USD 0\.25 payout needs/,'the confidence bound is named as a bound: '+rotated.note);
+ assert.match(rotated.note,/cannot reach your USD 0\.25 minimum/,'and the clause names the profit floor it cannot reach: '+rotated.note);
+ assert.doesNotMatch(rotated.note,/cannot clear the floor/,'no clause claims the quote cannot clear the floor it just printed');
+ assert.match(rotated.note,/It stays in this pass, last\./);
+}
+
 // Audit 180: the pass leads with a wider-payout contract when its own arithmetic, at
 // the pessimistic end of the evidence, already says the decided contract's quote
 // cannot clear the minimum — and keeps the decided contract in the same pass, last.
@@ -4555,7 +4578,7 @@ function scanDemo(){
  assert.equal(rotated.rest.at(-1).type,'DIGITDIFF','the decided contract keeps its place in the pass');
  assert.equal(rotated.rest.at(-1).barrier,3);
  assert.match(rotated.note,/Leading with R_75 DIGITOVER barrier 2 · 5 ticks instead of R_75 DIGITDIFF barrier 3 · 5 ticks/,'the note names both contracts');
- assert.match(rotated.note,/even at 95% confidence the decided contract's observed 90% on 200 ticks has a \d+(\.\d)?% floor, above the 80% break-even/,'and says which number made the decision: '+rotated.note);
+ assert.match(rotated.note,/even at 95% confidence the decided contract's observed 90% on 200 ticks has a \d+(\.\d)?% one-sided floor, above the 80% break-even/,'and says which number made the decision: '+rotated.note);
  assert.match(rotated.note,/It stays in this pass, last\./);
  // The same odds over 30 ticks say nothing that confident: the floor falls under the
  // cap, the quote is worth asking, and the pass keeps its order.
