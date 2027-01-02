@@ -3733,8 +3733,17 @@ function handleManualOrderMessage(d, ws){
           const guard=checkAccountBotRisk(order.stake);
           if(guard) return failManualOrder(guard);
           if(!S.connected || S.ws!==ws || ws.readyState!==1 || order.accountId!==S.accountId || order.currency!==S.currency || S.uncertainOrder || (REAL_DATA_ONLY && (!Array.isArray(S.activeMarkets) || !S.activeMarkets.includes(order.symbol)))) return failManualOrder('Account or market changed; no purchase sent.');
-          autoLog(`Skipped ${autoOrderTerms(order)}: approximate quoted profit ${order.currency} ${fmtApproxAmount(payout-ask)} below minimum; checking next quote.`, 'info');
-          const [next,...remaining]=order.remainingCandidates;
+          // The band is ordered widest payout first, so a band contract that has just
+          // quoted under the minimum says every band contract still queued behind it
+          // is priced worse: asking them buys the same answer twice. The 9:24 R_50
+          // pass asked DIGITUNDER 8 at the band's 80% end, was told 0.23, then asked
+          // DIGITOVER 1 at the same end one second later and was told 0.23 again,
+          // before the decided contract died on the duration check — three requests,
+          // no buy (audit 191).
+          const pruned=pruneWorsePayoutBand(order);
+          if(!pruned.queue.length) return skipDemoBotQuote(order,`Quote skipped: ${autoOrderTerms(order)} — approximate potential profit ${order.currency} ${fmtApproxAmount(payout-ask)} is below your minimum ${order.currency} ${fmtAccountAmount(minimum)}.`);
+          autoLog(`Skipped ${autoOrderTerms(order)}: approximate quoted profit ${order.currency} ${fmtApproxAmount(payout-ask)} below minimum; checking next quote.${pruned.dropped?` The ${countedNoun(pruned.dropped,'wider-payout contract','wider-payout contracts')} queued behind it ${pruned.dropped===1?'is':'are'} not asked: the band is ordered widest payout first, so ${pruned.dropped===1?'it':'they'} cannot pay more than this quote did.`:''}`, 'info');
+          const [next,...remaining]=pruned.queue;
           S.manualOrder=null; renderAccountTracking();
           return requestDemoBotOrder(next,order.symbol,remaining,order.scanStartedAt);
         }
@@ -6712,6 +6721,22 @@ function leadWithWiderPayout(sym,dec,alternates){
   const [lead,...rest]=list, currency=S.currency||'USD';
   const note=`Leading with ${autoOrderTerms({symbol:sym,type:lead.type,barrier:lead.barrier,dur:lead.duration})} instead of ${autoOrderTerms({symbol:sym,type:dec.type,barrier:dec.barrier,dur:dec.duration||dec.dur||5})}: even at ${Math.round(EDGE_CONFIDENCE*100)}% confidence the decided contract's observed ${fmtPercent(evidence.rate)}% on ${evidence.n} ticks has a ${fmtPercent(lower*100)}% one-sided floor, above the ${fmtPercent(band.cap)}% break-even a ${currency} ${fmtAccountAmount(minimum)} payout needs — a contract that wins that often is priced below that payout, so its quote cannot reach your ${currency} ${fmtAccountAmount(minimum)} minimum. It stays in this pass, last.`;
   return {first:lead,rest:[...rest,dec],rotated:true,note};
+}
+// The ordering audit 190 built has a second consequence: the band's quotes are asked
+// widest payout first, so the payout a band quote returns is the most any band
+// contract still queued behind it can pay. A below-minimum answer therefore settles
+// the rest of the band without asking them. The 9:24 session's R_50 pass asked the
+// band's first contract (DIGITUNDER 8, the 80% end), was told 0.23, asked the second
+// (DIGITOVER 1, the same end) one second later, was told 0.23 again, and then lost the
+// decided contract to the duration check: three requests, no buy. Only band contracts
+// are dropped — the decided contract stays last, and a pass whose refused quote was
+// not a band contract (a same-type alternate, or the decided contract itself) keeps
+// its whole queue, because nothing about that answer orders the ones behind it.
+function pruneWorsePayoutBand(order){
+  const list=Array.isArray(order&&order.remainingCandidates)?order.remainingCandidates:[];
+  if(!order || order.wider!==true) return {queue:list.slice(),dropped:0};
+  const queue=list.filter(c=>!(c&&c.wider));
+  return {queue,dropped:list.length-queue.length};
 }
 function sameTypeAlternates(sym,dec,conf){
   if(!dec || !['DIGITOVER','DIGITUNDER','DIGITMATCH','DIGITDIFF'].includes(dec.type)) return [];
