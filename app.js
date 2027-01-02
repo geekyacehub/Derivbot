@@ -6664,7 +6664,7 @@ function quoteAlternates(sym,dec){
 
 // The band only builds wider-payout alternatives for a contract whose observed win
 // rate is above the rate the minimum needs, so the pass already believes its first ask
-// cannot clear the floor — and still spends that quote first. In the 06:12 session ten
+// cannot reach the minimum — and still spends that quote first. In the 06:12 session ten
 // of fourteen quotes were contracts the pass had itself computed could not pay
 // (DIGITDIFF at 0.09, DIGITUNDER 8 at 0.22), and each purchase needed three round
 // trips instead of one (audit 180). When the ticks say it at the pessimistic end as
@@ -6701,7 +6701,7 @@ function leadWithWiderPayout(sym,dec,alternates){
   const lower=evidence?wilsonLowerBound(evidence.hits,evidence.n,evidenceZ(autoHypothesisCount(S.auto.strategy))):null;
   if(!Number.isFinite(lower) || !(lower*100>band.cap+1e-9)) return plain;
   const [lead,...rest]=list, currency=S.currency||'USD';
-  const note=`Leading with ${autoOrderTerms({symbol:sym,type:lead.type,barrier:lead.barrier,dur:lead.duration})} instead of ${autoOrderTerms({symbol:sym,type:dec.type,barrier:dec.barrier,dur:dec.duration||dec.dur||5})}: even at ${Math.round(EDGE_CONFIDENCE*100)}% confidence the decided contract's observed ${fmtPercent(evidence.rate)}% on ${evidence.n} ticks has a ${fmtPercent(lower*100)}% floor, above the ${fmtPercent(band.cap)}% break-even a ${currency} ${fmtAccountAmount(minimum)} minimum implies, so its quote cannot clear the floor. It stays in this pass, last.`;
+  const note=`Leading with ${autoOrderTerms({symbol:sym,type:lead.type,barrier:lead.barrier,dur:lead.duration})} instead of ${autoOrderTerms({symbol:sym,type:dec.type,barrier:dec.barrier,dur:dec.duration||dec.dur||5})}: even at ${Math.round(EDGE_CONFIDENCE*100)}% confidence the decided contract's observed ${fmtPercent(evidence.rate)}% on ${evidence.n} ticks has a ${fmtPercent(lower*100)}% one-sided floor, above the ${fmtPercent(band.cap)}% break-even a ${currency} ${fmtAccountAmount(minimum)} payout needs — a contract that wins that often is priced below that payout, so its quote cannot reach your ${currency} ${fmtAccountAmount(minimum)} minimum. It stays in this pass, last.`;
   return {first:lead,rest:[...rest,dec],rotated:true,note};
 }
 function sameTypeAlternates(sym,dec,conf){
