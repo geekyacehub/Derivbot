@@ -4569,3 +4569,22 @@ function scanDemo(){
  const sameOnly=h.run('leadWithWiderPayout("R_75",dec,[{type:"DIGITDIFF",barrier:4,win:88,duration:5}])');
  assert.equal(sameOnly.rotated,false,'a same-type alternative does not reorder the decided contract');
 }
+
+// Audit 181: the phrase after "If this quote pays less than the minimum" has to
+// describe what is actually behind the lead. A rotated pass whose only follower is the
+// decided contract said "0 wider-payout barrier(s) … and the contract the scan decided
+// on last", which contradicts itself.
+{
+ const h=scanHarness();
+ const say=(behind,rotated)=>h.run(`passPromiseList(${JSON.stringify(behind)},${!!rotated},'whose observed win rate is below the rate a USD 0.25 payout needs')`);
+ const dec={type:'DIGITDIFF',barrier:2,win:92,duration:5}, wide={type:'DIGITOVER',barrier:2,win:64,wider:true,duration:5};
+ assert.equal(say([dec],true),'the contract the scan decided on will be quoted next, last in this pass','a lone follower is named, not counted as zero wider barriers');
+ assert.doesNotMatch(say([dec],true),/0 wider-payout/,'no zero-count: '+say([dec],true));
+ assert.equal(say([wide,dec],true),'up to 2 other contract(s) will be quoted next — 1 wider-payout barrier(s) whose observed win rate is below the rate a USD 0.25 payout needs, and the contract the scan decided on last');
+ assert.equal(say([wide,wide,dec],true),'up to 3 other contract(s) will be quoted next — 2 wider-payout barrier(s) whose observed win rate is below the rate a USD 0.25 payout needs, and the contract the scan decided on last');
+ assert.equal(say([dec],false),'up to 1 other barrier(s) of the same contract type will be quoted next','the unrotated same-type case is unchanged');
+ assert.equal(say([wide],false),'up to 1 wider-payout barrier(s) whose observed win rate is below the rate a USD 0.25 payout needs will be quoted next');
+ assert.equal(say([dec,wide],false),'up to 2 other contract(s) will be quoted next — 1 of the same type and 1 wider-payout barrier(s) whose observed win rate is below the rate a USD 0.25 payout needs');
+ assert.equal(say([],true),'','nothing behind the lead promises nothing');
+ assert.equal(say([],false),'up to 0 other barrier(s) of the same contract type will be quoted next','the caller only prints a nonempty phrase; the empty list is the pass\'s own guard');
+}
