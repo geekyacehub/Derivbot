@@ -217,6 +217,16 @@ function signedPnl(value,currency,format=fmtApproxAmount){
 // Percentages of a balance are approximate comparisons, so one decimal is the
 // honest precision. Without this, 1 of 5.29 prints as 18.90359168241966%.
 function fmtPercent(value){ return Number.isFinite(value)?String(Number(value.toFixed(1))):'—'; }
+// A sentence that prints a gap and the two rates it was measured between has to
+// add up. Rounded apart, 71.94% and 63.87% print as 71.9% and 63.9% — eight points —
+// while their exact gap of 8.07 prints as "8.1", and the reader who subtracts the
+// two numbers in front of them gets a different answer (audit 188). Take the gap
+// from the printed rates: it is the only value the reader can check.
+function fmtPointsBetween(highPercent,lowPercent){
+  const high=Number(highPercent), low=Number(lowPercent);
+  if(!Number.isFinite(high) || !Number.isFinite(low)) return '—';
+  return fmtPercent(Number(high.toFixed(1))-Number(low.toFixed(1)));
+}
 // Times shown to the user are browser time, the same clock the log and the report
 // use. Raw ISO stamps are for exports, whose column headers say UTC.
 function browserStamp(milliseconds){
@@ -3494,7 +3504,7 @@ function submitCoordinatedBuy(order,ws,quote,ask,quoteReceivedAt){
     // Demo-only, off by default: say plainly when the margin is what let this
     // quote through, and by how much the bet is below break-even.
     if(edgeMargin>0 && Number.isFinite(pricedLower) && pricedLower<=breakEven){
-      autoLog(`${autoOrderTerms(order)}: ${fmtPercent((breakEven-pricedLower)*100)} points below the ${fmtPercent(breakEven*100)}% break-even this quote implies, inside the ${edgeMargin}-point margin (${fmtPercent(pricedLower*100)}% supported). A bet below break-even loses on average; this is the concession you set.`,'warn');
+      autoLog(`${autoOrderTerms(order)}: ${fmtPointsBetween(breakEven*100,pricedLower*100)} points below the ${fmtPercent(breakEven*100)}% break-even this quote implies, inside the ${edgeMargin}-point margin (${fmtPercent(pricedLower*100)}% supported). A bet below break-even loses on average; this is the concession you set.`,'warn');
     }
   }else{
     const cap=Number(S.risk && S.risk.maxStakePct);
