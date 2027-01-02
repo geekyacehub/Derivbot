@@ -6435,6 +6435,19 @@ function requestDemoBotOrder(dec,sym,remainingCandidates=[],scanStartedAt=null,o
 // duration check used to answer "no contract is selected from the current ticks"
 // directly under "Scan selected R_100: Unified agreement: 2 distinct logic
 // groups", which read as a bot contradicting itself (audit 172).
+// A rate printed to one decimal can round up to the very filter it failed, and the
+// refusal then contradicts itself: "barrier 7 now scores 70.0%, below your 70% filter".
+// The 5:24 session logged exactly that, for a barrier that scored 69.96% (audit 185).
+// One more decimal is printed whenever rounding would tie with the bar it is measured
+// against, so the number and the claim agree.
+function fmtScoreNear(rate,bar){
+  if(!Number.isFinite(rate)) return 'nothing usable';
+  for(const places of [1,2,3]){
+    const shown=Number(rate.toFixed(places));
+    if(!(Number.isFinite(bar) && Math.abs(shown-bar)<1e-9)) return `${shown.toFixed(places)}%`;
+  }
+  return `${Number(rate.toFixed(4))}%`;
+}
 function demoOrderSignalIssue(order,stage='selected'){
   const ticks=S.ticks[order.symbol]||[];
   if(!autoMarketTickCurrent(order.symbol)) return 'the market feed is stale';
@@ -6454,13 +6467,13 @@ function demoOrderSignalIssue(order,stage='selected'){
     if(!band) return 'the wider-payout band cannot be computed from the current settings';
     const win=barrierFrequency(digitStats(order.symbol,ticks),order.type,order.barrier);
     if(!Number.isFinite(win)) return `barrier ${order.barrier} has no observed rate for ${order.type}`;
-    if(win<band.floorWin) return `barrier ${order.barrier} now scores ${win.toFixed(1)}%, below your ${S.auto.conf}% filter`;
-    if(win>band.cap) return `barrier ${order.barrier} now scores ${win.toFixed(1)}%, too certain to pay ${S.currency||'USD'} ${fmtAccountAmount(S.auto.minProfit)} on a ${S.currency||'USD'} ${fmtAccountAmount(stake)} stake`;
+    if(win<band.floorWin) return `barrier ${order.barrier} now scores ${fmtScoreNear(win,S.auto.conf)}, below your ${S.auto.conf}% filter`;
+    if(win>band.cap) return `barrier ${order.barrier} now scores ${fmtScoreNear(win,band.cap)}, too certain to pay ${S.currency||'USD'} ${fmtAccountAmount(S.auto.minProfit)} on a ${S.currency||'USD'} ${fmtAccountAmount(stake)} stake`;
     return '';
   }
   const decision=autoDecision(order.symbol,S.auto.strategy,ticks,S.auto.blocks||[]);
   if(!decision || !Number.isFinite(decision.win)) return stage==='quoted'?'the ticks moved after this quote and now select no contract':'the ticks moved after this contract was selected and now select no contract';
-  if(decision.win<S.auto.conf) return `the strategy score is ${decision.win.toFixed(1)}%, below your ${S.auto.conf}% filter`;
+  if(decision.win<S.auto.conf) return `the strategy score is ${fmtScoreNear(decision.win,S.auto.conf)}, below your ${S.auto.conf}% filter`;
   if(decision.type!==order.type) return `the selection moved from ${order.type} to ${decision.type}`;
   if((decision.duration||5)!==order.dur) return `the duration moved from ${order.dur} to ${decision.duration||5} ticks`;
   if(!['DIGITOVER','DIGITUNDER','DIGITMATCH','DIGITDIFF'].includes(order.type)) return '';
@@ -6469,7 +6482,7 @@ function demoOrderSignalIssue(order,stage='selected'){
   // user's own score filter on fresh ticks, or no purchase is sent.
   const win=barrierFrequency(digitStats(order.symbol,ticks),order.type,order.barrier);
   if(Number.isFinite(win) && win>=S.auto.conf) return '';
-  return `barrier ${order.barrier} now scores ${Number.isFinite(win)?win.toFixed(1)+'%':'nothing usable'}, below your ${S.auto.conf}% filter`;
+  return `barrier ${order.barrier} now scores ${fmtScoreNear(win,S.auto.conf)}, below your ${S.auto.conf}% filter`;
 }
 // Rank a bounded set by observed digit frequency, never as a forecast or edge.
 function overUnderQuoteCandidates(sym,ticks,minScore){
@@ -6952,7 +6965,7 @@ function autoTick(){
     }
   }
   if(S.openContracts.some(c=>c.symbol===sym)) return; // one at a time per symbol
-  if(dec.win < S.auto.conf){ autoLog(`Skipped — strategy score ${dec.win.toFixed(1)}% < ${S.auto.conf}% (${dec.reason})`); return; }
+  if(dec.win < S.auto.conf){ autoLog(`Skipped — strategy score ${fmtScoreNear(dec.win,S.auto.conf)} < ${S.auto.conf}% (${dec.reason})`); return; }
   if(S.auto.recovery==='kelly'){
     const stake=simulatedKellyStake(S.balance,S.auto.stake,dec.win,dec.type);
     if(stake===null || stake<=0){ autoLog('Skipped — no positive simulated half-Kelly stake under these assumptions.'); return; }
