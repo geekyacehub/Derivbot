@@ -4859,3 +4859,53 @@ function scanDemo(){
  assert.match(line,new RegExp(`The ${behindBand} wider-payout contracts? queued behind it (?:is|are) not asked: the band is ordered widest payout first`),'the skip says which contracts it dropped and why: '+line.slice(0,600));
  assert.equal(h.socket.sent.some(x=>x.buy),false,'no purchase without a quote above the minimum');
 }
+
+// Audit 192: the band's ceiling is the fair break-even for the minimum, but Deriv
+// prices above fair, so the contracts sitting at that ceiling never pay it. The
+// 09:49-09:58 session spent six quotes on it: every pass that led with an 80% end
+// (DIGITUNDER 8 or DIGITOVER 1) answered USD 0.22 and could not be bought, while the
+// two passes that led with the 70% contract answered 0.39 and were bought. The app had
+// already measured the price — 0.22 against a 0.25 minimum is a house break-even of
+// 81.97%, 1.97 points over the fair 80% — so the band now stops that many points short
+// of its ceiling, and only when a quote near the minimum has actually been seen.
+{
+ const h=scanHarness();
+ assert.equal(h.run('bandHouseRoom(1,0.25,0.22)'),2,'0.22 against 0.25 closes two points: '+h.run('bandHouseRoom(1,0.25,0.22)'));
+ assert.equal(h.run('bandHouseRoom(1,0.25,0.23)'),2);
+ assert.equal(h.run('bandHouseRoom(1,0.25,0.24)'),1,'a yard short of the minimum is one point');
+ assert.equal(h.run('bandHouseRoom(1,0.50,0.45)'),3,'a Real 0.50 minimum closes three');
+ assert.equal(h.run('bandHouseRoom(1,0.25,0.09)'),0,'a 0.09 payout prices a 91% contract, not the band');
+ assert.equal(h.run('bandHouseRoom(1,0.25,0.15)'),0,'and neither does anything under three quarters of the minimum');
+ assert.equal(h.run('bandHouseRoom(1,0.25,0.25)'),0,'a quote at the minimum is not below it');
+ assert.equal(h.run('bandHouseRoom(1,0.25,null)'),0,'nothing measured, nothing closed');
+}
+{
+ const h=scanHarness();
+ const dec="{type:'DIGITDIFF',barrier:2,duration:5}";
+ const band=()=>h.run(`JSON.stringify(widerPayoutCandidates('R_75',${dec},70,0.25,1).map(c=>c.win))`);
+ h.run("S.precisionKnown.R_75=2; S.auto.conf=70; S.auto.minProfit=0.25; S.auto.stake=1; S.auto.curStake=1; S.auto.strategy='unified'; S.auto.mode='account'");
+ h.run('S.ticks.R_75=Array.from({length:200},(_,i)=>100+(i%10)/100)');
+ assert.equal(band(),'[70,70,80,80]','with nothing measured the band is exactly what it was: '+band());
+ h.run("S.auto.scanMetrics=newDemoScanMetrics(S.auto.sessionId); S.auto.scanMetrics.bestBelowProfit=0.22");
+ assert.equal(band(),'[70,70]','a measured 0.22 closes the two 80% ends: '+band());
+ h.run("S.auto.scanMetrics.bestBelowProfit=0.24");
+ assert.equal(band(),'[70,70]','one point of room still closes them: '+band());
+ h.run("S.auto.scanMetrics.bestBelowProfit=0.09");
+ assert.equal(band(),'[70,70,80,80]','a 0.09 quote must not close the contracts that pay 0.39: '+band());
+ h.run("S.auto.scanMetrics.bestBelowProfit=0.22");
+ const candidate=h.run(`widerPayoutCandidates('R_75',${dec},70,0.25,1)[0]`);
+ assert.equal(candidate.win,70,'the band still leads with the widest payout it has left: '+JSON.stringify(candidate));
+}
+{
+ const h=scanHarness(); h.ctx.window.confirm=()=>true;
+ const dec="{type:'DIGITDIFF',barrier:2,duration:5}";
+ h.run("S.precisionKnown.R_75=2; S.auto.conf=70; S.auto.minProfit=0.25; S.auto.stake=1; S.auto.curStake=1; S.auto.strategy='unified'; S.auto.mode='account'; S.auto.sessionId='s192'");
+ h.run('S.ticks.R_75=Array.from({length:200},(_,i)=>100+(i%10)/100)');
+ h.run("S.auto.scanMetrics=newDemoScanMetrics('s192'); S.auto.scanMetrics.bestBelowProfit=0.22");
+ h.run(`widerPayoutCandidates('R_75',${dec},70,0.25,1)`);
+ h.run(`widerPayoutCandidates('R_75',${dec},70,0.25,1)`);
+ const line=h.el('autoLog').innerHTML;
+ const hits=(line.match(/the wider-payout band stops 2 points short of its 80% ceiling/g)||[]).length;
+ assert.equal(hits,1,'the narrowing is stated once per market, not once per pass: '+hits);
+ assert.match(line,/a quote on this connection paid USD 0.22 against your USD 0.25 minimum/,'and it says which price closed it: '+line.slice(0,300));
+}
