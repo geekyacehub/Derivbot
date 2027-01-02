@@ -1043,9 +1043,9 @@ for(const variant of ['bad-echo','error','changed-signal','cancelled']){
  assert.equal(h.run('S.auto.scanMetrics.evidence'),1,'a score the ticks do not support is counted as a refusal');
  assert.equal(h.run('S.auto.scanMetrics.below'),0,'it is not counted as a below-minimum quote');
  assert.equal(h.run('S.auto.scanMetrics.noEdge'),0,'it is not counted as a price refusal');
- assert.match(h.el('autoScanNote').textContent,/^Closest evidence refusal: R_75 DIGITOVER barrier \d+ supported 56\.3% against your 70% bar once 20 check\(s\) were counted; the contract was skipped and no order was sent\.$/,'the note says how far short the count was and on how many checks: '+h.el('autoScanNote').textContent);
+ assert.match(h.el('autoScanNote').textContent,/^Closest evidence refusal: R_75 DIGITOVER barrier \d+ supported 56\.3% against your 70% bar once 20 checks were counted; the contract was skipped and no order was sent\.$/,'the note says how far short the count was and on how many checks: '+h.el('autoScanNote').textContent);
  assert.match(h.el('autoScanMetrics').innerHTML,/Refused on evidence/,'the panel has a bucket for it');
- assert.match(h.run('sessionReportText()'),/refused on evidence: 1 \(closest R_75 DIGITOVER barrier \d+, 56\.3% supported against your 70% bar on 20 check\(s\)\)/,'the copied report carries it too');
+ assert.match(h.run('sessionReportText()'),/refused on evidence: 1 \(closest R_75 DIGITOVER barrier \d+, 56\.3% supported against your 70% bar on 20 checks\)/,'the copied report carries it too');
  h.run("stopAutoTrader('test cleanup'); resetAutoStats()");
  assert.equal(h.run('S.auto.scanMetrics.evidence'),0,'a reset forgets the evidence refusals');
  assert.equal(h.run('S.auto.scanMetrics.bestEvidenceNeed'),0,'a reset forgets the closest one');
@@ -1078,11 +1078,11 @@ for(const variant of ['bad-echo','error','changed-signal','cancelled']){
  // closest one with the pass-wide check count that produced it.
  assert.equal(h.run('S.auto.scanMetrics.evidence'),2,'each refused market is counted once');
  assert.equal(h.run('S.auto.scanMetrics.bestEvidenceTests'),40,'the count kept is the one the pass used');
- assert.match(h.el('autoScanNote').textContent,/^Closest evidence refusal: R_75 DIGITOVER barrier \d+ supported 54\.7% against your 70% bar once 40 check\(s\) were counted/,'the note names the same bar the status line did: '+h.el('autoScanNote').textContent);
- assert.match(h.run('sessionReportText()'),/refused on evidence: 2 \(closest R_75 DIGITOVER barrier \d+, 54\.7% supported against your 70% bar on 40 check\(s\)\)/,'the report agrees with the panel');
+ assert.match(h.el('autoScanNote').textContent,/^Closest evidence refusal: R_75 DIGITOVER barrier \d+ supported 54\.7% against your 70% bar once 40 checks were counted/,'the note names the same bar the status line did: '+h.el('autoScanNote').textContent);
+ assert.match(h.run('sessionReportText()'),/refused on evidence: 2 \(closest R_75 DIGITOVER barrier \d+, 54\.7% supported against your 70% bar on 40 checks\)/,'the report agrees with the panel');
  // A refusal with no countable sample names no contract rather than inventing one.
  h.run("S.auto.scanMetrics.evidence=0; S.auto.scanMetrics.bestEvidenceNeed=0; S.auto.scanMetrics.bestEvidenceHave=0; S.auto.scanMetrics.bestEvidenceTerms=''; recordEvidenceRefusal(null,null,70,20,S.auto.sessionId); recordDemoScanMetric('evidence',S.auto.sessionId)");
- assert.match(h.el('autoScanNote').textContent,/^1 contract\(s\) the ticks could not be counted for were skipped; no order was sent\.$/,'an uncountable refusal does not claim a rate: '+h.el('autoScanNote').textContent);
+ assert.match(h.el('autoScanNote').textContent,/^1 contract the ticks could not be counted for was skipped; no order was sent\.$/,'an uncountable refusal does not claim a rate: '+h.el('autoScanNote').textContent);
 }
 // A contract with no tick-level definition is not a pass.
 {
@@ -1103,7 +1103,7 @@ for(const variant of ['bad-echo','error','changed-signal','cancelled']){
  const h=harness(); h.el('autoConf').value='70'; h.el('autoStrategy').value='unified';
  h.run("S.balanceReceivedAt=Date.now(); S.ticks.R_75=Array(50).fill(100.09); S.tickCounts.R_75=50; S.tickTimes.R_75=Date.now(); S.tickEpochs.R_75=Math.floor(Date.now()/1000); S.tickEpochPresent.R_75=true; S.precisionKnown.R_75=2; "+stub+" startAutoTrader(); autoTick()");
  assert.equal(h.socket.sent.some(x=>x.proposal),false,'one agreeing group is not enough to ask for a quote');
- assert.match(h.el('autoRunStatus').textContent,/^Waiting: At most 1 group\(s\) agree; at least 2 distinct groups must agree\./,'the status still states the rule: '+h.el('autoRunStatus').textContent);
+ assert.match(h.el('autoRunStatus').textContent,/^Waiting: At most 1 group agrees; at least 2 distinct groups must agree\./,'the status still states the rule: '+h.el('autoRunStatus').textContent);
  assert.equal(h.run('S.auto.scanMetrics.agreement'),1,'the refusal for want of agreement is counted');
  assert.equal(h.run('S.auto.scanMetrics.evidence'),0,'it is not counted as an evidence refusal');
  assert.equal(h.run('S.auto.scanMetrics.noEdge'),0,'it is not counted as a price refusal');
@@ -1127,7 +1127,7 @@ for(const variant of ['bad-echo','error','changed-signal','cancelled']){
  assert.equal(h.socket.sent.some(x=>x.proposal),false,'no quote from a market with one agreeing group');
  assert.equal(h.run('S.auto.scanMetrics.agreement'),2,'each refused market is counted once');
  assert.equal(h.run('S.auto.scanMetrics.bestAgreementGroups'),1,'the closest market had one group');
- assert.match(h.el('autoRunStatus').textContent,/2 market\(s\) had a qualifying contract but fewer than 2 distinct groups on it/,'the scan status counts them: '+h.el('autoRunStatus').textContent);
+ assert.match(h.el('autoRunStatus').textContent,/2 markets had a qualifying contract but fewer than 2 distinct groups on it/,'the scan status counts them: '+h.el('autoRunStatus').textContent);
  assert.match(h.el('autoScanNote').textContent,/^Closest agreement refusal: R_[0-9]+ DIGITOVER barrier 0 · 5 ticks had 1 of the 2 distinct groups/,'the note names the closest market, whichever the rotation reached first: '+h.el('autoScanNote').textContent);
  assert.match(h.run('sessionReportText()'),/refused on agreement: 2 \(closest R_[0-9]+ DIGITOVER barrier 0 · 5 ticks, 1 of 2 groups\)/,'the report agrees with the panel');
 }
@@ -1378,7 +1378,7 @@ for(const variant of ['valid','account-change','socket-change','wrong-duration',
  assert.equal(h.run('S.auto.running'),false);
  // A stop because nothing watched is fresh reports how many were watched and
  // which ticked most recently, instead of naming one market by position.
- assert.match(h.el('autoFeedIncidentText').textContent,/^0 of 1 watched market\(s\) had a tick in the last 10 seconds; the most recent was R_75, 10\.0 seconds ago\. Tab: unknown; socket: (open|not open)\./,h.el('autoFeedIncidentText').textContent);
+ assert.match(h.el('autoFeedIncidentText').textContent,/^0 of 1 watched market had a tick in the last 10 seconds; the most recent was R_75, 10\.0 seconds ago\. Tab: unknown; socket: (open|not open)\./,h.el('autoFeedIncidentText').textContent);
  assert.match(h.el('autoFeedIncidentText').textContent,/Broker timestamp gap unavailable/);assert.equal(h.socket.sent.some(x=>x.buy),false);
 }
 // Different contract families can coexist, but disagreement within a family
@@ -2004,8 +2004,8 @@ for(const sl of [1.5,2]){
 // market's explanation and escape broker-adjacent content before rendering.
 {
  const h=scanHarness();h.el('autoStrategy').value='unified';
- h.run("autoDecision=(sym)=>{lastUnifiedEvaluation=sym==='R_75'?{sym,explanation:'At most 1 group(s) agree; at least 2 distinct groups must agree.',below:3,minimum:70}:null;return null};startAutoTrader();autoTick();renderAutoVisualScanner()");
- assert.match(h.el('autoScanMarkets').innerHTML,/At most 1 group\(s\) agree/);assert.match(h.el('autoScanMarkets').innerHTML,/3 group\(s\) below 70% filter/);
+ h.run("autoDecision=(sym)=>{lastUnifiedEvaluation=sym==='R_75'?{sym,explanation:'At most 1 group agrees; at least 2 distinct groups must agree.',below:3,minimum:70}:null;return null};startAutoTrader();autoTick();renderAutoVisualScanner()");
+ assert.match(h.el('autoScanMarkets').innerHTML,/At most 1 group agrees/);assert.match(h.el('autoScanMarkets').innerHTML,/3 groups below 70% filter/);
  assert.equal(h.run('S.auto.scanEvaluations.R_50.explanation'),'');
  h.run("S.auto.scanEvaluations.R_75.explanation='<script>bad</script>';renderAutoVisualScanner()");assert.doesNotMatch(h.el('autoScanMarkets').innerHTML,/<script>/);
 }
@@ -2564,7 +2564,7 @@ for(const phase of ['proposal','buy']){
   assert.equal(h.run('S.auto.scanMetrics.noEdge'),0,'so the quote is not refused');
   assert.equal(h.socket.sent.filter(x=>x.buy).length,1,'and the quote inside it is bought');
   assert.match(h.el('autoLog').innerHTML,new RegExp('MARGIN SET TO '+sized+' POINT\\(S\\) FROM 0'),'the log names the number it set: '+h.el('autoLog').innerHTML.slice(0,700));
-  assert.match(h.run('sessionReportText()'),/Edge margin: \d+ point\(s\) below break-even accepted/,'the report carries the margin the session set itself');
+  assert.match(h.run('sessionReportText()'),/Edge margin: \d+ points below break-even accepted/,'the report carries the margin the session set itself');
   // A real-money session is not given that concession: it is never marked unsized.
   const real=fresh(); seed(real); real.el('autoMinProfit').value='0.50';
   real.run("S.isDemo=false;verifiedRealConnection={ws:socket,accountId:S.accountId,currency:S.currency};startAutoTrader()");
@@ -2576,7 +2576,7 @@ for(const phase of ['proposal','buy']){
   assert.equal(h.run('S.auto.edgeMargin'),20,'the margin is read from the panel');
   assert.equal(h.socket.sent.filter(x=>x.buy).length,1,'the quote inside the margin is bought');
   assert.match(h.el('autoLog').innerHTML,/points below the [\d.]+% break-even this quote implies, inside the 20-point margin/,'the log names the concession it made');
-  assert.match(h.run('sessionReportText()'),/Edge margin: 20 point\(s\) below break-even accepted, a declared loss rate of 20% of the payout per trade/,'the report carries it');
+  assert.match(h.run('sessionReportText()'),/Edge margin: 20 points below break-even accepted, a declared loss rate of 20% of the payout per trade/,'the report carries it');
  }
  {
   // A user's one point, with the automatic sizing switched off, still refuses.
@@ -2860,7 +2860,7 @@ function scanDemo(){
  h.run("Date.now=()=>100000; updatePriceChip=renderSignals=renderTicker=()=>{}; document.querySelector=()=>null; refreshMarketFreshness()");
  assert.equal(h.run('S.auto.running'),false,'no watched market is fresh, so the session stops');
  const text=h.el('autoFeedIncidentText').textContent;
- assert.match(text,/^0 of 3 watched market\(s\) had a tick in the last 10 seconds; the most recent was R_50, 11\.0 seconds ago\./,'the stop names the freshest market and how many were watched: '+text);
+ assert.match(text,/^0 of 3 watched markets had a tick in the last 10 seconds; the most recent was R_50, 11\.0 seconds ago\./,'the stop names the freshest market and how many were watched: '+text);
  assert.doesNotMatch(text,/R_75/,'it does not blame whichever market is listed first');
  assert.doesNotMatch(text,/no recent tick at the last check/,'a claim about every market is not reported as one market\'s check');
  assert.match(text,/will not restart automatically/);
@@ -2972,23 +2972,23 @@ function scanDemo(){
  set("{evaluations:13267,requests:53,below:53,meets:0,bestBelowProfit:0.09,bestBelowTerms:'1HZ75V DIGITDIFF barrier 8 · 5 ticks'}");
  const floor=h.run('tradeBlockerConclusion()');
  assert.match(floor,/^Nothing can trade at these settings, and the minimum is what blocks it: it needs a payout of USD 1\.50 on a USD 1\.00 stake\./,'it names the binding gate: '+floor);
- assert.match(floor,/All 53 quote\(s\) paid less — the largest paid USD 0\.09 \(1HZ75V DIGITDIFF barrier 8 · 5 ticks\)\./);
+ assert.match(floor,/All 53 quotes paid less — the largest paid USD 0\.09 \(1HZ75V DIGITDIFF barrier 8 · 5 ticks\)\./);
  // A real-money floor closes the second way out, so only the stake is offered (133).
  assert.match(floor,/a USD 0\.50 minimum needs a stake of about USD 5\.56; the minimum itself cannot come down, because a real-money session may not buy below USD 0\.50\./,'and prices the way out that is open: '+floor);
  // The same session once quotes clear the floor: the price gate is the binding one.
  set("{requests:9,below:0,meets:9,noEdge:7,bestEdgeHave:81,bestEdgeNeed:91.7}");
  h.run('S.auto.edgeMargin=10');
  const gate=h.run('tradeBlockerConclusion()');
- assert.match(gate,/the price gate is what blocks it: 7 quote\(s\) cleared your minimum/,'the next gate is named once the floor is clear: '+gate);
+ assert.match(gate,/the price gate is what blocks it: 7 quotes cleared your minimum/,'the next gate is named once the floor is clear: '+gate);
  assert.match(gate,/supported 81% against 91\.7% needed after your 10-point margin/);
  // Then the score filter, then the agreement rule, then a plain "nothing yet".
  h.run('S.auto.scanMetrics.noEdge=0');
  set("{evidence:3,bestEvidenceHave:47,bestEvidenceNeed:70,bestEvidenceTests:26}");
- assert.match(h.run('tradeBlockerConclusion()'),/your score filter is what blocks it: the closest contract supported 47% against the 70% bar once 26 check\(s\) were counted/);
+ assert.match(h.run('tradeBlockerConclusion()'),/your score filter is what blocks it: the closest contract supported 47% against the 70% bar once 26 checks were counted/);
  set("{evidence:0,requests:0,below:0,meets:0,agreement:5752,bestAgreementRequired:2}");
- assert.match(h.run('tradeBlockerConclusion()'),/the two-group agreement rule is what blocks it: 5,752 market check\(s\) had a qualifying contract but fewer than 2 distinct groups on it/);
+ assert.match(h.run('tradeBlockerConclusion()'),/the two-group agreement rule is what blocks it: 5,752 market checks had a qualifying contract but fewer than 2 distinct groups on it/);
  set("{agreement:0}");
- assert.match(h.run('tradeBlockerConclusion()'),/No contract has qualified yet after 13,267 strategy check\(s\)/);
+ assert.match(h.run('tradeBlockerConclusion()'),/No contract has qualified yet after 13,267 strategy checks/);
  // No session, no claim.
  h.run('S.auto.running=false');
  assert.equal(h.run('tradeBlockerConclusion()'),'','a stopped session makes no claim');
@@ -3007,10 +3007,10 @@ function scanDemo(){
 {
  const h=harness();
  const big=h.run("edgeMarginBleedNote({edgeMargin:10,stake:1,minProfit:0.5,sl:2,currency:'USD'},'USD')");
- assert.match(big,/Expected bleed: at 10 point\(s\) below break-even the margin gives up about USD 0\.15 per settled trade on a USD 1\.50 payout/,'it prices the margin per trade: '+big);
- assert.match(big,/your USD 2\.00 session stop loss is reached after roughly 14 settled loss\(es\) at that rate, and 2 settled losses in a row stop the session; there is no trade cap/,'and compares it with the stop loss and the streak rule: '+big);
+ assert.match(big,/Expected bleed: at 10 points below break-even the margin gives up about USD 0\.15 per settled trade on a USD 1\.50 payout/,'it prices the margin per trade: '+big);
+ assert.match(big,/your USD 2\.00 session stop loss is reached after roughly 14 settled losses at that rate, and 2 settled losses in a row stop the session; there is no trade cap/,'and compares it with the stop loss and the streak rule: '+big);
  const small=h.run("edgeMarginBleedNote({edgeMargin:5,stake:1,minProfit:0.5,sl:10,currency:'USD'},'USD')");
- assert.match(small,/your USD 10\.00 session stop loss is reached after roughly 134 settled loss\(es\)/,'and prices how long the stop loss lasts: '+small);
+ assert.match(small,/your USD 10\.00 session stop loss is reached after roughly 134 settled losses/,'and prices how long the stop loss lasts: '+small);
  assert.equal(h.run("edgeMarginBleedNote({edgeMargin:0,stake:1,minProfit:0.5,sl:10},'USD')"),'','no margin, no bleed');
  assert.match(h.run("edgeMarginBleedNote({edgeMargin:10,stake:1,minProfit:0.5},'USD')"),/2 settled losses in a row stop the session; there is no trade cap\./,'no stop loss still states the streak rule');
 }
@@ -3077,10 +3077,10 @@ function scanDemo(){
  // Both confirmations print it with the margin they would store.
  const demo=harness(); let demoPrompt=''; demo.ctx.window.confirm=m=>{demoPrompt=m;return true};
  demo.el('autoEdgeMargin').value='10'; demo.el('autoMinProfit').value='0.09'; demo.el('autoConf').value='60'; demo.run('startAutoTrader()');
- assert.match(demoPrompt,/Expected bleed: at 10 point\(s\) below break-even the margin gives up about USD 0\.11 per settled trade on a USD 1\.09 payout/,'the demo confirmation prices it: '+demoPrompt.slice(0,700));
+ assert.match(demoPrompt,/Expected bleed: at 10 points below break-even the margin gives up about USD 0\.11 per settled trade on a USD 1\.09 payout/,'the demo confirmation prices it: '+demoPrompt.slice(0,700));
  const armed=harness(); let armedPrompt=''; armed.ctx.window.confirm=m=>{armedPrompt=m;return true};
  armed.el('autoEdgeMargin').value='12'; armed.el('autoMinProfit').value='0.09'; armed.el('autoConf').value='60'; armed.run('armDemoAutoStart()');
- assert.match(armedPrompt,/Expected bleed: at 12 point\(s\) below break-even the margin gives up about USD 0\.13 per settled trade/,'so does the armed consent');
+ assert.match(armedPrompt,/Expected bleed: at 12 points below break-even the margin gives up about USD 0\.13 per settled trade/,'so does the armed consent');
 }
 // A computed amount is money. The live page printed a 0.09 quote as
 // "USD 0.09000000000000008" (audit 121).
@@ -3117,14 +3117,14 @@ function scanDemo(){
  // At the ceiling the margin is what is left, and it is a specific number.
  set(66,0.50);
  const atCeiling=h.run('marginShortfallSentence()');
- assert.match(atCeiling,/a margin of 16 point\(s\) or more is what would let a qualifying 66% quote through it/,'the margin is priced at the ceiling: '+atCeiling);
+ assert.match(atCeiling,/a margin of 16 points or more is what would let a qualifying 66% quote through it/,'the margin is priced at the ceiling: '+atCeiling);
  // Below the ceiling the number is the gap at *this* filter, not at the ideal one.
  set(64,0.50);
- assert.match(h.run('marginShortfallSentence()'),/a margin of 18 point\(s\) or more is what would let a qualifying 64% quote through it/,'the gap is measured at the filter in use: '+h.run('marginShortfallSentence()'));
+ assert.match(h.run('marginShortfallSentence()'),/a margin of 18 points or more is what would let a qualifying 64% quote through it/,'the gap is measured at the filter in use: '+h.run('marginShortfallSentence()'));
  // Under the filter the floor collapses and even the cap cannot lift the gate.
  set(60,0.50);
  assert.match(h.run('marginShortfallSentence()'),/Even a 20-point margin would not lift the gate at your 60% filter/,'the cap is admitted rather than hidden');
- assert.match(h.run('marginShortfallSentence()'),/A filter near 66% \(the rate this payout's break-even implies\) with a margin of about 16 point\(s\)/,'and the nearest clearing pair is named');
+ assert.match(h.run('marginShortfallSentence()'),/A filter near 66% \(the rate this payout's break-even implies\) with a margin of about 16 points/,'and the nearest clearing pair is named');
  // The property the number claims: at `needed` the gate passes, at one less it does not.
  set(66,0.50);
  assert.equal(h.run(`(()=>{const p=priceGateMarginNeeded();const z=evidenceZ(Math.max(1,autoHypothesisCount(S.auto.strategy)*Math.max(1,scannableMarkets().length)));const lo=wilsonLowerBound(S.auto.conf,100,z)*100;return [lo>p.breakEven-p.needed, lo>p.breakEven-(p.needed-1)]})()`).join(','),'true,false','the stated margin is the first that clears the gate');
@@ -3167,10 +3167,10 @@ function scanDemo(){
  const h=harness();
  const setup=m=>h.run(`S.auto.running=true; S.auto.mode='account'; S.auto.sessionId='s1'; S.auto.stake=1; S.auto.minProfit=0.50; S.auto.conf=70; S.auto.edgeMargin=0; S.auto.currency='USD'; S.auto.strategy='unified'; S.auto.scanMetrics=newDemoScanMetrics('s1'); Object.assign(S.auto.scanMetrics,${JSON.stringify(m)})`);
  setup({requests:53,below:53,meets:0,bestBelowProfit:0.09});
- assert.match(h.run('tradeBlockerConclusion()'),/All 53 quote\(s\) paid less — the largest paid USD 0\.09/,'a clean partition still reads as one short sentence');
+ assert.match(h.run('tradeBlockerConclusion()'),/All 53 quotes paid less — the largest paid USD 0\.09/,'a clean partition still reads as one short sentence');
  setup({requests:53,below:48,meets:0,bestBelowProfit:0.09});
  const partial=h.run('tradeBlockerConclusion()');
- assert.match(partial,/48 of 53 quote request\(s\) answered with a price, none met it, and 5 had no usable price — the largest paid USD 0\.09/,'the unanswered five are counted, not ignored: '+partial);
+ assert.match(partial,/48 of 53 quote requests answered with a price, none met it, and 5 had no usable price — the largest paid USD 0\.09/,'the unanswered five are counted, not ignored: '+partial);
  assert.match(partial,/the minimum is what blocks it/,'and the gate is still named');
  // One quote that met the minimum ends the floor claim, answered or not.
  setup({requests:53,below:48,meets:1,bestBelowProfit:0.09});
@@ -3201,11 +3201,11 @@ function scanDemo(){
  // The claim: on that window a 20-point margin clears the bar, and on the session's own window it does not.
  assert.equal(h.run(`(()=>{const p=priceGateMarginNeeded();const z=evidenceZ(Math.max(1,autoHypothesisCount(S.auto.strategy)*Math.max(1,scannableMarkets().length)));const at=n=>wilsonLowerBound(Math.round(S.auto.conf/100*n),n,z)*100;return [at(26)>p.breakEven-20, at(p.sampleFor20)>p.breakEven-20]})()`).join(','),'false,true','the window number is the first that works');
  const capped=h.run('marginShortfallSentence()');
- assert.match(capped,/on the 26 tick\(s\) this session judged/,'the sentence says which window it means: '+capped);
- assert.match(capped,/the window is what has to grow: at this rate a 20-point margin needs about \d+ tick\(s\)\./,'and points at the window, not at a margin that cannot exist');
+ assert.match(capped,/on the 26 ticks this session judged/,'the sentence says which window it means: '+capped);
+ assert.match(capped,/the window is what has to grow: at this rate a 20-point margin needs about \d+ ticks\./,'and points at the window, not at a margin that cannot exist');
  // A margin that would work on this window is still stated as a margin.
  h.run("S.auto.scanEvaluations={}; S.auto.conf=66; S.auto.minProfit=0.50");
- assert.match(h.run('marginShortfallSentence()'),/a margin of 16 point\(s\) or more/,'the reachable case is unchanged');
+ assert.match(h.run('marginShortfallSentence()'),/a margin of 16 points or more/,'the reachable case is unchanged');
 }
 // The report named every setting except the window the gate judges, so a
 // copied report could not be checked against the arithmetic (audit 126).
@@ -3214,24 +3214,24 @@ function scanDemo(){
  h.run("S.auto.sessionId='s1'; S.auto.mode='account'; S.auto.running=true; S.auto.currency='USD'; S.auto.stake=1; S.auto.conf=91; S.auto.minProfit=0.09; S.auto.edgeMargin=0; S.auto.strategy='unified'; S.auto.scanEvaluations={R_75:{sample:26},R_50:{sample:50}}");
  const line=()=>h.run("sessionReportText().split(String.fromCharCode(10)).filter(l=>l.indexOf('Evidence window')===0)[0]");
  const narrow=line();
- assert.match(narrow,/^Evidence window: 26 tick\(s\) is what the gate compares, the middle of the samples this session held \(this session judged 26 to 50 tick\(s\) per market\)/,'the report names the window and the spread: '+narrow);
- assert.match(narrow,/the cap needs a window of about \d+ tick\(s\) at this rate\./,'and what the cap would need instead');
+ assert.match(narrow,/^Evidence window: 26 ticks is what the gate compares, the middle of the samples this session held \(this session judged 26 to 50 ticks per market\)/,'the report names the window and the spread: '+narrow);
+ assert.match(narrow,/the cap needs a window of about \d+ ticks at this rate\./,'and what the cap would need instead');
  // The same sentence when a margin does clear the bar on this window.
  h.run("S.auto.scanEvaluations={}; S.auto.conf=66; S.auto.minProfit=0.50");
  const wide=line();
- assert.match(wide,/^Evidence window: 100 tick\(s\) is what the gate compares, the middle of the samples this session held \(no market evaluated yet\)/,'with nothing evaluated the old assumption is stated, not hidden: '+wide);
+ assert.match(wide,/^Evidence window: 100 ticks is what the gate compares, the middle of the samples this session held \(no market evaluated yet\)/,'with nothing evaluated the old assumption is stated, not hidden: '+wide);
  // Audit 178: the margin is named for the price it belongs to. A quote priced at the
  // minimum's own break-even needs more than the 0.39/0.40 payouts the 06:03 session
  // bought, whose break-even was 71.4-71.9%; without the basis the number read as a
  // contradiction of the session's 11-point margin.
- assert.match(wide,/a quote priced at the 66\.7% break-even this USD 0\.50 minimum implies needs a 16-point margin on this window, and each quote's own break-even is what the gate measures it against \(this session set 0 point\(s\)\)/,'and the reachable margin is named for the price it belongs to: '+wide);
+ assert.match(wide,/a quote priced at the 66\.7% break-even this USD 0\.50 minimum implies needs a 16-point margin on this window, and each quote's own break-even is what the gate measures it against \(this session set 0 points\)/,'and the reachable margin is named for the price it belongs to: '+wide);
  assert.doesNotMatch(wide,/clears it on this window/,'no bare margin claim without the break-even it belongs to');
  // The 06:03 numbers: a 309-tick window, a 0.25 minimum at a 1.00 stake, and the
  // 11-point margin the session ran.
  h.run("S.auto.scanEvaluations={R_75:{sample:309},R_50:{sample:631}}; S.auto.conf=70; S.auto.minProfit=0.25; S.auto.edgeMargin=11; S.auto.stake=1");
  const tight=line();
  assert.match(tight,/a quote priced at the 80% break-even this USD 0\.25 minimum implies needs a \d+-point margin on this window/,'the margin belongs to the minimum\'s 80% break-even, not to the session: '+tight);
- assert.match(tight,/\(this session set 11 point\(s\)\)/,'and the session\'s own margin is stated beside it');
+ assert.match(tight,/\(this session set 11 points\)/,'and the session\'s own margin is stated beside it');
 }
 // The chips described the form; a running session uses the settings it started
 // with. After an edit the panel showed numbers the bot was not using, and an
@@ -3308,8 +3308,8 @@ function scanDemo(){
  let prompt=''; h.ctx.window.confirm=msg=>{prompt=msg;return true};
  h.run('applyTradingSettings()');
  assert.match(prompt,/SET THE BOT SETTINGS THAT CAN TRADE ON THIS WINDOW\?/);
- assert.match(prompt,/Evidence window: 46 tick\(s\)/,'the dialog states the window it used');
- assert.match(prompt,/Edge margin: \d+ point\(s\) — \d+% of the payout per settled trade, about USD 0\.\d\d/,'and prices the margin');
+ assert.match(prompt,/Evidence window: 46 ticks/,'the dialog states the window it used');
+ assert.match(prompt,/Edge margin: \d+ points — \d+% of the payout per settled trade, about USD 0\.\d\d/,'and prices the margin');
  assert.equal(h.el('autoMinProfit').value,'0.09');
  assert.equal(h.el('autoConf').value,'91');
  assert.equal(h.el('autoEdgeMargin').value,String(plan.margin));
@@ -3452,7 +3452,7 @@ function scanDemo(){
  assert.equal(h.run('S.auto.minProfit'),0.25,'with the four-wins minimum, not the 0.09 the quotes paid');
  assert.equal(h.el('autoMinProfit').value,'0.25','the form carries it into the next session and the chips');
  assert.match(prompt,/MINIMUM LOWERED TO USD 0\.25 FROM USD 0\.50/,'the consent names the change: '+prompt);
- assert.match(prompt,/Your minimum of USD 0\.50 needs a payout of USD 1\.50 on a USD 1\.00 stake\. 36 quote\(s\) this tab saw paid less; the largest paid USD 0\.09 \(1HZ100V DIGITDIFF barrier 0 · 5 ticks\)\./,'and the evidence behind it: '+prompt);
+ assert.match(prompt,/Your minimum of USD 0\.50 needs a payout of USD 1\.50 on a USD 1\.00 stake\. 36 quotes this tab saw paid less; the largest paid USD 0\.09 \(1HZ100V DIGITDIFF barrier 0 · 5 ticks\)\./,'and the evidence behind it: '+prompt);
  assert.match(prompt,/rather than at the USD 0\.09 those quotes paid, because a win that size needs about 12 of them/,'and why it did not go to 0.09: '+prompt);
  assert.match(prompt,/Cancel keeps USD 0\.50\./,'and what cancelling does');
  // Cancelling changes nothing at all.
@@ -3559,7 +3559,7 @@ function scanDemo(){
  stale.run('startAutoTrader()');
  assert.equal(stale.run('S.auto.edgeMargin'),0,'a margin the current payout does not need is cleared');
  assert.match(stalePrompt,/MARGIN CLEARED — WAS 16 POINT\(S\)/,'the consent names the clearing: '+stalePrompt.slice(-500));
- assert.match(stalePrompt,/The margin this gap needs is 0 point\(s\) — the 16-point margin was set for an older payout and would have bought quotes this evidence does not support\. No quote below that break-even is bought\./,'and why it went: '+stalePrompt.slice(-500));
+ assert.match(stalePrompt,/The margin this gap needs is 0 points — the 16-point margin was set for an older payout and would have bought quotes this evidence does not support\. No quote below that break-even is bought\./,'and why it went: '+stalePrompt.slice(-500));
  assert.equal(stale.el('autoEdgeMargin').value,'0','the form and chips carry the cleared margin');
  // The same margin, typed by the owner, is theirs and is left alone.
  const chosen=harness();
@@ -3602,7 +3602,7 @@ function scanDemo(){
  };
  const h=live(harness());
  const reason=h.run('autoFloorStopReason()');
- assert.match(reason,/^Every one of the 41 quote\(s\) answered paid less than the USD 0\.50 minimum — the largest paid USD 0\.09, which is below the USD 0\.25 the bot will not go under on its own\./,'it names the floor and the price: '+reason);
+ assert.match(reason,/^Every one of the 41 quotes answered paid less than the USD 0\.50 minimum — the largest paid USD 0\.09, which is below the USD 0\.25 the bot will not go under on its own\./,'it names the floor and the price: '+reason);
  // Audit 162: 0.09 is below the four-wins floor, so this is a wall, and the
  // sentence says the 0.09 win is the owner's own choice plus what it costs.
  assert.match(reason,/A USD 0\.09 win is a choice you can still make yourself in Bot settings, but it takes about 12 of them to undo one USD 1\.00 loss, so the session was stopped; no order was sent\./,'the 0.09 choice and its arithmetic, not a promise to take it: '+reason);
@@ -3668,7 +3668,7 @@ function scanDemo(){
  // target, so the reload starts at 0.25 and claims no margin from 0.09.
  assert.equal(h.run('S.auto.minProfit'),0.25,'the reload starts at the four-wins minimum, not the 0.09 it remembered');
  assert.equal(h.run('S.auto.edgeMargin'),0,'and no margin from a price the minimum refuses');
- assert.match(prompt,/41 quote\(s\) this tab saw before the last reload paid less/,'the consent says the evidence is older: '+prompt.slice(0,400));
+ assert.match(prompt,/41 quotes this tab saw before the last reload paid less/,'the consent says the evidence is older: '+prompt.slice(0,400));
  assert.match(prompt,/MINIMUM LOWERED TO USD 0\.25/,'the consent names the minimum it actually sets');
  assert.match(prompt,/rather than at the USD 0\.09 those quotes paid/,'and refuses to price the session at 0.09');
  assert.doesNotMatch(prompt,/measured before the last reload/,'no margin is drawn from a rate the 0.25 minimum refuses');
@@ -3730,9 +3730,9 @@ function scanDemo(){
   // The gap is 5 points, the session runs 4: the stop names the one press.
   const h=live(harness());
   const reason=h.run('autoPriceGateStopReason()');
-  assert.match(reason,/^Every one of the 9 quote\(s\) that met the USD 0\.09 minimum was refused on price/,'it starts from the quotes that met the floor: '+reason);
+  assert.match(reason,/^Every one of the 9 quotes that met the USD 0\.09 minimum was refused on price/,'it starts from the quotes that met the floor: '+reason);
   assert.match(reason,/supported 87\.4% at 95% confidence against the 91\.7% break-even that quote needed, a gap of 4\.3 points/,'and names the two rates it compares');
-  assert.match(reason,/press Start and it will set 5 point\(s\)/,'the margin that clears the gap is the fix: '+reason);
+  assert.match(reason,/press Start and it will set 5 points/,'the margin that clears the gap is the fix: '+reason);
   assert.match(reason,/per settled trade on a USD 1\.09 payout/,'and the cost of that margin is stated in money');
   assert.match(reason,/loses on average/,'without calling the margin an edge');
   h.run('refreshMarketFreshness()');
@@ -3745,7 +3745,7 @@ function scanDemo(){
   wide.run("Object.assign(S.auto.scanMetrics,{bestEdgeGap:21.7,bestEdgeHave:70,bestEdgeNeed:91.7,bestEdgeRate:88.2,bestEdgeSample:40})");
   const wall=wide.run('autoPriceGateStopReason()');
   assert.match(wall,/The most this tab accepts is a 20-point margin/,'the cap is stated as the wall: '+wall);
-  assert.match(wall,/a window of about [\d,]+ tick\(s\) would bring the gap inside a 20-point margin, and this session judged 40/,'with the window that would: '+wall);
+  assert.match(wall,/a window of about [\d,]+ ticks would bring the gap inside a 20-point margin, and this session judged 40/,'with the window that would: '+wall);
   assert.doesNotMatch(wall,/press Start and it will set/,'and no margin is promised');
   // A rate already under the line is not a window problem, and the sentence says so
   // instead of promising ticks that cannot help.
@@ -3868,8 +3868,8 @@ function scanDemo(){
   // exactly what the next press will do.
   const h=live(harness());
   const reason=h.run('autoEvidenceStopReason()');
-  assert.match(reason,/^None of the 40 contract check\(s\) this session made cleared your 90% score filter/,'it counts the checks that failed: '+reason);
-  assert.match(reason,/R_75 DIGITDIFF barrier 3 · 5 ticks held 74\.2% at 95% confidence once 140 check\(s\) were counted on 1,392 tick\(s\)/,'it names the closest contract and the counted window');
+  assert.match(reason,/^None of the 40 contract checks this session made cleared your 90% score filter/,'it counts the checks that failed: '+reason);
+  assert.match(reason,/R_75 DIGITDIFF barrier 3 · 5 ticks held 74\.2% at 95% confidence once 140 checks were counted on 1,392 ticks/,'it names the closest contract and the counted window');
   assert.match(reason,/press Start and it will set the filter to 74%/,'the supported filter is the fix');
   assert.match(reason,/a lower filter asks for quotes, it does not buy them/,'and the price gate is still the money gate');
   h.run('refreshMarketFreshness()');
@@ -3946,7 +3946,7 @@ function scanDemo(){
   const first=h.run('autoEvidenceStopReason()');
   assert.equal(first,'','it collects instead of stopping a session that is ticks short');
   assert.match(h.run('S.auto.latestMessage'),/^Collecting ticks instead of stopping: R_75 DIGITDIFF barrier 3 · 5 ticks wins 88\.2% of the time, 65\.4% once counted/,'the log names the observed rate and the bound: '+h.run('S.auto.latestMessage'));
-  assert.match(h.run('S.auto.latestMessage'),/The 20-point margin needs 71\.7%, which about 86 tick\(s\) would certify/,'and the count that would fix it');
+  assert.match(h.run('S.auto.latestMessage'),/The 20-point margin needs 71\.7%, which about 86 ticks would certify/,'and the count that would fix it');
   assert.match(h.run('S.auto.latestMessage'),/collects until .* and stops then if the bound has not cleared/,'with a deadline, not an open-ended wait');
   assert.equal(h.run('S.auto.evidenceExtension.target'),86,'the window records its target');
   // Still short and inside the deadline: keep collecting, silently.
@@ -3958,7 +3958,7 @@ function scanDemo(){
   // Short of the target but out of time: stop, with both counts.
   h.run("S.auto.scanMetrics.bestEvidenceSample=60; S.auto.scanMetrics.bestEvidenceHave=67.2; S.auto.evidenceExtension.until=Date.now()-1");
   const late=h.run('autoEvidenceStopReason()');
-  assert.match(late,/about 86 tick\(s\) would certify 71\.7% this payout's 20-point margin needs — this session reached 60 and the bound is still 67\.2%/,'the deadline names what was reached: '+late);
+  assert.match(late,/about 86 ticks would certify 71\.7% this payout's 20-point margin needs — this session reached 60 and the bound is still 67\.2%/,'the deadline names what was reached: '+late);
   assert.match(late,/Press Start to collect again, or run a market whose ticks win more often/,'and what to do next');
   // Reaching the target without clearing it stops at once, not at the deadline.
   const early=live();
@@ -4185,7 +4185,7 @@ function scanDemo(){
   const h=page('0.25',0.09);
   let prompt=''; h.ctx.window.confirm=m=>{prompt=m;return true}; h.run('startAutoTrader()');
   assert.match(prompt,/THIS MINIMUM HAS NOT BEEN PAYABLE HERE/,'the confirm names the wall before the session finds it: '+prompt.slice(-1200));
-  assert.match(prompt,/The 5 quote\(s\) this tab saw \(last: 1HZ75V DIGITDIFF barrier 4 · 5 ticks\) paid at most USD 0\.09 on a USD 1\.00 stake, every one of them below your USD 0\.25 minimum\./,'with the quotes and the price: '+prompt.slice(-1200));
+  assert.match(prompt,/The 5 quotes this tab saw \(last: 1HZ75V DIGITDIFF barrier 4 · 5 ticks\) paid at most USD 0\.09 on a USD 1\.00 stake, every one of them below your USD 0\.25 minimum\./,'with the quotes and the price: '+prompt.slice(-1200));
   assert.match(prompt,/A session asks for fresh quotes and is likely to stop after five of them without buying; the market may have changed, but nothing on record says it has\./,'and what pressing Start will cost: '+prompt.slice(-1200));
   assert.match(prompt,/The bot will not lower the minimum to USD 0\.09 for you: a win that size needs about 12 of them to undo one USD 1\.00 loss\./,'the cheap option is priced, not recommended: '+prompt.slice(-1200));
   assert.match(prompt,/Press Start to look again anyway, or Cancel and set a minimum these contracts can pay\./,'and the decision is left to the owner: '+prompt.slice(-1200));
@@ -4222,7 +4222,7 @@ function scanDemo(){
   const moved=page({edgeMarginPayout:1.09});
   assert.equal(moved.el('autoEdgeMargin').value,'0','a margin from another payout is cleared at load');
   const note=moved.el('autoSettingsSaved').textContent;
-  assert.match(note,/The edge margin was cleared: 16 point\(s\) below break-even was set for a different payout and gives up about USD 0\.20 per settled trade on the USD 1\.25 payout the form now holds\./,'the note prices what was cleared: '+note);
+  assert.match(note,/The edge margin was cleared: 16 points below break-even was set for a different payout and gives up about USD 0\.20 per settled trade on the USD 1\.25 payout the form now holds\./,'the note prices what was cleared: '+note);
   assert.match(note,/Type a margin in the field yourself to keep one\./,'and leaves the choice to the owner: '+note);
   assert.equal(moved.run('readSavedAutoSettings().values.edgeMargin'),0,'and the cleared margin is what the next load restores');
   // A margin on the payout it was written for is not stale.
@@ -4340,7 +4340,7 @@ function scanDemo(){
  // The 02:39 session, counter for counter.
  set("{evaluations:2100,requests:0,below:0,meets:0,noEdge:0,evidence:2,bestEvidenceHave:38,bestEvidenceNeed:70,bestEvidenceTests:26,bestEvidenceRate:52,bestEvidenceSample:133,agreement:1251,bestAgreementGroups:1,bestAgreementRequired:2,bestAgreementTerms:'1HZ75V DIGITDIFF barrier 7 · 5 ticks',bestAgreementOther:'1HZ75V CALL · 5 ticks',agreementOther:1251,agreementSame:0}");
  const run=h.run('tradeBlockerConclusion()');
- assert.match(run,/^Nothing can trade at these settings, and the two-group agreement rule is what blocks it: 1,251 market check\(s\) had a qualifying contract but fewer than 2 distinct groups on it/,'the gate that refused the most checks is named: '+run);
+ assert.match(run,/^Nothing can trade at these settings, and the two-group agreement rule is what blocks it: 1,251 market checks had a qualifying contract but fewer than 2 distinct groups on it/,'the gate that refused the most checks is named: '+run);
  assert.doesNotMatch(run,/your score filter is what blocks it/,'two refusals do not outshout 1,251: '+run);
  assert.match(run,/the nearest second group named a different contract family every time \(1HZ75V CALL · 5 ticks\)/,'it says how far apart the groups were: '+run);
  assert.match(run,/Trading one condition at a time is the mode that does not need the second group\./,'and names the mode that does not need it');
@@ -4355,7 +4355,7 @@ function scanDemo(){
  const wall=h.run('tradeBlockerConclusion()');
  assert.match(wall,/your score filter is what blocks it: the closest contract supported 38% against the 70% bar/,'the larger refusal is named: '+wall);
  assert.match(wall,/though its ticks themselves won 52% of the time/,'with the rate behind it');
- assert.match(wall,/Even the widest margin this app allows needs 71\.7% on this payout, 34 point\(s\) above what the ticks support, so a lower filter would admit contracts that still could not be bought: at 91\.7% break-even this payout has nothing to sell these ticks\./,'and the wall behind the wall, with both numbers: '+wall);
+ assert.match(wall,/Even the widest margin this app allows needs 71\.7% on this payout, 34 points above what the ticks support, so a lower filter would admit contracts that still could not be bought: at 91\.7% break-even this payout has nothing to sell these ticks\./,'and the wall behind the wall, with both numbers: '+wall);
  assert.doesNotMatch(wall,/A lower filter admits more contracts/,'it does not suggest a filter that cannot help');
  // A close the cap can reach keeps the plain advice.
  set("{bestEvidenceHave:75}");
@@ -4364,7 +4364,7 @@ function scanDemo(){
  assert.doesNotMatch(near,/widest margin this app allows/);
  // Price refusals outnumber evidence refusals: the price gate is named.
  set("{evidence:2,bestEvidenceHave:38,bestEvidenceNeed:70,noEdge:50,bestEdgeHave:80,bestEdgeNeed:91.7}");
- assert.match(h.run('tradeBlockerConclusion()'),/the price gate is what blocks it: 50 quote\(s\)/,'price is named when it refused more: '+h.run('tradeBlockerConclusion()'));
+ assert.match(h.run('tradeBlockerConclusion()'),/the price gate is what blocks it: 50 quotes/,'price is named when it refused more: '+h.run('tradeBlockerConclusion()'));
  // A tie keeps the later gate: a price refusal means a contract was priced and
  // cleared the earlier gates, which is the more specific wall.
  set("{noEdge:2,evidence:2}");
@@ -4386,7 +4386,7 @@ function scanDemo(){
  h.run("S.connectionMethod='oauth'; S.oauthRisk={currency:'USD',maxOrderStake:'1.00',dailyLossCap:'10.00',dailyUsed:'10.00',dailyRemaining:'0.00',unit:'USD'}");
  const wall=h.run('tradeBlockerConclusion()');
  assert.doesNotMatch(wall,/Nothing can trade at these settings/,'a session that placed ten orders makes no such claim: '+wall);
- assert.match(wall,/^This session placed 10 order\(s\), and what stops the next one is the server's daily budget: USD 0\.00 of USD 10\.00 gross buy exposure left today \(UTC\)\. No order can be routed until 00:00 UTC\./,'it names the wall that ended it: '+wall);
+ assert.match(wall,/^This session placed 10 orders, and what stops the next one is the server's daily budget: USD 0\.00 of USD 10\.00 gross buy exposure left today \(UTC\)\. No order can be routed until 00:00 UTC\./,'it names the wall that ended it: '+wall);
  assert.match(wall,/Neither your filter nor the price gate is the wall — the orders were routed, and the budget is what ran out\./,'and says the gates were not it');
  // A budget that is short of this stake rather than empty says so, with the amount.
  h.run("S.oauthRisk={currency:'USD',maxOrderStake:'1.00',dailyLossCap:'10.00',dailyUsed:'9.50',dailyRemaining:'0.50',unit:'USD'}");
@@ -4407,7 +4407,7 @@ function scanDemo(){
  // rule can be named even though the session quoted 54 times.
  h.run("S.auto.trades=0; S.auto.maxTrades=15; S.connectionMethod=''");
  const pre=h.run('tradeBlockerConclusion()');
- assert.match(pre,/^Nothing can trade at these settings, and the two-group agreement rule is what blocks it: 2,827 market check\(s\)/,'the rule that refused most checks is named after quotes too: '+pre);
+ assert.match(pre,/^Nothing can trade at these settings, and the two-group agreement rule is what blocks it: 2,827 market checks/,'the rule that refused most checks is named after quotes too: '+pre);
  assert.doesNotMatch(pre,/your score filter is what blocks it/,'not the eight refusals behind it');
 }
 
@@ -4704,4 +4704,26 @@ function scanDemo(){
  h.run("S.auto.lossStreak=2");
  const risk=h.run('checkAccountBotRisk(1)');
  assert.ok(typeof risk==='string' && !/\(es\)|\(s\)/.test(risk),'the risk line spells its count too: '+risk);
+}
+
+// Audit 187: the report and the status lines printed a hedge next to a count they
+// had already computed — "1,899 tick(s)", "1 past snapshot(s)", "3 local
+// settlement(s)" — so the reader had to decide the number from the context. Every
+// counted noun is now spelled for its count, in the singular and the plural.
+{
+ const h=harness();
+ assert.equal(h.run("countedNoun(1,'tick','ticks')"),'1 tick','one takes the singular');
+ assert.equal(h.run("countedNoun(2,'tick','ticks')"),'2 ticks','anything else takes the plural');
+ assert.equal(h.run("countedNoun(0,'group','groups')"),'0 groups','zero is plural, not singular');
+ assert.equal(h.run("countedNoun('1','check','checks')"),'1 check','a formatted one is still singular');
+ assert.equal(h.run("countedNoun('1,899','tick','ticks')"),'1,899 ticks','a comma-formatted count keeps its digits');
+ assert.equal(h.run("countedNoun('5,752','market check','market checks')"),'5,752 market checks','and its noun');
+ assert.equal(h.run("countedNoun(null,'tick','ticks')"),'ticks','no count prints no number, never "undefined"');
+ // The same comma-formatted count that was dropped once already: a report sentence
+ // must not lose the number it is reporting.
+ assert.match(h.run("countedNoun((5752).toLocaleString(),'market check','market checks')"),/^5,752 market checks$/);
+ const report=h.run('sessionReportText()');
+ assert.doesNotMatch(report,/\(s\)|\(es\)/,'the session report says "1 point", never "1 point(s)": '+report);
+ assert.doesNotMatch(h.el('autoSessionContractStatus').textContent,/\(s\)|\(es\)/,'the session contract line spells its counts');
+ assert.doesNotMatch(h.el('manualQuoteHistoryStatus').textContent||'',/\(s\)|\(es\)/,'the quote-history line spells its counts');
 }
