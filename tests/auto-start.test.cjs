@@ -4588,3 +4588,36 @@ function scanDemo(){
  assert.equal(say([],true),'','nothing behind the lead promises nothing');
  assert.equal(say([],false),'up to 0 other barrier(s) of the same contract type will be quoted next','the caller only prints a nonempty phrase; the empty list is the pass\'s own guard');
 }
+
+// Audit 182: a stop that clears a pending order has to say what happened to it.
+// The 4:24 session requested a quote for 1HZ100V DIGITOVER barrier 2 at 4:24:11 and
+// stopped on a stale feed thirteen seconds later; the log said nothing about the
+// request, so only the reader's memory could tell them no purchase was sent.
+{
+ const h=scanHarness();h.el('autoStrategy').value='unified';h.el('autoConf').value='70';h.el('autoMinProfit').value='0.55';
+ h.run("autoDecision=()=>({type:'DIGITDIFF',barrier:3,win:80,reason:'mock'});startAutoTrader();autoTick()");
+ const req=h.socket.sent.find(x=>x.contracts_for);assert.ok(req,'the pass asks for the durations first');
+ assert.equal(h.run('S.manualOrder.phase'),'offerings');
+ h.run("stopAutoTrader('Test stop.')");
+ assert.equal(h.run('S.manualOrder'),null,'the pending duration request is cleared');
+ assert.match(h.el('autoLog').innerHTML,/Contract durations for R_\d+ DIGITDIFF barrier 3 · 5 ticks were requested and never answered; no quote was asked and no purchase was sent\./,'an unanswered duration request is named');
+ assert.equal(h.socket.sent.some(x=>x.proposal||x.buy),false,'and nothing was quoted or bought');
+}
+{
+ const h=scanHarness();h.el('autoStrategy').value='unified';h.el('autoConf').value='70';h.el('autoMinProfit').value='0.55';
+ h.run("autoDecision=()=>({type:'DIGITDIFF',barrier:3,win:80,reason:'mock'});startAutoTrader();autoTick()");
+ acceptUnifiedOfferings(h);
+ assert.ok(h.socket.sent.some(x=>x.proposal),'a quote is pending');
+ assert.equal(h.run('S.manualOrder.phase'),'proposal');
+ h.run("stopAutoTrader('Test stop.')");
+ assert.equal(h.run('S.manualOrder'),null,'the pending quote is cleared');
+ assert.match(h.el('autoLog').innerHTML,/The quote requested for R_\d+ DIGITDIFF barrier 3 · 5 ticks was never answered; no purchase was sent\./,'an unanswered quote is named');
+ assert.equal(h.socket.sent.some(x=>x.buy),false,'no buy followed it');
+ // The stop line still reads as the stop, above the note it explains.
+ assert.match(h.el('autoLog').innerHTML,/■ Auto-Trader stopped: Test stop\./);
+ // A phase that may already have a buy in flight keeps the older caution instead of
+ // claiming nothing was sent.
+ h.run("S.manualOrder={kind:'auto',phase:'locking',symbol:'R_75',type:'DIGITDIFF',barrier:3,dur:5,stake:1,currency:'USD',accountId:S.accountId,botSessionId:S.auto.sessionId};S.auto.running=true;stopAutoTrader('Locking stop.')");
+ assert.doesNotMatch(h.el('autoLog').innerHTML,/so nothing was sent|no purchase was sent\.<\/div><div class="divider"/,'a locking order is not declared unsent');
+ assert.match(h.el('autoLog').innerHTML,/Locking stop\./);
+}
