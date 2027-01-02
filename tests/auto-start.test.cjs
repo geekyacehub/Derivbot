@@ -4670,3 +4670,21 @@ function scanDemo(){
  assert.equal(said(),1,'but said only once per session per market');
  assert.equal(h.run('S.auto.running'),true,'a skip is not a stop');
 }
+
+// Audit 185: a score printed to one decimal must not round up to the bar it failed.
+// The 5:24 session refused a barrier with "now scores 70.0%, below your 70% filter".
+{
+ const h=scanHarness();
+ // 2000 ticks, 1399 of them below 7: DIGITUNDER 7 wins 69.95%, which one decimal
+ // rounds to 70.0 — the filter it failed.
+ h.run("S.ticks.R_75=Array.from({length:2000},(_,i)=>i<1399?100.06:100.08)");
+ h.run("S.auto={...S.auto,strategy:'unified',conf:70,minProfit:0.25,stake:1,curStake:1}");
+ const issue=h.run("demoOrderSignalIssue({symbol:'R_75',type:'DIGITUNDER',barrier:7,dur:5,wider:true},false)");
+ assert.equal(issue,'barrier 7 now scores 69.95%, below your 70% filter','the number printed is the one that failed: '+issue);
+ assert.doesNotMatch(issue,/70\.0%, below/,'no refused score reads as equal to the filter it failed');
+ assert.equal(h.run('fmtScoreNear(64.24,70)'),'64.2%','ordinary values keep one decimal');
+ assert.equal(h.run('fmtScoreNear(69.96,70)'),'69.96%','a rounding tie gains a decimal');
+ assert.equal(h.run('fmtScoreNear(69.999,70)'),'69.999%','and another while it still ties');
+ assert.equal(h.run('fmtScoreNear(100,80)'),'100.0%','a value that does not tie keeps one decimal');
+ assert.equal(h.run('fmtScoreNear(NaN,70)'),'nothing usable','an uncountable rate says so');
+}
