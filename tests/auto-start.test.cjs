@@ -2133,8 +2133,8 @@ for(const quotedPayout of [1.08,1.09,2.00]){
  // Audit 180: the decided contract wins ~91% of these ticks, and the band's 80% cap
  // for a 0.25 minimum says its quote cannot pay it. The pass leads with the
  // wider-payout contract it found and keeps the decided one last in the same list.
- assert.equal(quote.contract_type,'DIGITUNDER','the wider-payout contract is asked first: '+h.el('autoLog').innerHTML.slice(0,600));
- assert.match(h.el('autoLog').innerHTML,/Leading with R_75 DIGITUNDER barrier \d+ · 5 ticks instead of R_75 DIGITDIFF barrier \d+ · 5 ticks/,'the log says which contract moved and why');
+ assert.match(quote.contract_type,/^DIGIT(OVER|UNDER)$/,'a wider-payout contract is asked first: '+h.el('autoLog').innerHTML.slice(0,600));
+ assert.match(h.el('autoLog').innerHTML,/Leading with R_75 DIGIT(OVER|UNDER) barrier \d+ · 5 ticks instead of R_75 DIGITDIFF barrier \d+ · 5 ticks/,'the log says which contract moved and why');
  h.ctx.reply={req_id:quote.req_id,proposal:{id:'offline-fixture',ask_price:1,payout:quotedPayout}};h.run('handleManualOrderMessage(reply,socket)');
  // Audit 161: the demo session now starts at the four-wins minimum of 0.25, so
  // 1.08 and 1.09 both pay less than that and are refused before price is even
@@ -4788,4 +4788,25 @@ function scanDemo(){
  assert.ok(parsed,'the log states the concession: '+line.slice(0,400));
  assert.equal(parsed[1],'14.2','the exact shortfall of 14.2534 is not printed over the 14.2 the rates show: '+parsed[0]);
  assert.equal(Number(parsed[1]),Number((Number(parsed[2])-Number(parsed[3])).toFixed(1)),'and the three numbers add up: '+parsed[0]);
+}
+
+// Audit 190: the wider-payout band was ordered by observed win rate, highest first —
+// and on a 10-digit market the band's two ends are DIGITOVER 1 / DIGITUNDER 8 at 80%
+// (priced at about the 0.25 minimum, and under it after the house margin) and
+// DIGITOVER 2 / DIGITUNDER 7 at 70% (about 0.39). The 8:35-8:40 session asked the 80%
+// one first in eight passes and every one answered 0.22, then the 70% one answered
+// 0.39 and was bought. The widest payout is the lowest win rate the band allows, so
+// that is asked first, and the rest stay behind it in the same list.
+{
+ const h=scanHarness();
+ h.run("S.precisionKnown.R_75=2; S.auto.conf=70; S.auto.minProfit=0.25; S.auto.stake=1; S.auto.curStake=1; S.auto.strategy='unified'");
+ h.run('S.ticks.R_75=Array.from({length:200},(_,i)=>100+(i%10)/100)');
+ const list=h.run("widerPayoutCandidates('R_75',{type:'DIGITDIFF',barrier:2,duration:5},70,0.25,1)");
+ const shape=JSON.stringify(list.map(c=>[c.type,c.barrier,c.win]));
+ assert.ok(list.length>0,'the band offers alternatives: '+shape);
+ assert.equal(JSON.stringify(list.map(c=>c.win)),'[70,70,80,80]','the widest payout is asked first, the smallest last: '+shape);
+ assert.ok(list.some(c=>c.win===80),'the smaller-payout barriers stay in the list as fallbacks: '+shape);
+ const lead=h.run("leadWithWiderPayout('R_75',{type:'DIGITDIFF',barrier:2,duration:5},widerPayoutCandidates('R_75',{type:'DIGITDIFF',barrier:2,duration:5},70,0.25,1))");
+ assert.equal(lead.first.win,70,'the pass leads with the contract that can pay the minimum: '+JSON.stringify(lead.first));
+ assert.equal(lead.rest.at(-1).type,'DIGITDIFF','the decided contract is still last');
 }
