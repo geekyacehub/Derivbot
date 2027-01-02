@@ -2576,6 +2576,11 @@ for(const phase of ['proposal','buy']){
   assert.equal(h.run('S.auto.edgeMargin'),20,'the margin is read from the panel');
   assert.equal(h.socket.sent.filter(x=>x.buy).length,1,'the quote inside the margin is bought');
   assert.match(h.el('autoLog').innerHTML,/points below the [\d.]+% break-even this quote implies, inside the 20-point margin/,'the log names the concession it made');
+  // Audit 188: the gap has to be the difference of the two rates printed beside it.
+  const concession=/([\d.]+) points below the ([\d.]+)% break-even this quote implies[\s\S]*?\(([\d.]+)% supported\)/.exec(h.el('autoLog').innerHTML);
+  assert.ok(concession,'the log states the concession: '+h.el('autoLog').innerHTML.slice(0,400));
+  const printedGap=Number((Number(concession[2])-Number(concession[3])).toFixed(1));
+  assert.equal(Number(concession[1]),printedGap,'the gap is what the printed rates say: '+concession[0]);
   assert.match(h.run('sessionReportText()'),/Edge margin: 20 points below break-even accepted, a declared loss rate of 20% of the payout per trade/,'the report carries it');
  }
  {
@@ -4726,4 +4731,38 @@ function scanDemo(){
  assert.doesNotMatch(report,/\(s\)|\(es\)/,'the session report says "1 point", never "1 point(s)": '+report);
  assert.doesNotMatch(h.el('autoSessionContractStatus').textContent,/\(s\)|\(es\)/,'the session contract line spells its counts');
  assert.doesNotMatch(h.el('manualQuoteHistoryStatus').textContent||'',/\(s\)|\(es\)/,'the quote-history line spells its counts');
+}
+
+// Audit 188: the concession line printed a gap computed from exact values beside two
+// rates rounded to one decimal, so the three numbers contradicted each other. The
+// 7:24 session logged "8.1 points below the 71.9% break-even this quote implies …
+// (63.9% supported)" — 71.9 - 63.9 is 8.0 — and twice more like it.
+{
+ const h=harness();
+ const breakEven=h.run('(1/1.39)*100');
+ assert.equal(h.run(`fmtPointsBetween(${breakEven},63.87)`),'8','a 71.9% break-even and a 63.9% floor are eight points apart');
+ assert.equal(h.run(`fmtPointsBetween(${breakEven},65.87)`),'6','and a 65.9% floor six points');
+ assert.equal(h.run('fmtPointsBetween(71.42857142857143,63.24)'),'8.2','a pair that already agreed keeps the gap it printed');
+ assert.equal(h.run('fmtPointsBetween(NaN,63.24)'),'—','an unusable rate prints no gap');
+}
+
+// Audit 188: the concession line printed a gap measured between exact values beside
+// two rates rounded to one decimal. The 7:24 session logged "8.1 points below the
+// 71.9% break-even this quote implies … (63.9% supported)" — 71.9 - 63.9 is 8.0 —
+// and again at 6.1 against 6.0. This quote is chosen so the two disagree by a tenth:
+// 1/1.1056 breaks even at 90.4486% (prints 90.4%) and the ticks support 76.1952%
+// (prints 76.2%), so the exact shortfall is 14.2534 ("14.3") while the printed rates
+// are 14.2 apart. The line has to print the 14.2 the reader can check.
+{
+ const h=harness(); h.el('autoStrategy').value='even_odd'; h.el('autoConf').value='70'; h.el('autoMinProfit').value='0.09'; h.el('autoEdgeMargin').value='20';
+ h.run("S.ticks.R_75=Array(44).fill(100.01).concat(Array(6).fill(100.02)); S.tickCounts.R_75=50; S.tickTimes.R_75=Date.now(); S.tickEpochs.R_75=Math.floor(Date.now()/1000); S.tickEpochPresent.R_75=true; S.precisionKnown.R_75=2; S.balanceReceivedAt=Date.now();");
+ h.run('startAutoTrader(); autoTick()');
+ const req=h.run('S.manualOrder && S.manualOrder.req'); assert.ok(req,'the bot asked for a quote');
+ h.run(`handleManualOrderMessage({req_id:${req},proposal:{id:'q1',ask_price:1,payout:1.1056}},socket)`);
+ assert.equal(h.socket.sent.filter(x=>x.buy).length,1,'the quote inside the 20-point margin is bought');
+ const line=h.el('autoLog').innerHTML;
+ const parsed=/([\d.]+) points below the ([\d.]+)% break-even this quote implies[\s\S]*?\(([\d.]+)% supported\)/.exec(line);
+ assert.ok(parsed,'the log states the concession: '+line.slice(0,400));
+ assert.equal(parsed[1],'14.2','the exact shortfall of 14.2534 is not printed over the 14.2 the rates show: '+parsed[0]);
+ assert.equal(Number(parsed[1]),Number((Number(parsed[2])-Number(parsed[3])).toFixed(1)),'and the three numbers add up: '+parsed[0]);
 }
