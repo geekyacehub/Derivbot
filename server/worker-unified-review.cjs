@@ -51,7 +51,7 @@ function reviewUnifiedSignals({symbol,ticks,minimum,evaluate,blocks=[]}={}){
  if(qualified.length>1)explanation=`Multiple contracts have qualifying agreements (${qualified.length}); waiting without ranking.`;
  else if(eligible.length===1)explanation=`${eligible[0][1].length} distinct groups agree on one contract; unrelated signals do not block it.`;
  else if(qualified.length)explanation='Qualifying groups disagree within a contract family on direction, barrier or duration.';
- else explanation=`At most ${best} group(s) agree; at least 2 distinct groups must agree.`;
+ else explanation=`At most ${best} ${best===1?'group agrees':'groups agree'}; at least 2 distinct groups must agree.`;
  const diagnostic={sym:symbol,sample:ticks.length,minimum,explanation,below,inactive,conflicting};
  if(qualified.length!==1||eligible.length!==1)return {decision:null,diagnostic};
  const groupVotes=eligible[0][1],d=groupVotes[0].decision;

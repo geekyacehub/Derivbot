@@ -626,10 +626,10 @@ function recordAutoFeedStopIncident(){
   if(!panel || !out) return;
   const visibility=typeof document!=='undefined' && ['visible','hidden'].includes(document.visibilityState)?document.visibilityState:'unknown';
   const socket=S.ws?.readyState===1?'open':'not open';
-  const counted=`${fresh} of ${watched.length} watched market(s) had a tick in the last ${(MARKET_FRESH_MS/1000).toFixed(0)} seconds`;
+  const counts=`${fresh} of ${countedNoun(watched.length,'watched market','watched markets')} had a tick in the last ${(MARKET_FRESH_MS/1000).toFixed(0)} seconds`;
   const newest=recent?`; the most recent was ${recent.sym}, ${(recent.age/1000).toFixed(1)} seconds ago`:`; none of them has a recorded tick`;
   panel.hidden=false;
-  out.textContent=`${counted}${newest}. Tab: ${visibility}; socket: ${socket}. Broker timestamp gap unavailable.${feedTimingNote()} The cause is unknown. The bot stopped; it will not restart automatically. Check Deriv for any submitted or open contracts.`;
+  out.textContent=`${counts}${newest}. Tab: ${visibility}; socket: ${socket}. Broker timestamp gap unavailable.${feedTimingNote()} The cause is unknown. The bot stopped; it will not restart automatically. Check Deriv for any submitted or open contracts.`;
 }
 // Diagnostic timer only: a delayed callback can indicate browser scheduling or
 // main-thread load, but cannot identify its cause. Never influences trading.
@@ -828,12 +828,12 @@ function autoFloorStopReason(){
   // it is a value the owner may still type (audit 162).
   if(best<floor-1e-9)
     return S.isDemo===true
-      ? `Every one of the ${below.toLocaleString()} quote(s) answered paid less than the ${currency} ${fmtAccountAmount(minimum)} minimum — the largest paid ${currency} ${fmtCents(best)}, which is below the ${currency} ${fmtAccountAmount(floor)} the bot will not go under on its own. A ${currency} ${fmtCents(best)} win is a choice you can still make yourself in Bot settings, but it takes about ${Math.ceil(DEMO_MIN_USD_STAKE/Math.max(best,0.01))} of them to undo one ${currency} ${fmtAccountAmount(DEMO_MIN_USD_STAKE)} loss, so the session was stopped; no order was sent.`
-      : `Every one of the ${below.toLocaleString()} quote(s) answered paid less than the ${currency} ${fmtAccountAmount(minimum)} minimum — the largest paid ${currency} ${fmtCents(best)}, which is below the ${currency} ${fmtAccountAmount(floor)} floor this account type may not buy under. No price here can be bought, so the session was stopped; no order was sent.`;
+      ? `Every one of the ${countedNoun(below.toLocaleString(),'quote','quotes')} answered paid less than the ${currency} ${fmtAccountAmount(minimum)} minimum — the largest paid ${currency} ${fmtCents(best)}, which is below the ${currency} ${fmtAccountAmount(floor)} the bot will not go under on its own. A ${currency} ${fmtCents(best)} win is a choice you can still make yourself in Bot settings, but it takes about ${Math.ceil(DEMO_MIN_USD_STAKE/Math.max(best,0.01))} of them to undo one ${currency} ${fmtAccountAmount(DEMO_MIN_USD_STAKE)} loss, so the session was stopped; no order was sent.`
+      : `Every one of the ${countedNoun(below.toLocaleString(),'quote','quotes')} answered paid less than the ${currency} ${fmtAccountAmount(minimum)} minimum — the largest paid ${currency} ${fmtCents(best)}, which is below the ${currency} ${fmtAccountAmount(floor)} floor this account type may not buy under. No price here can be bought, so the session was stopped; no order was sent.`;
   if(minimum<=floor+1e-9) return '';
   const proposed=Math.max(Math.floor(best*100)/100,floor);
   const recovery=proposed>Math.floor(best*100)/100+1e-9;
-  return `Every one of the ${below.toLocaleString()} quote(s) answered paid less than the ${currency} ${fmtAccountAmount(minimum)} minimum — the largest paid ${currency} ${fmtCents(best)}. No price this market offers can pay that minimum, so the session was stopped; press Start and it will set the minimum to ${currency} ${fmtAccountAmount(proposed)}, which these quotes ${recovery?'cannot all meet — it is the four-wins minimum, and a win that size needs about '+Math.ceil(DEMO_MIN_USD_STAKE/Math.max(Math.floor(best*100)/100,0.01))+' of the smaller ones':'can meet'}. No order was sent.`;
+  return `Every one of the ${countedNoun(below.toLocaleString(),'quote','quotes')} answered paid less than the ${currency} ${fmtAccountAmount(minimum)} minimum — the largest paid ${currency} ${fmtCents(best)}. No price this market offers can pay that minimum, so the session was stopped; press Start and it will set the minimum to ${currency} ${fmtAccountAmount(proposed)}, which these quotes ${recovery?'cannot all meet — it is the four-wins minimum, and a win that size needs about '+Math.ceil(DEMO_MIN_USD_STAKE/Math.max(Math.floor(best*100)/100,0.01))+' of the smaller ones':'can meet'}. No order was sent.`;
 }
 // A session can also meet the price and still buy nothing: every quote clears the
 // minimum, then the price gate refuses it because the ticks support a lower win
@@ -851,7 +851,7 @@ function autoPriceGateStopReason(){
   const needed=marginForGap(e.gap);
   if(!Number.isFinite(needed) || needed<1) return '';
   const margin=edgeMarginPoints(S.auto.edgeMargin);
-  const met=`Every one of the ${e.meets.toLocaleString()} quote(s) that met the ${currency} ${fmtAccountAmount(minimum)} minimum was refused on price — the worst of them, ${e.terms||'the contract quoted'}, supported ${fmtPercent(e.have)}% at 95% confidence against the ${fmtPercent(e.need)}% break-even that quote needed, a gap of ${Math.round(e.gap*10)/10} points.`;
+  const met=`Every one of the ${countedNoun(e.meets.toLocaleString(),'quote','quotes')} that met the ${currency} ${fmtAccountAmount(minimum)} minimum was refused on price — the worst of them, ${e.terms||'the contract quoted'}, supported ${fmtPercent(e.have)}% at 95% confidence against the ${fmtPercent(e.need)}% break-even that quote needed, a gap of ${Math.round(e.gap*10)/10} points.`;
   if(needed>20){
     const bar=e.need-20;
     // A longer window cannot lift a rate that is already under the line: the 95%
@@ -861,12 +861,12 @@ function autoPriceGateStopReason(){
     const window=priceGateWindowNeed(e.rate,e.need);
     const text=window===null
       ? `no window length reaches a ${fmtPercent(bar)}% bar at the ${e.rate>0?fmtPercent(e.rate)+'%':'measured'} rate these ticks won`
-      : `at the ${fmtPercent(e.rate)}% rate these ticks won, a window of about ${window.toLocaleString()} tick(s) would bring the gap inside a 20-point margin${e.sample>0?`, and this session judged ${e.sample.toLocaleString()}`:''}`;
+      : `at the ${fmtPercent(e.rate)}% rate these ticks won, a window of about ${countedNoun(window.toLocaleString(),'tick','ticks')} would bring the gap inside a 20-point margin${e.sample>0?`, and this session judged ${e.sample.toLocaleString()}`:''}`;
     return `${met} The most this tab accepts is a 20-point margin, so no margin setting covers it; ${text}. The session was stopped; no order was sent. Buying this far below break-even would lose more than the win pays.`;
   }
   if(needed<=margin) return '';
   const payout=stake+minimum;
-  return `${met} The session is running with a ${margin}-point margin; press Start and it will set ${needed} point(s), which this quote clears at a declared cost of about ${currency} ${fmtCents(needed/100*payout)} per settled trade on a ${currency} ${fmtAccountAmount(payout)} payout. Betting below break-even loses on average — that cost is the concession, not an edge. The session was stopped so it stops re-quoting a price the gate will keep refusing; no order was sent.`;
+  return `${met} The session is running with a ${margin}-point margin; press Start and it will set ${countedNoun(needed,'point','points')}, which this quote clears at a declared cost of about ${currency} ${fmtCents(needed/100*payout)} per settled trade on a ${currency} ${fmtAccountAmount(payout)} payout. Betting below break-even loses on average — that cost is the concession, not an edge. The session was stopped so it stops re-quoting a price the gate will keep refusing; no order was sent.`;
 }
 // The last wall: a filter the ticks cannot clear stops every candidate before a
 // quote is requested, so neither quote-based stop can see the session. This one
@@ -881,7 +881,7 @@ function autoEvidenceStopReason(){
   if(!(stake>0) || !Number.isFinite(minimum) || !Number.isFinite(filter)) return '';
   const breakEven=stake/(stake+minimum)*100, capBar=breakEven-20;
   const terms=e.terms||'the closest contract';
-  const evidenceLine=`None of the ${e.checks.toLocaleString()} contract check(s) this session made cleared your ${fmtPercent(filter)}% score filter — ${terms} held ${fmtPercent(e.have)}% at 95% confidence once ${e.tests.toLocaleString()} check(s) were counted${e.sample>0?` on ${e.sample.toLocaleString()} tick(s)`:''}, and the filter needs ${fmtPercent(e.need)}%.`;
+  const evidenceLine=`None of the ${countedNoun(e.checks.toLocaleString(),'contract check','contract checks')} this session made cleared your ${fmtPercent(filter)}% score filter — ${terms} held ${fmtPercent(e.have)}% at 95% confidence once ${countedNoun(e.tests.toLocaleString(),'check','checks')} were counted${e.sample>0?` on ${countedNoun(e.sample.toLocaleString(),'tick','ticks')}`:''}, and the filter needs ${fmtPercent(e.need)}%.`;
   if(e.have<=capBar+1e-9){
     // The bound at this sample is under the margin. That is only hopeless if the
     // observed rate is too: the bound climbs toward that rate with every tick.
@@ -891,11 +891,11 @@ function autoEvidenceStopReason(){
     const now=Date.now(), ext=S.auto.evidenceExtension;
     if(!ext || ext.sessionId!==S.auto.sessionId){
       S.auto.evidenceExtension={sessionId:S.auto.sessionId,startedAt:now,until:now+EVIDENCE_COLLECT_MS,target:reachable};
-      autoLog(`Collecting ticks instead of stopping: ${terms} wins ${fmtPercent(e.rate)}% of the time, ${fmtPercent(e.have)}% once counted at 95% confidence on ${e.sample.toLocaleString()} tick(s). The 20-point margin needs ${fmtPercent(capBar)}%, which about ${reachable.toLocaleString()} tick(s) would certify. The session collects until ${new Date(now+EVIDENCE_COLLECT_MS).toLocaleTimeString()} and stops then if the bound has not cleared; no order is sent while it collects.`,'info');
+      autoLog(`Collecting ticks instead of stopping: ${terms} wins ${fmtPercent(e.rate)}% of the time, ${fmtPercent(e.have)}% once counted at 95% confidence on ${countedNoun(e.sample.toLocaleString(),'tick','ticks')}. The 20-point margin needs ${fmtPercent(capBar)}%, which about ${countedNoun(reachable.toLocaleString(),'tick','ticks')} would certify. The session collects until ${new Date(now+EVIDENCE_COLLECT_MS).toLocaleTimeString()} and stops then if the bound has not cleared; no order is sent while it collects.`,'info');
       return '';
     }
     if(now<ext.until && e.sample<ext.target) return '';
-    return `${evidenceLine} The ticks win ${fmtPercent(e.rate)}% of the time, and about ${reachable.toLocaleString()} tick(s) would certify ${fmtPercent(capBar)}% this payout's 20-point margin needs — this session reached ${e.sample.toLocaleString()} and the bound is still ${fmtPercent(e.have)}%. It was stopped rather than re-checking the same contracts; no order was sent. Press Start to collect again, or run a market whose ticks win more often.`;
+    return `${evidenceLine} The ticks win ${fmtPercent(e.rate)}% of the time, and about ${countedNoun(reachable.toLocaleString(),'tick','ticks')} would certify ${fmtPercent(capBar)}% this payout's 20-point margin needs — this session reached ${e.sample.toLocaleString()} and the bound is still ${fmtPercent(e.have)}%. It was stopped rather than re-checking the same contracts; no order was sent. Press Start to collect again, or run a market whose ticks win more often.`;
   }
   const target=Math.floor(e.have);
   if(!(target>=1) || target>=filter) return '';
@@ -1880,7 +1880,7 @@ function renderPortfolioComparison(){
   const time=new Date(snapshot.receivedAt);
   if(!result || !Number.isFinite(time.getTime())){out.textContent='Comparison incomplete: account, currency, contract IDs or local tracking cannot be verified. Check Deriv.'; return;}
   const ids=list=>list.length?list.slice(0,20).join(', ')+(list.length>20?` and ${list.length-20} more`:''):'none';
-  out.textContent=`Snapshot received ${time.toLocaleString()} (browser time). Matched IDs: ${result.both.length}. In snapshot, not locally open: ${result.snapshotOnly.length} (${ids(result.snapshotOnly)}). Locally open, not in snapshot: ${result.localOnly.length} (${ids(result.localOnly)}).${result.missingCurrency?` Currency not supplied for ${result.missingCurrency} snapshot record(s).`:''} This is an ID comparison only; it does not prove settlement, completeness or resolve unknown purchases. Verify in Deriv.`;
+  out.textContent=`Snapshot received ${time.toLocaleString()} (browser time). Matched IDs: ${result.both.length}. In snapshot, not locally open: ${result.snapshotOnly.length} (${ids(result.snapshotOnly)}). Locally open, not in snapshot: ${result.localOnly.length} (${ids(result.localOnly)}).${result.missingCurrency?` Currency not supplied for ${countedNoun(result.missingCurrency,'snapshot record','snapshot records')}.`:''} This is an ID comparison only; it does not prove settlement, completeness or resolve unknown purchases. Verify in Deriv.`;
 }
 // Statement snapshots are read-only evidence, never automatic settlement or order acknowledgement.
 function compareStatementPage(snapshot,records){
@@ -1949,7 +1949,7 @@ function activeTradeHistoryScan(){
 }
 function tradeHistoryScanStatusText(scan){
   if(!scan) return 'Load all available Deriv history for this verified account. This uses read-only statement requests; no trade is sent.';
-  const counts=`${scan.scannedRows.toLocaleString()} statement record(s) scanned across ${scan.pages.toLocaleString()} page(s); ${scan.transactions.length.toLocaleString()} buy/sell transaction(s).`;
+  const counts=`${countedNoun(scan.scannedRows.toLocaleString(),'statement record','statement records')} scanned across ${countedNoun(scan.pages.toLocaleString(),'page','pages')}; ${countedNoun(scan.transactions.length.toLocaleString(),'buy/sell transaction','buy/sell transactions')}.`;
   const through=new Date(scan.dateTo*1000).toISOString().slice(0,10);
   if(scan.status==='loading') return `Loading ${scan.mode.toUpperCase()} history through ${through} UTC. ${counts} You can stop the scan at any time.`;
   if(scan.status==='complete') return `Reached the end of the statement pages Deriv returned through ${through} UTC. ${counts} ${scan.message?scan.message+' ':''}Broker retention and lifetime completeness are not independently verified; results stay in this tab until it is closed or reloaded.`;
@@ -2005,18 +2005,18 @@ function renderTradeHistory(){
   const unmatched=visible.filter(t=>!t.contractId || !matched.has(t.contractId));
   if(scan){
     const end=offset+visible.length;
-    pageStatus.textContent=sourceRows.length?`All-history scan · showing buy/sell transactions ${offset+1}–${end} of ${sourceRows.length.toLocaleString()} loaded.`:`All-history scan · no buy/sell transactions in ${scan.scannedRows.toLocaleString()} statement record(s) scanned.`;
+    pageStatus.textContent=sourceRows.length?`All-history scan · showing buy/sell transactions ${offset+1}–${end} of ${sourceRows.length.toLocaleString()} loaded.`:`All-history scan · no buy/sell transactions in ${countedNoun(scan.scannedRows.toLocaleString(),'statement record','statement records')} scanned.`;
     allBroker.textContent=visible.length?visible.map(describe).join('\n'):'No buy/sell transactions in the scanned statement pages.';
     broker.textContent=unmatched.length?unmatched.map(describe).join('\n'):'No unmatched buy/sell transactions on this displayed history page.';
   }else if(snapshot){
-    pageStatus.textContent=`${S.isDemo?'DEMO':'REAL'} · Page offset ${snapshot.offset} · ${sourceRows.length} buy/sell transaction(s). This page may be incomplete.`;
+    pageStatus.textContent=`${S.isDemo?'DEMO':'REAL'} · Page offset ${snapshot.offset} · ${countedNoun(sourceRows.length,'buy/sell transaction','buy/sell transactions')}. This page may be incomplete.`;
     allBroker.textContent=sourceRows.length?sourceRows.map(describe).join('\n'):'No buy/sell transactions on this loaded page.';
     broker.textContent=unmatched.length?unmatched.map(describe).join('\n'):'No unmatched buy/sell transactions on this loaded page.';
   }else {
     pageStatus.textContent=S.statementStatus==='loading'?'Loading Deriv transactions…':S.statementStatus==='unavailable'?'Statement unavailable. Check Deriv and try again.':'Load a Deriv transaction page.';
     broker.textContent=allBroker.textContent=S.statementStatus==='loading'?'Loading Deriv transactions…':S.statementStatus==='unavailable'?'Statement unavailable. Check Deriv and try again.':'Load a Deriv transaction page to see activity.';
   }
-  status.textContent=`${S.isDemo?'DEMO':'REAL'} account · ${S.currency} · ${records.length} local record(s) on this device.${trackingOk?'':' Local tracking is unavailable or damaged.'}${skipped?' '+skipped+' invalid or different-currency record(s) omitted.':''}${S.uncertainOrder && !S.uncertainOrder.trackingDamaged?' An order may be uncertain; check Deriv.':''} Local history can be incomplete; check Deriv for the authoritative account history.`;
+  status.textContent=`${S.isDemo?'DEMO':'REAL'} account · ${S.currency} · ${countedNoun(records.length,'local record','local records')} on this device.${trackingOk?'':' Local tracking is unavailable or damaged.'}${skipped?' '+countedNoun(skipped,'invalid or different-currency record','invalid or different-currency records')+' omitted.':''}${S.uncertainOrder && !S.uncertainOrder.trackingDamaged?' An order may be uncertain; check Deriv.':''} Local history can be incomplete; check Deriv for the authoritative account history.`;
 }
 function renderStatement(){
   renderLocalAutoHistory(); renderTradeHistory();
@@ -2030,13 +2030,13 @@ function renderStatement(){
   summary.textContent=`Page starting at transaction ${snapshot.offset+1}; ${snapshot.transactions.length} received at ${new Date(snapshot.receivedAt).toLocaleTimeString()}. This is a limited snapshot, not complete history.`;
   target.appendChild(summary);
   const comparisons=compareStatementPage(snapshot,Array.isArray(S.accountContracts)?S.accountContracts:[]);
-  const review=document.createElement('div'); review.textContent=`Page-only comparison: ${comparisons.length} contract(s). Pairs split across pages or other activity cannot be verified here. No records or warnings are changed.`; target.appendChild(review);
+  const review=document.createElement('div'); review.textContent=`Page-only comparison: ${countedNoun(comparisons.length,'contract','contracts')}. Pairs split across pages or other activity cannot be verified here. No records or warnings are changed.`; target.appendChild(review);
   for(const item of comparisons){const row=document.createElement('div'); row.className='contract'; row.textContent=`Contract ${item.id} · ${item.status}`; target.appendChild(row);}
   const cache=S.statementPages;
   if(cache && cache.accountId===S.accountId && cache.currency===S.currency && cache.dateTo===snapshot.dateTo && Object.keys(cache.pages).length>=2){
     const combined=loadedStatementComparison(cache,S.accountContracts,!!S.uncertainOrder?.trackingDamaged);
     const cross=document.createElement('div'); cross.className='statement-cross-page';
-    cross.textContent=combined.error?'Loaded-page comparison unavailable: '+combined.error:`Loaded-page comparison: ${combined.pages.length} pages, ${combined.results.length} contract(s). Pages were received separately and can shift; amount matches without sell references do not prove linkage. This is not complete history or settlement verification.`;
+    cross.textContent=combined.error?'Loaded-page comparison unavailable: '+combined.error:`Loaded-page comparison: ${combined.pages.length} pages, ${countedNoun(combined.results.length,'contract','contracts')}. Pages were received separately and can shift; amount matches without sell references do not prove linkage. This is not complete history or settlement verification.`;
     target.appendChild(cross);
     if(!combined.error){
       for(const item of combined.results.slice(0,50)){const row=document.createElement('div'); row.className='contract'; row.textContent=`Loaded pages · contract ${item.id} · ${item.status.replace('ambiguous page','ambiguous loaded pages')}`; target.appendChild(row);}
@@ -2129,7 +2129,7 @@ function moveTradeHistoryResults(direction){
 function exportAllDerivTradeHistory(){
   const scan=activeTradeHistoryScan();
   if(!scan||!scan.transactions.length) return toast('Load at least one Deriv buy/sell transaction first.');
-  const coverage=`${scan.status==='complete'?'Reached the end of the statement pages Deriv returned; lifetime completeness is not independently verified':`Partial scan (${scan.scannedRows} statement records checked; verify older pages in Deriv)`}${scan.missingTransactionIds?`; ${scan.missingTransactionIds} buy/sell transaction(s) lacked IDs`:''}`;
+  const coverage=`${scan.status==='complete'?'Reached the end of the statement pages Deriv returned; lifetime completeness is not independently verified':`Partial scan (${scan.scannedRows} statement records checked; verify older pages in Deriv)`}${scan.missingTransactionIds?`; ${countedNoun(scan.missingTransactionIds,'buy/sell transaction','buy/sell transactions')} lacked IDs`:''}`;
   const rows=[['Account mode','Transaction time UTC','Action','Currency','Amount','Contract ID','Transaction ID','Coverage'],...scan.transactions.map(t=>[
     scan.mode==='demo'?'Demo':'Real',t.time===null?'':new Date(t.time*1000).toISOString(),String(t.action).toLowerCase(),scan.currency,t.amount===null?'':t.amount,t.contractId||'',t.transactionId||'',coverage
   ])];
@@ -2224,7 +2224,7 @@ function handleStatementMessage(d,ws){
   if(scan){
     if(duplicateFound){finishTradeHistoryScan(scan,'partial','Duplicate transaction IDs appeared while paging; pages may have shifted, so the scan stopped.',false);}
     else if(rows.length<DERIV_STATEMENT_LIMIT){
-      const warning=scan.missingTransactionIds?`${scan.missingTransactionIds} buy/sell transaction(s) lacked an ID; confirm them in Deriv.`:'';
+      const warning=scan.missingTransactionIds?`${countedNoun(scan.missingTransactionIds,'buy/sell transaction','buy/sell transactions')} lacked an ID; confirm them in Deriv.`:'';
       finishTradeHistoryScan(scan,'complete',warning,false);
     }else if(scan.pages>=TRADE_HISTORY_MAX_PAGES||pending.offset>=DERIV_STATEMENT_MAX_OFFSET){
       finishTradeHistoryScan(scan,'partial',`The ${TRADE_HISTORY_MAX_PAGES.toLocaleString()}-page local safety cap was reached; older activity may remain.`,false);
@@ -2850,7 +2850,7 @@ function renderAutoVisualScanner(){
     const scanStatus=approved?(busy?'PAUSED':data.n>=AUTO_SCAN_TICKS && S.precisionKnown[m.sym]!==undefined?'SCANNING':'COLLECTING'):'LIVE';
     const evaluation=approved?S.auto.scanEvaluations?.[m.sym]:null;
     const lastCheck=evaluation && Number.isFinite(evaluation.at)
-      ?`<div class="scan-evaluation"><span>LAST CHECK · ${evaluation.durationBlocked?'DURATION SKIPPED':evaluation.cooldown?'QUOTE COOLDOWN':evaluation.passed?(S.auto.strategy==='unified'?'SIGNAL MET':'FILTER MET'):(Number.isFinite(evaluation.score)?(evaluation.score>=S.auto.conf?'EVIDENCE SHORT':'BELOW FILTER'):'NO QUALIFYING SIGNAL')}</span>${Number.isFinite(evaluation.score)?`<b>${evaluation.type==='DIGITOVER'?'Over':evaluation.type==='DIGITUNDER'?'Under':htmlEscape(evaluation.type)}${['DIGITOVER','DIGITUNDER','DIGITDIFF','DIGITMATCH'].includes(evaluation.type)?' '+evaluation.barrier:''} · ${evaluation.score.toFixed(1)}%${Number.isFinite(evaluation.lower)?` · ${evaluation.lower.toFixed(1)}% at ${Math.round(EDGE_CONFIDENCE*100)}%`:''}</b>`:''}${!evaluation.passed && evaluation.explanation?`<small>${htmlEscape(evaluation.explanation)} ${Number.isFinite(evaluation.below) && Number.isFinite(evaluation.minimum)?`${evaluation.below} group(s) below ${evaluation.minimum}% filter.`:''}</small>`:''}<small>${evaluation.sample} observed ticks · ${new Date(evaluation.at).toLocaleTimeString()}</small></div>`
+      ?`<div class="scan-evaluation"><span>LAST CHECK · ${evaluation.durationBlocked?'DURATION SKIPPED':evaluation.cooldown?'QUOTE COOLDOWN':evaluation.passed?(S.auto.strategy==='unified'?'SIGNAL MET':'FILTER MET'):(Number.isFinite(evaluation.score)?(evaluation.score>=S.auto.conf?'EVIDENCE SHORT':'BELOW FILTER'):'NO QUALIFYING SIGNAL')}</span>${Number.isFinite(evaluation.score)?`<b>${evaluation.type==='DIGITOVER'?'Over':evaluation.type==='DIGITUNDER'?'Under':htmlEscape(evaluation.type)}${['DIGITOVER','DIGITUNDER','DIGITDIFF','DIGITMATCH'].includes(evaluation.type)?' '+evaluation.barrier:''} · ${evaluation.score.toFixed(1)}%${Number.isFinite(evaluation.lower)?` · ${evaluation.lower.toFixed(1)}% at ${Math.round(EDGE_CONFIDENCE*100)}%`:''}</b>`:''}${!evaluation.passed && evaluation.explanation?`<small>${htmlEscape(evaluation.explanation)} ${Number.isFinite(evaluation.below) && Number.isFinite(evaluation.minimum)?`${countedNoun(evaluation.below,'group','groups')} below ${evaluation.minimum}% filter.`:''}</small>`:''}<small>${evaluation.sample} observed ticks · ${new Date(evaluation.at).toLocaleTimeString()}</small></div>`
       :approved?'<div class="scan-evaluation"><span>NO STRATEGY CHECK YET</span></div>':'';
     return `<div class="scan-market${m.sym===sym?' is-selected':''}"><div class="scan-market-name"><b>${title}</b><span>${scanStatus}</span></div><small>${code} · ${data.n}/${AUTO_SCAN_TICKS} ticks · ${detail}</small><div class="scan-bars" role="img" aria-label="Up ${data.up} · flat ${data.flat} · down ${data.down} · ${countLabel(data.moves,'move')}"><i class="${percentClass(data.upPct)}"></i><i class="${percentClass(data.flatPct)}"></i><i class="${percentClass(data.downPct)}"></i></div>${lastCheck}</div>`;
   }).join(''):'<p class="scan-caption">Connect to Deriv and wait for market subscriptions.</p>';
@@ -3098,7 +3098,7 @@ function recordManualQuoteSnapshot(q,ask,payout){
   if(h.ws!==q.ws || h.accountId!==q.accountId || h.currency!==q.currency) return;
   h.quotes.unshift({receivedAt,symbol:q.symbol,type:q.type,barrier:q.barrier,dur:q.dur,ask,payout,currency:q.currency});
   h.quotes=h.quotes.slice(0,PREVIEW_HISTORY_LIMIT);
-  if($('manualQuoteHistoryStatus')) $('manualQuoteHistoryStatus').textContent=`${h.quotes.length} past snapshot(s), newest first. Not current or tradable quotes.`;
+  if($('manualQuoteHistoryStatus')) $('manualQuoteHistoryStatus').textContent=`${countedNoun(h.quotes.length,'past snapshot','past snapshots')}, newest first. Not current or tradable quotes.`;
   if($('manualQuoteHistoryRows')) $('manualQuoteHistoryRows').textContent=h.quotes.map(x=>{
     return `${browserStamp(x.receivedAt)} · ${autoOrderTerms(x)} · ask ${x.currency} ${fmtAccountAmount(x.ask)} · payout ${x.currency} ${fmtAccountAmount(x.payout)} · net at payout ≈ ${x.currency} ${fmtApproxAmount(x.payout-x.ask)}`;
   }).join('\n');
@@ -3166,7 +3166,7 @@ function handleManualQuotePreviewMessage(d,ws){
   recordManualQuoteSnapshot(q,Number(p.ask_price),Number(p.payout));
   $('manualPreviewStatus').textContent='Read-only Deriv quote received. No order was placed. Validity is not guaranteed; purchase requires a separate fresh quote and confirmation.';
   $('manualPreviewResult').hidden=false;
-  $('manualPreviewResult').textContent=`${q.type} ${q.symbol} · barrier ${q.barrier} · ${q.dur} tick(s) · ask ${q.currency} ${fmtAccountAmount(p.ask_price)} · payout ${q.currency} ${fmtAccountAmount(p.payout)}. ${quoteEconomics(Number(p.ask_price),Number(p.payout),q.currency)}`;
+  $('manualPreviewResult').textContent=`${q.type} ${q.symbol} · barrier ${q.barrier} · ${countedNoun(q.dur,'tick','ticks')} · ask ${q.currency} ${fmtAccountAmount(p.ask_price)} · payout ${q.currency} ${fmtAccountAmount(p.payout)}. ${quoteEconomics(Number(p.ask_price),Number(p.payout),q.currency)}`;
   return true;
 }
 function buyContract(){
@@ -3327,7 +3327,7 @@ function refreshTrackedContracts(manual=true){
     catch(e){delete S.recoveryRequests[req]; S.recoveryStatus='Some checks could not be sent; verify in Deriv.';}
     setTimeout(()=>{if(S.recoveryRequests[req]===pending){delete S.recoveryRequests[req]; S.recoveryStatus='A contract status check timed out; verify in Deriv and retry.'; renderAccountTracking();}},15000);
   }
-  if(sent===batch.length) S.recoveryStatus=`Checking ${sent} locally tracked open contract(s)${records.length>batch.length?'; more remain':' '}.`;
+  if(sent===batch.length) S.recoveryStatus=`Checking ${countedNoun(sent,'locally tracked open contract','locally tracked open contracts')}${records.length>batch.length?'; more remain':' '}.`;
   renderAccountTracking();
 }
 // Optional broker fields, when present, must agree with the locally tracked contract.
@@ -3488,7 +3488,7 @@ function submitCoordinatedBuy(order,ws,quote,ask,quoteReceivedAt){
     if(!Number.isFinite(pricedLower) || !(pricedLower>edgeFloor)){
       recordDemoScanMetric('noEdge',order.botSessionId);
       recordNoEdgeRefusal(order,pricedLower*100,breakEven*100,edgeMargin,priced?priced.rate*100:0,priced?priced.n:0);
-      const counted=priced?`${priced.hits} of ${priced.n} held ticks (${priced.rate.toFixed(1)}%, ${(pricedLower*100).toFixed(1)}% at ${Math.round(EDGE_CONFIDENCE*100)}% confidence once ${pricedTests} check(s) are counted)`:'no tick-level evidence at all';
+      const counted=priced?`${priced.hits} of ${priced.n} held ticks (${priced.rate.toFixed(1)}%, ${(pricedLower*100).toFixed(1)}% at ${Math.round(EDGE_CONFIDENCE*100)}% confidence once ${countedNoun(pricedTests,'check','checks')} ${Number(pricedTests)===1?'is':'are'} counted)`:'no tick-level evidence at all';
       return skipDemoBotQuote(order,`Quote refused: ${autoOrderTerms(order)} — ${counted} does not beat the ${(breakEven*100).toFixed(1)}% win rate this quote needs${edgeMargin>0?`, nor the ${((breakEven-edgeMargin/100)*100).toFixed(1)}% the ${edgeMargin}-point margin already allows`:''} (${order.currency} ${fmtAccountAmount(ask)} for a payout of ${order.currency} ${fmtApproxAmount(quotedPayout)}).`);
     }
     // Demo-only, off by default: say plainly when the margin is what let this
@@ -4212,7 +4212,7 @@ function unpayableMinimumNote(stake, minimum){
   const closing=S.isDemo!==true
     ? ` On a Real account the minimum cannot go below ${cur} ${fmtAccountAmount(REAL_MIN_USD_WIN_PROFIT)} and the stake cannot go above ${cur} ${fmtAccountAmount(DEMO_MIN_USD_STAKE)} per order, so what clears a ${cur} ${fmtAccountAmount(m)} minimum here is a contract that pays at least ${cur} ${fmtAccountAmount(s+m)} on a ${cur} ${fmtAccountAmount(s)} stake — a Rise/Fall quote near 1.95, or a high-payout digit barrier such as Differs. Press Start to look again anyway, or Cancel.`
     : ` Press Start to look again anyway, or Cancel and set a minimum these contracts can pay.`;
-  return `\n\nTHIS MINIMUM HAS NOT BEEN PAYABLE HERE\nThe ${evidence.requests.toLocaleString()} quote(s) this tab saw${evidence.terms?` (last: ${evidence.terms})`:''} paid at most ${cur} ${fmtAccountAmount(scaled)} on a ${cur} ${fmtAccountAmount(s)} stake, every one of them below your ${cur} ${fmtAccountAmount(m)} minimum. A session asks for fresh quotes and is likely to stop after five of them without buying; the market may have changed, but nothing on record says it has. The bot will not lower the minimum to ${cur} ${fmtAccountAmount(scaled)} for you: a win that size needs about ${wins.toLocaleString()} of them to undo one ${cur} ${fmtAccountAmount(s)} loss. ${closing}`;
+  return `\n\nTHIS MINIMUM HAS NOT BEEN PAYABLE HERE\nThe ${countedNoun(evidence.requests.toLocaleString(),'quote','quotes')} this tab saw${evidence.terms?` (last: ${evidence.terms})`:''} paid at most ${cur} ${fmtAccountAmount(scaled)} on a ${cur} ${fmtAccountAmount(s)} stake, every one of them below your ${cur} ${fmtAccountAmount(m)} minimum. A session asks for fresh quotes and is likely to stop after five of them without buying; the market may have changed, but nothing on record says it has. The bot will not lower the minimum to ${cur} ${fmtAccountAmount(scaled)} for you: a win that size needs about ${wins.toLocaleString()} of them to undo one ${cur} ${fmtAccountAmount(s)} loss. ${closing}`;
 }
 // The price gate's evidence, the same way: counters first for a session that can
 // still be stopped, the stored record for a start that has no counters yet. Only a
@@ -4490,9 +4490,9 @@ function edgeMarginBleedNote(c,currency){
   const payout=stake+minimum, per=n/100*payout;
   if(!(per>0)) return '';
   const limits=Number.isFinite(sl)&&sl>0
-    ?` At about ${cur} ${fmtCents(per)} per settled trade your ${cur} ${fmtAccountAmount(sl)} session stop loss is reached after roughly ${Math.max(1,Math.ceil(sl/per)).toLocaleString()} settled loss(es) at that rate, and ${streakStopWords(consecutiveLossLimit())} stop the session; there is no trade cap.`
+    ?` At about ${cur} ${fmtCents(per)} per settled trade your ${cur} ${fmtAccountAmount(sl)} session stop loss is reached after roughly ${countedNoun(Math.max(1,Math.ceil(sl/per)).toLocaleString(),'settled loss','settled losses')} at that rate, and ${streakStopWords(consecutiveLossLimit())} stop the session; there is no trade cap.`
     :` ${streakStopWords(consecutiveLossLimit()).replace(/^./,c=>c.toUpperCase())} stop the session; there is no trade cap.`;
-  return `\nExpected bleed: at ${n} point(s) below break-even the margin gives up about ${cur} ${fmtCents(per)} per settled trade on a ${cur} ${fmtAccountAmount(payout)} payout, on average.${limits} Only a smaller margin, a smaller stake or fewer trades moves that number; the evidence decides whether any trade beats it.`;
+  return `\nExpected bleed: at ${countedNoun(n,'point','points')} below break-even the margin gives up about ${cur} ${fmtCents(per)} per settled trade on a ${cur} ${fmtAccountAmount(payout)} payout, on average.${limits} Only a smaller margin, a smaller stake or fewer trades moves that number; the evidence decides whether any trade beats it.`;
 }
 // The price gate compares the 95% lower bound of the held ticks with the win
 // rate a quote implies. That is arithmetic the user can be shown before a
@@ -4579,7 +4579,7 @@ function sessionReportText(){
   // The stake and the minimum are money, like every other figure here; a report
   // copied out of the app read "Stake: 1.00" with no unit at all.
   const currency=S.auto.currency||'USD';
-  lines.push(`Edge margin: ${Number(S.auto.edgeMargin)>0?`${Number(S.auto.edgeMargin)} point(s) below break-even accepted, a declared loss rate of ${fmtPercent(Number(S.auto.edgeMargin))}% of the payout per trade`:'none (a quote must beat its own break-even)'}`);
+  lines.push(`Edge margin: ${Number(S.auto.edgeMargin)>0?`${countedNoun(Number(S.auto.edgeMargin),'point','points')} below break-even accepted, a declared loss rate of ${fmtPercent(Number(S.auto.edgeMargin))}% of the payout per trade`:'none (a quote must beat its own break-even)'}`);
   lines.push(`Stake: ${currency} ${fmtAccountAmount(S.auto.stake)} · minimum quoted profit: ${currency} ${fmtAccountAmount(S.auto.minProfit)} · score filter: ${fmtPercent(Number(S.auto.conf))}% · recovery: ${S.auto.recovery||'none'}`);
   // The gate judges a window of ticks, and the report named every setting but
   // that one, so a copied report could not be checked against the arithmetic.
@@ -4587,17 +4587,17 @@ function sessionReportText(){
     const window=evidenceSampleSize();
     const plan=priceGateMarginNeeded();
     const held=Object.values(S.auto.scanEvaluations||{}).map(row=>Number(row&&row.sample)).filter(n=>Number.isFinite(n)&&n>=5);
-    const spread=held.length?`this session judged ${Math.min(...held)} to ${Math.max(...held)} tick(s) per market`:'no market evaluated yet';
+    const spread=held.length?`this session judged ${Math.min(...held)} to ${countedNoun(Math.max(...held),'tick','ticks')} per market`:'no market evaluated yet';
     // "A 20-point margin clears it on this window" sat two lines under "Edge margin:
     // 11 point(s)" and read as a contradiction: the 20 is what a quote priced at the
     // minimum's own break-even would need, while the gate measures each quote against
     // its own break-even — the 0.39/0.40 payouts this session bought broke even at
     // 71.4-71.9%, well inside 11 points (audit 178). Name the price the number is for.
     const beNote=plan&&plan.overCap
-      ?`; the cap needs a window of about ${plan.sampleFor20||'more than 2000'} tick(s) at this rate`
-      :plan?`; a quote priced at the ${fmtPercent(plan.breakEven)}% break-even this ${currency} ${fmtAccountAmount(S.auto.minProfit)} minimum implies needs a ${Math.min(20,plan.needed)}-point margin on this window, and each quote's own break-even is what the gate measures it against (this session set ${plan.have} point(s))`
+      ?`; the cap needs a window of about ${countedNoun(plan.sampleFor20||'more than 2000','tick','ticks')} at this rate`
+      :plan?`; a quote priced at the ${fmtPercent(plan.breakEven)}% break-even this ${currency} ${fmtAccountAmount(S.auto.minProfit)} minimum implies needs a ${Math.min(20,plan.needed)}-point margin on this window, and each quote's own break-even is what the gate measures it against (this session set ${countedNoun(plan.have,'point','points')})`
       :'';
-    lines.push(`Evidence window: ${window} tick(s) is what the gate compares, the middle of the samples this session held (${spread})${beNote}.`);
+    lines.push(`Evidence window: ${countedNoun(window,'tick','ticks')} is what the gate compares, the middle of the samples this session held (${spread})${beNote}.`);
   }
   lines.push(`Stop reason: ${S.auto.stopReason||(Number.isFinite(ended)?'not recorded (the session ended without a reason)':'still running')}`);
   lines.push(`Trades opened: ${Number(S.auto.trades)||0} · won: ${Number(S.auto.wins)||0} · lost: ${Number(S.auto.losses)||0} · session P/L: ${signedPnl(Number(S.auto.pnl)||0,currency)}`);
@@ -4614,7 +4614,7 @@ function sessionReportText(){
   if(m){
     const best=Number.isFinite(m.bestBelowProfit)&&m.bestBelowProfit>=0?` (best ${S.auto.currency} ${fmtApproxAmount(m.bestBelowProfit)}${m.bestBelowTerms?' for '+m.bestBelowTerms:''})`:'';
     const priced=Number.isSafeInteger(m.noEdge)&&m.noEdge>0?` · refused on price: ${m.noEdge} (closest ${m.bestEdgeTerms||'not recorded'}, ${fmtPercent(Number(m.bestEdgeHave)||0)}% supported against ${fmtPercent(Number(m.bestEdgeNeed)||0)}% needed${Number(m.bestEdgeMargin)>0?`, after the ${Number(m.bestEdgeMargin)}-point margin`:''})`:'';
-    const evidential=Number.isSafeInteger(m.evidence)&&m.evidence>0?` · refused on evidence: ${m.evidence} (closest ${m.bestEvidenceTerms||'not recorded'}, ${fmtPercent(Number(m.bestEvidenceHave)||0)}% supported against your ${fmtPercent(Number(m.bestEvidenceNeed)||0)}% bar on ${Number(m.bestEvidenceTests)||0} check(s))`:'';
+    const evidential=Number.isSafeInteger(m.evidence)&&m.evidence>0?` · refused on evidence: ${m.evidence} (closest ${m.bestEvidenceTerms||'not recorded'}, ${fmtPercent(Number(m.bestEvidenceHave)||0)}% supported against your ${fmtPercent(Number(m.bestEvidenceNeed)||0)}% bar on ${countedNoun(Number(m.bestEvidenceTests)||0,'check','checks')})`:'';
     const agreeing=Number.isSafeInteger(m.agreement)&&m.agreement>0?` · refused on agreement: ${m.agreement} (closest ${m.bestAgreementTerms||'not recorded'}, ${Number(m.bestAgreementGroups)||0} of ${Number(m.bestAgreementRequired)||0} groups${m.bestAgreementOther?`; next nearest ${m.bestAgreementOther}, ${Number(m.bestAgreementOtherSame)>0?'same family':'another family'}`:''}${(Number(m.agreementSame)||0)+(Number(m.agreementOther)||0)>0?`; ${Number(m.agreementSame)||0} of them had their second group on the same family, ${Number(m.agreementOther)||0} on another`:''})`:'';
     // A contract check that stops after the duration check never reaches a quote, so
     // it belongs in the tally: without it the report's own figures (quote requests
@@ -4760,9 +4760,9 @@ function marginConsentNote(fix){
     const tail=fix.margin>0
       ?` The price is a declared loss rate: about ${cur} ${fmtCents(fix.bleed)} per settled trade on a ${cur} ${fmtAccountAmount(fix.payout)} payout.`
       :` No quote below that break-even is bought.`;
-    return `\n\n${move}\n${evidence} The margin this gap needs is ${fix.margin} point(s) — the ${fix.previousMargin}-point margin was set for an older payout and would have bought quotes this evidence does not support.${tail}`;
+    return `\n\n${move}\n${evidence} The margin this gap needs is ${countedNoun(fix.margin,'point','points')} — the ${fix.previousMargin}-point margin was set for an older payout and would have bought quotes this evidence does not support.${tail}`;
   }
-  return `\n\n${move}\n${evidence} A quote can only pass the price gate with at least ${fix.margin} point(s) of margin below that. The price is a declared loss rate: about ${cur} ${fmtCents(fix.bleed)} per settled trade on a ${cur} ${fmtAccountAmount(fix.payout)} payout.${fix.filterBlocks?`\nYour ${fmtPercent(fix.conf)}% score filter is above the ${fmtPercent(fix.lower)}% the ticks support, so no contract can qualify until the filter comes down to ${fmtPercent(Math.floor(fix.lower))}% or the window strengthens.`:''}`;
+  return `\n\n${move}\n${evidence} A quote can only pass the price gate with at least ${countedNoun(fix.margin,'point','points')} of margin below that. The price is a declared loss rate: about ${cur} ${fmtCents(fix.bleed)} per settled trade on a ${cur} ${fmtAccountAmount(fix.payout)} payout.${fix.filterBlocks?`\nYour ${fmtPercent(fix.conf)}% score filter is above the ${fmtPercent(fix.lower)}% the ticks support, so no contract can qualify until the filter comes down to ${fmtPercent(Math.floor(fix.lower))}% or the window strengthens.`:''}`;
 }
 function measuredMarginPlan(stake, minimum, filter){
   const s=Number(stake), m=Number(minimum), f=Number(filter);
@@ -4853,16 +4853,16 @@ function applyTradingSettings(){
   const plan=feasibleTradingSettings();
   if(!plan) return toast('These settings could not be computed; nothing was changed.');
   if(plan.none){
-    return toast(`No combination of minimum, filter and margin clears the gate on the ${plan.sample} tick(s) this session holds. At the ${plan.conf}% rate this payout implies, a window of about ${plan.sampleFor20||'more than 2000'} tick(s) would be needed; nothing was changed.`);
+    return toast(`No combination of minimum, filter and margin clears the gate on the ${countedNoun(plan.sample,'tick','ticks')} this session holds. At the ${plan.conf}% rate this payout implies, a window of about ${countedNoun(plan.sampleFor20||'more than 2000','tick','ticks')} would be needed; nothing was changed.`);
   }
   const currency=String(S.currency||'USD');
   const lines=[
     'SET THE BOT SETTINGS THAT CAN TRADE ON THIS WINDOW?',
-    `Evidence window: ${plan.sample} tick(s). A qualifying ${fmtPercent(plan.conf)}% quote would be judged at about ${fmtPercent(plan.lower)}% at 95% confidence, against a break-even of ${fmtPercent(plan.breakEven)}%.`,
+    `Evidence window: ${countedNoun(plan.sample,'tick','ticks')}. A qualifying ${fmtPercent(plan.conf)}% quote would be judged at about ${fmtPercent(plan.lower)}% at 95% confidence, against a break-even of ${fmtPercent(plan.breakEven)}%.`,
     '',
     `• Minimum quoted profit: ${currency} ${fmtAccountAmount(plan.minProfit)}`,
     `• Score filter: ${fmtPercent(plan.conf)}%`,
-    `• Edge margin: ${plan.margin} point(s) — ${fmtPercent(plan.margin)}% of the payout per settled trade, about ${currency} ${fmtCents(plan.bleed)} on a ${currency} ${fmtAccountAmount(plan.stake+plan.minProfit)} payout`,
+    `• Edge margin: ${countedNoun(plan.margin,'point','points')} — ${fmtPercent(plan.margin)}% of the payout per settled trade, about ${currency} ${fmtCents(plan.bleed)} on a ${currency} ${fmtAccountAmount(plan.stake+plan.minProfit)} payout`,
     '',
     'This is the cheapest combination that clears the gate on the evidence window the session actually holds. The margin is a declared loss rate, not an edge: only a smaller margin, a smaller stake or fewer trades moves it. Losses are possible; this places no trade.',
     'These settings are fixed when a session starts. Press Start after applying them.'
@@ -5087,7 +5087,7 @@ function renderAutoSettingsSaved(){
     :'';
   const cleared=autoMarginClearedFrom;
   const marginNote=cleared && Number.isFinite(cleared.margin) && cleared.margin>0
-    ?` The edge margin was cleared: ${cleared.margin} point(s) below break-even was set for a different payout${cleared.payout?` and gives up about ${S.currency||'USD'} ${fmtCents(cleared.margin/100*cleared.payout)} per settled trade on the ${S.currency||'USD'} ${fmtAccountAmount(cleared.payout)} payout the form now holds`:''}. Type a margin in the field yourself to keep one.`
+    ?` The edge margin was cleared: ${countedNoun(cleared.margin,'point','points')} below break-even was set for a different payout${cleared.payout?` and gives up about ${S.currency||'USD'} ${fmtCents(cleared.margin/100*cleared.payout)} per settled trade on the ${S.currency||'USD'} ${fmtAccountAmount(cleared.payout)} payout the form now holds`:''}. Type a margin in the field yourself to keep one.`
     :'';
   el.textContent=(saved
     ?`Kept in this browser${saved.accountId?` from ${saved.accountId}`:''}${saved.savedAt?` on ${new Date(saved.savedAt).toLocaleString()}`:''} and restored after a reload. Restoring never connects, arms or buys; the start confirmation still applies every check.`
@@ -5410,14 +5410,14 @@ function marginShortfallSentence(){
   // less often than the filter asks for.
   if(conf>plan.ceiling+0.05) return ` Your ${fmtPercent(conf)}% filter sits above the ${fmtPercent(plan.ceiling)}% ceiling this minimum implies, so no margin can lift the gate: the filter has to come down to ${plan.idealFilter}% or less.`;
   if(plan.overCap){
-    const head=` Even a 20-point margin would not lift the gate at your ${fmtPercent(conf)}% filter on the ${plan.sample} tick(s) this session judged: a ${fmtPercent(conf)}% rate has a 95% floor of about ${fmtPercent(plan.lower)}%, and this payout's break-even is ${fmtPercent(plan.breakEven)}%, so the gap is ${Math.ceil(plan.breakEven-plan.lower)} points.`;
-    const windowText=plan.sampleFor20?`at this rate a 20-point margin needs about ${plan.sampleFor20} tick(s)`:'no window length reaches it within the cap';
+    const head=` Even a 20-point margin would not lift the gate at your ${fmtPercent(conf)}% filter on the ${countedNoun(plan.sample,'tick','ticks')} this session judged: a ${fmtPercent(conf)}% rate has a 95% floor of about ${fmtPercent(plan.lower)}%, and this payout's break-even is ${fmtPercent(plan.breakEven)}%, so the gap is ${Math.ceil(plan.breakEven-plan.lower)} points.`;
+    const windowText=plan.sampleFor20?`at this rate a 20-point margin needs about ${countedNoun(plan.sampleFor20,'tick','ticks')}`:'no window length reaches it within the cap';
     if(Number.isFinite(plan.idealMargin) && plan.idealMargin<=20)
-      return `${head} A filter near ${plan.idealFilter}% (the rate this payout's break-even implies) with a margin of about ${plan.idealMargin} point(s) is the nearest setting that clears it on this window; ${windowText}. You have ${have}.`;
-    return `${head} Even the ${plan.idealFilter}% filter this payout's break-even implies needs about ${plan.idealMargin} point(s) on this window, so the window is what has to grow: ${windowText}. You have ${have}.`;
+      return `${head} A filter near ${plan.idealFilter}% (the rate this payout's break-even implies) with a margin of about ${countedNoun(plan.idealMargin,'point','points')} is the nearest setting that clears it on this window; ${windowText}. You have ${have}.`;
+    return `${head} Even the ${plan.idealFilter}% filter this payout's break-even implies needs about ${countedNoun(plan.idealMargin,'point','points')} on this window, so the window is what has to grow: ${windowText}. You have ${have}.`;
   }
   if(plan.needed<=have) return '';
-  return ` The next gate is the price gate, and a margin of ${Math.min(20,plan.needed)} point(s) or more is what would let a qualifying ${fmtPercent(conf)}% quote through it on the ${plan.sample} tick(s) this session judged: that rate's 95% floor is about ${fmtPercent(plan.lower)}%, and the gate needs it above ${fmtPercent(plan.breakEven)}% less the margin. You have ${have}.`;
+  return ` The next gate is the price gate, and a margin of ${countedNoun(Math.min(20,plan.needed),'point','points')} or more is what would let a qualifying ${fmtPercent(conf)}% quote through it on the ${countedNoun(plan.sample,'tick','ticks')} this session judged: that rate's 95% floor is about ${fmtPercent(plan.lower)}%, and the gate needs it above ${fmtPercent(plan.breakEven)}% less the margin. You have ${have}.`;
 }
 function tradeBlockerConclusion(){
   const m=S.auto.mode==='account'?S.auto.scanMetrics:null;
@@ -5440,8 +5440,8 @@ function tradeBlockerConclusion(){
     if(budget && budget.unlimited!==true && budget.orders===0){
       const cur=budget.risk.currency, left=`${cur} ${fmtAccountAmount(budget.remaining)}`, cap=`${cur} ${fmtAccountAmount(budget.risk.dailyLossCap)}`;
       if(budget.reason==='budget-below-stake')
-        return `This session placed ${placed.toLocaleString()} order(s), and what stops the next one is the server's daily budget: ${left} of ${cap} gross buy exposure left today (UTC) cannot cover a ${cur} ${fmtAccountAmount(stake)} stake. No order can be routed until 00:00 UTC. Neither your filter nor the price gate is the wall — the orders were routed, and the budget is what ran out.`;
-      return `This session placed ${placed.toLocaleString()} order(s), and what stops the next one is the server's daily budget: ${left} of ${cap} gross buy exposure left today (UTC). No order can be routed until 00:00 UTC. Neither your filter nor the price gate is the wall — the orders were routed, and the budget is what ran out.`;
+        return `This session placed ${countedNoun(placed.toLocaleString(),'order','orders')}, and what stops the next one is the server's daily budget: ${left} of ${cap} gross buy exposure left today (UTC) cannot cover a ${cur} ${fmtAccountAmount(stake)} stake. No order can be routed until 00:00 UTC. Neither your filter nor the price gate is the wall — the orders were routed, and the budget is what ran out.`;
+      return `This session placed ${countedNoun(placed.toLocaleString(),'order','orders')}, and what stops the next one is the server's daily budget: ${left} of ${cap} gross buy exposure left today (UTC). No order can be routed until 00:00 UTC. Neither your filter nor the price gate is the wall — the orders were routed, and the budget is what ran out.`;
     }
     // A session has no trade cap any more (audit 156): once orders are routed it
     // stops on the take-profit, the stop loss, two losses in a row, or the user.
@@ -5460,8 +5460,8 @@ function tradeBlockerConclusion(){
     const stakeFor=ratio>0?minimum/ratio:null;
     const unanswered=Math.max(0,requests-below);
     const paidLine=unanswered===0
-      ? `All ${requests.toLocaleString()} quote(s) paid less`
-      : `${below.toLocaleString()} of ${requests.toLocaleString()} quote request(s) answered with a price, none met it, and ${unanswered.toLocaleString()} had no usable price`;
+      ? `All ${countedNoun(requests.toLocaleString(),'quote','quotes')} paid less`
+      : `${below.toLocaleString()} of ${countedNoun(requests.toLocaleString(),'quote request','quote requests')} answered with a price, none met it, and ${unanswered.toLocaleString()} had no usable price`;
     // Both ways out are settings the app itself can refuse: a bigger stake has to
     // fit the per-order caps, and a lower minimum has to clear this account's
     // floor. Naming one that the next check would block is the same dead end this
@@ -5502,7 +5502,7 @@ function tradeBlockerConclusion(){
   const sentences=[];
   if(noEdge>0 && Number(m.bestEdgeNeed)>0){
     const margin=Math.max(0,Math.min(20,Number(S.auto.edgeMargin)||0));
-    sentences.push({count:noEdge,text:`Nothing can trade at these settings, and the price gate is what blocks it: ${noEdge.toLocaleString()} quote(s) cleared your minimum and were refused on the win rate they implied. The closest supported ${fmtPercent(Number(m.bestEdgeHave))}% against ${fmtPercent(Number(m.bestEdgeNeed))}% needed${margin>0?` after your ${margin}-point margin`:''}.${marginShortfallSentence()} A larger margin accepts worse odds at a known cost; a contract that pays more per stake needs a lower win rate.`});
+    sentences.push({count:noEdge,text:`Nothing can trade at these settings, and the price gate is what blocks it: ${countedNoun(noEdge.toLocaleString(),'quote','quotes')} cleared your minimum and were refused on the win rate they implied. The closest supported ${fmtPercent(Number(m.bestEdgeHave))}% against ${fmtPercent(Number(m.bestEdgeNeed))}% needed${margin>0?` after your ${margin}-point margin`:''}.${marginShortfallSentence()} A larger margin accepts worse odds at a known cost; a contract that pays more per stake needs a lower win rate.`});
   }
   if(evidence>0 && Number(m.bestEvidenceNeed)>0){
     const have=Number(m.bestEvidenceHave), need=Number(m.bestEvidenceNeed);
@@ -5512,16 +5512,16 @@ function tradeBlockerConclusion(){
     // saying so is more use than suggesting one.
     const capBar=breakEven===null?null:breakEven-20;
     const unreachable=capBar!==null && have<capBar-1e-9;
-    sentences.push({count:evidence,text:`Nothing can trade at these settings, and your score filter is what blocks it: the closest contract supported ${fmtPercent(have)}% against the ${fmtPercent(need)}% bar once ${Number(m.bestEvidenceTests)||0} check(s) were counted${Number(m.bestEvidenceRate)>0?`, though its ticks themselves won ${fmtPercent(Number(m.bestEvidenceRate))}% of the time — more ticks can raise the supported rate toward that, and no sample can raise it above it`:''}.${unreachable?` Even the widest margin this app allows needs ${fmtPercent(capBar)}% on this payout, ${Math.ceil(capBar-have)} point(s) above what the ticks support, so a lower filter would admit contracts that still could not be bought: at ${fmtPercent(breakEven)}% break-even this payout has nothing to sell these ticks.`:' A lower filter admits more contracts; it does not make them better.'}`});
+    sentences.push({count:evidence,text:`Nothing can trade at these settings, and your score filter is what blocks it: the closest contract supported ${fmtPercent(have)}% against the ${fmtPercent(need)}% bar once ${countedNoun(Number(m.bestEvidenceTests)||0,'check','checks')} were counted${Number(m.bestEvidenceRate)>0?`, though its ticks themselves won ${fmtPercent(Number(m.bestEvidenceRate))}% of the time — more ticks can raise the supported rate toward that, and no sample can raise it above it`:''}.${unreachable?` Even the widest margin this app allows needs ${fmtPercent(capBar)}% on this payout, ${countedNoun(Math.ceil(capBar-have),'point','points')} above what the ticks support, so a lower filter would admit contracts that still could not be bought: at ${fmtPercent(breakEven)}% break-even this payout has nothing to sell these ticks.`:' A lower filter admits more contracts; it does not make them better.'}`});
   }
   if(agreement>0){
-    sentences.push({count:agreement,text:`Nothing can trade at these settings, and the two-group agreement rule is what blocks it: ${agreement.toLocaleString()} market check(s) had a qualifying contract but fewer than ${Number(m.bestAgreementRequired)||2} distinct groups on it${Number(m.agreementOther)>0&&Number(m.agreementSame)===0?`, and the nearest second group named a different contract family every time (${String(m.bestAgreementOther||'another contract')})`:''}. Related presets share a vote, so this is the rule working as designed, not a fault. Trading one condition at a time is the mode that does not need the second group.`});
+    sentences.push({count:agreement,text:`Nothing can trade at these settings, and the two-group agreement rule is what blocks it: ${countedNoun(agreement.toLocaleString(),'market check','market checks')} had a qualifying contract but fewer than ${Number(m.bestAgreementRequired)||2} distinct groups on it${Number(m.agreementOther)>0&&Number(m.agreementSame)===0?`, and the nearest second group named a different contract family every time (${String(m.bestAgreementOther||'another contract')})`:''}. Related presets share a vote, so this is the rule working as designed, not a fault. Trading one condition at a time is the mode that does not need the second group.`});
   }
   if(sentences.length){
     const worst=sentences.reduce((a,b)=>b.count>a.count?b:a);
     return worst.text;
   }
-  if(evaluations>0) return `No contract has qualified yet after ${evaluations.toLocaleString()} strategy check(s). Nothing is being refused on price or evidence, so the strategy has not proposed a contract that passes your filter.`;
+  if(evaluations>0) return `No contract has qualified yet after ${countedNoun(evaluations.toLocaleString(),'strategy check','strategy checks')}. Nothing is being refused on price or evidence, so the strategy has not proposed a contract that passes your filter.`;
   return '';
 }
 function renderDemoScanMetrics(){
@@ -5568,8 +5568,8 @@ function renderDemoScanMetrics(){
     // to end a session with no order, so it is named with the count it was judged on.
     evidenceNote=m.evidence>0
       ? `${belowNote||edgeNote?' ':''}${m.bestEvidenceNeed>0
-        ? `Closest evidence refusal: ${m.bestEvidenceTerms||'an unnamed contract'} supported ${fmtPercent(Number(m.bestEvidenceHave)||0)}% against your ${fmtPercent(Number(m.bestEvidenceNeed)||0)}% bar once ${Number(m.bestEvidenceTests)||0} check(s) were counted${Number(m.bestEvidenceRate)>0?` (its ticks won ${fmtPercent(Number(m.bestEvidenceRate))}% of the time; more ticks raise the supported rate toward that, never above it)`:''}; the contract was skipped and no order was sent.`
-        : `${m.evidence.toLocaleString()} contract(s) the ticks could not be counted for were skipped; no order was sent.`}`
+        ? `Closest evidence refusal: ${m.bestEvidenceTerms||'an unnamed contract'} supported ${fmtPercent(Number(m.bestEvidenceHave)||0)}% against your ${fmtPercent(Number(m.bestEvidenceNeed)||0)}% bar once ${countedNoun(Number(m.bestEvidenceTests)||0,'check','checks')} were counted${Number(m.bestEvidenceRate)>0?` (its ticks won ${fmtPercent(Number(m.bestEvidenceRate))}% of the time; more ticks raise the supported rate toward that, never above it)`:''}; the contract was skipped and no order was sent.`
+        : `${countedNoun(m.evidence.toLocaleString(),'contract','contracts')} the ticks could not be counted for ${Number(m.evidence)===1?'was':'were'} skipped; no order was sent.`}`
       : '';
     // The unified strategy needs two distinct logic groups on the same contract. A
     // pass where one group agreed is not a failed scan, and the panel says so.
@@ -5860,9 +5860,9 @@ function startAutoTraderAttempt(permit,revision){
     const accountAtConfirm=S.accountId, currencyAtConfirm=S.currency, wsAtConfirm=S.ws, demoAtConfirm=S.isDemo, verifiedAtConfirm=verifiedRealConnection, riskAtConfirm=JSON.stringify(S.risk);
     const confirmed=permit===DEMO_AUTO_PERMIT || window.confirm(`START AUTOMATED DERIV ${demoAtConfirm?'DEMO':'REAL-MONEY'} TRADING?${demoAtConfirm?'':'\nREAL MONEY IS AT RISK. Losses are possible and not limited by local controls.'}${realOneDollarOverride?`\n$1 STAKE EXCEPTION: this session permits an exact $1 stake above your ${S.risk.maxStakePct}% maximum stake setting. At the last received USD ${fmtAccountAmount(S.balance)} balance, losing $1 is approximately ${fmtPercent(100/S.balance)}% of the balance. Larger stakes still require the percentage limit. Other limits still apply.`:''}${demoAtConfirm&&!floorFix?recoveryWaitNote(c.minProfit):''}${demoAtConfirm && c.minProfit<DEMO_RECOVERY_WIN_PROFIT?`\nReduced DEMO profit minimum: a $1.00 loss at $${Number(c.minProfit).toFixed(2)} per win needs about ${Math.ceil(DEMO_MIN_USD_STAKE/Math.max(Number(c.minProfit),0.01))} wins to recover, ignoring adjustments. $${DEMO_RECOVERY_WIN_PROFIT.toFixed(2)} per win is ${DEMO_RECOVERY_WINS} wins.`:''}\nAccount: ${accountAtConfirm} (${currencyAtConfirm})\nStrategy: ${STRATEGIES[c.strategy]} on ${c.scanTrade?'approved subscribed markets: '+scanSymbols.join(', '):c.symbol}\n${c.scanTrade?(c.strategy==='unified'?'The first agreeing market in rotating order is checked; other qualifying markets can be re-evaluated after a skip using fresh data. No score ranking. Markets are fixed for this session.\n':'Highest eligible historical frequency is chosen; it is not a forecast. Markets are fixed for this session.\n'):''}${rejectedDemoDurations.filter(x=>x.ws===S.ws && x.accountId===S.accountId && x.currency===S.currency).length?'Exact contracts previously rejected, not listed, outside reported ranges or unverified will be skipped for this connection, and a tick contract type Deriv does not list on a market is skipped there at every barrier until reconnect; see Check market contracts.\n':''}Initial stake: ${c.stake}; no trade cap; take profit: ${c.tp}; maximum session loss: ${c.sl}; stop after ${consecutiveLossLimit()} consecutive settled loss${consecutiveLossLimit()===1?'':'es'}${consecutiveLossLimit()<AUTO_MAX_CONSECUTIVE_LOSSES?' (Risk Manager is stricter than two)':''}; minimum strategy score: ${c.conf}%; recovery: ${c.recovery}; minimum quoted win profit: ${c.minProfit}; quote search: ${c.quoteSearch?'up to 18 Over/Under quotes':'off'}; drawdown guard: ${c.guard?'on':'off'}.${c.strategy==='custom'?'\nBuilder blocks: '+c.blocks.map(k=>BLOCKS[k]?.label||'unknown').join(' → '):''}${c.strategy==='unified'?'\nUnified: below-minimum exact quotes pause for 30, 60 or 120 seconds after repeated low quotes; a below-minimum Differs quote pauses all Differs barriers on that market, duration and stake. Duration rejections pause the same market/type/duration across barriers. Other markets and types remain eligible; different barriers may have different payouts. Improved quotes may be missed during a pause. Quotes can change. At least two distinct logic groups must agree on the same contract and duration. Related presets share a vote. Opposite directions or different barriers/durations in the same contract family block that family; unrelated single-group signals do not. Multiple qualifying contracts wait. Conditional fifth-tick methods use overlapping observations from the same feed, including samples conditioned on the last price movement; they are not independent evidence or a forecast. Recovery presets share related votes; simulator-only scanner is excluded. Custom signal blocks: '+(c.blocks.length?c.blocks.map(k=>BLOCKS[k]?.label||'unknown').join(' → '):'none')+'. Recovery and stop blocks are not supported here. No quote search. Agreement is not a prediction.':''}${edgeMarginConsentNote({...c,currency:currencyAtConfirm},demoAtConfirm)}${edgeMarginBleedNote({...c,currency:currencyAtConfirm})}\nRisk settings: session loss ${S.risk.dailyLoss}, max stake ${S.risk.maxStakePct}% of balance, max loss streak ${S.risk.maxLossStreak}, timer ${S.risk.timer} minutes.${oauthLimitNote()}${oauthBudgetNote(c.stake)}${smallBalanceExposureNote()}${autoMinimumShareNote({...c,currency:currencyAtConfirm})}${autoPayoutFeasibilityNote({...c,currency:currencyAtConfirm})}${edgeGateArithmeticNote({...c,currency:currencyAtConfirm,scanSymbols})}${autoRecoveryCapNote({...c,currency:currencyAtConfirm})}\nA quote below the minimum pauses that exact contract for 30 seconds, up to 120 seconds after repeats, so it is not requested again immediately; other contracts and markets stay eligible. Quotes can improve or worsen during a pause. In an Over/Under Sniper session, before pausing it, up to three other barriers of the same contract type that also meet your score filter are quoted in the same pass, and the bot can buy the first of those quotes that pays at least your minimum; requesting a quote costs nothing and no contract is bought below the minimum.\n\n\nA fully echoed InvalidBarrier quote rejection skips that exact contract until reconnect; other validation errors stop the bot.\nScores are counts of held ticks, not forecasts: before a quote is asked for, the contract must clear your ${c.conf}% filter at 95% confidence after counting every contract that pass examined, so a hot window is not enough.\n${hasBuyLock()?'':'Cross-tab coordination is unavailable in this browser; avoid other tabs.\n'}Real automation stops if browser timer callbacks are delayed over 10 seconds, when detected; submitted contracts may still settle. Browser or network interruptions cannot be prevented. Orders will be placed automatically. Limits only track this browser session and cannot guarantee protection; other account activity is not included. This experimental flow needs further live verification. Continue?${floorFix?`
 
-MINIMUM LOWERED TO ${S.currency} ${fmtAccountAmount(floorFix.minimum)} FROM ${S.currency} ${fmtAccountAmount(floorFix.previous)}\nYour minimum of ${S.currency} ${fmtAccountAmount(floorFix.previous)} needs a payout of ${S.currency} ${fmtAccountAmount(floorFix.previous+floorFix.stake)} on a ${S.currency} ${fmtAccountAmount(floorFix.stake)} stake. ${floorFix.quotes.toLocaleString()} quote(s) ${floorFix.source==='stored'?'this tab saw before the last reload':'this tab saw'} paid less${floorFix.terms?`; the largest paid ${S.currency} ${fmtAccountAmount(floorFix.best)} (${floorFix.terms})`:''}. ${floorFix.minimum>floorFix.measured+1e-9
+MINIMUM LOWERED TO ${S.currency} ${fmtAccountAmount(floorFix.minimum)} FROM ${S.currency} ${fmtAccountAmount(floorFix.previous)}\nYour minimum of ${S.currency} ${fmtAccountAmount(floorFix.previous)} needs a payout of ${S.currency} ${fmtAccountAmount(floorFix.previous+floorFix.stake)} on a ${S.currency} ${fmtAccountAmount(floorFix.stake)} stake. ${countedNoun(floorFix.quotes.toLocaleString(),'quote','quotes')} ${floorFix.source==='stored'?'this tab saw before the last reload':'this tab saw'} paid less${floorFix.terms?`; the largest paid ${S.currency} ${fmtAccountAmount(floorFix.best)} (${floorFix.terms})`:''}. ${floorFix.minimum>floorFix.measured+1e-9
   ?`The session starts at ${S.currency} ${fmtAccountAmount(floorFix.minimum)} — ${Math.ceil(floorFix.stake/floorFix.minimum)} wins to one ${S.currency} ${fmtAccountAmount(floorFix.stake)} loss — rather than at the ${S.currency} ${fmtAccountAmount(floorFix.measured)} those quotes paid, because a win that size needs about ${Math.ceil(floorFix.stake/Math.max(floorFix.measured,0.01))} of them. Fewer quotes will qualify.`
-  :`The session starts with the lower minimum so those quotes can be considered.`} Cancel keeps ${S.currency} ${fmtAccountAmount(floorFix.previous)}.`:''}${demoFloorFix?`\n\nMINIMUM SET TO ${S.currency} ${fmtAccountAmount(demoFloorFix.minimum)} FROM ${S.currency} ${fmtAccountAmount(demoFloorFix.previous)}\nA ${S.currency} ${fmtAccountAmount(demoFloorFix.previous)} win needs a payout of ${S.currency} ${fmtAccountAmount(demoFloorFix.previous+demoFloorFix.stake)} on a ${S.currency} ${fmtAccountAmount(demoFloorFix.stake)} stake, which these tick contracts do not pay. The session starts at ${S.currency} ${fmtAccountAmount(demoFloorFix.minimum)} instead: a win that size needs about ${Math.ceil(demoFloorFix.winsToRecover).toLocaleString()} wins to recover one ${S.currency} ${fmtAccountAmount(demoFloorFix.stake)} loss, so you are not trading twelve of them for one loss. Fewer quotes qualify at this minimum — a contract that pays less is skipped and the next one is tried — and the price gate still refuses any quote whose ticks do not support its break-even. Type a lower minimum in Bot settings if you would rather have small wins; ${S.currency} ${fmtAccountAmount(demoFloorFix.floor)} is the absolute floor. Cancel keeps ${S.currency} ${fmtAccountAmount(demoFloorFix.previous)}.`:''}${unpayableNote}${evidenceFix?`\n\nSCORE FILTER SET TO ${fmtPercent(evidenceFix.filter)}% FROM ${fmtPercent(evidenceFix.previous)}%\nThe closest contract this tab checked held ${fmtPercent(evidenceFix.have)}% at 95% confidence once ${evidenceFix.tests.toLocaleString()} check(s) were counted (${evidenceFix.terms||'contract not recorded'}${evidenceFix.sample>0?`, ${evidenceFix.sample.toLocaleString()} tick(s)`:''}); your ${fmtPercent(evidenceFix.previous)}% filter refused it without asking for a quote. The start sets the filter to ${fmtPercent(evidenceFix.filter)}%, which that evidence supports. The price gate still decides every purchase — a lower filter asks for quotes, it does not buy them. Cancel keeps ${fmtPercent(evidenceFix.previous)}%.`:''}${marginFixWins?marginConsentNote(marginFix):''}${accountMode && S.isDemo===true && !marginFix && !priceFix && edgeMarginPoints(c.edgeMargin)<20?`\n\nMARGIN NOT SET YET\nNothing has been measured on this page, so no margin can be justified until a quote is priced. The session asks for one quote; if the ticks behind it fall short of the break-even that quote needs, the session sets the margin to that shortfall itself — at most the 20 points this app allows — and keeps running, and it says the number in the log when it does. A bet below break-even loses on average, so that margin is a declared concession, not an edge. If the shortfall needs more than 20 points, the session stops and says so. Cancel keeps ${edgeMarginPoints(c.edgeMargin)}.`:''}${priceFixWins?`\n\nMARGIN RAISED TO ${priceFix.margin} POINT(S) FROM ${priceFix.previous}\nA quote this tab already had priced was refused because its ticks supported ${fmtPercent(priceFix.have)}% at 95% confidence against the ${fmtPercent(priceFix.need)}% break-even that quote needed — a gap of ${Math.round(priceFix.gap*10)/10} points. The start sets ${priceFix.margin} point(s) of margin to cover it, at a declared cost of about ${S.currency} ${fmtCents(priceFix.bleed)} per settled trade on a ${S.currency} ${fmtAccountAmount(priceFix.payout)} payout${priceFix.source==='stored'?' (measured before the last reload)':''}. Betting below break-even loses on average; this is the concession that lets an order be placed, not an edge. Cancel keeps ${priceFix.previous}.`:''}`);
+  :`The session starts with the lower minimum so those quotes can be considered.`} Cancel keeps ${S.currency} ${fmtAccountAmount(floorFix.previous)}.`:''}${demoFloorFix?`\n\nMINIMUM SET TO ${S.currency} ${fmtAccountAmount(demoFloorFix.minimum)} FROM ${S.currency} ${fmtAccountAmount(demoFloorFix.previous)}\nA ${S.currency} ${fmtAccountAmount(demoFloorFix.previous)} win needs a payout of ${S.currency} ${fmtAccountAmount(demoFloorFix.previous+demoFloorFix.stake)} on a ${S.currency} ${fmtAccountAmount(demoFloorFix.stake)} stake, which these tick contracts do not pay. The session starts at ${S.currency} ${fmtAccountAmount(demoFloorFix.minimum)} instead: a win that size needs about ${Math.ceil(demoFloorFix.winsToRecover).toLocaleString()} wins to recover one ${S.currency} ${fmtAccountAmount(demoFloorFix.stake)} loss, so you are not trading twelve of them for one loss. Fewer quotes qualify at this minimum — a contract that pays less is skipped and the next one is tried — and the price gate still refuses any quote whose ticks do not support its break-even. Type a lower minimum in Bot settings if you would rather have small wins; ${S.currency} ${fmtAccountAmount(demoFloorFix.floor)} is the absolute floor. Cancel keeps ${S.currency} ${fmtAccountAmount(demoFloorFix.previous)}.`:''}${unpayableNote}${evidenceFix?`\n\nSCORE FILTER SET TO ${fmtPercent(evidenceFix.filter)}% FROM ${fmtPercent(evidenceFix.previous)}%\nThe closest contract this tab checked held ${fmtPercent(evidenceFix.have)}% at 95% confidence once ${countedNoun(evidenceFix.tests.toLocaleString(),'check','checks')} were counted (${evidenceFix.terms||'contract not recorded'}${evidenceFix.sample>0?`, ${countedNoun(evidenceFix.sample.toLocaleString(),'tick','ticks')}`:''}); your ${fmtPercent(evidenceFix.previous)}% filter refused it without asking for a quote. The start sets the filter to ${fmtPercent(evidenceFix.filter)}%, which that evidence supports. The price gate still decides every purchase — a lower filter asks for quotes, it does not buy them. Cancel keeps ${fmtPercent(evidenceFix.previous)}%.`:''}${marginFixWins?marginConsentNote(marginFix):''}${accountMode && S.isDemo===true && !marginFix && !priceFix && edgeMarginPoints(c.edgeMargin)<20?`\n\nMARGIN NOT SET YET\nNothing has been measured on this page, so no margin can be justified until a quote is priced. The session asks for one quote; if the ticks behind it fall short of the break-even that quote needs, the session sets the margin to that shortfall itself — at most the 20 points this app allows — and keeps running, and it says the number in the log when it does. A bet below break-even loses on average, so that margin is a declared concession, not an edge. If the shortfall needs more than 20 points, the session stops and says so. Cancel keeps ${edgeMarginPoints(c.edgeMargin)}.`:''}${priceFixWins?`\n\nMARGIN RAISED TO ${priceFix.margin} POINT(S) FROM ${priceFix.previous}\nA quote this tab already had priced was refused because its ticks supported ${fmtPercent(priceFix.have)}% at 95% confidence against the ${fmtPercent(priceFix.need)}% break-even that quote needed — a gap of ${Math.round(priceFix.gap*10)/10} points. The start sets ${countedNoun(priceFix.margin,'point','points')} of margin to cover it, at a declared cost of about ${S.currency} ${fmtCents(priceFix.bleed)} per settled trade on a ${S.currency} ${fmtAccountAmount(priceFix.payout)} payout${priceFix.source==='stored'?' (measured before the last reload)':''}. Betting below break-even loses on average; this is the concession that lets an order be placed, not an edge. Cancel keeps ${priceFix.previous}.`:''}`);
     if(!confirmed){setAutoRunStatus('Not started: confirmation cancelled.'); return;}
     if(floorFix||demoFloorFix||marginFix||priceFix||evidenceFix){
       if(floorFix){ const el=$('autoMinProfit'); if(el) el.value=String(floorFix.minimum); }
@@ -6163,7 +6163,7 @@ function unifiedStrategyDecision(sym,ticks,minimum,evaluate=autoDecision,blocks=
   if(qualified.length>1) explanation=`Multiple contracts have qualifying agreements (${qualified.length}); waiting without ranking.`;
   else if(eligible.length===1) explanation=`${eligible[0][1].length} distinct groups agree on one contract; unrelated signals do not block it.`;
   else if(qualified.length) explanation='Qualifying groups disagree within a contract family on direction, barrier or duration.';
-  else explanation=`At most ${best} group(s) agree; at least 2 distinct groups must agree.`;
+  else explanation=`At most ${countedNoun(best,'group','groups')} ${Number(best)===1?'agrees':'agree'}; at least 2 distinct groups must agree.`;
   const agreement=best>0 && !qualified.length && closest
     ?{groups:best,required:2,type:JSON.parse(closest.key)[0],barrier:JSON.parse(closest.key)[1],duration:JSON.parse(closest.key)[2],
       other:closestOther?{type:JSON.parse(closestOther.key)[0],barrier:JSON.parse(closestOther.key)[1],duration:JSON.parse(closestOther.key)[2],
@@ -6437,6 +6437,19 @@ function requestDemoBotOrder(dec,sym,remainingCandidates=[],scanStartedAt=null,o
 // duration check used to answer "no contract is selected from the current ticks"
 // directly under "Scan selected R_100: Unified agreement: 2 distinct logic
 // groups", which read as a bot contradicting itself (audit 172).
+// A count is printed in the sentence beside its noun, so the noun is spelled for the
+// count that was just computed: "1,899 ticks", "15 points", "1 quote". The session
+// report, the stop sentences and the waiting lines all said "(s)" after the number
+// they had already worked out, and a report is read as arithmetic, not as a form
+// (audit 187).
+function countedNoun(n,one,many){
+  // A count can arrive already formatted ("5,752"): strip separators before
+  // deciding singular or plural or the count itself is read as unusable and lost.
+  const text=n===null||n===undefined?'':String(n);
+  const value=Number(text.replace(/,/g,''));
+  const noun=Number.isFinite(value)&&Math.abs(value-1)<1e-9?one:(many||one+'s');
+  return text?`${text} ${noun}`:noun;
+}
 // A rate printed to one decimal can round up to the very filter it failed, and the
 // refusal then contradicts itself: "barrier 7 now scores 70.0%, below your 70% filter".
 // The 5:24 session logged exactly that, for a barrier that scored 69.96% (audit 185).
@@ -6932,7 +6945,7 @@ function autoTick(){
       if(!eligibleCandidate || S.auto.strategy!=='unified') S.auto.scanCounts[symbol]=row.count;
       if(eligibleCandidate && (!best || (S.auto.strategy!=='unified' && lower>best.lower))) best={...candidate,symbol,lower};
     }
-    if(!best){setAutoRunStatus(`Scanning ${eligible}/${S.auto.scanSymbols.length} ready markets; waiting for a qualifying new observation.${autoBrokerTimeDiagnostic(brokerStaleSymbols)}${durationBlockedCount?` ${durationBlockedCount} exact contract(s) skipped after a duration or barrier rejection or offerings check.`:''}${cooldownCount?` ${cooldownCount} temporarily paused after a quote result.`:''}${unlistedTypeCount?` ${unlistedTypeCount} market/type pair(s) skipped because Deriv did not list that tick contract type there.`:''}${evidenceRefused?` ${evidenceRefused} observed score(s) did not survive the ${S.auto.conf}% evidence bar once ${tests} checks were counted (${evidenceSample} ticks held; ${EDGE_CONFIDENCE*100}% one-sided).`:''}${agreementCount?` ${agreementCount} market(s) had a qualifying contract but fewer than 2 distinct groups on it.`:''} No order sent.`);return;}
+    if(!best){setAutoRunStatus(`Scanning ${eligible}/${S.auto.scanSymbols.length} ready markets; waiting for a qualifying new observation.${autoBrokerTimeDiagnostic(brokerStaleSymbols)}${durationBlockedCount?` ${countedNoun(durationBlockedCount,'exact contract','exact contracts')} skipped after a duration or barrier rejection or offerings check.`:''}${cooldownCount?` ${cooldownCount} temporarily paused after a quote result.`:''}${unlistedTypeCount?` ${countedNoun(unlistedTypeCount,'market/type pair','market/type pairs')} skipped because Deriv did not list that tick contract type there.`:''}${evidenceRefused?` ${countedNoun(evidenceRefused,'observed score','observed scores')} did not survive the ${S.auto.conf}% evidence bar once ${countedNoun(tests,'check','checks')} ${Number(tests)===1?'was':'were'} counted (${evidenceSample} ticks held; ${EDGE_CONFIDENCE*100}% one-sided).`:''}${agreementCount?` ${countedNoun(agreementCount,'market','markets')} had a qualifying contract but fewer than 2 distinct groups on it.`:''} No order sent.`);return;}
     dec=best; S.auto.scanCounts[best.symbol]=S.tickCounts[best.symbol]||0; S.auto.lastScanSymbol=best.symbol;
     autoLog(`Scan selected ${best.symbol}: ${S.auto.strategy==='unified'?best.reason:'observed score '+best.win.toFixed(1)+'%; not a forecast.'}`, 'info');
   }else {
@@ -6943,7 +6956,7 @@ function autoTick(){
     const u=accountMode && !S.auto.scanTrade && S.auto.strategy==='unified' && lastUnifiedEvaluation?.sym===configuredSym?lastUnifiedEvaluation:null;
     if(u){
       if(lastUnifiedAgreement?.sym===u.sym){const a=lastUnifiedAgreement; recordAgreementRefusal({symbol:u.sym,type:a.type,barrier:a.barrier,dur:a.duration},a.groups,a.required,S.auto.sessionId,a.other?{terms:autoOrderTerms({symbol:u.sym,type:a.other.type,barrier:a.other.barrier,dur:a.other.duration}),sameFamily:a.other.sameFamily}:null); recordDemoScanMetric('agreement',S.auto.sessionId);}
-      setAutoRunStatus(`Waiting: ${u.explanation} ${u.below} group(s) below the ${u.minimum}% score filter; ${u.inactive} without a usable signal; ${u.conflicting} with internal conflicts. ${u.sample} observed ticks. Scores are not probabilities. No order sent.`);}
+      setAutoRunStatus(`Waiting: ${u.explanation} ${countedNoun(u.below,'group','groups')} below the ${u.minimum}% score filter; ${u.inactive} without a usable signal; ${u.conflicting} with internal conflicts. ${u.sample} observed ticks. Scores are not probabilities. No order sent.`);}
     else setAutoRunStatus(`Waiting: strategy conditions not met or additional history needed (${ticks.length} observed ticks). No order sent.`);
     return;
   }
@@ -6962,7 +6975,7 @@ function autoTick(){
       recordEvidenceRefusal({symbol:sym,type:dec.type,barrier:dec.barrier,dur:Number.isInteger(dec.duration)?dec.duration:(Number.isInteger(dec.dur)?dec.dur:null)},Number.isFinite(lower)?lower*100:null,S.auto.conf,tests,S.auto.sessionId,evidence?evidence.n:0,evidence?evidence.rate*100:null);
       recordDemoScanMetric('evidence',S.auto.sessionId);
       const observed=evidence?`${evidence.rate.toFixed(1)}% on ${evidence.n} ticks is ${(lower*100).toFixed(1)}% at ${Math.round(EDGE_CONFIDENCE*100)}% confidence`:'not countable from the ticks held';
-      setAutoRunStatus(`Waiting: ${dec.type}${Number.isInteger(dec.barrier)?' barrier '+dec.barrier:''} observed ${observed}, once ${tests} check(s) are counted; below your ${S.auto.conf}% bar. No order sent.`);
+      setAutoRunStatus(`Waiting: ${dec.type}${Number.isInteger(dec.barrier)?' barrier '+dec.barrier:''} observed ${observed}, once ${countedNoun(tests,'check','checks')} are counted; below your ${S.auto.conf}% bar. No order sent.`);
       return;
     }
   }
@@ -7073,7 +7086,7 @@ function renderAutoSessionContracts(){
   const data=autoSessionContractData();
   if(data.error){status.textContent=data.error; list.textContent=''; return;}
   const open=data.records.filter(c=>c.status==='OPEN').length, settled=data.records.length-open;
-  status.textContent=`${data.records.length} local record(s): ${open} open, ${settled} settled.${data.uncertain?' An order may be uncertain; check Deriv.':''} This list may be incomplete and is not account history. Counters may differ after reset or reload.`;
+  status.textContent=`${countedNoun(data.records.length,'local record','local records')}: ${open} open, ${settled} settled.${data.uncertain?' An order may be uncertain; check Deriv.':''} This list may be incomplete and is not account history. Counters may differ after reset or reload.`;
   list.textContent=data.records.length?data.records.map(c=>`${c.status} · ${c.type} ${c.symbol} · ID ${c.id} · Stake ${c.currency} ${fmtAccountAmount(c.stake)}${c.status==='SETTLED'?` · P/L ${c.currency} ${fmtAccountAmount(c.profit)}`:''}`).join('\n'):'No locally tracked contracts for this session.';
 }
 // Export only locally tracked bot contracts for the currently connected account.
@@ -7120,9 +7133,9 @@ function listLocalAutoSessions(){
   }
   const groups=[...grouped.values()].sort((a,b)=>(b.latest??-1)-(a.latest??-1)).slice(0,20);
   localAutoHistory={accountId:S.accountId,currency:S.currency,isDemo:S.isDemo,groups};
-  select.innerHTML='<option value="">Choose a local session</option>'+groups.map((g,i)=>`<option value="${i}">${htmlEscape(browserStamp(g.latest))} · ${g.count} local record(s)</option>`).join('');
+  select.innerHTML='<option value="">Choose a local session</option>'+groups.map((g,i)=>`<option value="${i}">${htmlEscape(browserStamp(g.latest))} · ${countedNoun(g.count,'local record','local records')}</option>`).join('');
   select.value='';
-  status.textContent=groups.length?`${groups.length} local session group(s) available${grouped.size>20?' (newest 20 only)':''}. Select one. Local records may be incomplete.`:'No locally tracked sessions found for this account.';
+  status.textContent=groups.length?`${countedNoun(groups.length,'local session group','local session groups')} available${grouped.size>20?' (newest 20 only)':''}. Select one. Local records may be incomplete.`:'No locally tracked sessions found for this account.';
   renderLocalAutoHistory();
 }
 function selectedLocalAutoHistory(){
@@ -7137,11 +7150,11 @@ function selectedLocalAutoHistory(){
 // Describes only locally retained settled profits; it is not an account P/L or forecast.
 function localSettlementSummary(data){
   const settled=data.records.filter(c=>c.status==='SETTLED'), open=data.records.length-settled.length;
-  if(!settled.length) return `No local settlements to summarize. ${open} open record(s) excluded.${data.uncertain?' An order may be uncertain.':''}`;
+  if(!settled.length) return `No local settlements to summarize. ${countedNoun(open,'open record','open records')} excluded.${data.uncertain?' An order may be uncertain.':''}`;
   let net=0, positive=0, negative=0, zero=0;
   for(const c of settled){ net+=c.profit; if(c.profit>0) positive++; else if(c.profit<0) negative++; else zero++; }
   const total=Number.isFinite(net)?`${settled[0].currency} ${fmtApproxAmount(net)}`:'unavailable (numeric limit)';
-  return `${settled.length} local settlement(s): ${positive} positive P/L · ${negative} negative · ${zero} zero. ${open} open record(s) excluded. Approximate sum of reported P/L: ${total}.${data.uncertain?' An order may be uncertain.':''} Partial local data, not complete account P/L or a forecast.`;
+  return `${countedNoun(settled.length,'local settlement','local settlements')}: ${positive} positive P/L · ${negative} negative · ${zero} zero. ${countedNoun(open,'open record','open records')} excluded. Approximate sum of reported P/L: ${total}.${data.uncertain?' An order may be uncertain.':''} Partial local data, not complete account P/L or a forecast.`;
 }
 // Read-only comparison of the selected local group with explicitly loaded statement pages.
 function localSessionStatementComparison(data){
@@ -7163,7 +7176,7 @@ function renderLocalSessionStatement(data){
   const comparison=localSessionStatementComparison(data);
   if(comparison.error){out.textContent='Statement comparison unavailable: '+comparison.error; return;}
   const shown=comparison.items.slice(0,50);
-  out.textContent=`${comparison.pages} loaded statement page(s), received ${browserStamp(comparison.first)} to ${browserStamp(comparison.last)} (browser time). Amount comparison only; pages may shift or omit entries, and missing sell references do not prove linkage. No records or warnings are changed. Not complete history or settlement verification.${data.uncertain?' An order may be uncertain; check Deriv.':''}\n`+shown.map(r=>`Contract ${r.id} · ${r.status}`).join('\n')+(comparison.items.length>50?`\n${comparison.items.length-50} more local records not shown.`:'');
+  out.textContent=`${countedNoun(comparison.pages,'loaded statement page','loaded statement pages')}, received ${browserStamp(comparison.first)} to ${browserStamp(comparison.last)} (browser time). Amount comparison only; pages may shift or omit entries, and missing sell references do not prove linkage. No records or warnings are changed. Not complete history or settlement verification.${data.uncertain?' An order may be uncertain; check Deriv.':''}\n`+shown.map(r=>`Contract ${r.id} · ${r.status}`).join('\n')+(comparison.items.length>50?`\n${comparison.items.length-50} more local records not shown.`:'');
 }
 function renderLocalAutoHistory(){
   const out=$('autoHistoryRecords'), summary=$('autoHistorySummary'); if(!out) return;
@@ -7176,7 +7189,7 @@ function renderLocalAutoHistory(){
   if(data.error){out.textContent=data.error; if(summary){summary.textContent=''; summary.hidden=true;} renderLocalSessionStatement(null); return;}
   if(summary){summary.textContent=localSettlementSummary(data); summary.hidden=false;}
   renderLocalSessionStatement(data);
-  out.textContent=`${data.records.length} local record(s)${data.uncertain?' · an order may be uncertain':''}. Not complete account history.\n`+data.records.map(c=>`${c.status} · ${c.type} ${c.symbol} · ID ${c.id} · Stake ${c.currency} ${fmtAccountAmount(c.stake)}${c.status==='SETTLED'?` · P/L ${c.currency} ${fmtAccountAmount(c.profit)}`:''}`).join('\n');
+  out.textContent=`${countedNoun(data.records.length,'local record','local records')}${data.uncertain?' · an order may be uncertain':''}. Not complete account history.\n`+data.records.map(c=>`${c.status} · ${c.type} ${c.symbol} · ID ${c.id} · Stake ${c.currency} ${fmtAccountAmount(c.stake)}${c.status==='SETTLED'?` · P/L ${c.currency} ${fmtAccountAmount(c.profit)}`:''}`).join('\n');
 }
 function exportLocalAutoHistory(){ exportAutoSessionData(selectedLocalAutoHistory(),'derivbot-local-session.csv'); }
 
@@ -8377,7 +8390,7 @@ function initSharedAccountPanel(){
     }
     const mode=selected.mode==='demo'?'Demo':'Real',received=new Date().toLocaleTimeString(),dateLabel=seconds=>new Date(seconds*1000).toISOString().slice(0,10);
     const rangeLabel=`${pending.dateFrom===null?'start date not set':dateLabel(pending.dateFrom)} to ${dateLabel(pending.dateTo)} UTC`;
-    historyStatus.textContent=`${mode} · Deriv statement (${rangeLabel}) page starting at transaction ${pending.offset+1}, ${rows.length} record(s) received ${received} local time · ${trades.length} buy/sell transaction(s). The page may be incomplete; broker data does not identify manual versus automated trades.`;
+    historyStatus.textContent=`${mode} · Deriv statement (${rangeLabel}) page starting at transaction ${pending.offset+1}, ${countedNoun(rows.length,'record','records')} received ${received} local time · ${countedNoun(trades.length,'buy/sell transaction','buy/sell transactions')}. The page may be incomplete; broker data does not identify manual versus automated trades.`;
     if(!trades.length)historyStatus.textContent+=` No buy/sell transactions on this page; this does not prove there was no activity.`;
     controls();return true;
   }

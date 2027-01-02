@@ -463,7 +463,7 @@ function searchHarness(){
  assert.match(rows,/R_75 DIGITOVER barrier 0 · 5 ticks · ask USD 1\.00 · payout USD 1\.60 · net at payout ≈ USD 0\.60/,'a snapshot names the contract it was for');
  assert.doesNotMatch(rows,/T\d\d:\d\d:\d\d\.\d\d\dZ/,'a snapshot time is browser time, not a UTC ISO stamp');
  assert.doesNotMatch(rows,/undefined|NaN/);
- assert.match(h.el('manualQuoteHistoryStatus').textContent,/1 past snapshot\(s\)/);
+ assert.match(h.el('manualQuoteHistoryStatus').textContent,/1 past snapshot,/);
 }
 // A reset zeroes the counters but not the session. The report must say so, or it
 // reads as a session that opened no trades beside a list that holds a settled one.
@@ -480,7 +480,7 @@ function searchHarness(){
  const report=h.run('sessionReportText()');
  assert.match(report,/Trades opened: 0 · won: 0 · lost: 0 · session P\/L: USD 0\.00/,'the reset zeroes the counters');
  assert.match(report,/Counters were reset at .+ \(browser time\)\. Trades settled before the reset are not counted above; the session's local records and Deriv still list them\./,'the report says its counters were reset');
- assert.match(h.el('autoSessionContractStatus').textContent,/1 local record\(s\): 0 open, 1 settled/,'the settled record the line points at is still listed');
+ assert.match(h.el('autoSessionContractStatus').textContent,/1 local record: 0 open, 1 settled/,'the settled record the line points at is still listed');
  assert.doesNotMatch(report,/undefined|NaN/,'a reset report carries no placeholders');
 }
 // A record saved before the terms were stored still settles into a readable line.
@@ -1226,7 +1226,7 @@ for(const kind of ['new','legacy']){
   const q=ws.sent.filter(x=>x.proposal).at(-1);ws.message({req_id:q.req_id,proposal:{id:'quote-'+i,ask_price:1,payout:1.5+i/100}});
   if(i===10) ws.message({req_id:q.req_id,proposal:{id:'duplicate',ask_price:1,payout:2}});
  }
- assert.match(h.el('manualQuoteHistoryStatus').textContent,/10 past snapshot\(s\).*Not current or tradable/);assert.equal(h.ctx.localStorage.getItem('dbx_uncertain_order'),null);assert.equal(h.run('S.manualOrder'),null);
+ assert.match(h.el('manualQuoteHistoryStatus').textContent,/10 past snapshots.*Not current or tradable/);assert.equal(h.ctx.localStorage.getItem('dbx_uncertain_order'),null);assert.equal(h.run('S.manualOrder'),null);
  const lines=h.el('manualQuoteHistoryRows').textContent.split('\n');assert.equal(lines.length,10);
  assert.match(lines[0],/(12:01:50|00:01:50)/,'the newest snapshot is stamped in browser time');
  assert.doesNotMatch(lines[0],/T\d\d:\d\d:\d\d\.\d\d\dZ/,'a browser-time row carries no UTC ISO stamp');
