@@ -6592,6 +6592,23 @@ function quoteAlternates(sym,dec){
 // the decided contract keeps its place at the back of the same list. Nothing is
 // dropped: the worst case is the same quotes in a different order, and a quote that
 // pays is still the only thing that can be bought.
+// The phrase after "If this quote pays less than the minimum, …". A rotated pass leads
+// with a wider-payout contract, so the decided contract sits behind it rather than beside
+// it, and the count has to describe what is actually left: the 6:44 session logged
+// "up to 1 other contract(s) will be quoted next — 0 wider-payout barrier(s) … and the
+// contract the scan decided on last", where the only contract behind the lead was that
+// decided one, and the 6:45 pass repeated it (audit 181).
+function passPromiseList(behind,rotated,why){
+  const list=Array.isArray(behind)?behind:[], wider=list.filter(c=>c&&c.wider).length, same=list.length-wider;
+  if(rotated){
+    if(!list.length) return '';
+    if(!wider) return 'the contract the scan decided on will be quoted next, last in this pass';
+    return `up to ${list.length} other contract(s) will be quoted next — ${wider} wider-payout barrier(s) ${why}, and the contract the scan decided on last`;
+  }
+  return same&&wider?`up to ${list.length} other contract(s) will be quoted next — ${same} of the same type and ${wider} wider-payout barrier(s) ${why}`
+    :wider?`up to ${wider} wider-payout barrier(s) ${why} will be quoted next`
+    :`up to ${same} other barrier(s) of the same contract type will be quoted next`;
+}
 function leadWithWiderPayout(sym,dec,alternates){
   const list=Array.isArray(alternates)?alternates:[], plain={first:dec,rest:list,rotated:false,note:''};
   if(!dec || !list.some(c=>c&&c.wider)) return plain;
@@ -6927,18 +6944,14 @@ function autoTick(){
       if(pass.rotated) autoLog(pass.note,'info');
       const behind=pass.rest;
       if(behind.length){
-        const wider=behind.filter(c=>c.wider).length, same=behind.length-wider;
         // "Could pay" was a claim the quotes kept disproving: the band admits a barrier
         // because its observed win rate is below the rate the minimum's payout needs, and
         // whether the broker's price actually reaches it is what the quote answers. Three
         // of the 05:35 run's promised barriers came back at 0.22/0.23 against a 0.25
         // minimum (audit 177).
         const why=`whose observed win rate is below the rate a ${S.currency||'USD'} ${fmtAccountAmount(S.auto.minProfit)} payout needs`;
-        const list=pass.rotated?`up to ${behind.length} other contract(s) will be quoted next — ${wider} wider-payout barrier(s) ${why}, and the contract the scan decided on last`
-          :same&&wider?`up to ${behind.length} other contract(s) will be quoted next — ${same} of the same type and ${wider} wider-payout barrier(s) ${why}`
-          :wider?`up to ${wider} wider-payout barrier(s) ${why} will be quoted next`
-          :`up to ${same} other barrier(s) of the same contract type will be quoted next`;
-        autoLog(`If this quote pays less than the minimum, ${list}. Each buy still needs its own quote to clear the minimum.`, 'info');
+        const list=passPromiseList(behind,pass.rotated,why);
+        if(list) autoLog(`If this quote pays less than the minimum, ${list}. Each buy still needs its own quote to clear the minimum.`, 'info');
       }
       requestDemoBotOrder(pass.first,sym,behind,behind.length?Date.now():null);
     }
