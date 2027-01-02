@@ -4810,3 +4810,52 @@ function scanDemo(){
  assert.equal(lead.first.win,70,'the pass leads with the contract that can pay the minimum: '+JSON.stringify(lead.first));
  assert.equal(lead.rest.at(-1).type,'DIGITDIFF','the decided contract is still last');
 }
+
+// Audit 191: the band is ordered widest payout first (audit 190), so the payout a band
+// quote returns is the most any band contract still queued behind it can pay. The 9:24
+// session's R_50 pass spent two quotes learning that: it asked DIGITUNDER 8 at the 80%
+// end, was told 0.23, asked DIGITOVER 1 at the same end one second later, was told 0.23
+// again, and then lost the decided contract to the duration check — three requests, no
+// buy. A below-minimum answer now settles the rest of the band by itself.
+{
+ const h=scanHarness();
+ h.run("S.precisionKnown.R_75=2; S.auto.conf=70; S.auto.minProfit=0.25; S.auto.stake=1; S.auto.curStake=1; S.auto.strategy='unified'");
+ h.run('S.ticks.R_75=Array.from({length:200},(_,i)=>100+(i%10)/100)');
+ const band=h.run("widerPayoutCandidates('R_75',{type:'DIGITDIFF',barrier:2,duration:5},70,0.25,1)");
+ assert.ok(band.length>1,'the fixture offers a band with contracts behind its first: '+JSON.stringify(band));
+ const queue=[...band.slice(1),{type:'DIGITDIFF',barrier:2,duration:5}];
+ const widerPrune=h.run(`pruneWorsePayoutBand({wider:true,remainingCandidates:${JSON.stringify(queue)}})`);
+ assert.equal(widerPrune.dropped,band.length-1,'every band contract behind the refused one is dropped: '+JSON.stringify(widerPrune));
+ assert.equal(widerPrune.queue.length,1,'the decided contract stays in the queue');
+ assert.equal(widerPrune.queue[0].type,'DIGITDIFF','and it is the one left to ask');
+ // A refusal that was not a band contract orders nothing behind it.
+ const other=[{type:'DIGITOVER',barrier:3,duration:5},{type:'DIGITDIFF',barrier:2,duration:5}];
+ const plainPrune=h.run(`pruneWorsePayoutBand({wider:false,remainingCandidates:${JSON.stringify(other)}})`);
+ assert.equal(plainPrune.dropped,0,'a non-band refusal keeps its whole queue');
+ assert.equal(plainPrune.queue.length,2);
+ assert.equal(h.run('pruneWorsePayoutBand({wider:true})').dropped,0,'an empty queue prunes nothing');
+}
+{
+ const h=scanHarness(); h.ctx.window.confirm=()=>true;
+ h.el('autoStrategy').value='unified'; h.el('autoConf').value='70'; h.el('autoMinProfit').value='0.25'; h.el('autoStake').value='1';
+ h.run("S.precisionKnown.R_75=2; S.ticks.R_75=Array.from({length:200},(_,i)=>100+(i%10)/100); S.tickCounts.R_75=200");
+ h.run("autoDecision=(sym)=>sym==='R_75'?{type:'DIGITDIFF',barrier:2,win:90,duration:5}:null");
+ h.run('startAutoTrader(); S.auto.edgeMarginUnsized=false; autoTick()');
+ assert.equal(h.socket.sent.filter(x=>x.contracts_for).length,1,'the pass checks the duration of the contract it leads with: '+JSON.stringify(h.socket.sent)+' '+h.el('autoRunStatus').textContent);
+ const lead=h.run('({type:S.manualOrder.type,barrier:S.manualOrder.barrier,wider:S.manualOrder.wider===true,behind:(S.manualOrder.remainingCandidates||[]).map(c=>c.wider===true)})');
+ assert.equal(lead.wider,true,'the pass leads with a band contract: '+JSON.stringify(lead));
+ assert.notEqual(lead.type,'DIGITDIFF','which is not the decided contract');
+ const behindBand=lead.behind.filter(Boolean).length;
+ assert.ok(behindBand>0,'band contracts are queued behind it: '+JSON.stringify(lead.behind));
+ assert.equal(lead.behind.at(-1),false,'and the decided contract is last');
+ h.run("handleAutoOfferingsMessage({req_id:S.manualOrder.req,contracts_for:{available:[{underlying_symbol:S.manualOrder.symbol,contract_type:S.manualOrder.type,expiry_type:'tick',min_contract_duration:'1t',max_contract_duration:'10t'}]}},socket)");
+ assert.equal(h.socket.sent.filter(x=>x.proposal).length,1,'the lead is asked for a quote');
+ h.run("handleManualOrderMessage({req_id:S.manualOrder.req,proposal:{id:'q191',ask_price:1,payout:1.23}},socket)");
+ assert.equal(h.socket.sent.filter(x=>x.proposal).length,1,'the band contracts behind it are not asked after a 0.23 answer');
+ assert.equal(h.run('S.manualOrder.type'),'DIGITDIFF','the decided contract is asked next: '+h.run('S.manualOrder&&S.manualOrder.type'));
+ assert.equal(h.run('S.manualOrder.remainingCandidates.length'),0,'and nothing is queued behind it');
+ const line=h.el('autoLog').innerHTML;
+ assert.match(line,/below minimum; checking next quote\./,'the skip line still says a quote follows: '+line.slice(0,300));
+ assert.match(line,new RegExp(`The ${behindBand} wider-payout contracts? queued behind it (?:is|are) not asked: the band is ordered widest payout first`),'the skip says which contracts it dropped and why: '+line.slice(0,600));
+ assert.equal(h.socket.sent.some(x=>x.buy),false,'no purchase without a quote above the minimum');
+}
