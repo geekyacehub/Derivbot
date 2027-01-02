@@ -6652,7 +6652,16 @@ function widerPayoutCandidates(sym,dec,conf,minimum,stake){
   for(let b=0;b<=8;b++) consider('DIGITOVER',b,stats.over[b]);
   for(let b=1;b<=9;b++) consider('DIGITUNDER',b,stats.under[b]);
   for(let b=0;b<=9;b++) consider('DIGITDIFF',b,100-stats.match[b]);
-  return out.sort((x,y)=>y.win-x.win || x.barrier-y.barrier || x.type.localeCompare(y.type)).slice(0,WIDER_PAYOUT_LIMIT);
+  // A payout falls as the win rate rises, so the band's two ends are opposites: on a
+  // 10-digit market, DIGITOVER 1 / DIGITUNDER 8 win 80% and pay about 0.22 after the
+  // house margin — under the minimum they were chosen for — while DIGITOVER 2 /
+  // DIGITUNDER 7 win 70% and pay about 0.39. Ordered by win rate descending the pass
+  // asked the smallest payout first: the 8:35-8:40 session spent eight quotes on 0.22
+  // answers, and the 70% contract behind each of them answered 0.39 and was bought.
+  // The widest payout is the lowest win rate the band allows, so ask that first and
+  // keep the rest behind it: the set of quotes is unchanged, only their order
+  // (audit 190).
+  return out.sort((x,y)=>x.win-y.win || x.barrier-y.barrier || x.type.localeCompare(y.type)).slice(0,WIDER_PAYOUT_LIMIT);
 }
 // One list for the pass, so the log and the quotes describe the same thing.
 function quoteAlternates(sym,dec){
