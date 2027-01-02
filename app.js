@@ -6225,7 +6225,9 @@ function streakStopWords(limit){
 }
 function consecutiveLossReason(){
   const limit=consecutiveLossLimit();
-  return S.auto.lossStreak>=limit?`Consecutive loss limit reached — ${S.auto.lossStreak} loss(es) in a row against the limit of ${limit}.`:'';
+  // The count is printed, so it is spelled in full: the line that ends a session read
+  // "2 loss(es) in a row against the limit of 2" (audit 186).
+  return S.auto.lossStreak>=limit?`Consecutive loss limit reached — ${S.auto.lossStreak} ${S.auto.lossStreak===1?'loss':'losses'} in a row against the limit of ${limit}.`:'';
 }
 // A short relative age for status lines; the exact timestamp stays in the report.
 function ageText(ms){
@@ -6268,7 +6270,7 @@ function checkAccountBotRisk(stake){
   const maxLossStreak=consecutiveLossLimit();
   if(S.auto.pnl>=S.auto.tp) return `Bot session limit reached: profit USD ${fmtAccountAmount(S.auto.pnl)} met your USD ${fmtAccountAmount(S.auto.tp)} take-profit target for this session.`;
   if(S.auto.pnl<=-S.auto.sl) return `Bot session limit reached: loss USD ${fmtCents(-S.auto.pnl)} reached your USD ${fmtAccountAmount(S.auto.sl)} stop-loss for this session.`;
-  if(S.auto.lossStreak>=maxLossStreak) return `Bot session limit reached: ${S.auto.lossStreak} loss(es) in a row reached the ${maxLossStreak}-loss streak limit; no further order is placed in this session.`;
+  if(S.auto.lossStreak>=maxLossStreak) return `Bot session limit reached: ${S.auto.lossStreak} ${S.auto.lossStreak===1?'loss':'losses'} in a row reached the ${maxLossStreak}-loss streak limit; no further order is placed in this session.`;
   if(S.auto.guard && S.auto.pnl<=-S.auto.startBalance*0.1) return `Bot session limit reached: loss USD ${fmtCents(-S.auto.pnl)} crossed the 10% guard on a starting balance of USD ${fmtAccountAmount(S.auto.startBalance)}.`;
   if(!validRiskSettings(S.risk) || !Number.isFinite(stake) || stake<=0 || !Number.isFinite(S.balance) || stake>S.balance || (stake>S.balance*S.risk.maxStakePct/100 && !(S.auto.confirmedReal===true && S.auto.realOneDollarOverride===true && stake===1))) return 'Account stake exceeds the configured balance or percentage limit.';
   const stopRemaining=S.auto.sl+S.auto.pnl, riskRemaining=S.risk.dailyLoss+Math.min(0,S.auto.pnl);

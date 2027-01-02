@@ -1757,7 +1757,7 @@ for(const mode of ['demo','real']){
  assert.equal(h.run('S.auto.running'),true,`${mode}: 500 placed orders do not stop the session`);
  h.run('S.auto.lossStreak=2;autoTick()');
  assert.equal(h.run('S.auto.running'),false,`${mode}: two losses in a row stop it from the tick loop`);
- assert.match(h.el('autoRunStatus').textContent,/^Stopped: Consecutive loss limit reached — 2 loss\(es\) in a row against the limit of 2\.$/,`${mode}: the stop names the streak: `+h.el('autoRunStatus').textContent);
+ assert.match(h.el('autoRunStatus').textContent,/^Stopped: Consecutive loss limit reached — 2 losses in a row against the limit of 2\.$/,`${mode}: the stop names the streak: `+h.el('autoRunStatus').textContent);
  assert.equal(h.socket.sent.some(x=>x.buy),false,`${mode}: nothing is bought after the stop`);
 }
 {
@@ -1784,12 +1784,12 @@ for(const mode of ['demo','real']){
  }
  h=mk(); h.run("startAutoTrader();onAutoSettle({type:'PUT',stake:1,profit:-1,win:false});onAutoSettle({type:'PUT',stake:1,profit:-1,win:false});autoTick()");
  const settledStop=h.el('autoRunStatus').textContent;
- assert.match(settledStop,/^Stopped: Consecutive loss limit reached — 2 loss\(es\) in a row against the limit of 2\.$/,'the settlement path states the streak and the limit: '+settledStop);
+ assert.match(settledStop,/^Stopped: Consecutive loss limit reached — 2 losses in a row against the limit of 2\.$/,'the settlement path states the streak and the limit: '+settledStop);
  h=mk(); h.run("startAutoTrader();S.auto.lossStreak=2;autoTick()");
  assert.equal(h.el('autoRunStatus').textContent,settledStop,'both paths word the same limit the same way');
  // A stop reason says why the session stopped; the log line, the Run state panel
  // and the copied report each already say it did. The 04:01 log read "Auto-Trader
- // stopped: Consecutive loss limit reached — stopping: 2 loss(es) in a row…", and
+ // stopped: Consecutive loss limit reached — stopping: 2 losses in a row…", and
  // the same doubled clause stood behind "Stopped:" and "Stop reason:".
  const reasons=[settledStop];
  h=mk(); h.run("startAutoTrader();S.auto.pnl=10.08;autoTick()"); reasons.push(h.el('autoRunStatus').textContent);
@@ -1805,8 +1805,8 @@ for(const mode of ['demo','real']){
  // The report repeats the stored reason, so it reads the same way.
  const reported=mk();
  reported.run("startAutoTrader();onAutoSettle({type:'PUT',stake:1,profit:-1,win:false});onAutoSettle({type:'PUT',stake:1,profit:-1,win:false});autoTick()");
- assert.match(reported.run('sessionReportText()'),/Stop reason: Consecutive loss limit reached — 2 loss\(es\) in a row against the limit of 2\./,'the report states the reason without the act');
- assert.match(reported.el('autoLog').innerHTML,/■ Auto-Trader stopped: Consecutive loss limit reached — 2 loss\(es\) in a row against the limit of 2\./,'and so does the stop line');
+ assert.match(reported.run('sessionReportText()'),/Stop reason: Consecutive loss limit reached — 2 losses in a row against the limit of 2\./,'the report states the reason without the act');
+ assert.match(reported.el('autoLog').innerHTML,/■ Auto-Trader stopped: Consecutive loss limit reached — 2 losses in a row against the limit of 2\./,'and so does the stop line');
 }
 // Audit 173: one reason outlived item 171 — the guard that refuses the next order
 // said "… budget of USD 0.56. Bot stopped to limit risk.", so the 04:32 session read
@@ -1985,7 +1985,7 @@ for(const isDemo of [true,false]){
  assert.equal(risk('S.auto.trades=5000'),null,'nor are 5,000 placed orders');
  assert.match(risk('S.auto.pnl=10.5'),/^Bot session limit reached: profit USD 10\.50 met your USD 10\.00 take-profit target for this session\.$/,'the take-profit names both amounts');
  assert.match(risk('S.auto.pnl=-10.5'),/^Bot session limit reached: loss USD 10\.50 reached your USD 10\.00 stop-loss for this session\.$/,'the stop-loss names both amounts');
- assert.match(risk('S.auto.lossStreak=2'),/^Bot session limit reached: 2 loss\(es\) in a row reached the 2-loss streak limit; no further order is placed in this session\.$/,'the streak names the count and the limit');
+ assert.match(risk('S.auto.lossStreak=2'),/^Bot session limit reached: 2 losses in a row reached the 2-loss streak limit; no further order is placed in this session\.$/,'the streak names the count and the limit');
  assert.match(risk('S.auto.guard=true;S.auto.sl=100;S.auto.startBalance=100;S.auto.pnl=-11'),/^Bot session limit reached: loss USD 11\.00 crossed the 10% guard on a starting balance of USD 100\.00\.$/,'the balance guard names the loss and the balance');
 }
 {
@@ -4687,4 +4687,21 @@ function scanDemo(){
  assert.equal(h.run('fmtScoreNear(69.999,70)'),'69.999%','and another while it still ties');
  assert.equal(h.run('fmtScoreNear(100,80)'),'100.0%','a value that does not tie keeps one decimal');
  assert.equal(h.run('fmtScoreNear(NaN,70)'),'nothing usable','an uncountable rate says so');
+}
+
+// Audit 186: the line that ends a session printed its own count and then hedged it —
+// "2 loss(es) in a row against the limit of 2". Nothing else may print a hedge there.
+{
+ const h=scanHarness();
+ h.run("S.auto.running=true;S.auto.mode='account';S.auto.sessionId='s';S.auto.lossStreak=2;S.auto.losses=2");
+ const reason=h.run('consecutiveLossReason()');
+ assert.equal(reason,'Consecutive loss limit reached — 2 losses in a row against the limit of 2.','the count is spelled in full: '+reason);
+ assert.doesNotMatch(reason,/\(es\)|\(s\)/,'no hedge beside a printed count');
+ h.run("S.auto.lossStreak=1");
+ assert.equal(h.run('consecutiveLossReason()'),'','one loss against a limit of two is not yet a stop');
+ h.run("S.auto.lossStreak=3;S.auto.losses=3");
+ assert.match(h.run('consecutiveLossReason()'),/3 losses in a row/);
+ h.run("S.auto.lossStreak=2");
+ const risk=h.run('checkAccountBotRisk(1)');
+ assert.ok(typeof risk==='string' && !/\(es\)|\(s\)/.test(risk),'the risk line spells its count too: '+risk);
 }
