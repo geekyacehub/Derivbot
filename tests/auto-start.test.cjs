@@ -1484,7 +1484,10 @@ for(const variant of ['unlisted','missing-echo','empty','unknown-expiry','missin
  h.ctx.msg={req_id:req.req_id,contracts_for:{available:[{underlying_symbol:'R_75',contract_type:'CALL',expiry_type:'intraday',min_contract_duration:'1m',max_contract_duration:'1d'}]},echo_req:req};
  h.run('handleAutoOfferingsMessage(msg,socket)');
  assert.equal(h.run("contractTypeUnlisted('R_75','DIGITDIFF')"),true,'the pair is remembered');
- assert.equal(h.run("contractTypeUnlisted('R_75','DIGITEVEN')"),false,'another type on the same market is still allowed');
+ // Audit 183: a listing that names no tick contract type at all teaches the whole
+ // catalogue, so the pass does not come back once per type to learn the rest.
+ assert.equal(h.run("contractTypeUnlisted('R_75','DIGITEVEN')"),true,'the whole tick catalogue is learned from one listing');
+ assert.equal(h.run("marketListsNoTickContracts('R_75')"),true,'and the market is recognised as having none');
  assert.equal(h.run("contractTypeUnlisted('R_50','DIGITDIFF')"),false,'another market is unaffected');
  assert.match(h.el('autoDurationBlocks').textContent,/R_75 DIGITDIFF/);
  assert.match(h.el('autoDurationBlocks').textContent,/every barrier and duration of that pair is skipped/);
@@ -4620,4 +4623,45 @@ function scanDemo(){
  h.run("S.manualOrder={kind:'auto',phase:'locking',symbol:'R_75',type:'DIGITDIFF',barrier:3,dur:5,stake:1,currency:'USD',accountId:S.accountId,botSessionId:S.auto.sessionId};S.auto.running=true;stopAutoTrader('Locking stop.')");
  assert.doesNotMatch(h.el('autoLog').innerHTML,/so nothing was sent|no purchase was sent\.<\/div><div class="divider"/,'a locking order is not declared unsent');
  assert.match(h.el('autoLog').innerHTML,/Locking stop\./);
+}
+
+// Audit 183: one listing teaches the whole tick catalogue, and a market that offers no
+// tick contract at all is named once instead of costing a request per type.
+{
+ const h=scanHarness();h.el('autoStrategy').value='unified';
+ h.run("autoDecision=()=>({type:'DIGITDIFF',barrier:3,win:80,reason:'mock'});startAutoTrader();autoTick()");
+ const req=h.socket.sent.find(x=>x.contracts_for), sym=req.contracts_for, S=JSON.stringify(sym);
+ const remember=types=>h.run(`rememberUnlistedCatalogue({symbol:${S},accountId:S.accountId,currency:S.currency,type:'DIGITDIFF'},${JSON.stringify(types.map(t=>({underlying_symbol:sym,contract_type:t})))})`);
+ assert.equal(remember(['CALL','PUT']).length,6,'the six tick types are remembered from one listing');
+ assert.equal(h.run(`marketListsNoTickContracts(${S})`),true,'the market is recognised as offering none of them');
+ h.run('clearRejectedDemoDurations()');
+ assert.equal(remember(['CALL','DIGITOVER']).length,0,'a listing that names one tick type claims nothing about the others');
+ assert.equal(h.run(`contractTypeUnlisted(${S},'DIGITDIFF')`),false,'so the decision is left to the type-by-type path');
+ assert.equal(remember(['CALL','PUT']).length,6,'and a later listing with none still teaches the whole set');
+ // The scan already refuses every remembered pair, so it spends no request here either.
+ h.run('S.manualOrder=null;S.uncertainOrder=null');
+ const askedFor=target=>h.socket.sent.filter(x=>x.contracts_for===target).length;
+ const scanRequests=askedFor(sym);
+ h.run(`S.tickCounts[${S}]++;S.tickTimes[${S}]=Date.now();autoTick()`);
+ assert.equal(askedFor(sym),scanRequests,'a market with no tick contract type is not asked again');
+ assert.ok(h.socket.sent.filter(x=>x.contracts_for).length>scanRequests,'while other approved markets keep working');
+ h.run('clearRejectedDemoDurations()');
+ assert.equal(h.run(`marketListsNoTickContracts(${S})`),false,'a reconnect forgets it');
+}
+// The pass-level half of the same rule: named once, then silent, and it never claims a
+// market that does offer a tick contract.
+{
+ const h=scanHarness();h.el('autoStrategy').value='unified';
+ h.run("autoDecision=()=>({type:'DIGITDIFF',barrier:3,win:80,reason:'mock'});startAutoTrader();autoTick()");
+ const sym=h.socket.sent.find(x=>x.contracts_for)?.contracts_for||h.run('S.auto.symbol'), S=JSON.stringify(sym);
+ assert.equal(h.run(`ticklessMarketSkip(${S})`),false,'a market with no memory is not skipped');
+ h.run(`rememberUnlistedCatalogue({symbol:${S},accountId:S.accountId,currency:S.currency,type:'DIGITDIFF'},[{underlying_symbol:${S},contract_type:'CALL'},{underlying_symbol:${S},contract_type:'PUT'}])`);
+ assert.equal(h.run(`ticklessMarketSkip(${S})`),true,'the pass skips it once the catalogue says it offers no tick contract');
+ assert.match(h.el('autoLog').innerHTML,/lists none of the tick contract types this bot quotes on this connection, so it is skipped instead of asking it once per type/,'the skip is explained');
+ assert.match(h.el('autoRunStatus').textContent,/lists no tick contract types on this connection; skipped\. Other approved markets are still scanned/,'and the status says other markets continue');
+ const said=()=> (h.el('autoLog').innerHTML.match(/lists none of the tick contract types/g)||[]).length;
+ assert.equal(said(),1);
+ assert.equal(h.run(`ticklessMarketSkip(${S})`),true,'it is still skipped');
+ assert.equal(said(),1,'but said only once per session per market');
+ assert.equal(h.run('S.auto.running'),true,'a skip is not a stop');
 }

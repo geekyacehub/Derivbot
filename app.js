@@ -2457,6 +2457,47 @@ function contractTypeUnlisted(symbol,type){
   const key=contractTypeKey(symbol,type);
   return !!key && unlistedContractTypes.some(x=>x.ws===S.ws && x.accountId===S.accountId && x.currency===S.currency && x.key===key);
 }
+// The tick contract types this bot can ask a market for. A `contracts_for` listing is
+// the market's own catalogue, so a listing that names none of them at all says the whole
+// set is unlisted there — not only the one type the pass happened to ask about. The 6:39
+// session spent three passes on JD100 (DIGITOVER 1, then DIGITUNDER 7, then DIGITDIFF 8)
+// to learn what the first listing already said, and BOOM300N the same (audit 183). Every
+// one of them cost a request and a promise that item 179 then had to withdraw.
+const TICK_CONTRACT_TYPES=['DIGITOVER','DIGITUNDER','DIGITMATCH','DIGITDIFF','DIGITEVEN','DIGITODD'];
+function rememberUnlistedCatalogue(order,rows){
+  if(!order || !autoAccountValid() || !Array.isArray(rows) || !rows.length) return [];
+  const present=new Set(rows.filter(r=>r && r.underlying_symbol===order.symbol && typeof r.contract_type==='string').map(r=>r.contract_type));
+  if(!present.size) return [];
+  // Only when the catalogue names no tick type at all: a market that lists some of them
+  // is learned one type at a time, exactly as before, so a filtered listing cannot make
+  // this claim for the ones it happens to omit.
+  if(TICK_CONTRACT_TYPES.some(type=>present.has(type))) return [];
+  const added=[];
+  for(const type of TICK_CONTRACT_TYPES){
+    if(!rememberUnlistedContractType({...order,type},S.ws)) break;
+    added.push(type);
+  }
+  return added;
+}
+function marketListsNoTickContracts(symbol){
+  return TICK_CONTRACT_TYPES.every(type=>contractTypeUnlisted(symbol,type));
+}
+// The pass-level half of the same rule: a market that offers no tick contract type cannot
+// be quoted at all, so the pass names it once and leaves the request unspent.
+function ticklessMarketSkip(sym){
+  if(!marketListsNoTickContracts(sym)) return false;
+  if(noteMarketWithoutTicks(sym)) autoLog(`${sym} lists none of the tick contract types this bot quotes on this connection, so it is skipped instead of asking it once per type. No order sent.`,'info');
+  setAutoRunStatus(`Waiting: ${sym} lists no tick contract types on this connection; skipped. Other approved markets are still scanned.`);
+  return true;
+}
+// Said once per session per market, instead of on every pass the scan keeps selecting it.
+function noteMarketWithoutTicks(sym){
+  const note=S.auto.skipNoted && S.auto.skipNoted.sessionId===S.auto.sessionId?S.auto.skipNoted:{sessionId:S.auto.sessionId,symbols:[]};
+  S.auto.skipNoted=note;
+  if(note.symbols.includes(sym)) return false;
+  note.symbols.push(sym);
+  return true;
+}
 function rememberUnlistedContractType(order,ws){
   if(!order || !autoAccountValid() || ws!==S.ws || order.accountId!==S.accountId || order.currency!==S.currency) return false;
   const key=contractTypeKey(order.symbol,order.type); if(!key) return false;
@@ -6305,7 +6346,8 @@ function handleAutoOfferingsMessage(d,ws){
     // A correlated listing that omits the tick type is evidence about the whole
     // market/type pair, not only this barrier: skip it there for this connection
     // instead of paying for one rejected offerings request per barrier.
-    if(decision==='unlisted'){try{rememberUnlistedContractType(order,ws);}catch(e){ /* Diagnostics must not decide the order. */ }}
+    if(decision==='unlisted'){try{rememberUnlistedContractType(order,ws);}catch(e){ /* Diagnostics must not decide the order. */ }
+      try{rememberUnlistedCatalogue(order,rows);}catch(e){ /* Diagnostics must not decide the order. */ }}
     recordDemoScanMetric('unavailable',order.botSessionId);
     // Use only our validated request tuple; never interpolate broker-provided text.
     const terms=autoOrderTerms(order);
@@ -6939,6 +6981,9 @@ function autoTick(){
       // followed the promise. A candidate whose type this connection already found
       // unlisted is not offered, and a pass whose own type is unlisted promises
       // nothing — the refusal that follows names the reason instead.
+      // A market whose listing named no tick contract type at all cannot be quoted here,
+      // whatever the strategy selected: say so once and stop spending a request per type.
+      if(ticklessMarketSkip(sym)) return;
       const quotable=candidate=>!contractTypeUnlisted(sym,candidate.type);
       const alternates=contractTypeUnlisted(sym,dec.type)?[]:quoteAlternates(sym,dec).filter(quotable);
       const pass=leadWithWiderPayout(sym,dec,alternates);
