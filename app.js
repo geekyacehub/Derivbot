@@ -6634,6 +6634,46 @@ function payoutBand(conf,minimum,stake){
   if(!(s>0) || !Number.isFinite(m) || m<=0 || !Number.isFinite(f) || f<0 || f>100) return null;
   return {cap:s/(s+m)*100,floorWin:Math.max(f,50),stake:s,minimum:m,conf:f};
 }
+// The best below-minimum payout this tab has actually been quoted: this session's
+// counters first, then the price a reload kept. Null when nothing has been measured.
+function bandMeasuredBelowMinimum(){
+  const m=S.auto.mode==='account'?S.auto.scanMetrics:null;
+  const session=m?Number(m.bestBelowProfit):NaN;
+  if(Number.isFinite(session) && session>0) return session;
+  try{
+    const stored=readQuoteEvidence();
+    if(quoteEvidenceMatches(stored) && Number(stored.bestBelowProfit)>0) return Number(stored.bestBelowProfit);
+  }catch(e){ /* Storage is a convenience, never a condition. */ }
+  return null;
+}
+// The band's ceiling is the fair break-even for the minimum, but Deriv prices above
+// fair. A payout of 0.22 where the minimum needs 0.25 says the house put that
+// contract at 1/1.22 = 81.97%, nearly two points over the 80% a fair 0.25 implies —
+// so a band contract sitting that close to the cap is one this connection has
+// already measured as unpayable. The 09:49-09:58 session spent six quotes proving
+// it: every 80% lead answered 0.22 and not one could be bought, while the two 70%
+// leads answered 0.39 and were bought (audit 192).
+function bandHouseRoom(stake,minimum,below){
+  const s=Number(stake), m=Number(minimum), b=Number(below);
+  if(!(s>0) || !(m>0) || !(b>0) || b>=m) return 0;
+  // Only a quote near the minimum prices the band's ceiling: a 0.09 payout came from
+  // a contract winning nine times in ten, and its 91.7% house break-even says nothing
+  // about the 80% end. Three quarters of the minimum is the line — 0.22 qualifies,
+  // 0.15 does not.
+  if(b<m*0.75) return 0;
+  const room=Math.ceil(s/(s+b)*100-s/(s+m)*100-1e-9);
+  return Number.isFinite(room) && room>0 ? Math.min(room,5) : 0;
+}
+// Said once per session per market, so a narrowed band is stated rather than
+// silently narrower than the promise it replaced.
+function noteBandNarrowed(sym,room,below,cap){
+  const note=S.auto.bandNoted && S.auto.bandNoted.sessionId===S.auto.sessionId?S.auto.bandNoted:{sessionId:S.auto.sessionId,symbols:[]};
+  S.auto.bandNoted=note;
+  if(note.symbols.includes(sym)) return;
+  note.symbols.push(sym);
+  const cur=S.currency||'USD';
+  autoLog(`${sym}: the wider-payout band stops ${countedNoun(room,'point','points')} short of its ${fmtPercent(cap)}% ceiling — a quote on this connection paid ${cur} ${fmtApproxAmount(below)} against your ${cur} ${fmtAccountAmount(Number(S.auto.minProfit))} minimum, so a barrier that close to ${fmtPercent(cap)}% cannot pay it either. The scan's own contract is still quoted.`, 'info');
+}
 function widerPayoutCandidates(sym,dec,conf,minimum,stake){
   const band=payoutBand(conf,minimum,stake);
   if(!band) return [];
@@ -6651,8 +6691,16 @@ function widerPayoutCandidates(sym,dec,conf,minimum,stake){
   // A score filter of zero is not a licence to quote contracts that never won: the
   // band's lower bound is the filter, and half the ticks when nothing is set.
   const floorWin=band.floorWin;
+  // Only the room this connection has measured, never an assumed margin: with no
+  // below-minimum quote on record the ceiling is the fair break-even and the band
+  // is exactly what it was before (audit 192).
+  const below=bandMeasuredBelowMinimum();
+  const room=bandHouseRoom(band.stake,band.minimum,below);
+  const ceiling=cap-room;
+  let closedByRoom=0;
   const consider=(type,barrier,win)=>{
-    if(!Number.isFinite(win) || win<floorWin || win>cap) return;
+    if(!Number.isFinite(win) || win<floorWin) return;
+    if(win>ceiling){ if(room>0 && win<=cap) closedByRoom++; return; }
     if(dec && dec.type===type && dec.barrier===barrier) return;
     const candidate={type,barrier,win,duration,wider:true,reason:`${fmtPercent(win)} observed, inside the payout band for the minimum`};
     try{ if(durationPreviouslyRejected(sym,candidate) || quoteCooldownReason(sym,candidate)) return; }catch(e){ return; }
@@ -6670,6 +6718,9 @@ function widerPayoutCandidates(sym,dec,conf,minimum,stake){
   // The widest payout is the lowest win rate the band allows, so ask that first and
   // keep the rest behind it: the set of quotes is unchanged, only their order
   // (audit 190).
+  if(closedByRoom){
+    try{ noteBandNarrowed(sym,room,below,cap); }catch(e){ /* Diagnostics must never affect order flow. */ }
+  }
   return out.sort((x,y)=>x.win-y.win || x.barrier-y.barrier || x.type.localeCompare(y.type)).slice(0,WIDER_PAYOUT_LIMIT);
 }
 // One list for the pass, so the log and the quotes describe the same thing.
